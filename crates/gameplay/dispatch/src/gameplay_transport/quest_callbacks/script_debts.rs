@@ -22,6 +22,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.quests().pay_due_script_debts().await;
     }
 
+    /// As a script that credits this player.
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) fn owe_credit_for_test(
+        &self,
+        (actor, session): (ExactActorRef, GameSessionId),
+        command: CommandRef,
+        row: &str,
+    ) {
+        let debt = Debt::Credit {
+            callback: row.to_owned(),
+            wearing: &[],
+        };
+        self.quests().with_script_debts(|debts| {
+            debts.owe(Owed {
+                debt,
+                actor,
+                session,
+                command,
+                due_us: 0,
+            });
+        });
+    }
+
     /// Settle what the scripts owe this session, before it ends or loses its control. `false`
     /// keeps the end waiting. `last`: nobody comes back to these debts, so one that the rules
     /// refuse ends here; before that it only waits no longer.

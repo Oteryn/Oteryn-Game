@@ -33,7 +33,11 @@ use crate::foundation::{GameSessionId, RuntimeScopeRefV1};
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::weapon_charge::spell_uses_a_charge;
 use oteryn_protocol_oteryn::timed_item::TimedDisposition;
 use sha2::{Digest, Sha256};
+#[cfg(test)]
+use std::collections::{HashMap, HashSet};
 
+#[cfg(test)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::weapon_charge::WeaponCharges;
 use oteryn_gameplay_dispatch_core::gameplay_transport::weapon_charge::{
     ChargedWeapon, Due, LOOK_AGAIN, Lane, UsedWeapons, WRITES_BEFORE_COMMAND,
 };

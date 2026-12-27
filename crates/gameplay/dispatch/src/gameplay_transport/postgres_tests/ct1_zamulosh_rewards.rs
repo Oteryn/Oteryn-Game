@@ -134,7 +134,7 @@ async fn exercise(h: &Harness) -> TestResult {
     let mut admitted = deps.admitted;
     super::srx3_activity_source_fixture::prepare_player(h, &owner, &mut admitted, 150).await?;
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(&owner, &admitted).await?;
-    // Start after the Plagirath seal. The production guardian owner spawns Zamulosh.
+    // Start after the Plagirath seal. The fixture places Zamulosh.
     let mut prior = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *prior)
@@ -158,10 +158,27 @@ async fn exercise(h: &Harness) -> TestResult {
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
-    let target = owner
-        .quest_guardian_for_test("oteryn:quest-death/questpc7-ferumbras-zamulosh")
-        .await
-        .ok_or("Ferumbras objective must spawn Zamulosh")?;
+    // The fight behind the lever owns this boss, so the open objective places no guardian.
+    assert!(
+        owner
+            .quest_guardian_for_test("oteryn:quest-death/questpc7-ferumbras-zamulosh")
+            .await
+            .is_none()
+    );
+    let target = {
+        let mut runtime = owner.runtime.lock().await;
+        let health = runtime
+            .companion_policy(CREATURE)
+            .map_err(debug)?
+            .maximum_health;
+        let target = runtime
+            .admit_encounter_actor(CREATURE, health, local(guardian_cell))
+            .map_err(debug)?;
+        runtime
+            .install_creature_policy(target, CREATURE)
+            .map_err(debug)?;
+        target
+    };
     super::questpc7_native_deaths_fixtures::lethal_creature(
         &owner, &admitted, target, 16_001, CREATURE,
     )

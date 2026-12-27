@@ -494,7 +494,7 @@ pub struct KillQueueState {
     /// One frozen contribution per retained exact corpse projection; pruned on each death.
     pub prey_loot: Vec<(ExactActorRef, u8)>,
     /// Since when the kills of a session wait for its Prey.
-    prey_waits: Vec<(GameSessionId, std::time::Instant)>,
+    pub prey_waits: Vec<(GameSessionId, std::time::Instant)>,
     /// At most one clock per bounded native corpse projection, including settled
     /// deaths whose original command may still replay. Pruned on every capture.
     death_clocks: Vec<(ExactActorRef, CapturedActivityDeath)>,

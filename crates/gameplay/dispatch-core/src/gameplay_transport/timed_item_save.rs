@@ -31,7 +31,7 @@ impl ItemClock {
 
     /// Whether wear up to now is not in the list, which a save of everything must not hide: a
     /// request of the clock waits, or the clock has not ended the item yet.
-    fn owes(&self, now: u64) -> bool {
+    pub fn owes(&self, now: u64) -> bool {
         !self.retired && (self.pending.is_some() || self.deadline_ms.is_some() && now > self.at_ms)
     }
 

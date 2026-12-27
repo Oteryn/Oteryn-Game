@@ -33,6 +33,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         expected: Option<MovementPositionSnapshot>,
         witness: Option<MovementWitness>,
     ) -> (StepOutcome, Option<Duration>) {
+        // A node parses this content while it boots. A test process has no boot, and its first
+        // step would parse it while the step holds the database connection.
+        let _ = super::load_step_content();
         self.movement()
             .ordinary_paced_step(actor, session, direction, expected, witness)
             .await

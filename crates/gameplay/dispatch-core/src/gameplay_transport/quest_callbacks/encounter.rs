@@ -104,7 +104,7 @@ pub struct VisitRecovery {
 }
 
 /// How soon a visit that waits for an open cannon load looks again.
-const OPEN_LOAD_US: u64 = 250_000;
+pub const OPEN_LOAD_US: u64 = 250_000;
 
 pub struct ReturningVisit {
     pub visit: EncounterVisit,
