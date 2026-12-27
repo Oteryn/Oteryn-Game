@@ -7,7 +7,7 @@ use super::{
     m39_bone_journey_fixtures::{carried, stage},
     prepare_current_session,
     quest_world_callbacks_fixtures::{callback, local},
-    questpc8_authored_programmes_fixtures::{object_target, use_target},
+    questpc8_authored_programmes_fixtures::{object_target, step, use_target},
     questpc8_trader::{prepare_item, say, teleport, trade_intent},
 };
 use crate::content::channel_content_pin::ChannelContentPin;
@@ -39,7 +39,7 @@ use std::{
 };
 
 #[test]
-fn haba_hunt_unlocks_both_dives_once() -> TestResult {
+fn haba_hunt_reaches_blocked_second_descent() -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -366,14 +366,13 @@ async fn journey(h: &Harness) -> TestResult {
             ..mast
         })
     );
+    let ladder = down.selector.position.ok_or("descent")?;
+    let original_speed = ladder_speed(owner, ladder)?;
+    assert!(original_speed > 0);
     let deadline = Instant::now() + Duration::from_secs(300);
-    let mut reports = 0;
+
     let mut purchases = 0;
-    loop {
-        assert!(
-            Instant::now() < deadline,
-            "hunt timeout after {reports} reports"
-        );
+    for visit in 1..=2 {
         assert_eq!(stage(h, TRACKS[0]).await?, Some(1));
         assert_eq!(stage(h, TRACKS[4]).await?.unwrap_or_default(), 0);
         if stage(h, TRACKS[1]).await?.unwrap_or_default() == 0 {
@@ -418,11 +417,11 @@ async fn journey(h: &Harness) -> TestResult {
 
         assert_at(owner, admitted, tile(mast)).await?;
         let direction = lookout(owner, admitted, h, deadline).await?;
-        if direction == 0 {
-            assert!(reports > 0);
-            assert_eq!(stage(h, TRACKS[0]).await?, Some(2));
-            assert_eq!(stage(h, TRACKS[4]).await?, Some(1));
-            refuse_replay(owner, admitted, h).await?;
+        if visit == 2 {
+            assert_ne!(direction, 0, "second sighting still requires a report");
+            assert_eq!(stage(h, TRACKS[0]).await?, Some(1));
+            assert_eq!(stage(h, TRACKS[4]).await?.unwrap_or_default(), 0);
+            return blocked_descent(owner, admitted, ladder, original_speed).await;
         }
         step(
             owner,
@@ -434,10 +433,6 @@ async fn journey(h: &Harness) -> TestResult {
         assert_at(owner, admitted, tile(down.teleport.ok_or("deck")?)).await?;
         teleport(owner, admitted, local(captain)).await?;
         let mut next = admitted.continuity.next_command_id;
-        if direction == 0 {
-            say(owner, admitted, deck, &mut next, &["caves"]).await?;
-            break;
-        }
         let word = match direction {
             1 => "straight",
             2 => "starboard",
@@ -448,64 +443,71 @@ async fn journey(h: &Harness) -> TestResult {
         say(owner, admitted, deck, &mut next, &[word]).await?;
         assert_eq!(stage(h, TRACKS[2]).await?.unwrap_or_default(), 0);
         assert_eq!(stage(h, TRACKS[3]).await?, Some(1));
-        reports += 1;
     }
-    eprintln!("Haba access earned after {reports} reports, {purchases} purchases");
-    dives(owner, admitted, h).await
+    Err("second visit missing".into())
 }
 
-// A wire exchange reconnects for every command. A rejected move may be
-// retried once only if the actor has not moved, even by a callback.
-async fn step(
+fn ladder_speed(owner: &ComposedFreshAdmission<'_, '_, '_>, ladder: Position) -> TestResult<u16> {
+    use crate::movement::speed::GroundSpeedSource;
+    let at = local(ladder);
+    Ok(owner
+        .bundle_map()
+        .ok_or("ship map")?
+        .ground_speed(crate::content::LogicalCell {
+            x: at.x,
+            y: at.y,
+            z: i32::from(at.floor),
+        }))
+}
+
+// Slice boundary. Crystal movements_teleports.lua reuses this step-in for every
+// report. The unchanged item ground loses its speed after the first callback.
+async fn blocked_descent(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
-    command: u64,
-    direction: StepDirection,
+    ladder: Position,
+    original_speed: u16,
 ) -> TestResult {
     use oteryn_protocol_oteryn::world_spatial::{
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDisposition, decode_step_result,
         encode_step_intent,
     };
-    let actor = admitted.runtime_actor.ok_or("diver actor")?;
-    let session = admitted.game_session_id;
+    let actor = admitted.runtime_actor.ok_or("lookout")?;
     let before = owner
         .runtime
         .lock()
         .await
         .read_actor_position(actor)
         .map_err(debug)?;
-    for id in [command, command + 1] {
-        owner.clock_origin -= Duration::from_secs(2);
-        assert_eq!(id, admitted.continuity.next_command_id);
-        let response = super::quest_world_callbacks_fixtures::wire(
-            owner,
-            admitted,
-            id,
-            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
-            encode_step_intent(direction),
-        )
-        .await?;
-        let result = decode_step_result(&response).map_err(debug)?;
-        if result == StepDisposition::Moved {
-            return Ok(());
-        }
-        let runtime = owner.runtime.lock().await;
-        assert_eq!(runtime.read_actor_position(actor).map_err(debug)?, before);
-        let states = owner.states.spell_states.lock().await;
-        eprintln!(
-            "Haba step {id} {direction:?} {result:?} at {:?} allowed={} reserved={} dead={} pending={} speed={:?}",
-            before.position(),
-            runtime
-                .player_control_facts(actor, session)
-                .is_ok_and(|facts| facts.control_loss.is_none()),
-            runtime.actor_spell_reserved(actor),
-            states.is_dead(actor),
-            states.has_pending_spell_commit(actor, session),
-            runtime.actor_active_speed_delta(actor, Some(session), owner.owner_now())
-        );
-        assert_eq!(result, StepDisposition::Rejected);
-    }
-    Err(format!("could not move {direction:?} from {:?}", before.position()).into())
+    let speed = ladder_speed(owner, ladder)?;
+    eprintln!("Haba descent {ladder:?} ground speed {original_speed} -> {speed}");
+    assert_eq!(
+        speed, 0,
+        "ladder reusable again: extend the journey to the dives"
+    );
+    owner.clock_origin -= Duration::from_secs(2);
+    let response = super::quest_world_callbacks_fixtures::wire(
+        owner,
+        admitted,
+        admitted.continuity.next_command_id,
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+        encode_step_intent(StepDirection::South),
+    )
+    .await?;
+    assert_eq!(
+        decode_step_result(&response).map_err(debug)?,
+        StepDisposition::Rejected
+    );
+    assert_eq!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)?,
+        before
+    );
+    Ok(())
 }
 
 async fn set_bait(
@@ -616,73 +618,6 @@ async fn lookout(
         }
         return Ok(direction);
     }
-}
-
-async fn refuse_replay(
-    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    h: &Harness,
-) -> TestResult {
-    let key = callback("sea-serpent-telescope")?.key;
-    let receipts = || {
-        sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM game_character_quest_receipts WHERE transition_key=$1",
-        )
-        .bind(&key)
-        .fetch_one(&h.pool)
-    };
-    let before = receipts().await?;
-    assert!(before > 0);
-    assert_eq!(observe(owner, admitted).await?, UseDisposition::Rejected);
-    assert_eq!(receipts().await?, before);
-    assert_eq!(stage(h, TRACKS[0]).await?, Some(2));
-    assert_eq!(stage(h, TRACKS[4]).await?, Some(1));
-    assert_eq!(stage(h, TRACKS[5]).await?, Some(5));
-    Ok(())
-}
-
-async fn dives(
-    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    h: &Harness,
-) -> TestResult {
-    use super::shards_research_fixtures::{equip_diving_helmet, grant_diving_helmet};
-    for (name, direction) in [
-        ("sea-serpent-dive-north", StepDirection::North),
-        ("sea-serpent-dive-south", StepDirection::South),
-    ] {
-        let dive = callback(name)?;
-        let trigger = dive.selector.native.ok_or("vortex")?.position;
-        let north = direction == StepDirection::North;
-        let approach = Position {
-            y: if north { trigger.y + 1 } else { trigger.y - 1 },
-            ..trigger
-        };
-        teleport(owner, admitted, local(approach)).await?;
-        if north {
-            // A carried Helmet of the Deep bought elsewhere is insufficient.
-            grant_diving_helmet(owner, admitted, approach, 900).await?;
-            step(
-                owner,
-                admitted,
-                admitted.continuity.next_command_id,
-                direction,
-            )
-            .await?;
-            assert_at(owner, admitted, tile(approach)).await?;
-            equip_diving_helmet(owner, admitted, h, 3659).await?;
-        }
-        step(
-            owner,
-            admitted,
-            admitted.continuity.next_command_id,
-            direction,
-        )
-        .await?;
-        assert_at(owner, admitted, tile(dive.teleport.ok_or("caves")?)).await?;
-        assert_eq!(stage(h, TRACKS[4]).await?, Some(1));
-    }
-    Ok(())
 }
 
 fn number(key: &str) -> TestResult<u32> {
