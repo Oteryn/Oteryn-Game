@@ -31,7 +31,9 @@ class RuntimeCatalogueTests(unittest.TestCase):
                 ("53164", 250): 116,
             },
         )
-        catalogue = runtime.with_stack_offers(json.loads(runtime.OUT.read_bytes()), items)
+        catalogue = runtime.with_stack_offers(
+            json.loads(runtime.OUT.read_bytes()), items
+        )
         offer = next(
             row
             for row in catalogue["offers"]
@@ -56,7 +58,13 @@ class RuntimeCatalogueTests(unittest.TestCase):
                 copy.write_bytes(source.read_bytes())
                 patches.append(patch.object(runtime, name, copy))
             command = ["build_runtime_catalogue.py", "--refresh-owner-offers"]
-            with patches[0], patches[1], patches[2], patches[3], patch("sys.argv", command):
+            with (
+                patches[0],
+                patches[1],
+                patches[2],
+                patches[3],
+                patch("sys.argv", command),
+            ):
                 self.assertEqual(runtime.main(), 0)
                 offers = {
                     row["offer_key"]: row["unit_price"]
@@ -68,7 +76,9 @@ class RuntimeCatalogueTests(unittest.TestCase):
         cosmetics = json.loads(runtime.COSMETICS.read_bytes())
         cohort = json.loads(runtime.COSMETIC_COHORT.read_bytes())
         lion = "oteryn:content.mount.guardian_lion"
-        added, retained, missing = runtime.with_mount_offers(cosmetics, cohort, {lion: 1935})
+        added, retained, missing = runtime.with_mount_offers(
+            cosmetics, cohort, {lion: 1935}
+        )
         offer = next(
             row for row in added["offers"] if row["key"] == "store:mount:guardian-lion"
         )
@@ -80,7 +90,8 @@ class RuntimeCatalogueTests(unittest.TestCase):
         self.assertEqual(again, (added, retained, missing))
         # A native mount with another look is another mount.
         self.assertEqual(
-            runtime.with_mount_offers(cosmetics, cohort, {lion: 1})[:2], (cosmetics, cohort)
+            runtime.with_mount_offers(cosmetics, cohort, {lion: 1})[:2],
+            (cosmetics, cohort),
         )
 
     def test_charm_entitlement_still_requires_valid_price_and_currency(self):

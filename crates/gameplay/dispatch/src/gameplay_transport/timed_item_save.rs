@@ -30,6 +30,12 @@ impl ItemClock {
         .then_some(elapsed)
     }
 
+    /// Whether wear up to now is not in the list, which a save of everything must not hide: a
+    /// request of the clock waits, or the clock has not ended the item yet.
+    fn owes(&self, now: u64) -> bool {
+        !self.retired && (self.pending.is_some() || self.deadline_ms.is_some() && now > self.at_ms)
+    }
+
     /// What an item that is taken off now was worn since the last mark, and what it has left.
     /// `None` when that is for the clock, as in [`Self::unsaved_after`].
     pub(super) fn last_wear(&self, now: u64) -> Option<(u64, u64)> {
@@ -59,24 +65,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .listed
                 .filter(|fence| known == Some(SaveSession::of(fence)))
             else {
-                if clock
-                    .items
-                    .values()
-                    .any(|lane| lane.unsaved_after(now, 1).is_some())
-                {
+                if clock.items.values().any(|lane| lane.owes(now)) {
                     journal.values_left_out();
                 }
                 continue;
             };
             for (item, lane) in &mut clock.items {
-                if lane.pending.is_some() {
-                    journal.values_left_out();
-                }
                 let (Some(elapsed_ms), Some(definition), Some(transaction)) = (
                     lane.unsaved_after(now, least_ms),
                     lane.runs_out.clone(),
                     super::channel_journal::new_id(),
                 ) else {
+                    if lane.owes(now) {
+                        journal.values_left_out();
+                    }
                     continue;
                 };
                 let time = WornTime {
@@ -131,6 +133,21 @@ mod tests {
         assert_eq!(lane(1_000, 90_000).last_wear(89_999), Some((88_999, 1)));
         assert_eq!(lane(1_000, 90_000).last_wear(90_000), None);
         assert_eq!(ItemClock::default().last_wear(1_000), None);
+    }
+
+    /// A save of everything says so when it goes past wear: an item that the clock has not ended
+    /// yet, or one that a request of the clock holds.
+    #[test]
+    fn wear_that_no_mark_takes_is_still_owed() {
+        assert!(!lane(1_000, 90_000).owes(1_000));
+        assert!(lane(1_000, 90_000).owes(1_001));
+        assert!(lane(1_000, 90_000).owes(90_000));
+        assert!(!ItemClock::default().owes(20_000));
+        let ended = ItemClock {
+            retired: true,
+            ..lane(0, 90_000)
+        };
+        assert!(!ended.owes(20_000));
     }
 
     #[test]

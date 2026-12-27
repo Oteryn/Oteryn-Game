@@ -170,11 +170,13 @@ fn exercise_case(
         }
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
+        let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command(owner.root);
         let fence = owner
-            .current_quest_fence(admitted.game_session_id)
+            .current_quest_fence_within(&budget, admitted.game_session_id)
             .await
             .map_err(|()| "fence")?
             .ok_or("fence")?;
+        drop(budget);
         admitted.item_fence = Some(fence.item_fence());
         deps.bind_lease(fence.item_fence()).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")

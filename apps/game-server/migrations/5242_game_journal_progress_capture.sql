@@ -364,7 +364,10 @@ BEGIN
  ) SELECT count(*) INTO n FROM erased;
  DELETE FROM public.game_journal_progress_fences f WHERE NOT public.game_journal_progress_fenced(f.account_id,f.character_id)
   OR NOT EXISTS(SELECT 1 FROM public.game_journal_progress_outbox o WHERE o.account_id=f.account_id
-   AND (f.character_id IS NULL OR o.character_id=f.character_id) AND o.export_bytes IS NOT NULL);
+   AND (f.character_id IS NULL OR o.character_id=f.character_id) AND o.export_bytes IS NOT NULL)
+  -- The open logins below go 256 at a time; the fence brings the worker back for the rest.
+  AND NOT (public.game_account_closure_closed(f.account_id)
+   AND EXISTS(SELECT 1 FROM public.game_journal_open_logins l WHERE l.account_id=f.account_id));
  DELETE FROM public.game_journal_progress_outbox WHERE (stream_id,source_revision) IN(
   SELECT stream_id,source_revision FROM public.game_journal_progress_outbox
   WHERE erased_at<=clock_timestamp()-interval '120 days' ORDER BY erased_at LIMIT 256 FOR UPDATE SKIP LOCKED);
