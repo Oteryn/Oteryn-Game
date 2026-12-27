@@ -5,7 +5,7 @@ use super::npc_command::host::{
 use super::npc_travel::{FrozenTravel, TravelCapture, TravelHoldSlot};
 use super::{npc_command, npc_trade_command};
 use crate::content::newhaven_travel::NewhavenRoute;
-use crate::durability::npc_travel::{PendingArrival, TravelOccurrence, TravelRefusal};
+use crate::durability::npc_travel::{PendingArrival, TravelOccurrence};
 use crate::foundation::{ExactActorRef, GameSessionId};
 use crate::gameplay_transport::npc_command::dialogue::travel_and_hirelings::TEXT as LINES;
 use oteryn_gameplay_npc::travel_prompt::TravelConfirmation;
@@ -14,18 +14,12 @@ use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::newhaven_travel::Prompt;
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::newhaven_travel::{
-    Departure, Invocation, NewhavenTravel,
+    Departure, Invocation, NewhavenTravel, TravelOutcome,
 };
 
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
     pub static PAID_CONFIRMATION_FENCE: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum TravelOutcome {
-    Completed,
-    Refused(TravelRefusal),
 }
 
 #[path = "paid_travel.rs"]

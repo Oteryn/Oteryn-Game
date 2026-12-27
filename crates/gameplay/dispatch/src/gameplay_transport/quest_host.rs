@@ -1,5 +1,6 @@
 //! Gives `oteryn-gameplay-dispatch-quests` what it needs from the composed admission.
 use super::ComposedFreshAdmission;
+use super::paced_movement::PendingStepReward;
 use crate::content::QualifiedNativeEntryRoom;
 use crate::content::bosses::activity_template::{
     PinnedActivitySourceRoom, QualifiedActivityRoomTemplate,
@@ -25,13 +26,14 @@ use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::ItemUseInventory;
 use crate::durability::monster_turn_facts::{FactArea, MonsterTurnFacts};
+use crate::durability::npc_travel::PendingArrival;
 use crate::durability::quest_world_callback::QuestWorldContext;
 use crate::durability::reward_claim_mint::{RewardClaimMintError, RewardClaimMintOutcome};
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{CheckoutResult, DurabilityError, HolderBusy};
 use crate::foundation::{
     ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition,
-    RuntimeScopeRefV1,
+    RuntimeScopeRefV1, SourceStepCommitProof,
 };
 use crate::map::WorldBase;
 use crate::map::boot::BundleMap;
@@ -59,6 +61,9 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::LoopGroundOver
 use oteryn_gameplay_dispatch_core::gameplay_transport::native_activity::{
     NativeActivityCommit, NativeActivityOutcome,
 };
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::catalogue::teleport::DepartureProof;
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_travel::TravelCapture;
+use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::PendingStepPublication;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::Turn;
 use oteryn_gameplay_dispatch_core::gameplay_transport::rotten_blood_callbacks::advanced::DueKind;
 use oteryn_gameplay_dispatch_core::gameplay_transport::source_boss_exit::SourceBossExitProof;
@@ -664,5 +669,35 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
 
     fn near(&self, a: RoomPosition, b: RoomPosition, r: u32) -> bool {
         oteryn_gameplay_dispatch_monsters::gameplay_transport::rotten_blood_callbacks::near(a, b, r)
+    }
+
+    async fn commit_quest_travel(
+        &self,
+        actor: ExactActorRef,
+        fence: CurrentCharacterGameplayFence,
+        proof: DepartureProof,
+        arrival: PendingArrival,
+        capture: &TravelCapture,
+    ) -> Option<Result<Option<PendingArrival>, CharacterProgressionError>> {
+        super::npc_command::catalogue::teleport::commit(self, actor, fence, proof, arrival, capture)
+            .await
+    }
+
+    fn step_reward_is_current(
+        &self,
+        step: &PendingStepPublication,
+        states: &ChannelSpellStates,
+    ) -> bool {
+        step.reward_is_current(self, states)
+    }
+
+    fn commit_step_reward<P: SourceStepCommitProof>(
+        &self,
+        step: &mut PendingStepPublication,
+        runtime: &mut ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        proof: P,
+    ) -> Result<bool, P> {
+        step.commit_reward(&self.movement(), runtime, states, proof)
     }
 }

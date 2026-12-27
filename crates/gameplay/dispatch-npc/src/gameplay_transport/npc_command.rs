@@ -40,47 +40,10 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::{
     DEFAULT_BACKPACK, ENPA_DEIA_PEMA, GNOME_TROOPER, JORGE, LUCIUS, RAPANAIO_BOAT,
     RAPANAIO_ISLE_OF_EVIL, RASCALIO, VIOLA, VIOLA_ITEM, dialogue,
 };
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::{
+    npc_read_attempt, progression_read_error, travel_failure_kind,
+};
 pub use oteryn_gameplay_npc::npc_command::{NpcContinuity, NpcTalkOutcome, NpcUpdate};
-
-pub fn travel_failure_kind(
-    error: &crate::durability::npc_travel::TravelStoreError,
-) -> &'static str {
-    use crate::durability::npc_travel::TravelStoreError;
-    match error {
-        TravelStoreError::Storage(error) => host::durability_failure_kind(error),
-        TravelStoreError::Fence(error) => progression_read_error(error)
-            .map(host::durability_failure_kind)
-            .unwrap_or("authority"),
-        TravelStoreError::AuthorityRejected => "authority",
-        _ => "invalid_state",
-    }
-}
-
-pub fn npc_read_attempt<T, E>(
-    result: Result<T, E>,
-    durability: impl FnOnce(&E) -> Option<&crate::durability::DurabilityError>,
-) -> Result<Result<T, E>, crate::durability::DurabilityError> {
-    use crate::durability::DurabilityError;
-    match result.as_ref().err().and_then(durability) {
-        Some(DurabilityError::HolderBusy(busy)) => Err(DurabilityError::HolderBusy(*busy)),
-        Some(DurabilityError::RootNotReady) => Err(DurabilityError::RootNotReady),
-        Some(DurabilityError::RootPassDeadlineExceeded) => {
-            Err(DurabilityError::RootPassDeadlineExceeded)
-        }
-        _ => Ok(result),
-    }
-}
-
-pub fn progression_read_error(
-    error: &crate::durability::character_progression::CharacterProgressionError,
-) -> Option<&crate::durability::DurabilityError> {
-    match error {
-        crate::durability::character_progression::CharacterProgressionError::Unavailable(error) => {
-            Some(error)
-        }
-        _ => None,
-    }
-}
 
 #[derive(Debug)]
 pub enum NpcReadRefusal {

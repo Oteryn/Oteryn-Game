@@ -25,13 +25,14 @@ use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::ItemUseInventory;
 use crate::durability::monster_turn_facts::{FactArea, MonsterTurnFacts};
+use crate::durability::npc_travel::PendingArrival;
 use crate::durability::quest_world_callback::QuestWorldContext;
 use crate::durability::reward_claim_mint::{RewardClaimMintError, RewardClaimMintOutcome};
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{CheckoutResult, DurabilityError, HolderBusy};
 use crate::foundation::{
     ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition,
-    RuntimeScopeRefV1,
+    RuntimeScopeRefV1, SourceStepCommitProof,
 };
 use crate::gameplay_transport::quest_callbacks::scene_items::{PreparedSceneItems, SceneItem};
 use crate::gameplay_transport::quest_callbacks::scripts::BossWaits;
@@ -63,6 +64,9 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::LoopGroundOver
 use oteryn_gameplay_dispatch_core::gameplay_transport::native_activity::{
     NativeActivityCommit, NativeActivityOutcome,
 };
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::catalogue::teleport::DepartureProof;
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_travel::TravelCapture;
+use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::PendingStepPublication;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::Turn;
 use oteryn_gameplay_dispatch_core::gameplay_transport::rotten_blood_callbacks::advanced::DueKind;
 use oteryn_gameplay_dispatch_core::gameplay_transport::source_boss_exit::SourceBossExitProof;
@@ -479,4 +483,27 @@ pub trait QuestHost: ImbuementHost + Sync {
     fn item_id(&self, definition: &TypedDefinitionRef) -> Option<u32>;
 
     fn near(&self, a: RoomPosition, b: RoomPosition, r: u32) -> bool;
+
+    fn commit_quest_travel(
+        &self,
+        actor: ExactActorRef,
+        fence: CurrentCharacterGameplayFence,
+        proof: DepartureProof,
+        arrival: PendingArrival,
+        capture: &TravelCapture,
+    ) -> impl Future<Output = Option<Result<Option<PendingArrival>, CharacterProgressionError>>>;
+
+    fn step_reward_is_current(
+        &self,
+        step: &PendingStepPublication,
+        states: &ChannelSpellStates,
+    ) -> bool;
+
+    fn commit_step_reward<P: SourceStepCommitProof>(
+        &self,
+        step: &mut PendingStepPublication,
+        runtime: &mut ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        proof: P,
+    ) -> Result<bool, P>;
 }
