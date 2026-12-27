@@ -658,8 +658,12 @@ async fn place_fear_sources(
             );
             match request_fixture_control(session, "--spawn-forge", placement).await {
                 Ok(answer) => break answer,
-                // A busy holder changed nothing; every other refusal is final.
-                Err(error) if error == "holder_busy" && Instant::now() < deadline => {
+                // A busy holder changed nothing, and idle creatures walk about, so one can stand
+                // on the tile for a moment. Every other refusal is final.
+                Err(error)
+                    if (error == "holder_busy" || error.contains("no_free_tile"))
+                        && Instant::now() < deadline =>
+                {
                     serve_until(client, Instant::now() + Duration::from_millis(500)).await?;
                 }
                 Err(error) => {
@@ -680,7 +684,9 @@ async fn place_fear_sources(
             view.get(&source).map(|entry| entry.position)
         })
         .await?;
-        if tile(seen)? != at {
+        // It can take its first step before the player sees it.
+        let seen_at = tile(seen)?;
+        if seen_at.floor != at.floor || tiles_apart(seen_at, at) > 1 {
             return Err(format!("{FEAR_SOURCE} stands at {seen:?}; needed={at:?}").into());
         }
         sources.push((source, at));

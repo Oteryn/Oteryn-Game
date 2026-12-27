@@ -256,7 +256,7 @@ fn gone(client: &DevClientSession, target: oteryn_dev_client::EntityRef) -> bool
 }
 
 /// Cast at a rat in melee range. A rat that dies or walks off before the cast answers
-/// TargetRequired and costs nothing, so the player picks the next one.
+/// TargetRequired or TargetIllegal and costs nothing, so the player picks the next one.
 async fn cast_at_rat(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -277,7 +277,10 @@ async fn cast_at_rat(
         client.session_mut().attack_target(None).await?;
         if attempt < TARGETS
             && outcome.status == CommandStatus::Accepted
-            && outcome.disposition == SpellCastDisposition::TargetRequired
+            && matches!(
+                outcome.disposition,
+                SpellCastDisposition::TargetRequired | SpellCastDisposition::TargetIllegal
+            )
             && outcome.actor_vitals_delta.is_none()
         {
             evidence(&format!(
