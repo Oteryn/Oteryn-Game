@@ -1,6 +1,7 @@
 //! Fandom Waterfall Quest/Spoiler, Crystal 201189f8 movements_waterfall.lua and chest.lua:2591.
 use super::TestResult;
-use super::desert_earned_route_fixtures::{step, walk_to, walk_to_adjacent};
+use super::classic_quest_native_fixtures::expect_step;
+use super::desert_earned_route_fixtures::{walk_to, walk_to_adjacent};
 use super::fixture::id;
 use super::mintwallin_cyclops_quest_journey_fixtures::{Journey, Route, cell, run_journey};
 use super::quest_world_callbacks_fixtures::callback;
@@ -9,7 +10,7 @@ use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::world_object::UseDisposition::{Committed, NothingToUse, TooFar};
 use oteryn_protocol_oteryn::world_spatial::{
     CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1,
-    StepDirection::{East, North, South, West},
+    StepDirection::{East, North, NorthWest, South, West},
     StepDisposition,
 };
 use std::time::Instant;
@@ -34,13 +35,16 @@ fn waterfall_from_hidden_hole() -> TestResult {
                 quest: "oteryn:quest.waterfall_quest",
                 claim: CLAIM,
                 reward: ("oteryn:item.tibia.i5926", 1),
-                bounds: [cell(32958, 32604, -8), cell(33000, 32650, -4)],
+                // The region compiler loads every floor. Check the western route
+                // as a rectangle and the entrance separately below, since the
+                // unused vegetation north and south of the hole is provisional.
+                bounds: [cell(32958, 32604, -8), cell(32992, 32650, -4)],
                 start,
                 ground_loot: &[],
                 level: None,
                 tools: &[(ROPE, 1)],
             };
-            run_journey(route(cell(32994, 32611, -7)), approach_cliff)?;
+            run_journey(route(cell(32995, 32611, -7)), approach_cliff)?;
             // Independent water-side control, as in train5_stateless_step_portal.
             // No progress or inventory is carried across the blocked descent.
             let lip = callback("waterfall-cliff")?
@@ -76,7 +80,33 @@ fn prepare(j: &mut Journey<'_, '_, '_>) -> TestResult {
 
 async fn approach_cliff(j: &mut Journey<'_, '_, '_>) -> TestResult {
     prepare(j)?;
-    step(&mut j.owner, &mut j.admitted, North).await?;
+    // Approach diagonally from the clear SE bank. Check all three entry tiles
+    // on the compiled map, including the hole and its rope spot below.
+    let map = j.owner.bundle_map().ok_or("entrance map")?;
+    for (at, ids) in [
+        (cell(32995, 32611, -7), &[1020, 1054, 4459][..]),
+        (cell(32994, 32610, -7), &[1020, 1066][..]),
+        (cell(32994, 32610, -8), &[386][..]),
+    ] {
+        let stack = crate::map::view::compose_tile(&map.overlay, &map.facts, at)
+            .map_err(super::fixture::debug)?
+            .ok_or("entrance tile")?;
+        assert_eq!(
+            stack
+                .entries
+                .iter()
+                .map(|e| e.facts.appearance_id)
+                .collect::<Vec<_>>(),
+            ids
+        );
+    }
+    expect_step(
+        &mut j.owner,
+        &mut j.admitted,
+        NorthWest,
+        StepDisposition::Moved,
+    )
+    .await?;
     j.assert_at(cell(32994, 32610, -8)).await?;
     j.checkpoint(false).await?;
     for (x, y, floor) in [
@@ -115,7 +145,7 @@ async fn approach_cliff(j: &mut Journey<'_, '_, '_>) -> TestResult {
     j.assert_at(tile(approach)).await?;
     // Terrain 469 drops onto the blocked cliff. paced_movement checks for
     // a blocked portal only on the starting floor, before floor::follow.
-    super::classic_quest_native_fixtures::expect_step(
+    expect_step(
         &mut j.owner,
         &mut j.admitted,
         East,
@@ -129,7 +159,7 @@ async fn approach_cliff(j: &mut Journey<'_, '_, '_>) -> TestResult {
 async fn water_side(j: &mut Journey<'_, '_, '_>) -> TestResult {
     prepare(j)?;
     let cliff = callback("waterfall-cliff")?;
-    step(&mut j.owner, &mut j.admitted, West).await?;
+    expect_step(&mut j.owner, &mut j.admitted, West, StepDisposition::Moved).await?;
     let pool = cliff.teleport.ok_or("pool")?;
     j.assert_at(tile(pool)).await?;
     let splash = callback("waterfall-splash")?
@@ -137,11 +167,11 @@ async fn water_side(j: &mut Journey<'_, '_, '_>) -> TestResult {
         .position
         .ok_or("splash")?;
     for _ in pool.y..splash.y {
-        step(&mut j.owner, &mut j.admitted, South).await?;
+        expect_step(&mut j.owner, &mut j.admitted, South, StepDisposition::Moved).await?;
     }
     j.assert_at(tile(splash)).await?;
     let entry = callback("waterfall-cave-entry")?;
-    step(&mut j.owner, &mut j.admitted, North).await?;
+    expect_step(&mut j.owner, &mut j.admitted, North, StepDisposition::Moved).await?;
     j.assert_at(tile(entry.teleport.ok_or("cave")?)).await?;
     j.checkpoint(false).await?;
     let chest = super::quest_catalogue_chests_fixtures::cases()?
@@ -183,7 +213,7 @@ async fn water_side(j: &mut Journey<'_, '_, '_>) -> TestResult {
     let exit = callback("waterfall-cave-exit")?;
     let p = exit.selector.position.ok_or("exit")?;
     walk_to(&mut j.owner, &mut j.admitted, Position { y: p.y + 1, ..p }).await?;
-    step(&mut j.owner, &mut j.admitted, North).await?;
+    expect_step(&mut j.owner, &mut j.admitted, North, StepDisposition::Moved).await?;
     j.assert_at(tile(exit.teleport.ok_or("return")?)).await?;
     j.checkpoint(true).await
 }
