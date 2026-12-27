@@ -416,15 +416,25 @@ pub(super) async fn apply<H: NpcHost>(
     outcome
 }
 
-/// Runs the scripts of a recovered reward row, unless they ran before.
-async fn settle_recovered<H: NpcHost>(admission: &NpcOwner<'_, '_, '_, '_, H>, pending: &Pending) {
+/// Runs the scripts of a recovered reward row, unless they ran before. A row that was not
+/// written opens the locks that its scripts took.
+async fn settle_recovered<H: NpcHost>(
+    admission: &NpcOwner<'_, '_, '_, '_, H>,
+    pending: &Pending,
+    committed: bool,
+) {
+    let result = if committed {
+        UseDisposition::Committed
+    } else {
+        UseDisposition::Rejected
+    };
     let key = &pending.request.transition_key;
     if let QuestCause::Command(command) = pending.request.cause
         && !quest_scripts::of_callback(key).is_empty()
     {
         admission
             .host
-            .settle_talk_scripts(key, pending.actor, command, UseDisposition::Committed)
+            .settle_talk_scripts(key, pending.actor, command, result)
             .await;
     }
 }
@@ -976,9 +986,7 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
         let recovered = reply.is_some();
         let completion = recovered_completion(reply, pending.failure_topic);
         finish(self, session, completion);
-        if recovered {
-            settle_recovered(self, &pending).await;
-        }
+        settle_recovered(self, &pending, recovered).await;
         true
     }
 }
@@ -1019,8 +1027,9 @@ pub async fn resume<H: NpcHost>(
     command: UseCommand,
 ) -> Option<NpcTalkOutcome> {
     let (pending, outcome) = resume_pending(admission, command).await?;
-    if !outcome.unknown && outcome.disposition == NpcIntentDisposition::Ok {
-        settle_recovered(admission, &pending).await;
+    if !outcome.unknown {
+        let committed = outcome.disposition == NpcIntentDisposition::Ok;
+        settle_recovered(admission, &pending, committed).await;
     }
     Some(outcome)
 }
