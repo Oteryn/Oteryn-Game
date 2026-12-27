@@ -7,7 +7,7 @@ use super::{
     m39_bone_journey_fixtures::{carried, stage},
     prepare_current_session,
     quest_world_callbacks_fixtures::{callback, local},
-    questpc8_authored_programmes_fixtures::{object_target, step, use_target},
+    questpc8_authored_programmes_fixtures::{object_target, use_target},
     questpc8_trader::{prepare_item, say, teleport, trade_intent},
 };
 use crate::content::channel_content_pin::ChannelContentPin;
@@ -452,6 +452,60 @@ async fn journey(h: &Harness) -> TestResult {
     }
     eprintln!("Haba access earned after {reports} reports, {purchases} purchases");
     dives(owner, admitted, h).await
+}
+
+// A wire exchange reconnects for every command. A rejected move may be
+// retried once only if the actor has not moved, even by a callback.
+async fn step(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    command: u64,
+    direction: StepDirection,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_spatial::{
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDisposition, decode_step_result,
+        encode_step_intent,
+    };
+    let actor = admitted.runtime_actor.ok_or("diver actor")?;
+    let session = admitted.game_session_id;
+    let before = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(actor)
+        .map_err(debug)?;
+    for id in [command, command + 1] {
+        owner.clock_origin -= Duration::from_secs(2);
+        assert_eq!(id, admitted.continuity.next_command_id);
+        let response = super::quest_world_callbacks_fixtures::wire(
+            owner,
+            admitted,
+            id,
+            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+            encode_step_intent(direction),
+        )
+        .await?;
+        let result = decode_step_result(&response).map_err(debug)?;
+        if result == StepDisposition::Moved {
+            return Ok(());
+        }
+        let runtime = owner.runtime.lock().await;
+        assert_eq!(runtime.read_actor_position(actor).map_err(debug)?, before);
+        let states = owner.states.spell_states.lock().await;
+        eprintln!(
+            "Haba step {id} {direction:?} {result:?} at {:?} allowed={} reserved={} dead={} pending={} speed={:?}",
+            before.position(),
+            runtime
+                .player_control_facts(actor, session)
+                .is_ok_and(|facts| facts.control_loss.is_none()),
+            runtime.actor_spell_reserved(actor),
+            states.is_dead(actor),
+            states.has_pending_spell_commit(actor, session),
+            runtime.actor_active_speed_delta(actor, Some(session), owner.owner_now())
+        );
+        assert_eq!(result, StepDisposition::Rejected);
+    }
+    Err(format!("could not move {direction:?} from {:?}", before.position()).into())
 }
 
 async fn set_bait(
