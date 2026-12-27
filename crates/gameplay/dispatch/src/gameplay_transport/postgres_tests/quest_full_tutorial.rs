@@ -42,7 +42,8 @@ fn scenario() -> TestResult {
          owner,
          fence,
          admitted| {
-            let _ = (&request, &admitted, &fence);
+            let _ = &request;
+            owner.admit_quest_session(&admitted).await;
             let definitions: serde_json::Value = serde_json::from_str(include_str!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
                 "/../../../content/quests/definitions/quests-00200-00299.json"
@@ -56,6 +57,8 @@ fn scenario() -> TestResult {
                 .ok_or("Tutorial")?;
             let first = &quest["oteryn_recipe"]["payload"]["recipe"]["stages"][0];
             assert_eq!(first["kind"], "kill");
+            let stage = first["key"].as_str().ok_or("first stage")?;
+            let track = format!("oteryn:quest-progress/chosen-source/tutorial/{stage}");
             let name = first["targets"][0].as_str().ok_or("Tutorial kill target")?;
             assert_eq!(name, "Wounded Cave Draptor");
             let creature = format!(
@@ -144,6 +147,15 @@ fn scenario() -> TestResult {
             assert!(owner.runtime.lock().await.visible_corpses().is_empty());
             assert_eq!((killed.corpse_mints, killed.corpse_entries), (0, 0));
             assert_eq!(killed.backpack, before.backpack);
+            let progress: Option<i64> = sqlx::query_scalar(
+                "SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2",
+            )
+            .bind(id(41).as_slice())
+            .bind(&track)
+            .fetch_optional(&h.pool)
+            .await?;
+            assert_eq!(progress, None, "no native credit for {track}");
+            eprintln!("Tutorial {stage}: base XP={xp}, no corpse, loot or stage credit");
             assert_eq!(
                 owner
                     .select_attack_target(actor, session, 3, Some(entity))
