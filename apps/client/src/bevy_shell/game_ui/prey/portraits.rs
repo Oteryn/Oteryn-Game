@@ -14,12 +14,14 @@ pub(super) struct Portrait {
     pub look: u32,
 }
 type Batch = (Option<Artwork>, Vec<(Portrait, Option<Vec<u8>>)>);
+/// A loaded portrait and its visible region; `None` when no artwork exists.
+type LoadedPortrait = Option<(Handle<Image>, Option<Rect>)>;
 #[derive(Resource, Default)]
 pub(super) struct Library {
     pub root: Option<PathBuf>,
     assets: Option<Artwork>,
     task: Option<Task<Batch>>,
-    images: BTreeMap<Portrait, Option<(Handle<Image>, Option<Rect>)>>,
+    images: BTreeMap<Portrait, LoadedPortrait>,
 }
 pub(super) fn install(app: &mut App) {
     app.insert_resource(Library {
@@ -59,9 +61,9 @@ fn portrait_rect(pixels: &[u8]) -> Option<Rect> {
     }
     let mut min = UVec2::splat(SIDE as u32);
     let mut max = UVec2::ZERO;
-    for (i, pixel) in pixels.chunks_exact(4).enumerate() {
+    for (i, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
         // 0150-house-podium::preview::compose starts with opaque charcoal.
-        if pixel[3] == 0 || pixel == [32, 32, 32, 255] {
+        if pixel[3] == 0 || *pixel == [32, 32, 32, 255] {
             continue;
         }
         let coord = UVec2::new((i % SIDE) as u32, (i / SIDE) as u32);
@@ -163,17 +165,18 @@ fn project(
 }
 
 #[test]
-fn portrait_uv_is_square_and_stays_inside_canvas() {
+fn portrait_uv_is_square_and_stays_inside_canvas() -> Result<(), Box<dyn std::error::Error>> {
     let mut pixels = vec![0; 128 * 128 * 4];
     assert!(portrait_rect(&pixels).is_none());
-    for pixel in pixels.chunks_exact_mut(4) {
-        pixel.copy_from_slice(&[32, 32, 32, 255]);
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        *pixel = [32, 32, 32, 255];
     }
     assert!(portrait_rect(&pixels).is_none());
     for x in 96..128 {
         pixels[(127 * 128 + x) * 4] = 255;
     }
-    let rect = portrait_rect(&pixels).expect("visible row");
+    let rect = portrait_rect(&pixels).ok_or("visible row")?;
     assert_eq!(rect.size(), Vec2::splat(36.));
     assert_eq!(rect.max, Vec2::splat(128.));
+    Ok(())
 }

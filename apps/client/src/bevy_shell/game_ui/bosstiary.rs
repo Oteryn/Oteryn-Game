@@ -325,6 +325,7 @@ fn live_search(
         *draft = None;
     }
 }
+#[allow(clippy::too_many_arguments)] // Projection owns the retained snapshot, dialogs, search editor and focus together.
 fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,

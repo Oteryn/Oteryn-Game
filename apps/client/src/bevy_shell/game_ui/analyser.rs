@@ -407,6 +407,7 @@ fn keyboard(
         play.link.analyser_close();
     }
 }
+#[allow(clippy::too_many_arguments)] // Projection owns the retained windows, their selectors and input focus together.
 fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
@@ -570,19 +571,21 @@ fn report_frames(
     }
 }
 
-fn selector_bevels(
-    mut commands: Commands,
-    buttons: Query<
-        (
-            Entity,
-            Has<bevy::ui::Pressed>,
-            Has<bevy::ui::Checked>,
-            Option<&bevy::picking::hover::Hovered>,
-            Option<&oteryn_client_ui_bevy::FramePalette>,
-        ),
-        With<Selector>,
-    >,
-) {
+/// Analyser selectors with the state that picks their bevel.
+type SelectorButtons<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Has<bevy::ui::Pressed>,
+        Has<bevy::ui::Checked>,
+        Option<&'static bevy::picking::hover::Hovered>,
+        Option<&'static oteryn_client_ui_bevy::FramePalette>,
+    ),
+    With<Selector>,
+>;
+
+fn selector_bevels(mut commands: Commands, buttons: SelectorButtons) {
     for (id, pressed, checked, interaction, current) in &buttons {
         let next = selector_palette(pressed || checked, interaction.is_some_and(|hover| hover.0));
         if current != Some(&next) {

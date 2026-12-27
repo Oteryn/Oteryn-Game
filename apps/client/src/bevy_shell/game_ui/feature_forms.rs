@@ -131,6 +131,7 @@ struct ShownWidgets<'w, 's> {
     controls: Query<'w, 's, (Entity, &'static Control)>,
 }
 
+#[allow(clippy::too_many_arguments)] // Projection owns the retained form, its fields and input focus together.
 fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
@@ -406,18 +407,20 @@ struct CommunicationToggle(usize);
 #[derive(Component)]
 struct CommunicationButton;
 
-fn communication_buttons(
-    mut commands: Commands,
-    buttons: Query<
-        (
-            Entity,
-            Has<bevy::ui::Pressed>,
-            &bevy::picking::hover::Hovered,
-            Option<&source::FramePalette>,
-        ),
-        With<CommunicationButton>,
-    >,
-) {
+/// Communication buttons with the state that picks their palette.
+type CommunicationButtons<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Has<bevy::ui::Pressed>,
+        &'static bevy::picking::hover::Hovered,
+        Option<&'static source::FramePalette>,
+    ),
+    With<CommunicationButton>,
+>;
+
+fn communication_buttons(mut commands: Commands, buttons: CommunicationButtons) {
     for (id, pressed, hovered, palette) in &buttons {
         let gray = |n| Color::srgb_u8(n, n, n);
         let style = source::FramePalette {

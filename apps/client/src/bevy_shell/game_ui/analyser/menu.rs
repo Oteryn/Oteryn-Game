@@ -161,6 +161,7 @@ fn action_icon(commands: &mut Commands, row: Entity, action: &Action) {
     commands.entity(row).insert_children(0, &[icon]);
 }
 
+#[allow(clippy::too_many_arguments)] // The observer checks the modal guard and places the menu from the live layout.
 pub(super) fn show(
     event: On<PointerClick>,
     headers: Query<&Header>,
@@ -189,6 +190,7 @@ pub(super) fn show(
     );
 }
 
+#[allow(clippy::too_many_arguments)] // The observer checks the modal guard and places the menu from the live layout.
 pub(super) fn toggle(
     event: On<Activate>,
     trigger: Query<(&Trigger, &bevy::ui::UiGlobalTransform, &ComputedNode)>,

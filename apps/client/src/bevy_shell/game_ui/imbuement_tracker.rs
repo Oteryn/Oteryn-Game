@@ -45,6 +45,7 @@ struct State {
 pub(super) fn install(app: &mut App) {
     app.init_resource::<State>().add_systems(Update, project);
 }
+#[allow(clippy::too_many_arguments)] // Projection owns the retained window, its timers and its dock together.
 fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
@@ -140,6 +141,7 @@ fn project(
         ));
     }
 }
+#[allow(clippy::too_many_arguments)] // The builder takes the exact snapshot values that key a rebuild.
 fn build(
     commands: &mut Commands,
     skins: &Skins,

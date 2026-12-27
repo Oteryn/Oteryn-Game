@@ -226,25 +226,21 @@ pub(super) const HUD: [Row; 49] = [
 
 #[cfg(test)]
 #[test]
-fn arc_presets_keep_custom_ellipse_controls_available() {
+fn arc_presets_keep_custom_ellipse_controls_available() -> Result<(), Box<dyn std::error::Error>> {
     let mut preferences = Preferences::default();
-    let row = |id| {
-        HUD.iter()
-            .copied()
-            .find(|r| r.id == id)
-            .expect("HUD option")
-    };
+    let row = |id| HUD.iter().copied().find(|r| r.id == id).ok_or("HUD option");
     for (index, radius, stroke) in [(0, 36, 6.), (1, 60, 10.), (2, 96, 16.)] {
-        assert!(row("hud.arc_preset").set(&mut preferences, Value::Choice(index)));
+        assert!(row("hud.arc_preset")?.set(&mut preferences, Value::Choice(index)));
         assert_eq!(preferences.arcs.size, radius);
         assert_eq!(preferences.arcs.stroke_px(), stroke);
     }
-    assert!(row("hud.arc_width").set(&mut preferences, Value::Number(71)));
-    assert!(row("hud.arc_height").set(&mut preferences, Value::Number(89)));
-    assert_eq!(row("hud.arc_preset").value(&preferences), Value::Choice(3));
+    assert!(row("hud.arc_width")?.set(&mut preferences, Value::Number(71)));
+    assert!(row("hud.arc_height")?.set(&mut preferences, Value::Number(89)));
+    assert_eq!(row("hud.arc_preset")?.value(&preferences), Value::Choice(3));
     assert_eq!(
         (preferences.arcs.width, preferences.arcs.height),
         (Some(71), Some(89))
     );
     assert!(preferences.arcs.valid());
+    Ok(())
 }

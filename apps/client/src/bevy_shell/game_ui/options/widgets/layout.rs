@@ -82,7 +82,7 @@ impl PageView<'_, '_, '_> {
             "Right Action Bars",
         ]
         .iter()
-        .zip(fields.chunks_exact(4))
+        .zip(fields.as_chunks::<4>().0)
         {
             self.strip(label, rows, &["All", "Bar 1", "Bar 2", "Bar 3"]);
         }

@@ -295,7 +295,7 @@ mod tests {
             let data = image.data.as_deref().ok_or("filter pixels")?;
             assert_eq!(image.size(), UVec2::splat(20));
             assert_eq!(data[3], 0);
-            let visible = data.chunks_exact(4).filter(|pixel| pixel[3] != 0);
+            let visible = data.as_chunks::<4>().0.iter().filter(|pixel| pixel[3] != 0);
             assert!(visible.clone().any(|pixel| pixel[0] > 170));
             for pixel in visible {
                 assert!(pixel[0].abs_diff(pixel[2]) <= 4);

@@ -90,6 +90,7 @@ struct Dialog {
 #[derive(Component)]
 struct Answer(Entity, bool);
 
+#[allow(clippy::too_many_arguments)] // The observer needs the modal guard, the report frame and the open dialogs.
 fn launch(
     event: On<Activate>,
     triggers: Query<&Launch>,
@@ -263,6 +264,7 @@ fn answer(
     }
 }
 
+#[allow(clippy::too_many_arguments)] // Dialog, editor, labels, keyboard and focus are separate ECS sources.
 fn update(
     mut dialogs: Query<(Entity, &mut Dialog)>,
     mut fields: Query<&mut EditableText>,

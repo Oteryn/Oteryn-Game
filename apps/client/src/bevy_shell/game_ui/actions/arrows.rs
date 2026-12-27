@@ -92,13 +92,13 @@ mod tests {
     use ActionControl::{Jump, Scroll};
 
     #[test]
-    fn every_lua_row_has_valid_inverse_and_endpoints() {
+    fn every_lua_row_has_valid_inverse_and_endpoints() -> Result<(), Box<dyn std::error::Error>> {
         for count in 1..=super::super::ROW_SLOTS {
             for width in 1..=count {
                 for start in 0..=count - width {
                     let range = start..start + width;
-                    let previous = transition(count, range.clone(), 0).unwrap();
-                    let next = transition(count, range.clone(), 2).unwrap();
+                    let previous = transition(count, range.clone(), 0).ok_or("previous")?;
+                    let next = transition(count, range.clone(), 2).ok_or("next")?;
                     assert_eq!(transition(count, range.clone(), 1), Some(0));
                     assert_eq!(transition(count, range, 3), Some(count - width));
                     assert_eq!(previous, start.saturating_sub(1));
@@ -109,6 +109,7 @@ mod tests {
         assert_eq!(transition(0, 0..0, 0), None);
         assert_eq!(transition(51, 0..1, 0), None);
         assert_eq!(transition(2, 1..3, 0), None);
+        Ok(())
     }
 
     #[test]

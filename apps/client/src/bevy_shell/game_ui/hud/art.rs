@@ -159,6 +159,19 @@ pub(in crate::bevy_shell) fn install(app: &mut App) {
     app.add_systems(Startup, local_icons::setup);
     app.add_systems(PostUpdate, project.before(bevy::ui::UiSystems::Prepare));
 }
+/// Artwork slots with the state that picks their image clip.
+type ArtSlots<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static mut ArtSlot,
+        &'static mut ImageNode,
+        Option<&'static Children>,
+        Has<bevy::ui::Pressed>,
+        Has<bevy::ui::Checked>,
+    ),
+>;
+
 /// Loads every slot's image once and swaps the fallback text for it as soon as it is loaded.
 fn project(
     assets: Option<Res<AssetServer>>,
@@ -166,13 +179,7 @@ fn project(
     mut images: Option<ResMut<Assets<Image>>>,
     mut icons: Local<std::collections::HashMap<String, Handle<Image>>>,
     local: Option<Res<local_icons::Icons>>,
-    mut slots: Query<(
-        &mut ArtSlot,
-        &mut ImageNode,
-        Option<&Children>,
-        Has<bevy::ui::Pressed>,
-        Has<bevy::ui::Checked>,
-    )>,
+    mut slots: ArtSlots,
     mut captions: Query<&mut Node, With<ArtFallback>>,
 ) {
     for (mut slot, mut image, children, pressed, checked) in &mut slots {
