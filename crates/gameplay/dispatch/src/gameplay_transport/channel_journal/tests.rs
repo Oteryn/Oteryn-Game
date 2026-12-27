@@ -3537,9 +3537,11 @@ async fn the_save_of_everything_holds_the_present_values() {
                 journal.save_all(soon()).await
             } => end,
         };
-        let SavedAll::Saved { at } = end else {
-            panic!("{end:?}");
-        };
+        let at = match end {
+            SavedAll::Saved { at } => Some(at),
+            _ => None,
+        }
+        .expect("the ask saves everything");
         assert!(at >= begin + Duration::from_millis(100));
         store.with(|durable| {
             assert_eq!(durable.positions[&session(A).character], 100);

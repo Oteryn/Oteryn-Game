@@ -257,5 +257,5 @@ use oteryn_gameplay_quests::quest::goblin_merchant as elevator;
 
 #[test]
 fn loads_winch() {
-    assert!(elevator::UPPER.floor != elevator::LOWER.floor);
+    const { assert!(elevator::UPPER.floor != elevator::LOWER.floor) };
 }

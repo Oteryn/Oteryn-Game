@@ -73,10 +73,13 @@ async fn enable(h: &Harness, families: &[&str]) -> TestResult {
     Ok(())
 }
 
+/// Source revision, record, character, exported bytes and whether their digest matches.
+type RecordRow = (String, String, Option<String>, Vec<u8>, bool);
+
 /// The records of `family` in stream order. Every one passes the wire codec, and its columns are
 /// those of its bytes.
 async fn records(h: &Harness, family: &str) -> TestResult<Vec<PublishGameJournalProgressV1>> {
-    let rows: Vec<(String, String, Option<String>, Vec<u8>, bool)> = sqlx::query_as(
+    let rows: Vec<RecordRow> = sqlx::query_as(
         "SELECT o.source_revision::text,o.record_id::text,o.character_id::text,o.export_bytes, \
          o.export_sha256=sha256(o.export_bytes) \
          FROM game_journal_progress_outbox o JOIN game_journal_progress_streams s USING(stream_id) \
