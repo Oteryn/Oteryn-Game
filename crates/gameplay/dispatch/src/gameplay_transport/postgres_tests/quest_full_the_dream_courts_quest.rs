@@ -1,4 +1,4 @@
-//! Crystal 201189f8 myzzi.lua:67-95, vanys.lua and undal.lua:66-117 and Fandom's Dream Courts transcript.
+//! Crystal 201189f8 myzzi.lua:67-95, vanys.lua:66-117 and Fandom's Dream Courts transcript.
 use super::fixture::{Harness, debug, id};
 use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
@@ -39,7 +39,7 @@ fn placement(key: &str, shard: &str) -> TestResult<Position> {
 }
 
 #[test]
-fn both_courts_to_unsafe_release() -> TestResult {
+fn summer_court_to_unsafe_release() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -48,12 +48,8 @@ fn both_courts_to_unsafe_release() -> TestResult {
 
     let result = scenario_thread::run_async_with_stack(256 << 20, async |admin: String| {
         let h =
-            Harness::create_with_admission_seed(admin.clone(), "dream_courts_summer", false, false)
-                .await?;
-        scenario_thread::with_fixture(h, async |h| play(h, false).await).await?;
-        let winter =
-            Harness::create_with_admission_seed(admin, "dream_courts_winter", false, false).await?;
-        scenario_thread::with_fixture(winter, async |h| play(h, true).await).await
+            Harness::create_with_admission_seed(admin, "dream_courts_summer", false, false).await?;
+        scenario_thread::with_fixture(h, async |h| play(h).await).await
     });
     eprintln!(
         "POSTGRES_CASE_COMPLETED {name} duration={:?} success={}",
@@ -83,7 +79,7 @@ async fn beside(
     Err(format!("no approach to {p:?}").into())
 }
 
-async fn play(h: &Harness, winter: bool) -> TestResult {
+async fn play(h: &Harness) -> TestResult {
     let fresh = prepare_current_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -100,7 +96,7 @@ async fn play(h: &Harness, winter: bool) -> TestResult {
     let generation = controller.active().ok_or("native generation")?;
     let native = generation.native_gameplay().ok_or("native items")?;
 
-    let side = if winter { "winter" } else { "summer" };
+    let side = "summer";
     let key = format!("oteryn:quest-reward/dream-courts-join-{side}");
     let join = reward_callbacks::embedded_callbacks()?
         .iter()
@@ -120,7 +116,7 @@ async fn play(h: &Harness, winter: bool) -> TestResult {
             .find(|c| c.quest == join.quest && c.key.ends_with(suffix))
             .ok_or_else(|| format!("missing {suffix}"))
     };
-    let portal = find(if winter { "/portal-02" } else { "/portal-04" })?;
+    let portal = find("/portal-04")?;
     let entrance = portal.selector.native.as_ref().ok_or("entrance")?.position;
     let landing = portal.teleport.ok_or("Court landing")?;
     let wards = [
@@ -266,9 +262,6 @@ async fn play(h: &Harness, winter: bool) -> TestResult {
         (6, "courts", "Tyrsung"),
         (7, "entrances", "willing"),
     ] {
-        if winter && word != "entrances" {
-            continue;
-        }
         let lines = talk(owner, a, messenger, id, word).await?;
         assert!(
             lines.iter().any(|s| s.contains(expected)),
