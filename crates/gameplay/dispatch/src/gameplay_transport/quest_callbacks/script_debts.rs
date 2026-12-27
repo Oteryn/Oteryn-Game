@@ -57,7 +57,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if pass > 0 {
                 tokio::time::sleep(PAUSE_AT_END).await;
             }
-            let Some(owes) = self.quests().with_script_debts(|debts| debts.of(session).next().is_some())
+            let Some(owes) = self
+                .quests()
+                .with_script_debts(|debts| debts.of(session).next().is_some())
             else {
                 return false;
             };

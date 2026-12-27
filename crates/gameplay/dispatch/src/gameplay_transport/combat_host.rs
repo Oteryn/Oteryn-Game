@@ -376,7 +376,9 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
         permit: &SpellLanePermit,
         prepared: PreparedNativeHealthNames,
     ) -> ReadNativeHealthNames {
-        self.owners.read_prepared_native_health_names(permit, prepared).await
+        self.owners
+            .read_prepared_native_health_names(permit, prepared)
+            .await
     }
 
     fn read_shot_players(
@@ -435,7 +437,8 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
         states: &ChannelSpellStates,
         receipts: &[&CombatBatchReceipt],
     ) {
-        ComposedFreshAdmission::record_spell_kills(self, runtime, states, receipts.iter().copied()).await;
+        ComposedFreshAdmission::record_spell_kills(self, runtime, states, receipts.iter().copied())
+            .await;
     }
 
     fn record_spell_kills_locked<'r>(
