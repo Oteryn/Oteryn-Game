@@ -515,7 +515,7 @@ async fn completed(
 
 fn plate(name: &str) -> TestResult<(Position, Position)> {
     let row = callback(name)?;
-    let scene = row.effects.scene.ok_or("pressure plate scene")?;
+    let scene = row.effects.scene.as_ref().ok_or("pressure plate scene")?;
     let [wall] = scene.open.as_slice() else {
         return Err("one wall per plate".into());
     };

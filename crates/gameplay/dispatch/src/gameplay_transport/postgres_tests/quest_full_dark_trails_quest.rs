@@ -10,6 +10,7 @@ use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
 };
 use crate::foundation::{ChannelContentPin, WorldId};
+use crate::gameplay_transport::connection::FreshAdmissionAuthority as _;
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
 };

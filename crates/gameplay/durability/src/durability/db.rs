@@ -518,11 +518,7 @@ impl std::fmt::Display for Blocker {
                 formatter,
                 "reserved_for_older_owner:{}:{}",
                 site_text(*site),
-                if *refused {
-                    "refused"
-                } else {
-                    "between_passes"
-                }
+                if *refused { "refused" } else { "between_passes" }
             ),
         }
     }
