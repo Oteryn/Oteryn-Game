@@ -818,6 +818,39 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
 }
 
 impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    /// A reward row that an NPC starts. The place of the script is the one of the player.
+    async fn talk_turn(&self, actor: ExactActorRef, command: CommandRef) -> Option<Turn> {
+        let at = place_of(&*self.runtime.lock().await, actor)?;
+        Some(Turn::of_player(actor, command, at))
+    }
+
+    /// Whether the scripts of a reward row let the player go on in the talk.
+    pub async fn admit_talk_scripts(
+        &self,
+        callback: &str,
+        actor: ExactActorRef,
+        command: CommandRef,
+    ) -> bool {
+        match self.talk_turn(actor, command).await {
+            Some(turn) => self.scripts_admit(callback, &turn).await,
+            None => false,
+        }
+    }
+
+    /// Runs the scripts of a reward row that the talk committed, or opens the locks that
+    /// [`Self::admit_talk_scripts`] took.
+    pub async fn settle_talk_scripts(
+        &self,
+        callback: &str,
+        actor: ExactActorRef,
+        command: CommandRef,
+        result: UseDisposition,
+    ) {
+        if let Some(turn) = self.talk_turn(actor, command).await {
+            self.settle_scripts(callback, &turn, result).await;
+        }
+    }
+
     /// Asks the scripts of a carried-item row. Nothing means that a condition refused the use.
     pub async fn admit_reward_scripts(
         &self,

@@ -143,12 +143,36 @@ fn same_offer_event(left: &Offer, right: &Offer) -> bool {
     };
     same_speaker
         && same_topic
+        && !never_together(left, right)
         && (matches_phrase(left) && matches_phrase(right)
             || left
                 .keywords
                 .iter()
                 .chain(&right.keywords)
                 .any(|word| left.matches_keyword(word) && right.matches_keyword(word)))
+}
+
+/// Two rows of one saved track that hold in separate ranges are a greeting or question by
+/// quest state: one player never meets both.
+fn never_together(left: &Offer, right: &Offer) -> bool {
+    fn ranges(offer: &Offer) -> impl Iterator<Item = (&str, i64, i64)> {
+        offer
+            .storage
+            .iter()
+            .map(|gate| (gate.track.as_str(), gate.minimum, gate.maximum))
+            .chain(
+                offer
+                    .requires
+                    .iter()
+                    .map(|gate| (gate.track.as_str(), gate.minimum, gate.maximum)),
+            )
+    }
+    ranges(left).any(|(track, minimum, maximum)| {
+        ranges(right).any(|(other, low, high)| track == other && (maximum < low || high < minimum))
+    }) || left
+        .requires_premium
+        .zip(right.requires_premium)
+        .is_some_and(|(left, right)| left != right)
 }
 
 #[derive(serde::Deserialize)]
@@ -221,6 +245,7 @@ fn valid(offers: &[Offer], capacity: usize) -> bool {
                 || offer
                     .maximum_level
                     .is_some_and(|max| offer.minimum_level.is_none_or(|min| max < min))
+                || !offer.valid_reply_tokens()
                 || offer.failure_reply.len() > 8
                 || offer.failure_reply.iter().any(|line| {
                     line.is_empty() || line.len() > 512 || line.chars().any(char::is_control)
@@ -231,6 +256,26 @@ fn valid(offers: &[Offer], capacity: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_shard_may_greet_by_quest_state_but_not_twice_for_one_state() {
+        let shard = |second: &str| {
+            format!(
+                r#"{{"schema":1,"offers":[
+                    {{"npc":"oteryn:npc.gb_fixture","keywords":["hi"],"topic":0,"next_topic":0,
+                      "storage":[{{"track":"fixture/stage","minimum":0,"maximum":0,"set":0}}],
+                      "reply":["Who are you?"]}},
+                    {{"npc":"oteryn:npc.gb_fixture","keywords":["hi"],"topic":0,"next_topic":0,
+                      "storage":[{second}],"reply":["You again."]}}]}}"#
+            )
+        };
+        let later = shard(r#"{"track":"fixture/stage","minimum":1,"maximum":9,"set":1}"#);
+        assert!(parse(&[], &[("gb", later.as_str())]).is_some());
+        let same = shard(r#"{"track":"fixture/stage","minimum":0,"maximum":9,"set":1}"#);
+        assert!(parse(&[], &[("gb", same.as_str())]).is_none());
+        let other = shard(r#"{"track":"fixture/other","minimum":1,"maximum":9,"set":1}"#);
+        assert!(parse(&[], &[("gb", other.as_str())]).is_none());
+    }
 
     #[test]
     fn offer_budget_covers_train_nine_with_the_shaman_candidate_shard() -> Result<(), String> {

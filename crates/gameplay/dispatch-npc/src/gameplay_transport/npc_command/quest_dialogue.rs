@@ -7,7 +7,8 @@ use crate::durability::quest_state::{
 };
 use crate::foundation::{CommandId, CommandRef};
 use crate::gameplay_transport::npc_command::dialogue::quests::TEXT as LINES;
-use oteryn_gameplay_quests::quest::QuestRefusal;
+use oteryn_gameplay_quests::quest::{QuestRefusal, quest_scripts};
+use oteryn_protocol_oteryn::world_object::UseDisposition;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -57,6 +58,11 @@ impl Step {
         self
     }
 
+    /// A step that commits a quest transition, not only a line and its topic.
+    pub(super) fn writes(&self) -> bool {
+        self.transition.is_some()
+    }
+
     pub(super) fn append_reply(&mut self, lines: &[&str]) {
         self.reply
             .extend(lines.iter().map(|line| (*line).to_owned()));
@@ -74,6 +80,11 @@ impl Step {
     pub(super) fn with_failure_reply(mut self, lines: Vec<String>, topic: Option<u16>) -> Self {
         self.failure_reply = lines;
         self.failure_topic = topic;
+        self
+    }
+
+    pub(super) fn with_reply(mut self, reply: Vec<String>) -> Self {
+        self.reply = reply;
         self
     }
 
@@ -326,7 +337,99 @@ fn finish<H: NpcHost>(
     }
 }
 
+/// What the talk does when a script refuses its reward row: the same as when the row itself finds
+/// another stage. `None` keeps the topic.
+fn script_refusal(key: &str, step: &Step) -> (Option<Topic>, Vec<String>) {
+    let (completion, lines) = known_refusal(
+        Some(QuestRefusal::StageMismatch),
+        key,
+        step.failure_topic,
+        step.failure_reply.clone(),
+    );
+    let topic = match completion {
+        Completion::RefusedAt(topic) => Some(topic),
+        Completion::ClearTopic => Some(Topic::default()),
+        _ => {
+            (step.clear_topic_on_refusal || step.clear_topic_before_transition).then(Topic::default)
+        }
+    };
+    (topic, lines)
+}
+
+/// Applies one step of the talk with the quest scripts around its reward row.
 pub(super) async fn apply<H: NpcHost>(
+    admission: &NpcOwner<'_, '_, '_, '_, H>,
+    actor: ExactActorRef,
+    command: UseCommand,
+    intent: NpcTalkIntent,
+    step: Step,
+) -> NpcTalkOutcome {
+    let scripted = step
+        .transition
+        .clone()
+        .filter(|key| !quest_scripts::of_callback(key).is_empty())
+        .zip(CommandId::new(command.command_id).ok());
+    let Some((key, id)) = scripted else {
+        return Box::pin(apply_step(admission, actor, command, intent, step)).await;
+    };
+    let reference = CommandRef::new(command.game_session_id, id);
+    if !admission
+        .host
+        .admit_talk_scripts(&key, actor, reference)
+        .await
+    {
+        let (topic, lines) = script_refusal(&key, &step);
+        if let Some(topic) = topic
+            && let Ok(mut sessions) = admission.host.npc_conversations().sessions.lock()
+        {
+            sessions
+                .entry(command.game_session_id)
+                .or_default()
+                .publish_quest_topic(step.context.clone(), Some(topic));
+        }
+        if lines.is_empty() {
+            return NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+        }
+        let mut outcome = reply(
+            admission.host.chat(),
+            command.game_session_id,
+            &step.context,
+            &intent,
+            lines,
+        );
+        outcome.disposition = NpcIntentDisposition::Rejected;
+        return outcome;
+    }
+    let outcome = Box::pin(apply_step(admission, actor, command, intent, step)).await;
+    // After an unknown result the row may still be there: the recovery of the talk settles it.
+    if !outcome.unknown {
+        let result = if outcome.disposition == NpcIntentDisposition::Ok {
+            UseDisposition::Committed
+        } else {
+            UseDisposition::Rejected
+        };
+        admission
+            .host
+            .settle_talk_scripts(&key, actor, reference, result)
+            .await;
+    }
+    outcome
+}
+
+/// Runs the scripts of a recovered reward row, unless they ran before.
+async fn settle_recovered<H: NpcHost>(admission: &NpcOwner<'_, '_, '_, '_, H>, pending: &Pending) {
+    let key = &pending.request.transition_key;
+    if let QuestCause::Command(command) = pending.request.cause
+        && !quest_scripts::of_callback(key).is_empty()
+    {
+        admission
+            .host
+            .settle_talk_scripts(key, pending.actor, command, UseDisposition::Committed)
+            .await;
+    }
+}
+
+async fn apply_step<H: NpcHost>(
     admission: &NpcOwner<'_, '_, '_, '_, H>,
     actor: ExactActorRef,
     command: UseCommand,
@@ -870,8 +973,12 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
         }
         // Clearing the NPC request and retaining its command result have no
         // suspension point between them.
+        let recovered = reply.is_some();
         let completion = recovered_completion(reply, pending.failure_topic);
         finish(self, session, completion);
+        if recovered {
+            settle_recovered(self, &pending).await;
+        }
         true
     }
 }
@@ -911,6 +1018,17 @@ pub async fn resume<H: NpcHost>(
     admission: &NpcOwner<'_, '_, '_, '_, H>,
     command: UseCommand,
 ) -> Option<NpcTalkOutcome> {
+    let (pending, outcome) = resume_pending(admission, command).await?;
+    if !outcome.unknown && outcome.disposition == NpcIntentDisposition::Ok {
+        settle_recovered(admission, &pending).await;
+    }
+    Some(outcome)
+}
+
+async fn resume_pending<H: NpcHost>(
+    admission: &NpcOwner<'_, '_, '_, '_, H>,
+    command: UseCommand,
+) -> Option<(Pending, NpcTalkOutcome)> {
     let pending = admission
         .host
         .npc_conversations()
@@ -962,10 +1080,11 @@ pub async fn resume<H: NpcHost>(
                     )
                     .is_none()
                 {
-                    return Some(NpcTalkOutcome {
+                    let outcome = NpcTalkOutcome {
                         unknown: true,
                         ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
-                    });
+                    };
+                    return Some((pending, outcome));
                 }
                 finish(
                     admission,
@@ -995,7 +1114,7 @@ pub async fn resume<H: NpcHost>(
                         callback,
                     )
                 {
-                    return Some(rendered);
+                    return Some((pending, rendered));
                 }
                 let mut reply = publish_committed_reply(
                     admission.host.npc_conversations().current_npc(
@@ -1014,20 +1133,26 @@ pub async fn resume<H: NpcHost>(
                     &pending.context,
                     &mut reply,
                 );
-                Some(reply)
+                Some((pending, reply))
             } else {
                 finish(
                     admission,
                     command.game_session_id,
                     recovered_completion(None, pending.failure_topic),
                 );
-                Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected))
+                Some((
+                    pending,
+                    NpcTalkOutcome::only(NpcIntentDisposition::Rejected),
+                ))
             }
         }
-        Err(_) => Some(NpcTalkOutcome {
-            unknown: true,
-            ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
-        }),
+        Err(_) => {
+            let outcome = NpcTalkOutcome {
+                unknown: true,
+                ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+            };
+            Some((pending, outcome))
+        }
     }
 }
 
@@ -1269,6 +1394,38 @@ mod tests {
             text: "mission".into(),
         };
         Ok((chat, session, context, intent))
+    }
+
+    #[test]
+    fn a_script_refuses_a_talk_like_its_row() {
+        let key = "oteryn:quest-reward/fixture";
+        let line = vec!["You have spilled too much blood recently.".to_owned()];
+        let mut step = super::Step {
+            local_chat: false,
+            selected_fish: None,
+            context: (7, 8, "oteryn:npc.ezebeth".into()),
+            topic: 8.into(),
+            next_topic: Some(2.into()),
+            clear_topic_before_transition: false,
+            transition: Some(key.into()),
+            reply: vec!["So be it!".into()],
+            failure_reply: line.clone(),
+            failure_topic: Some(0),
+            refused: false,
+            open_shop: false,
+            clear_topic_on_refusal: false,
+        };
+        assert_eq!(
+            super::script_refusal(key, &step),
+            (Some(Topic::default()), line.clone())
+        );
+        step.failure_topic = None;
+        assert_eq!(super::script_refusal(key, &step), (None, line.clone()));
+        step.clear_topic_on_refusal = true;
+        assert_eq!(
+            super::script_refusal(key, &step),
+            (Some(Topic::default()), line)
+        );
     }
 
     #[test]

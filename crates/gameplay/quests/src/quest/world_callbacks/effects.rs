@@ -2185,7 +2185,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
     if effects.item_reward.as_ref().is_some_and(|reward| {
         (callback.trigger != Trigger::Use && !callback.has_fenced_step_reward())
             || callback.is_read_only()
-            || (!callback.offerings.is_empty() && !paid_craft)
+            || (!callback.offerings.is_empty() && !paid_craft && !callback.pays_once())
             || callback.item_on_target.as_ref().is_some_and(|input| {
                 (input.reusable
                     && !super::super::threatened_dreams::retains_panpipes(callback)
