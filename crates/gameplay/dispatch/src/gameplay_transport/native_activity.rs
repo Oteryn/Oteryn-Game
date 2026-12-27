@@ -67,13 +67,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
-    pub(super) async fn enter_native_soulpit(
-        &self,
-        request: ActivityEnterRequest,
-        entry: crate::durability::soulpit::SoulpitEntryRequest,
-    ) -> Result<NativeActivityOutcome, ()> {
-        self.activities().enter_native_soulpit(request, entry).await
-    }
     pub(super) async fn retry_native_soulpit(
         &self,
         admitted: AdmittedSession,

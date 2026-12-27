@@ -9,6 +9,7 @@ pub mod handoff;
 pub mod handoff_owner;
 pub mod owner_runtime;
 pub mod passages;
+pub mod rewards;
 pub mod runtime;
 pub mod scene;
 

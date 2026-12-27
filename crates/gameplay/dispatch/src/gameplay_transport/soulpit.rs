@@ -8,15 +8,15 @@ use crate::foundation::ExactActorRef;
 use oteryn_protocol_oteryn::world_object::UseIntent;
 
 mod cadence;
+#[cfg(test)]
 mod completion_notice;
-mod content;
 mod entry;
 mod handoff;
 mod handoff_owner;
 pub(super) use handoff_owner::NativeSoulpitHandoff as SharedSoulpitOwner;
+#[cfg(test)]
 mod owner_runtime;
 mod passages;
-mod rewards;
 pub mod runtime;
 mod scene;
 #[cfg(test)]

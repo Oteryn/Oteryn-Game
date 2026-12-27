@@ -93,8 +93,6 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::{
 };
 #[cfg(test)]
 use oteryn_gameplay_dispatch_monsters::gameplay_transport::kill_reward::apply_gut_to_base_roll;
-#[cfg(test)]
-use oteryn_gameplay_dispatch_monsters::gameplay_transport::kill_reward::credit_proficiency;
 use oteryn_gameplay_dispatch_monsters::gameplay_transport::kill_reward::freeze_experience;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_monsters::gameplay_transport::kill_reward::{
@@ -108,8 +106,12 @@ pub(super) use oteryn_gameplay_dispatch_monsters::gameplay_transport::kill_rewar
 };
 use oteryn_gameplay_dispatch_monsters::gameplay_transport::kill_reward::{
     apply_gut_to_loot, apply_hunting_stamina_to_loot, apply_talisman_loot_bonus,
-    bestiary_completion_affects_titles, boss_xp_settled, classify, daily_proficiency_points,
-    record_settled_boss_rewards, release_settled_corpse, xp_retryable,
+    bestiary_completion_affects_titles, boss_xp_settled, classify, record_settled_boss_rewards,
+    release_settled_corpse, xp_retryable,
+};
+#[cfg(test)]
+use oteryn_gameplay_dispatch_monsters::gameplay_transport::kill_reward::{
+    credit_proficiency, daily_proficiency_points,
 };
 #[cfg(test)]
 pub use oteryn_gameplay_dispatch_monsters::gameplay_transport::kill_reward::{
@@ -1878,42 +1880,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .credit_weapon_proficiency_points(entry, points)
             .await;
     }
-}
-
-/// Crystal player.cpp:6584-6607,12932-12936: only the non-summon stack-40 kill
-/// awards 1500 weapon points. It uses this existing proficiency owner and its normal
-/// contributor window, current equipment, daily bonus, duplicate and checkpoint rules.
-pub(super) fn credit_soulpit_weapon_proficiency(
-    owner: &mut super::weapon_proficiency::WeaponProficiencyDispatch,
-    reward: &super::soulpit::runtime::SoulpitBossReward,
-    session: GameSessionId,
-    contributor: crate::domain::weapon_proficiency::ProficiencyKillContributor<'_>,
-    daily_streak: u32,
-) -> Option<u32> {
-    if reward.death.tag.stack != crate::domain::soulpit::SoulpitStack::Boss
-        || reward.death.tag.is_summon
-        || !reward.death.damage_shares.iter().any(|share| {
-            share.session == Some(session)
-                && share.total > 0
-                && share.last_damage_at_ms == Some(contributor.last_damage_at_ms)
-        })
-    {
-        return None;
-    }
-    use sha2::{Digest, Sha256};
-    let roll = Sha256::new()
-        .chain_update(b"oteryn:daily-proficiency:v2\0")
-        .chain_update(reward.occurrence)
-        .chain_update(session.as_bytes())
-        .finalize();
-    let roll = (u16::from_be_bytes([roll[0], roll[1]]) % 100) as u8;
-    owner.dispatch_kill(super::weapon_proficiency::KillDispatch {
-        death_occurrence: reward.occurrence,
-        death_at_ms: reward.death_at_ms,
-        creature_is_summon: false,
-        points: daily_proficiency_points(Some(1500), daily_streak, roll),
-        contributor,
-    })
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

@@ -2,6 +2,8 @@
 use super::ComposedFreshAdmission;
 use super::connection::FreshAdmissionAuthority;
 use super::list_end::{LEFT_WITHIN, Leaving};
+use crate::content::QualifiedNativeEntryRoom;
+use crate::content::bosses::activity_template::PinnedActivitySourceRoom;
 use crate::durability::activity_handoff::boss_room::{BossRoomDefinition, QualifiedBossPadPrefix};
 use crate::durability::activity_handoff::{ActivityEnterRequest, ActivityRefusal};
 use crate::durability::character_death::{CommittedCharacterDeath, PlayerDeathOccurrence};
@@ -9,7 +11,7 @@ use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::quest_state::soul_war::CurrentSoulWarEntryClock;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{DurabilityError, HolderBusy};
-use crate::foundation::{ExactActorRef, GameSessionId};
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_gameplay_dispatch_activities::gameplay_transport::host::{
     ActivitiesHost, ActivitiesOwner, LeavingSessions,
 };
@@ -52,8 +54,11 @@ impl<'a> ActivitiesHost<'a> for ComposedFreshAdmission<'a, '_, '_> {
         ComposedFreshAdmission::runtime_view(self, owner)
     }
 
-    async fn drain_kill_rewards(&self, session: GameSessionId) -> DrainOutcome {
-        ComposedFreshAdmission::drain_kill_rewards(self, session).await
+    fn drain_kill_rewards(
+        &self,
+        session: GameSessionId,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = DrainOutcome> + Send + '_>> {
+        Box::pin(ComposedFreshAdmission::drain_kill_rewards(self, session))
     }
 
     async fn finish_activity_daily_kills(&self) -> bool {
@@ -61,6 +66,17 @@ impl<'a> ActivitiesHost<'a> for ComposedFreshAdmission<'a, '_, '_> {
     }
 
     const HERALD_BOSS: &'static str = super::boss_activity::HERALD_BOSS;
+
+    fn initial_helper_key(source: PinnedActivitySourceRoom) -> Option<&'static str> {
+        super::soul_war_callbacks::initial_helper_key(source)
+    }
+
+    fn spawn_ghulosh_creatures(
+        runtime: &mut ChannelRuntimeV1,
+        room: &QualifiedNativeEntryRoom,
+    ) -> Result<(), ()> {
+        super::monster_profile_cycle::native_callbacks::ghulosh::spawn_initial(runtime, room)
+    }
 
     fn held_step(
         states: &ChannelSpellStates,
@@ -166,6 +182,21 @@ impl<'a> ActivitiesHost<'a> for ComposedFreshAdmission<'a, '_, '_> {
         session: GameSessionId,
     ) -> Result<Option<bool>, HolderBusy> {
         ComposedFreshAdmission::special_movement_policy(self, permit, actor, session).await
+    }
+
+    fn optional_spell_lane_permit(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<SpellLanePermit>> + Send + '_>>
+    {
+        ComposedFreshAdmission::optional_spell_lane_permit(self)
+    }
+
+    fn queued_spell_lane(
+        &self,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<SpellLanePermit, DurabilityError>> + Send + '_>,
+    > {
+        Box::pin(ComposedFreshAdmission::queued_spell_lane(self))
     }
 
     fn spell_lane_permit(
