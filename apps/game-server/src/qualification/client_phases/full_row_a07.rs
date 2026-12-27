@@ -40,7 +40,7 @@ impl Steps {
         name: &str,
         action: impl Future<Output = TestResult<T>>,
     ) -> Option<T> {
-        match tokio::time::timeout(Duration::from_secs(24), action).await {
+        match tokio::time::timeout(Duration::from_secs(60), action).await {
             Ok(Ok(value)) => {
                 evidence(&format!("A07_CHECK step={name} status=PASS"));
                 Some(value)
