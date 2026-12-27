@@ -33,20 +33,29 @@ pub fn visible(npc: &str, offer: &ProjectV2ServiceOffer, cache: &Visible) -> boo
             offer.direction,
         ));
     }
-    match quest_shops::shops().and_then(|shops| {
-        quest_shops::required(
-            shops,
-            npc,
-            &offer.item,
-            offer.direction,
-            offer.unit_price,
-            offer.count.unwrap_or(1),
-        )
-    }) {
+    quest_shops::shops().is_ok_and(|shops| visible_in(shops, npc, offer, cache))
+}
+
+/// Of an offer with several prices only the one that the character pays is in `cache`.
+pub fn visible_in(
+    shops: &[quest_shops::Shop],
+    npc: &str,
+    offer: &ProjectV2ServiceOffer,
+    cache: &Visible,
+) -> bool {
+    let count = offer.count.unwrap_or(1);
+    match quest_shops::required(
+        shops,
+        npc,
+        &offer.item,
+        offer.direction,
+        offer.unit_price,
+        count,
+    ) {
         Ok(None) => true,
         Ok(Some(source)) => cache.contains(&(
             npc.into(),
-            protected_offer_id(&source.item, source.unit_price, source.count.unwrap_or(1)),
+            protected_offer_id(&source.item, offer.unit_price, count),
             source.direction,
         )),
         Err(_) => false,
@@ -58,5 +67,30 @@ impl NpcConversations {
         if let Ok(mut sessions) = self.sessions.lock() {
             sessions.entry(session).or_default().quest_shop_offers = visible;
         }
+    }
+
+    /// The open window belongs to an NPC whose prices follow a quest, so the trade refreshes
+    /// the context first.
+    pub fn shows_conditional_prices(&self, session: GameSessionId) -> bool {
+        self.sessions.lock().is_ok_and(|sessions| {
+            sessions.get(&session).is_some_and(|state| {
+                state.window.is_some() && quest_shops::has_conditional_prices(&state.window_npc_key)
+            })
+        })
+    }
+
+    /// A quest state moved the shown offer to another price, or away.
+    pub(super) fn quest_price_moved(
+        &self,
+        session: GameSessionId,
+        npc: &str,
+        offer: &ProjectV2ServiceOffer,
+    ) -> bool {
+        quest_shops::has_conditional_prices(npc)
+            && self.sessions.lock().is_ok_and(|sessions| {
+                sessions
+                    .get(&session)
+                    .is_none_or(|state| !visible(npc, offer, &state.quest_shop_offers))
+            })
     }
 }

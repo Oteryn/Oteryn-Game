@@ -21,6 +21,12 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::quest_dialog
     Pending, RetainedReply, reply,
 };
 
+// Jorge's souvenirs which only the donor sale covers.
+oteryn_gameplay_domain::content_profile!(
+    include_str!("../../../../../../content/dialogues/quest-native/jorge.json"),
+    donor_souvenirs: [Key; 2],
+);
+
 pub(super) struct Step {
     pub(super) local_chat: bool,
     pub(super) selected_fish: Option<[u8; 16]>,
@@ -119,7 +125,7 @@ pub(super) fn prepare<H: NpcHost>(
     let donor_topic = Topic::from(101);
     let selection_topic = if context.2 == crate::gameplay_transport::npc_command::JORGE
         && topic.number == 1
-        && ["love elixir", "chaos critical dice"]
+        && PROFILE.donor_souvenirs
             .iter()
             .any(|name| message_contains(&intent.text, name))
         && !message_contains(&intent.text, "souvenir")

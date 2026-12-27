@@ -32,6 +32,9 @@ impl NpcConversations {
         })?;
         let key = runtime.npc_key(placed.actor)?;
         let entry = book.get(key)?;
+        if self.shop_open(key).is_err() {
+            return self.close_window(session, None);
+        }
         let mut sessions = self.sessions.lock().ok()?;
         let state = sessions.get_mut(&session)?;
         let eligible: Vec<_> = entry

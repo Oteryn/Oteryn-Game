@@ -386,6 +386,7 @@ pub async fn trade<H: NpcHost>(
     let (offer, coins, yasir_position) = {
         let runtime = admission.runtime.lock().await;
         let index = pinned_index(&runtime, admission.active_generation);
+        super::npc_command::refresh_conditional_prices(admission, session, native);
         let offer = match admission.host.npc_conversations().trade_in_extended(
             admission.host.chat(),
             &runtime,
