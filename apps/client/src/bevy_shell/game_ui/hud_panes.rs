@@ -470,7 +470,7 @@ pub(super) fn frame(
         .id();
     // The filter panel and the creature viewport are siblings in battle.otui.
     // Keep the resize handle on the whole body, including the pinned filters.
-    if widget == Widget::BattleList {
+    let scroll_target = if widget == Widget::BattleList {
         commands
             .entity(body)
             .remove::<bevy::ui_widgets::ScrollArea>()
@@ -513,10 +513,11 @@ pub(super) fn frame(
             .id();
         commands.entity(body).add_children(&[filters, rows]);
         commands.entity(rows).add_child(content);
-        scroll::spawn(commands, body, Some(widget), rows);
+        rows
     } else {
         commands.entity(body).add_child(content);
-    }
+        body
+    };
     let handle = commands
         .spawn((
             Handle(widget),
@@ -537,8 +538,8 @@ pub(super) fn frame(
         .observe(resize_end)
         .id();
     commands.entity(outer).add_children(&[bar, body, handle]);
-    if scrollable && widget != Widget::BattleList {
-        scroll::spawn(commands, outer, Some(widget), body);
+    if scrollable {
+        scroll::spawn(commands, outer, Some(widget), scroll_target);
     }
     outer
 }

@@ -518,7 +518,7 @@ fn sidebar_scrollbars_address_their_own_widget_body() -> TestResult {
         );
         let mut steps = app
             .world()
-            .entity(bar.target)
+            .entity(body)
             .get::<ChildOf>()
             .and_then(|parent| app.world().get::<Children>(parent.parent()))
             .ok_or("missing scrollbar parent")?
@@ -552,5 +552,32 @@ fn battle_filter_host_is_outside_the_creature_scroll_area() -> TestResult {
         world.get::<ChildOf>(rows).ok_or("scroll parent")?.parent(),
         body
     );
+    let rail = entity_with::<bevy::ui_widgets::Scrollbar>(&mut app, |bar| bar.target == rows)?;
+    let parent = app.world().get::<ChildOf>(body).ok_or("window")?.parent();
+    for collapsed in [true, false] {
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .settings
+            .preferences
+            .battle_lists
+            .first_mut()
+            .ok_or("default list")?
+            .filters_collapsed = collapsed;
+        app.update();
+        let world = app.world();
+        assert_eq!(world.get::<ChildOf>(rail).ok_or("rail")?.parent(), parent);
+        assert_eq!(
+            world
+                .get::<bevy::ui_widgets::Scrollbar>(rail)
+                .ok_or("scroll")?
+                .target,
+            rows
+        );
+        let node = world.get::<Node>(rail).ok_or("track")?;
+        assert_eq!(
+            (node.top, node.right, node.bottom),
+            (px(28.), px(3.), px(15.))
+        );
+    }
     Ok(())
 }
