@@ -8,6 +8,12 @@ impl PlayView {
         self.action_line = None;
         self.logout_line = None;
     }
+
+    /// The server's last answer to a combat command, for the live tester's report.
+    #[cfg(bevy_shell)]
+    pub(crate) fn combat_answer(&self) -> &'static str {
+        self.combat_line.unwrap_or("no answer")
+    }
 }
 
 impl crate::play::Outbox {

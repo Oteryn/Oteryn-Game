@@ -257,7 +257,10 @@ impl Survey {
                         self.findings.push(Finding::new(
                             "attack_target",
                             Verdict::Broken,
-                            "no confirmed target after 5 s",
+                            format!(
+                                "no confirmed target after 5 s: {}",
+                                play.view.combat_answer()
+                            ),
                         ));
                         self.stage = Stage::Press;
                     }

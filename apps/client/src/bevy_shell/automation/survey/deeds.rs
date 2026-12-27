@@ -173,7 +173,10 @@ impl Deeds {
             Stage::Cast => self.cast(now, play),
             Stage::Casting { name, mana } => {
                 let left = play.link.actor_vitals().map(|vitals| vitals.mana);
-                let detail = format!("{name}: mana {mana} -> {left:?}");
+                let detail = format!(
+                    "{name}: mana {mana} -> {left:?}; {}",
+                    play.view.combat_answer()
+                );
                 if left.is_some_and(|left| left < *mana) {
                     self.found("spell_cast", Verdict::Works, detail);
                     self.stage = Stage::TakeOff;
