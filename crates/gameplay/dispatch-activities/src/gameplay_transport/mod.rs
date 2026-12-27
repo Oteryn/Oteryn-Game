@@ -3,6 +3,7 @@
 pub mod activity_content;
 pub mod activity_cycles;
 pub mod activity_departed;
+pub mod activity_lifecycle;
 pub mod activity_recovery_admission;
 pub mod activity_runtime;
 pub mod boss_activity;

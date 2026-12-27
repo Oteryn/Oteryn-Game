@@ -8,8 +8,10 @@ use oteryn_gameplay_dispatch_activities::gameplay_transport::host::{
     ActivitiesHost, ActivitiesOwner,
 };
 use oteryn_gameplay_dispatch_activities::gameplay_transport::native_activity::NativeActivityError;
+use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::RegisteredRuntime;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmittedSession;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
+use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::DrainOutcome;
 use oteryn_gameplay_dispatch_core::gameplay_transport::native_activity::{
     NativeActivityAttempt, NativeActivityOutcome,
 };
@@ -32,6 +34,18 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
 
 // A method that calls one of the same name calls the inherent one.
 impl<'a> ActivitiesHost<'a> for ComposedFreshAdmission<'a, '_, '_> {
+    fn runtime_view(&self, owner: &RegisteredRuntime<'a>) -> Self {
+        ComposedFreshAdmission::runtime_view(self, owner)
+    }
+
+    async fn drain_kill_rewards(&self, session: GameSessionId) -> DrainOutcome {
+        ComposedFreshAdmission::drain_kill_rewards(self, session).await
+    }
+
+    async fn finish_activity_daily_kills(&self) -> bool {
+        ComposedFreshAdmission::finish_activity_daily_kills(self).await
+    }
+
     async fn finish_native_activity(
         &self,
         pending: Arc<tokio::sync::Mutex<NativeActivityAttempt<'a>>>,
@@ -61,6 +75,10 @@ impl<'a> ActivitiesHost<'a> for ComposedFreshAdmission<'a, '_, '_> {
             source_exit,
         )
         .await
+    }
+
+    async fn settle_debts(&self) -> usize {
+        ComposedFreshAdmission::settle_debts(self).await
     }
 
     async fn special_movement_policy(
