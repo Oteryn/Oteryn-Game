@@ -396,6 +396,29 @@ mod tests {
     }
 
     #[test]
+    fn forgotten_knowledge_tools_reach_the_carried_tool_owner() -> Result<(), String> {
+        let callbacks = world_callbacks::load()?;
+        let tools: Vec<_> = callbacks
+            .iter()
+            .filter(|callback| {
+                callback.quest == "oteryn:quest.forgotten_knowledge_quest"
+                    && callback
+                        .item_on_target
+                        .as_ref()
+                        .is_some_and(|tool| tool.selected_instance)
+            })
+            .collect();
+        assert_eq!(tools.len(), 68);
+        let unrouted: Vec<_> = tools
+            .iter()
+            .filter(|callback| !accepts(callback))
+            .map(|callback| callback.key.as_str())
+            .collect();
+        assert!(unrouted.is_empty(), "unrouted selected tools: {unrouted:?}");
+        Ok(())
+    }
+
+    #[test]
     fn rafzan_signs_and_trunks_reach_the_selected_tool_owner() -> Result<(), String> {
         let callbacks = world_callbacks::load()?;
         let sites = callbacks
