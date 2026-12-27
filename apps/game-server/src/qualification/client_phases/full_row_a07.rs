@@ -159,6 +159,8 @@ async fn private_chat(clients: &SeamClients<'_>, steps: &mut Steps) -> TestResul
             CAPABILITY_CHAT_PRIVATE_ECHO_V1,
             oteryn_protocol_oteryn::character_info::CAPABILITY_CHARACTER_INFO_REFUSAL_V1,
             oteryn_protocol_oteryn::party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1,
+            oteryn_protocol_oteryn::chat::guild_guest::CAPABILITY_CHAT_GUILD_GUEST_V1,
+            oteryn_protocol_oteryn::guild::CAPABILITY_GUILD_BY_NAME_V1,
         ],
         &[],
     );
@@ -172,6 +174,9 @@ async fn private_chat(clients: &SeamClients<'_>, steps: &mut Steps) -> TestResul
         if let Err(error) = private_steps(&mut a, &mut b, steps).await {
             steps.fail("private-chat-probes", &error.to_string());
         }
+        steps
+            .check("guild-guest-room", guild_guest_room(&mut a, &mut b))
+            .await;
         steps
             .check("filtered-show-me", filtered_show_me(&mut a))
             .await;
@@ -1456,4 +1461,92 @@ async fn trade_partner_busy(
     .await;
     let cleanup = logout(&mut c).await;
     probe.and(cleanup)
+}
+
+async fn guild_guest_room(
+    owner: &mut DevClientSession,
+    guest: &mut DevClientSession,
+) -> TestResult {
+    use oteryn_dev_client::client_ui::{chat as ui, chat_guild_guest as guest_ui};
+    use oteryn_protocol_oteryn::{chat::guild_guest as guest_wire, guild, guild_bank as bank};
+
+    const NAME: &str = "Qualification Guests";
+    let payload = guild::encode_guild_intent(&guild::GuildIntent::Found { name: NAME.into() })
+        .map_err(|error| format!("guild setup encode: {error:?}"))?;
+    let reply = character_prep::command_unless_busy(
+        owner,
+        guild::CAPABILITY_GUILD_V1,
+        guild::COMMAND_TYPE_GUILD_INTENT,
+        &payload,
+    )
+    .await?;
+    let founded = guild::decode_guild_intent_result(&reply.payload)
+        .map_err(|error| format!("guild setup decode: {error:?}"))?;
+    if reply.status != CommandStatus::Accepted || founded.code != 1 {
+        return Err(format!("could not found the guest guild: {founded:?}").into());
+    }
+
+    let guild_id = founded.guild;
+    let played = async {
+        let invited = owner.session_mut().guild_guest_edit(&own_name(guest)?, true).await?;
+        if invited.status != CommandStatus::Accepted || invited.disposition != ChatDisposition::Ok {
+            return Err(format!("guild guest invitation refused: {invited:?}").into());
+        }
+        let payload = guest_wire::encode_rooms_query(None).map_err(|error| format!("guest-list encode: {error:?}"))?;
+        let listed = character_prep::command_unless_busy(guest, guild::CAPABILITY_GUILD_V1,
+            guild::COMMAND_TYPE_GUILD_QUERY, &payload).await?;
+        if listed.status != CommandStatus::Accepted {
+            return Err(format!("guest-list query refused: {:?}", listed.status).into());
+        }
+        let rooms = guest_wire::decode_rooms(&listed.payload)
+            .map_err(|error| format!("guest-list decode: {error:?}"))?;
+        if !rooms.iter().any(|room| room.guild == guild_id && room.name == NAME) {
+            return Err(format!("guest guild missing from served rooms: {rooms:?}").into());
+        }
+
+        let mut panel = ui::ChatPanel::default();
+        guest_ui::replace_rooms(&mut panel.console, rooms);
+        let tab = ui::ChannelTab::GuildGuest(guild_id);
+        ui::open_entry(&mut panel, &mut Default::default(), &mut Default::default(),
+            &ui::ChannelEntry::Local(tab.clone()));
+        if panel.console.current.as_ref() != Some(&tab) || panel.console.tab_label(&tab) != NAME {
+            return Err("the invited guild's named guest tab did not open".into());
+        }
+
+        let speaker = own_name(owner)?;
+        let text = "A07 welcome to guild chat";
+        chat_expect(owner, ChatIntent::Guild { text: text.into() }, ChatDisposition::Ok).await?;
+        let line = character_prep::await_state(guest, "guild line in guest chat", |client, _| {
+            client.chat_log()?.lines().find(|line| matches!(line, ChatLine::Guild(line)
+                if line.guild_id == guild_id && line.rank == 1 && line.speaker_name == speaker && line.text == text
+            )).cloned()
+        }).await?;
+        panel.lines.push(line);
+        if !ui::panel_text(&panel).contains(&format!("{speaker}: {text}")) {
+            return Err("the guild's live line was missing from its open guest tab".into());
+        }
+        Ok(())
+    }.await;
+    let cleanup = async {
+        let payload = bank::encode_guild_bank_intent(&bank::GuildBankIntent {
+            guild: guild_id,
+            action: bank::GuildBankAction::Disband(NAME.into()),
+        })
+        .map_err(|error| format!("disband encode: {error:?}"))?;
+        let reply = character_prep::command_unless_busy(
+            owner,
+            bank::CAPABILITY_GUILD_BANK_V1,
+            bank::COMMAND_TYPE_GUILD_BANK_INTENT,
+            &payload,
+        )
+        .await?;
+        if reply.status != CommandStatus::Accepted
+            || !bank::decode_guild_bank_reply(&reply.payload).is_ok_and(|body| body.code == 1)
+        {
+            return Err(format!("disposable guest guild disband refused: {reply:?}").into());
+        }
+        Ok(())
+    }
+    .await;
+    played.and(cleanup)
 }
