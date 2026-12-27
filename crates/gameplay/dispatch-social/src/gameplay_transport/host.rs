@@ -1,10 +1,17 @@
 //! Everything that the social features use from the rest of the transport. The other files of this
 //! feature name no module outside it, except in tests.
+use crate::domain::CharacterId;
 use crate::domain::premium::PremiumGate;
 use crate::durability::CheckoutResult;
 use crate::durability::DurabilityError;
+use crate::durability::character_progression::{
+    CharacterProgressionError, CurrentCharacterGameplayFence, ExperienceCommitOutcome,
+};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::quest_state::CommittedQuestTransition;
+use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::foundation::CreatureDeathOccurrenceKey;
 use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId};
 use crate::gameplay_transport::guild_intent::GuildReply;
 use crate::gameplay_transport::team_finder_leader::TeamFinderNotice;
@@ -14,12 +21,17 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ChannelAttackStat
 use oteryn_gameplay_dispatch_core::gameplay_transport::chat_intent::ChatRuntime;
 use oteryn_gameplay_dispatch_core::gameplay_transport::combat_lock_fact::CombatLockFact;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
+use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::KillSettlementQueue;
 use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::OwnerCopies;
 use oteryn_gameplay_dispatch_core::gameplay_transport::party_skull::PartyIconUpdates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::raid_notices::ServerMessageHub;
+use oteryn_gameplay_quests::quest::QuestStateCatalogue;
+use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use oteryn_simulation_determinism::SemanticTimeMicros;
+use sqlx::{Postgres, Transaction};
+use std::collections::BTreeMap;
 use std::future::Future;
 use tokio::sync::{Mutex, MutexGuard};
 
@@ -142,4 +154,55 @@ pub trait SocialHost: Sync {
     fn party_icon_updates(&self) -> &PartyIconUpdates;
     fn queued_spell_lane(&self) -> impl Future<Output = Result<SpellLanePermit, DurabilityError>>;
     fn spell_lane_permit(&self) -> impl Future<Output = Result<SpellLanePermit, DurabilityError>>;
+
+    fn apply_in_transaction(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        node: &NodeIncarnationProof,
+        entry: &PendingKillSettlement,
+        participants: &[(CurrentCharacterGameplayFence, bool)],
+        quest_fences: &[CurrentCharacterGameplayFence],
+        catalogue: Option<&QuestStateCatalogue>,
+    ) -> impl Future<Output = Result<Vec<CommittedQuestTransition>, CharacterProgressionError>> + Send;
+
+    fn beregar_victory(&self) -> (&'static str, (i32, i32), (i32, i32), (u16, u16, i8));
+
+    fn boss_objective_recipients(
+        &self,
+        entry: &PendingKillSettlement,
+    ) -> Vec<(CharacterId, GameSessionId, u64)>;
+
+    fn greet_jimmy(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        remaining: usize,
+    ) -> Result<&'static str, NpcIntentDisposition>;
+
+    fn has_grave_boss_credit(&self, entry: &PendingKillSettlement) -> bool;
+
+    fn jimmy_remaining(&self, tracks: &BTreeMap<String, i64>) -> Option<usize>;
+
+    fn leveled_character(&self, outcome: &ExperienceCommitOutcome) -> Option<CharacterId>;
+
+    fn local_iriana_greeting(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command_id: u64,
+        joined: u64,
+        intent: oteryn_protocol_oteryn::npc_service::NpcTalkIntent,
+    ) -> impl Future<Output = Result<Option<Vec<String>>, ()>>;
+
+    fn personal_death_id(&self, death: CreatureDeathOccurrenceKey) -> [u8; 16];
+
+    fn prepare_boss_rewards(
+        &self,
+        entry: &PendingKillSettlement,
+    ) -> impl Future<Output = Result<bool, DurabilityError>>;
+
+    fn publish(&self, queue: &KillSettlementQueue, committed: &[CommittedQuestTransition]);
+
+    fn session(&self, entry: &PendingKillSettlement) -> Option<GameSessionId>;
+
+    fn tracks_native_progression(&self, creature: &str) -> bool;
 }
