@@ -1258,6 +1258,107 @@ fn a_trade_intent_names_the_projected_offer_of_the_server_catalogue() {
     );
 }
 
+const SUNDAY_SAVE: i64 = 1_795_942_800_000; // 2026-11-29, 09:00 UTC, 10:00 of the World's clock
+const HOUR_MS: i64 = 3_600_000;
+
+/// Alice trades on Sundays from 18 to 20.
+fn sunday_shop(conversations: &NpcConversations) {
+    use crate::content::npc_catalogue::shop_hours::{Hours, ShopHours, Weekday};
+    conversations
+        .fixture_shop_hours
+        .set(ShopHours {
+            npc: "oteryn:npc.alice".into(),
+            days: vec![Weekday::Sunday],
+            hours: Some(Hours {
+                from: 18,
+                until: 20,
+            }),
+            closed: Some("The exhibition is closed.".into()),
+            sources: vec!["fixture".into()],
+        })
+        .expect("hours");
+}
+
+fn set_clock(conversations: &NpcConversations, unix_ms: i64) {
+    conversations
+        .test_rashid_utc_ms
+        .store(unix_ms, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[test]
+fn a_shop_opens_its_window_only_within_its_hours() {
+    let (runtime, actor, session, npc) = fixture(2);
+    let chat = trader_chat(session, stock());
+    let conversations = NpcConversations::default();
+    sunday_shop(&conversations);
+    let index = items();
+    let say = |text, micros| {
+        conversations.talk_in(
+            &chat,
+            &runtime,
+            actor,
+            session,
+            &intent(npc, text),
+            at(micros),
+            Some(&index),
+        )
+    };
+    set_clock(&conversations, SUNDAY_SAVE);
+    assert!(say("hello", BASE).conversation.is_some());
+    for (step, (clock, open)) in [
+        (SUNDAY_SAVE + 8 * HOUR_MS - 1, false),
+        (SUNDAY_SAVE + 8 * HOUR_MS, true),
+        (SUNDAY_SAVE + 10 * HOUR_MS - 1, true),
+        (SUNDAY_SAVE + 10 * HOUR_MS, false),
+        (SUNDAY_SAVE + 32 * HOUR_MS, false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        set_clock(&conversations, clock);
+        let step = u64::try_from(step).expect("step") + 1;
+        let answer = say("trade", BASE + step * 1_000_000);
+        assert_eq!(answer.disposition, NpcIntentDisposition::Ok);
+        let shown = answer.window.is_some_and(|window| window.open.is_some());
+        assert_eq!(shown, open, "{clock}");
+        let refused = answer
+            .conversation
+            .is_some_and(|reply| reply.lines == ["The exhibition is closed."]);
+        assert_eq!(refused, !open, "{clock}");
+    }
+}
+
+#[test]
+fn a_shop_that_closes_while_trading_refuses_the_trade_and_its_window() {
+    let (runtime, actor, session, npc, chat, conversations) = trading(stock());
+    sunday_shop(&conversations);
+    let index = items();
+    let revision = chat.npc_talk().expect("book").catalogue_revision();
+    let deal = || {
+        conversations.trade_in(
+            &chat,
+            &runtime,
+            actor,
+            session,
+            &trade(npc, revision),
+            Some(&index),
+        )
+    };
+    set_clock(&conversations, SUNDAY_SAVE + 10 * HOUR_MS - 1);
+    assert!(deal().is_ok());
+    set_clock(&conversations, SUNDAY_SAVE + 10 * HOUR_MS);
+    let Err(refusal) = deal() else {
+        panic!("the shop is closed");
+    };
+    assert_eq!(refusal.disposition, NpcIntentDisposition::Rejected);
+    assert_eq!(refusal.update.window, Some(NpcTradeWindow::default()));
+    let reply = refusal.update.conversation.expect("answer");
+    assert_eq!(reply.lines, ["The exhibition is closed."]);
+    // The window is gone, so the next hour brings nothing back by itself.
+    set_clock(&conversations, SUNDAY_SAVE + 8 * HOUR_MS);
+    assert!(deal().is_err());
+}
+
 #[test]
 fn a_mismatched_trade_intent_is_stale_and_re_projects_the_window() {
     let (runtime, actor, session, npc, chat, conversations) = trading(stock());

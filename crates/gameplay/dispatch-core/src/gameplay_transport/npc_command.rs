@@ -368,6 +368,7 @@ pub mod reward_callbacks;
 pub mod seasonal;
 pub mod service_context;
 pub mod session_transfer;
+pub mod shop_hours;
 pub mod threatened_dreams;
 pub mod viola;
 pub mod world_contributions;
@@ -526,6 +527,9 @@ pub struct NpcConversations {
         std::sync::OnceLock<Vec<oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback>>,
     #[cfg(any(test, feature = "test-support"))]
     pub fixture_offer_rows: std::sync::OnceLock<Vec<reward_callbacks::Offer>>,
+    #[cfg(any(test, feature = "test-support"))]
+    pub fixture_shop_hours:
+        std::sync::OnceLock<crate::content::npc_catalogue::shop_hours::ShopHours>,
     #[cfg(any(test, feature = "test-support"))]
     pub test_rashid_utc_ms: std::sync::atomic::AtomicI64,
 }
@@ -878,6 +882,12 @@ impl NpcConversations {
                 outcome = Self::bank_reply(intent, LINES.npc_command_rashid.into());
                 return self.close_window(session, None);
             }
+            if let Err(line) = self.shop_open(&npc.key) {
+                if let Some(line) = line {
+                    outcome = Self::bank_reply(intent, line.to_owned());
+                }
+                return self.close_window(session, None);
+            }
             let selection = if let Some(category) = category {
                 outcome.conversation = Some(NpcConversation {
                     open: Some((intent.npc_actor, NpcConversationState::Open)),
@@ -1064,6 +1074,13 @@ impl NpcConversations {
             // No window is open on this NPC: there is nothing to re-project.
             return Err(Box::new(NpcTradeRefusal::only(Disposition::Rejected)));
         };
+        if let Err(line) = self.shop_open(&npc.key) {
+            return Err(Box::new(self.refuse_closed_shop(
+                session,
+                intent.npc_actor,
+                line,
+            )));
+        }
         // NPC-0 §5.1: the client's revision, offer and price are only stale checks; a mismatch
         // is STALE and re-projects the window.
         let stale = || {
