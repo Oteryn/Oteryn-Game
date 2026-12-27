@@ -274,7 +274,6 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
             })
             .map_err(|_| ())?;
         let resume_profile = self
-            .host
             .source_profile_pass_can_resume(runtime, states, native, execution_now)
             .inspect(|_resume| {
                 #[cfg(any(test, feature = "test-support"))]
