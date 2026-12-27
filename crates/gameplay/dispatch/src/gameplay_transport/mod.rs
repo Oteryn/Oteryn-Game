@@ -699,9 +699,8 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::{
     report_source_callback_retained, respawn_cell, respawn_cell_admissible, respawn_in_order,
     respawned_first_entry, retries_release, retries_training_after, settle_session_death,
     settled_respawn_disposition, source_callback_ended, source_commit_definitely_rejected,
-    spell_item_durability_error, transient_preparation, unix_seconds, with_fresh_command_window,
-    with_fresh_window, within_operation, without_command_parking, without_holder_wait,
-    writes_after_progression,
+    transient_preparation, unix_seconds, with_fresh_command_window, with_fresh_window,
+    within_operation, without_command_parking, without_holder_wait, writes_after_progression,
 };
 #[cfg(test)]
 #[allow(unused_imports)]

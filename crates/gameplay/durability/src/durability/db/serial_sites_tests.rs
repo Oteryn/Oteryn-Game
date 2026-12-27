@@ -103,7 +103,7 @@ const MEMORY_LOCKS_IN_A_PASS: &[(&str, usize)] = &[
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/soul_war_callbacks/megalomania/phases/timer.rs",
+        "crates/gameplay/dispatch-monsters/src/gameplay_transport/soul_war_callbacks/megalomania/phases/timer.rs",
         1,
     ),
     (

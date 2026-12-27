@@ -1,6 +1,6 @@
 //! Everything that the monsters use from the rest of the transport. The other files of this feature
 //! name no module outside it, except in tests.
-use crate::durability::{DurabilityError, DurabilityRoot};
+use crate::durability::{DurabilityError, DurabilityRoot, HolderBusy};
 use crate::movement::monster_map::CurrentMonsterMap;
 use oteryn_gameplay_dispatch_core::gameplay_transport::creature_death::CreatureDeathSubscribers;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::training_save::TrainingSave;
@@ -82,12 +82,6 @@ pub trait MonsterHost: Sync {
         alone: bool,
     ) -> Option<MonsterTurnFactsRequest>;
 
-    fn drain_detached_megalomania_timer(
-        &self,
-        permit: &SpellLanePermit,
-        now: u64,
-    ) -> impl Future<Output = Result<bool, KillDrainError>>;
-
     fn drain_kill_rewards(&self, session: GameSessionId) -> impl Future<Output = DrainOutcome>;
 
     fn publish_source_death_portal(&self, creature: &str) -> impl Future<Output = bool>;
@@ -159,12 +153,6 @@ pub trait MonsterHost: Sync {
         now: u64,
     ) -> impl Future<Output = Result<bool, KillDrainError>>;
 
-    fn drain_detached_rotten_before_source_death(
-        &self,
-        permit: &SpellLanePermit,
-        now: u64,
-    ) -> impl Future<Output = Result<bool, KillDrainError>>;
-
     fn drain_herald_fire_field_attack(
         &self,
         permit: &SpellLanePermit,
@@ -192,8 +180,6 @@ pub trait MonsterHost: Sync {
         now: u64,
     ) -> impl Future<Output = Result<bool, DurabilityError>>;
 
-    fn drain_uncredited_herald_defeat(&self) -> impl Future<Output = bool>;
-
     #[allow(clippy::too_many_arguments)]
     fn drive_one_source_creature_death(
         &self,
@@ -207,12 +193,6 @@ pub trait MonsterHost: Sync {
         now: u64,
         native_health_names: &NativeHealthNamesData,
     ) -> impl Future<Output = Result<bool, KillDrainError>> + Send;
-
-    fn drive_spite_global_due(
-        &self,
-        permit: &SpellLanePermit,
-        now_us: u64,
-    ) -> impl Future<Output = Result<bool, KillDrainError>>;
 
     fn encounter_phases_tick(
         &self,
@@ -266,13 +246,6 @@ pub trait MonsterHost: Sync {
 
     fn primal_pods_tick(&self, runtime: &mut ChannelRuntimeV1, now_ms: u64);
 
-    fn queue_herald_periodic_kill(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        states: &ChannelSpellStates,
-        attack: &mut ChannelAttackStates,
-    ) -> Result<bool, ()>;
-
     fn refresh_taints(
         &self,
         root: &DurabilityRoot,
@@ -282,6 +255,16 @@ pub trait MonsterHost: Sync {
     ) -> impl Future<Output = Result<(), ()>> + Send;
 
     fn reward_table(&self) -> &CreatureRewardTable;
+
+    fn resolve_rotten_movement_callbacks(
+        &self,
+        permit: &SpellLanePermit,
+    ) -> impl Future<Output = Result<bool, HolderBusy>>;
+
+    fn resolve_rotten_portal_callbacks(
+        &self,
+        permit: &SpellLanePermit,
+    ) -> impl Future<Output = Result<(), KillDrainError>>;
 
     fn save_trained_levels(
         &self,

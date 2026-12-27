@@ -8,7 +8,6 @@ use crate::movement::monster_map::CurrentMonsterMap;
 
 mod entry;
 mod entry_state;
-pub(super) mod megalomania;
 pub(super) mod player_source;
 mod taint_five;
 pub(super) mod taints;

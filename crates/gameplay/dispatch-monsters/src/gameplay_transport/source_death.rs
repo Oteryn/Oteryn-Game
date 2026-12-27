@@ -385,11 +385,7 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         now: u64,
     ) -> Result<bool, KillDrainError> {
-        if self
-            .host
-            .drain_detached_megalomania_timer(permit, now)
-            .await?
-        {
+        if self.drain_detached_megalomania_timer(permit, now).await? {
             return Ok(true);
         }
         let room = self.effective_rooms().gate_monster_ai().ok_or(())?;
