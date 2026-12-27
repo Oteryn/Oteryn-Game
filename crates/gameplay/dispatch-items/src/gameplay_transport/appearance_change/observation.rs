@@ -589,7 +589,7 @@ pub async fn observe_once(
                     .unwrap_or_default();
                 wire::Look::Outfit {
                     look_type,
-                    colours: outfit.colours,
+                    colours: outfit.colours.map(u16::from),
                     addons: outfit.addons,
                 }
             } else {
