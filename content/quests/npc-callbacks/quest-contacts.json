@@ -1943,7 +1943,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission01",
           "minimum": 0,
-          "maximum": 1,
+          "maximum": 0,
           "set": 1
         }
       ],

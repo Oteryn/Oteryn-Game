@@ -368,7 +368,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission03",
           "minimum": 1,
-          "maximum": 1,
+          "maximum": 2,
           "set": 2
         }
       ],
@@ -518,7 +518,10 @@
       "effects": {
         "target_magic": 13
       },
-      "success_message": "You cut a leaf from a frostbite herb."
+      "success_message": "You cut a leaf from a frostbite herb.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u8_0/the_ice_islands/frostbite_herb": 0
+      }
     },
     {
       "key": "oteryn:quest-callback/ice-islands/cactus-flower",
@@ -565,7 +568,10 @@
         "reset_after_ms": 60000,
         "reset_to": 3647
       },
-      "success_message": "You cut a flower from a cactus."
+      "success_message": "You cut a flower from a cactus.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u8_0/the_ice_islands/flower_cactus": 0
+      }
     },
     {
       "key": "oteryn:quest-callback/ice-islands/bush-flower",
@@ -612,7 +618,10 @@
         "reset_after_ms": 60000,
         "reset_to": 3753
       },
-      "success_message": "You cut a flower from a bush."
+      "success_message": "You cut a flower from a bush.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u8_0/the_ice_islands/flower_bush": 0
+      }
     },
     {
       "key": "oteryn:quest-callback/ice-islands/mushroom-spores",
@@ -649,7 +658,10 @@
       "effects": {
         "target_magic": 14
       },
-      "success_message": "You retrieve spores from a mushroom."
+      "success_message": "You retrieve spores from a mushroom.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u8_0/the_ice_islands/spores_mushroom": 0
+      }
     },
     {
       "key": "oteryn:quest-callback/ice-islands/lava-sulphur",
@@ -693,7 +705,10 @@
       "effects": {
         "target_magic": 14
       },
-      "success_message": "You retrieve a fine sulphur from a lava hole."
+      "success_message": "You retrieve a fine sulphur from a lava hole.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u8_0/the_ice_islands/sulphur_lava": 0
+      }
     },
     {
       "key": "oteryn:quest-callback/ice-islands/helheim-altar",
