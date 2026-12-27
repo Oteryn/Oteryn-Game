@@ -39,7 +39,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         original: &oteryn_protocol_oteryn::world_object::UseIntent,
     ) -> NativeCastDispatch {
         use oteryn_protocol_oteryn::actor_spell_item_v2::decode_item_spell_cast_intent;
-        let _lane = match self.host.spell_lane_permit().await {
+        let _lane = match self.spell_lane_permit().await {
             Ok(lane) => lane,
             Err(error) => {
                 return self

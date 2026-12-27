@@ -186,7 +186,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         let fence = command.item_fence?;
         // Tool classification reads the durable inventory too. Serialize it with
         // the pick owner so a competing probe cannot consume its semantic pass.
-        let mut permit = match self.host.try_spell_lane_permit().await.checkout_outcome() {
+        let mut permit = match self.try_spell_lane_permit().await.checkout_outcome() {
             crate::durability::CheckoutOutcome::Acquired(permit) => permit,
             crate::durability::CheckoutOutcome::Busy(holder) => {
                 *busy = Some(holder);

@@ -1373,10 +1373,10 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 if bounded {
                     Box::pin(crate::durability::with_holder_deadline(
                         budget.deadline,
-                        self.host.try_spell_lane_permit(),
+                        self.try_spell_lane_permit(),
                     ))
                 } else {
-                    self.host.try_spell_lane_permit()
+                    self.try_spell_lane_permit()
                 };
             let (attempt, flagged) =
                 oteryn_gameplay_dispatch_core::gameplay_transport::observe_parking(attempt).await;
@@ -1417,7 +1417,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         session: GameSessionId,
         access: &A,
     ) -> Option<NativeCastDispatch> {
-        let Some(mut permit) = self.host.optional_spell_lane_permit().await else {
+        let Some(mut permit) = self.optional_spell_lane_permit().await else {
             return self
                 .states
                 .spell_states
@@ -1665,7 +1665,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 )
                 .await;
         }
-        let mut permit = match self.host.spell_lane_permit().await {
+        let mut permit = match self.spell_lane_permit().await {
             Ok(permit) => permit,
             Err(error) => {
                 return self
@@ -2683,7 +2683,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         let permit = match lane {
             Some(permit) => permit,
             None => {
-                acquired = match self.host.cast_spell_lane_permit().await {
+                acquired = match self.cast_spell_lane_permit().await {
                     Ok(permit) => permit,
                     Err(error) => {
                         return self
@@ -3937,5 +3937,118 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 .park();
         }
         dispatch_outcome_token(&dispatch)
+    }
+}
+
+impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
+    /// Take the Channel spell lane and resolve its retained work before dispatch.
+    /// Erase the future because those resolvers can reenter writer paths.
+    pub fn spell_lane_permit(
+        &self,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<SpellLanePermit, DurabilityError>> + Send + '_>,
+    > {
+        Box::pin(self.queued_spell_lane())
+    }
+
+    /// [`Self::spell_lane_permit`] for a cast, which can refuse the player's command: it stops
+    /// waiting for a lane that another writer holds when the command's holder window ends.
+    /// Most other callers have no answer for that end, so they wait as long as the lane is held.
+    pub fn cast_spell_lane_permit(
+        &self,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<SpellLanePermit, DurabilityError>> + Send + '_>,
+    > {
+        Box::pin(self.wait_for_spell_lane(true))
+    }
+
+    pub fn optional_spell_lane_permit(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<SpellLanePermit>> + Send + '_>>
+    {
+        Box::pin(self.queued_spell_lane_permit())
+    }
+
+    pub fn try_spell_lane_permit(
+        &self,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<Output = crate::durability::CheckoutResult<SpellLanePermit>>
+                + Send
+                + '_,
+        >,
+    > {
+        use crate::durability::CheckoutOutcome;
+        use crate::durability::CheckoutResult;
+        use oteryn_gameplay_dispatch_core::gameplay_transport::LaneStepError;
+        Box::pin(async move {
+            let (result, refused) = crate::durability::observe_checkout_refusal(async {
+                #[cfg(any(test, feature = "test-support"))]
+                let _ = SPELL_LANE_WAIT.try_with(|waiting| waiting.notify_one());
+                let acquire = self
+                    .root
+                    .without_holder_reservation(self.spell_lane.acquire());
+                let acquired = match crate::durability::holder_deadline() {
+                    Some(deadline) => match tokio::time::timeout_at(deadline, acquire).await {
+                        Ok(acquired) => acquired,
+                        Err(_) => {
+                            return CheckoutOutcome::Busy(crate::durability::HolderBusy::deadline());
+                        }
+                    },
+                    None => acquire.await,
+                };
+                let permit = match acquired {
+                    Ok(permit) => permit,
+                    Err(unresolved) => match self
+                        .resolve_unresolved_spell_commit(unresolved)
+                        .await
+                        .checkout_outcome()
+                    {
+                        CheckoutOutcome::Acquired(permit) => permit,
+                        CheckoutOutcome::Busy(busy) => return CheckoutOutcome::Busy(busy),
+                        CheckoutOutcome::Failed(error) => return CheckoutOutcome::Failed(error),
+                    },
+                };
+                if permit.has_unresolved() {
+                    return CheckoutOutcome::Failed(DurabilityError::Unavailable);
+                }
+                match CheckoutResult::classify(self.host.resolve_player_trades(&permit).await)
+                    .checkout_outcome()
+                {
+                    CheckoutOutcome::Acquired(()) => {}
+                    CheckoutOutcome::Busy(busy) => return CheckoutOutcome::Busy(busy),
+                    CheckoutOutcome::Failed(error) => return CheckoutOutcome::Failed(error),
+                }
+                match CheckoutResult::classify(self.host.resolve_primal_pod_steps(&permit).await)
+                    .checkout_outcome()
+                {
+                    CheckoutOutcome::Acquired(()) => {}
+                    CheckoutOutcome::Busy(busy) => return CheckoutOutcome::Busy(busy),
+                    CheckoutOutcome::Failed(error) => return CheckoutOutcome::Failed(error),
+                }
+                match self.host.resolve_cloak_blood_steps(&permit).await {
+                    Ok(true) => {}
+                    Ok(false) => return CheckoutOutcome::Failed(DurabilityError::Unavailable),
+                    Err(busy) => return CheckoutOutcome::Busy(busy),
+                }
+                match self.host.resolve_spite_steps(&permit).await {
+                    Ok(true) => {}
+                    Ok(false) | Err(LaneStepError::Unavailable) => {
+                        return CheckoutOutcome::Failed(DurabilityError::Unavailable);
+                    }
+                    Err(LaneStepError::Busy(busy)) => return CheckoutOutcome::Busy(busy),
+                }
+                if self.host.refresh_herald_rune_fields().await.is_none() {
+                    return CheckoutOutcome::Failed(DurabilityError::Unavailable);
+                }
+                CheckoutOutcome::Acquired(permit)
+            })
+            .await;
+            CheckoutResult::from_outcome(if let Some(busy) = refused {
+                CheckoutOutcome::Busy(busy)
+            } else {
+                result
+            })
+        })
     }
 }

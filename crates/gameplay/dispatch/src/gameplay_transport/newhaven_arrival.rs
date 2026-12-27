@@ -98,6 +98,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         true
     }
 
+    /// Whether the held Newhaven travel has a known outcome.
+    pub(super) async fn newhaven_travel_settled(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> bool {
+        self.reconcile_newhaven_travel(actor, session)
+            .await
+            .is_some()
+    }
+
     /// None keeps the invocation held. A typed refusal is a known abort; a database
     /// error never releases the hold or repeats a placement already recorded in memory.
     pub(super) async fn reconcile_newhaven_travel(

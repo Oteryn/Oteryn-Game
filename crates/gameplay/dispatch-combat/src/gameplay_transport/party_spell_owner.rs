@@ -441,7 +441,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         session: GameSessionId,
     ) -> bool {
         // Lock order (§1.2): the lane before any Channel guard.
-        let Some(permit) = self.host.optional_spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return false;
         };
         let presence = {
@@ -472,7 +472,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
     /// Idempotent source World deadline pass; no player command or invented caster identity.
     pub async fn drain_source_party_expiry(&self) -> Option<usize> {
         // Lock order (§1.2): the lane before any Channel guard.
-        let permit = self.host.optional_spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         // The pass proves this scope generation itself; the runtime is not held over it.
         let binding = {
             let runtime = self.runtime.lock().await;
@@ -494,7 +494,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
     /// Source absence hides presence, never removes an actor or infers a clear combat lock.
     pub async fn drain_source_party_offline_presence(&self) -> Option<usize> {
         // Lock order (§1.2): the lane before any Channel guard.
-        let permit = self.host.optional_spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         // The pass proves this scope generation itself; the runtime is not held over it.
         let binding = {
             let runtime = self.runtime.lock().await;
@@ -526,7 +526,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         session: GameSessionId,
     ) -> Option<(u64, oteryn_protocol_oteryn::actor_spell::ActorVitals)> {
         // Lock order (§1.2): the lane before any Channel guard.
-        let permit = self.host.optional_spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         // Legacy baseline has its own explicitly scoped solo behavior. This is the native source path.
         self.active_generation?.native_gameplay()?;
         let reads = {
