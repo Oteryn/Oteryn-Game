@@ -293,7 +293,7 @@ pub trait CombatHost: Sync {
         &self,
         permit: &SpellLanePermit,
         prepared: PreparedNativeHealthNames,
-    ) -> impl Future<Output = ReadNativeHealthNames>;
+    ) -> impl Future<Output = ReadNativeHealthNames> + Send;
 
     #[allow(clippy::too_many_arguments)]
     fn read_shot_players(
@@ -332,7 +332,7 @@ pub trait CombatHost: Sync {
         runtime: &mut ChannelRuntimeV1,
         states: &ChannelSpellStates,
         receipts: &[&CombatBatchReceipt],
-    ) -> impl Future<Output = ()>;
+    ) -> impl Future<Output = ()> + Send;
 
     fn record_spell_kills_locked<'r>(
         &self,
@@ -346,25 +346,25 @@ pub trait CombatHost: Sync {
         &self,
         permit: &mut SpellLanePermit,
         attempt: PendingConditionPotion,
-    ) -> impl Future<Output = Result<(), DurabilityError>>;
+    ) -> impl Future<Output = Result<(), DurabilityError>> + Send;
 
     fn resolve_elemental_arrival(
         &self,
         permit: &mut SpellLanePermit,
         pending: PendingElementalArrival,
-    ) -> impl Future<Output = ()>;
+    ) -> impl Future<Output = ()> + Send;
 
     fn resolve_enchanting(
         &self,
         permit: &mut SpellLanePermit,
         pending: PendingEnchanting,
-    ) -> impl Future<Output = ()>;
+    ) -> impl Future<Output = ()> + Send;
 
     fn resolve_ranged_shot(
         &self,
         permit: &mut SpellLanePermit,
         attempt: PendingShot,
-    ) -> impl Future<Output = ()>;
+    ) -> impl Future<Output = ()> + Send;
 
     fn reward_table(&self) -> &CreatureRewardTable;
 
