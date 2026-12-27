@@ -1,8 +1,9 @@
 //! Crystal 201189f8 usable_afflicted_outfit_items.lua and ottokar.lua.
 //! Fandom Afflicted Outfits Quest/Spoiler also permits buying the two addons.
 use super::fixture::Harness;
+use super::m39_bone_journey_fixtures::carried;
 use super::qengine_rewards_fixtures::wire_reward;
-use super::qengine_voucher_stories_fixtures::{mask, mint_at, quantity, use_native};
+use super::qengine_voucher_stories_fixtures::{mask, mint_at, use_native};
 use super::quest_world_callbacks_fixtures::scenario::quest_npc_scenario;
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use oteryn_gameplay_quests::quest::reward_callbacks::{self, RewardCallback};
@@ -15,9 +16,10 @@ const NAME: &str = "afflicted_outfits_quest";
 const OUTFIT: &str = "oteryn:outfit.afflicted";
 
 fn exchange() -> TestResult<RewardCallback> {
+    let quest = format!("oteryn:quest.{NAME}");
     reward_callbacks::load()?
         .into_iter()
-        .find(|row| row.quest == format!("oteryn:quest.{NAME}"))
+        .find(|row| row.quest == quest)
         .ok_or_else(|| "missing Afflicted pouch exchange".into())
 }
 
@@ -95,33 +97,38 @@ async fn play(
     use_native(owner, admitted, 12551, UseDisposition::PremiumRequired).await?;
     owner.premium_coordinator = premium;
     for &id in pieces {
-        assert_eq!(quantity(h, u16::try_from(id)?).await?, 1);
+        assert_eq!(carried(h, id).await?, 1);
     }
     assert_eq!(rewards(h).await?, (0, 0));
     use_native(owner, admitted, 12551, UseDisposition::Committed).await?;
     for &id in pieces {
-        assert_eq!(quantity(h, u16::try_from(id)?).await?, 0);
+        assert_eq!(carried(h, id).await?, 0);
     }
     mask(owner, admitted, OUTFIT, 0).await?;
     assert_eq!(rewards(h).await?, (1, 0));
 
-    assert_eq!(quantity(h, 12517).await?, 1);
-    assert_eq!(quantity(h, 12413).await?, 0);
+    assert_eq!(carried(h, 12517).await?, 1);
+    assert_eq!(carried(h, 12413).await?, 0);
     let (paid, _, _) = wire_reward(owner, admitted, npc, &trade, false).await?;
     assert_eq!(paid, NpcIntentDisposition::Ok);
-    assert_eq!(quantity(h, 12517).await?, 0);
-    assert_eq!(quantity(h, 12413).await?, 1);
+    assert_eq!(carried(h, 12517).await?, 0);
+    assert_eq!(carried(h, 12413).await?, 1);
     let (unpaid, _, _) = wire_reward(owner, admitted, npc, &trade, false).await?;
     assert_eq!(unpaid, NpcIntentDisposition::Rejected);
-    assert_eq!(quantity(h, 12413).await?, 1);
-    let progress:i64=sqlx::query_scalar("SELECT progress FROM game_character_achievement_progress WHERE achievement_key='oteryn:achievement/doctor_doctor'").fetch_one(&h.pool).await?;
+    assert_eq!(carried(h, 12413).await?, 1);
+    let progress: i64 = sqlx::query_scalar(
+        "SELECT progress FROM game_character_achievement_progress
+         WHERE achievement_key='oteryn:achievement/doctor_doctor'",
+    )
+    .fetch_one(&h.pool)
+    .await?;
     assert_eq!(progress, 1);
 
     // Crystal random_items.lua:2-32. The shared bag catalogue lacks this draw.
     use_native(owner, admitted, 12413, UseDisposition::NothingToUse).await?;
-    assert_eq!(quantity(h, 12413).await?, 1);
-    assert_eq!(quantity(h, 12787).await?, 0);
-    assert_eq!(quantity(h, 12786).await?, 0);
+    assert_eq!(carried(h, 12413).await?, 1);
+    assert_eq!(carried(h, 12787).await?, 0);
+    assert_eq!(carried(h, 12786).await?, 0);
     eprintln!(
         "Afflicted: earned cloth, base and pouch exchange verified; switching to purchased addons"
     );
@@ -131,14 +138,14 @@ async fn play(
     for (id, bits, expected) in [(12787, 1, (2, 0)), (12786, 3, (3, 1))] {
         mint_at(owner, admitted, id, 1, &mut ordinal, at).await?;
         use_native(owner, admitted, id, UseDisposition::Committed).await?;
-        assert_eq!(quantity(h, id).await?, 0);
+        assert_eq!(carried(h, u32::from(id)).await?, 0);
         mask(owner, admitted, OUTFIT, bits).await?;
         assert_eq!(rewards(h).await?, expected);
     }
     // Owned cosmetic USE acknowledges the command but refuses a second grant or charge.
     mint_at(owner, admitted, 12786, 1, &mut ordinal, at).await?;
     use_native(owner, admitted, 12786, UseDisposition::Committed).await?;
-    assert_eq!(quantity(h, 12786).await?, 1);
+    assert_eq!(carried(h, 12786).await?, 1);
     assert_eq!(rewards(h).await?, (3, 1));
     mask(owner, admitted, OUTFIT, 3).await
 }
