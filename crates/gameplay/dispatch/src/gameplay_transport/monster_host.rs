@@ -7,7 +7,7 @@ use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{NativeEntryMovementCells, QualifiedPublishedWorldContext};
 use crate::durability::monster_turn_facts::MonsterTurnFactsRequest;
 use crate::durability::spell_owner_commit::SpellLanePermit;
-use crate::durability::{DurabilityError, DurabilityRoot};
+use crate::durability::{DurabilityError, DurabilityRoot, HolderBusy};
 use crate::foundation::owner_timer::SemanticTimeMicros;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
 use crate::foundation::{GameSessionId, MovementLocalPosition};
@@ -73,14 +73,6 @@ impl MonsterHost for ComposedFreshAdmission<'_, '_, '_> {
         alone: bool,
     ) -> Option<MonsterTurnFactsRequest> {
         ComposedFreshAdmission::stale_facts_request(self, runtime, states, room, native, alone)
-    }
-
-    async fn drain_detached_megalomania_timer(
-        &self,
-        permit: &SpellLanePermit,
-        now: u64,
-    ) -> Result<bool, KillDrainError> {
-        ComposedFreshAdmission::drain_detached_megalomania_timer(self, permit, now).await
     }
 
     async fn drain_kill_rewards(&self, session: GameSessionId) -> DrainOutcome {
@@ -186,14 +178,6 @@ impl MonsterHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::drain_detached_malice_before_source_death(self, permit, now).await
     }
 
-    async fn drain_detached_rotten_before_source_death(
-        &self,
-        permit: &SpellLanePermit,
-        now: u64,
-    ) -> Result<bool, KillDrainError> {
-        ComposedFreshAdmission::drain_detached_rotten_before_source_death(self, permit, now).await
-    }
-
     async fn drain_herald_fire_field_attack(
         &self,
         permit: &SpellLanePermit,
@@ -232,10 +216,6 @@ impl MonsterHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::drain_selected_primal_source_work(self, permit, now).await
     }
 
-    async fn drain_uncredited_herald_defeat(&self) -> bool {
-        ComposedFreshAdmission::drain_uncredited_herald_defeat(self).await
-    }
-
     async fn drive_one_source_creature_death(
         &self,
         runtime: &mut ChannelRuntimeV1,
@@ -261,14 +241,6 @@ impl MonsterHost for ComposedFreshAdmission<'_, '_, '_> {
             native_health_names,
         )
         .await
-    }
-
-    async fn drive_spite_global_due(
-        &self,
-        permit: &SpellLanePermit,
-        now_us: u64,
-    ) -> Result<bool, KillDrainError> {
-        ComposedFreshAdmission::drive_spite_global_due(self, permit, now_us).await
     }
 
     fn encounter_phases_tick(
@@ -349,15 +321,6 @@ impl MonsterHost for ComposedFreshAdmission<'_, '_, '_> {
         crate::gameplay_transport::primal_pods::tick(self, runtime, now_ms);
     }
 
-    fn queue_herald_periodic_kill(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        states: &ChannelSpellStates,
-        attack: &mut ChannelAttackStates,
-    ) -> Result<bool, ()> {
-        ComposedFreshAdmission::queue_herald_periodic_kill(self, runtime, states, attack)
-    }
-
     async fn refresh_taints(
         &self,
         root: &DurabilityRoot,
@@ -373,6 +336,20 @@ impl MonsterHost for ComposedFreshAdmission<'_, '_, '_> {
 
     fn reward_table(&self) -> &CreatureRewardTable {
         ComposedFreshAdmission::reward_table(self)
+    }
+
+    async fn resolve_rotten_movement_callbacks(
+        &self,
+        permit: &SpellLanePermit,
+    ) -> Result<bool, HolderBusy> {
+        ComposedFreshAdmission::resolve_rotten_movement_callbacks(self, permit).await
+    }
+
+    async fn resolve_rotten_portal_callbacks(
+        &self,
+        permit: &SpellLanePermit,
+    ) -> Result<(), KillDrainError> {
+        ComposedFreshAdmission::resolve_rotten_portal_callbacks(self, permit).await
     }
 
     async fn save_trained_levels(&self, due: Vec<(ExactActorRef, GameSessionId)>) {

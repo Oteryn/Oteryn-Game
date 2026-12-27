@@ -462,7 +462,7 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         native: &NativeGameplayState,
         now: u64,
     ) -> Result<Option<u64>, ()> {
-        crate::gameplay_transport::primal_callbacks::selected_primal_source_due(
+        oteryn_gameplay_dispatch_monsters::gameplay_transport::primal_callbacks::selected_primal_source_due(
             runtime, states, native, now,
         )
     }
@@ -479,7 +479,7 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         kind: DueKind,
         now: u64,
     ) -> Result<Option<SourcePrefix>, ()> {
-        crate::gameplay_transport::rotten_blood_callbacks::source_prefix(
+        oteryn_gameplay_dispatch_monsters::gameplay_transport::rotten_blood_callbacks::source_prefix(
             runtime, states, native, kind, now,
         )
     }

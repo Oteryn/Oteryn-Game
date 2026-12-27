@@ -140,6 +140,7 @@ pub(super) async fn prepare_experience(
 }
 
 /// Project a committed creature death with the subscribers of this transport.
+#[cfg(any(test, feature = "test-support"))]
 pub fn record_creature_kill(
     runtime: &mut crate::foundation::ChannelRuntimeV1,
     sink: KillSink<'_>,

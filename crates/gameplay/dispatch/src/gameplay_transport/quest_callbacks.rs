@@ -130,7 +130,6 @@ use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::{
     unique_eligible, unique_eligible_at,
 };
 pub use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::{load_step_content};
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::{prepare_bak_public_reset};
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::{
     CallbackPortals, blocked_step_destination,
 };

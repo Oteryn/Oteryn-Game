@@ -986,7 +986,6 @@ pub async fn run(
         }
         tick?;
         owner
-            .host
             .queue_herald_periodic_kill(runtime, states, attack)
             .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
         pending.finish_fields();
