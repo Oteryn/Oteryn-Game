@@ -32,6 +32,13 @@ async fn use_wagon(
 ) -> TestResult {
     let at = row.selector.position.ok_or("wagon location")?;
     let ordinal = u8::try_from(row.selector.ordinal.ok_or("wagon ordinal")?)?;
+    let source = j
+        .world
+        .base()
+        .tile(at.x, at.y, at.floor)
+        .ok_or("wagon tile")?;
+    let appearance = row.selector.appearance.ok_or("wagon appearance")?;
+    assert_eq!(source.appearance(ordinal), Some(appearance), "{}", row.key);
     let target = j.target(tile(at), ordinal)?;
     let command = j.admitted.continuity.next_command_id;
     j.use_at(tile(at), ordinal, expected).await?;
@@ -102,10 +109,9 @@ fn kazordoon_ore_wagons_journey() -> TestResult {
             quest: &paid.quest,
             claim: reward,
             reward: (reward, i64::from(achievement.points)),
-            bounds: [
-                tile(inside),
-                tile(paid.selector.position.ok_or("north wagon")?),
-            ],
+            // The compiler loads the entire region, including the north station.
+            // Check the cavern corridor here and each used placement in use_wagon.
+            bounds: [tile(inside), tile(outside)],
             start,
             ground_loot: &[],
             level: None,
