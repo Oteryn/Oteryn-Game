@@ -38,7 +38,7 @@ impl CreatureBlow {
 /// The worn element protection that a player's equipment sets against a hit of `kind`, as Crystal
 /// `Player::blockHit` reads it. The physical one is part of the melee formula, and an undefined
 /// hit meets none; neither makes the hit disappear.
-pub(super) const fn worn_resistance(
+pub const fn worn_resistance(
     kind: PlayerHitKind,
 ) -> Option<crate::content::ReferenceResistanceKind> {
     use crate::content::ReferenceResistanceKind as Kind;
