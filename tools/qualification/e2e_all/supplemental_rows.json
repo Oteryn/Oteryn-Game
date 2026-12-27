@@ -75,7 +75,8 @@
     ["W21", "Boss difficulty selection"],
     ["W25", "NPCs and idle monsters step by themselves and face their step"],
     ["A04", "Item looks, stacks, containers, corpses and stash in play"],
-    ["A09", "Backpack pages, forge dust and party invitation revoke"]
+    ["A09", "Backpack pages, forge dust and party invitation revoke"],
+    ["A06", "Fury Gates completion survives relog"]
   ],
   "client": [
     ["N01", "House guest list capture"],
