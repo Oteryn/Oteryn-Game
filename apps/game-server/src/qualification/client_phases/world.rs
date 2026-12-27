@@ -4216,16 +4216,18 @@ async fn profile_journey(
     // the fight lock even while the client is only servicing liveness.
     let from = tile(client.world_spatial().actor_position)?;
     let occupied = full_e2ef3::occupied_tiles(&client);
-    let shelter = route_avoiding(
+    // The way down to the rats can use a sewer grate, so the way out can need a ladder.
+    let shelter = town_action_route_avoiding(
         world,
         from,
         |at| is_logout_rest_tile(world, at),
+        true,
         |at| !occupied.contains(&at),
     )
     // Rats can fill the narrow way out. The walk then waits for them or fights its way through.
-    .or_else(|| route(world, from, |at| is_logout_rest_tile(world, at)))
-    .ok_or("profile combat has no walking route to a logout protection tile")?;
-    walk(&mut client, world, &shelter).await?;
+    .or_else(|| town_action_route(world, from, |at| is_logout_rest_tile(world, at), true))
+    .ok_or_else(|| format!("profile combat has no route from {from:?} to a logout protection tile"))?;
+    walk_town_actions(&mut client, world, &shelter).await?;
     if !is_logout_rest_tile(world, tile(client.world_spatial().actor_position)?) {
         return Err("profile combat route did not reach logout protection".into());
     }

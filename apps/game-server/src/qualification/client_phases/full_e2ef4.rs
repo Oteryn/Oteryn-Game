@@ -3919,14 +3919,48 @@ async fn logout_peer(
     row.pass("relog-position", "fresh-session-at-the-saved-PZ-tile");
 
     let probes: TestResult = async {
-        let from = tile(peer.world_spatial().actor_position)?;
-        // On foot only: a quest teleport puts back a character without its level.
-        let mut no_logout = route_with_landings(
-            from,
-            |at| is_no_logout(world, at),
-            |_| true,
-            |at, direction| on_foot(world, at, direction),
-        );
+        // On foot only: a quest teleport puts back a character without its level. Any other tile
+        // that puts the character back is closed to it too, and the next way leads around it.
+        let mut refused = std::collections::BTreeSet::new();
+        let mut no_logout = loop {
+            let from = tile(peer.world_spatial().actor_position)?;
+            let Some(path) = route_with_landings(
+                from,
+                |at| is_no_logout(world, at),
+                |at| !refused.contains(&at),
+                |at, direction| on_foot(world, at, direction),
+            ) else {
+                break None;
+            };
+            let Err(error) = walk(&mut peer, world, &path).await else {
+                break Some(Vec::new());
+            };
+            let here = tile(peer.world_spatial().actor_position)?;
+            let mut at = from;
+            let mut put_back = None;
+            for step in &path {
+                let Some(next) = on_foot(world, at, *step) else {
+                    break;
+                };
+                if at == here {
+                    put_back = Some(next);
+                    break;
+                }
+                at = next;
+            }
+            match put_back {
+                Some(tile)
+                    if error.is::<WalkLandingRedirect>()
+                        && refused.len() < 8
+                        && refused.insert(tile) =>
+                {
+                    evidence(&format!(
+                        "E2EF4_OBSERVATION S09 put-back at={here:?} refused={tile:?}"
+                    ));
+                }
+                _ => return Err(error),
+            }
+        };
         let placed = no_logout.is_none();
         if placed {
             fixture_logout_retrying_busy(&mut peer).await?;
