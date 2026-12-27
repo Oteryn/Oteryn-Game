@@ -1448,6 +1448,56 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/blood-brothers-blood-goblet",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32953,
+          "y": 31473,
+          "floor": -4
+        },
+        "appearance": 4285,
+        "native": {
+          "position": {
+            "x": 32953,
+            "y": 31473,
+            "floor": -4
+          },
+          "ordinal": 1,
+          "appearance": 4285
+        }
+      },
+      "requires_world_admission": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/blood_goblet",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i8531",
+          "count": 1,
+          "contents": []
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "The pile of bones is empty.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/blood_brothers_quest/actions_blood_goblet.lua:1-20",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/chest.lua:3470-3473"
+      ],
+      "success_message": "You have found a blood goblet."
+    },
+    {
       "key": "oteryn:quest-callback/children-of-the-revolution-battle-passage-1",
       "quest": "oteryn:quest.children_of_the_revolution_quest",
       "trigger": "step_in",
