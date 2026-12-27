@@ -384,7 +384,7 @@ pub struct PortalsContent {
 #[allow(clippy::expect_used)]
 pub static PORTALS: std::sync::LazyLock<PortalsContent> = std::sync::LazyLock::new(|| {
     serde_json::from_str(include_str!(
-        "../../../../../content/movement/portal-admission.json"
+        "../../../../../../content/movement/portal-admission.json"
     ))
     .expect("invalid movement/portal-admission content")
 });
