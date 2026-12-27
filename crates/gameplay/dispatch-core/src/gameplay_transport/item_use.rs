@@ -29,7 +29,6 @@ use crate::foundation::RuntimeScopeRefV1;
 use crate::foundation::{ConditionDefinition, DamageSchedule};
 use crate::gameplay_transport::AdmissionOwners;
 use crate::spell::Vocation;
-use sha2::Digest;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;

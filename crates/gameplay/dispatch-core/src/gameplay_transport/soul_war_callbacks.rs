@@ -75,7 +75,6 @@ use oteryn_gameplay_encounters::bosses::goshnars_greed::GreedEffect;
 use oteryn_gameplay_encounters::bosses::goshnars_greed::GreedMinion;
 use oteryn_gameplay_encounters::bosses::rotten_blood::RoomPosition;
 use oteryn_gameplay_entities::carrier::soul_war::SoulWarCreatureChange as Change;
-use sha2::Digest;
 pub use taint_five::QualifiedFifthTaint;
 pub use taints::QualifiedThirdTaintPolicy;
 pub use taints::third_policy as source_third_taint_policy;

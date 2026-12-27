@@ -78,7 +78,6 @@ use oteryn_gameplay_encounters::bosses::phase_controller::secret_library::Librar
 use oteryn_gameplay_quests::quest::world_callbacks::Encounter;
 use oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase;
 use oteryn_gameplay_world::map::boot::BundleCollisionIndexExt;
-use oteryn_gameplay_world::map::view::MapFacts;
 pub use paid_uses::PaidEffect;
 pub use paid_uses::PaidUse;
 use room_deaths::RoomDeaths;
