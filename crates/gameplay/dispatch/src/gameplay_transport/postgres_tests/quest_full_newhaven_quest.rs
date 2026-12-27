@@ -12,8 +12,6 @@ use oteryn_protocol_oteryn::{
     world_spatial::{StepDirection, StepDisposition},
 };
 
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
-
 use super::{
     classic_quests_fixtures::{install_positions, talk},
     explorer_society_journey_fixtures::relocate,
