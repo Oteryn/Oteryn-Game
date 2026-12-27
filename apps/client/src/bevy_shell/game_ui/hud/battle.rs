@@ -1,5 +1,7 @@
 //! The Battle List widget (BattleList.qml): a row of 20x20 filter buttons, a menu with the saved lists and
 //! the list editor (which holds the sort order), and 20 px creature rows on a 25 px pitch. Live rows retain both the admitted session and target generation.
+#[path = "battle/filter_icon.rs"]
+mod filter_icon;
 #[path = "battle/glyphs.rs"]
 mod glyphs;
 #[path = "battle/live_status.rs"]
@@ -446,7 +448,11 @@ pub(super) fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
     regions: Res<super::super::GameRegions>,
-    skins: Res<Skins>,
+    (skins, icons, images): (
+        Res<Skins>,
+        Option<Res<super::super::art::LocalIcons>>,
+        Option<Res<Assets<Image>>>,
+    ),
     menu: Res<Menu>,
     mut shown: Local<Snapshot>,
     actions: Query<(Entity, &HudAction, Has<InteractionDisabled>)>,
@@ -728,7 +734,14 @@ pub(super) fn project(
             continue;
         }
         let size = Vec2::splat(FILTER);
-        let slot = if let Some((fallback, _)) = caption {
+        let native = icons
+            .as_deref()
+            .and_then(|icons| icons.get(key))
+            .filter(|(_, mode)| *mode == 0 && caption.is_some())
+            .and_then(|(handle, _)| Some((handle, images.as_deref()?.get(handle)?.size())));
+        let slot = if let Some((handle, dimensions)) = native {
+            filter_icon::spawn(&mut commands, key, handle, dimensions, FILTER)
+        } else if let Some((fallback, _)) = caption {
             super::super::art::spawn(&mut commands, &skins.font, key, fallback, size)
         } else {
             super::super::art::fixed(&mut commands, &skins.font, key, size)

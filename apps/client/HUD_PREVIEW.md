@@ -132,6 +132,11 @@ not a protocol feature check. Use matching feature sets when comparing captures.
 With --otui-root, the importer also reads the square cell size, spacing and
 nonnegative top margin delta against the template from game_battle/battle.otui.
 The manual battle_grid preset wins over these imported values.
+With a local icon directory, each filter uses the image dimensions in logical
+pixels, centred within the button and capped at its inner bounds. The icon
+ignores pointer picking. The enclosing button owns focus, tooltip and activation.
+Check at OTERYN_PREVIEW_SCALE 100, 122 and 130 with the same window size.
+The fixture accepts 90 through 130 and otherwise defaults to 122.
 The preset writes battle.filters, battle.filters.row and battle.filters.button.
 Explicit rules take priority. Remove battle_grid to restore the baseline.
 The standalone menu is unaffected. Editing filterPanel margin-top in the
