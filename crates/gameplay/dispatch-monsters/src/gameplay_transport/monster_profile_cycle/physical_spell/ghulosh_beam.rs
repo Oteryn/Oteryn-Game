@@ -100,9 +100,7 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
             let proposal = entry.proposal;
             if proposal.ability.key
                 != crate::content::bosses::activity_template::library::DEATH_BEAM
-                || !self
-                    .host
-                    .source_profile_pass_can_resume(&runtime, &states, native, now)?
+                || !self.source_profile_pass_can_resume(&runtime, &states, native, now)?
             {
                 return Ok(());
             }
@@ -254,7 +252,7 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
                                 .0
                                 != cursor
                             || !owner
-                                .host.source_profile_pass_can_resume(&runtime, &states, native, now)
+                                .source_profile_pass_can_resume(&runtime, &states, native, now)
                                 .map_err(|_| DurabilityError::Unavailable)?
                             || !pose.current_for(&runtime, &states, proposal)
                         {
@@ -337,7 +335,7 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
                                        actor: ExactActorRef,
                                        lethal: crate::combat::CapturedRewardPrincipal| {
                                     let activity = attack.shared_experience_cells();
-                                    self.host.record_creature_kill(
+                                    self.record_creature_kill(
                                         runtime,
                                         KillSink {
                                             prey: Some(states),

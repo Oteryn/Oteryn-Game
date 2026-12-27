@@ -37,6 +37,7 @@ use std::sync::Arc;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::list_experience::{
     ExperienceRoute, ListedExperience,
 };
+use oteryn_gameplay_dispatch_monsters::gameplay_transport::kill_reward::list_experience::local_characters;
 
 impl From<&ListedExperience> for SettledPartyXp {
     fn from(listed: &ListedExperience) -> Self {
@@ -390,21 +391,6 @@ fn only_experience(entry: &PendingKillSettlement) -> bool {
         && !soul_war::qualifies_for_taint_experience(&entry.creature)
         && source_deaths::overlord(&entry.creature).is_none()
         && !quest_kill_objectives::has_grave_boss_credit(entry)
-}
-
-/// Every Character with a body here, and its session.
-fn local_characters(runtime: &ChannelRuntimeV1) -> Option<BTreeMap<CharacterId, GameSessionId>> {
-    let mut local = BTreeMap::new();
-    for (actor, _, session) in runtime.positioned_player_census().ok()? {
-        let Ok(lease) = runtime.bound_attacker_lease(actor, session) else {
-            continue;
-        };
-        local.insert(
-            CharacterId::from_bytes(*lease.character_id().as_bytes()).ok()?,
-            session,
-        );
-    }
-    Some(local)
 }
 
 /// Who may loot with `principal`: the members of the party that shared this kill.

@@ -1,12 +1,17 @@
 //! Everything that the monsters use from the rest of the transport. The other files of this feature
 //! name no module outside it, except in tests.
-use crate::combat::CapturedRewardPrincipal;
+use crate::content::QualifiedPublishedWorldContext;
+use crate::durability::{DurabilityError, DurabilityRoot};
+use crate::foundation::GameSessionId;
+use crate::movement::monster_map::CurrentMonsterMap;
+use oteryn_gameplay_dispatch_core::gameplay_transport::creature_death::CreatureDeathSubscribers;
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::training_save::TrainingSave;
+use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::DrainOutcome;
 use crate::content::QualifiedNativeEntryRoom;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::monster_turn_facts::MonsterTurnFactsRequest;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
-use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::KillSink;
 use oteryn_gameplay_dispatch_core::gameplay_transport::source_death::KillDrainError;
 use std::future::Future;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
@@ -47,6 +52,9 @@ impl<'o, 'a, 'f, 's, H> std::ops::Deref for MonsterOwner<'o, 'a, 'f, 's, H> {
 
 /// What the monsters need from the composed admission.
 pub trait MonsterHost: Sync {
+    /// The fixed table of what reads a creature death.
+    fn death_subscribers() -> &'static CreatureDeathSubscribers;
+
     fn drain_arena_matches(&self, now_us: u64) -> impl Future<Output = ()>;
 
     fn drain_bak_first_think_claims(&self) -> impl Future<Output = ()>;
@@ -65,24 +73,6 @@ pub trait MonsterHost: Sync {
         &self,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<SpellLanePermit>> + Send + '_>>;
 
-    fn record_creature_kill(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        sink: KillSink<'_>,
-        target: ExactActorRef,
-        lethal: CapturedRewardPrincipal,
-        now_ms: u64,
-        observed_at: Option<oteryn_simulation_determinism::SemanticTimeMicros>,
-    );
-
-    fn source_profile_pass_can_resume(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        states: &ChannelSpellStates,
-        native: &NativeGameplayState,
-        now: u64,
-    ) -> Result<bool, ()>;
-
     fn stale_facts_request(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -91,4 +81,46 @@ pub trait MonsterHost: Sync {
         native: &NativeGameplayState,
         alone: bool,
     ) -> Option<MonsterTurnFactsRequest>;
+
+    fn drain_detached_megalomania_timer(
+        &self,
+        permit: &SpellLanePermit,
+        now: u64,
+    ) -> impl Future<Output = Result<bool, KillDrainError>>;
+
+    fn drain_kill_rewards(&self, session: GameSessionId) -> impl Future<Output = DrainOutcome>;
+
+    fn publish_source_death_portal(&self, creature: &str) -> impl Future<Output = bool>;
+
+    fn queued_spell_lane(&self) -> impl Future<Output = Result<SpellLanePermit, DurabilityError>>;
+
+    #[allow(clippy::too_many_arguments)]
+    fn refresh(
+        &self,
+        root: &DurabilityRoot,
+        runtime: &mut ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        room: &QualifiedNativeEntryRoom,
+        native: &NativeGameplayState,
+        map: &mut CurrentMonsterMap<'_, '_>,
+        now: u64,
+        published: Option<&QualifiedPublishedWorldContext>,
+    ) -> impl Future<Output = Result<(), ()>>;
+
+    fn refresh_taints(
+        &self,
+        root: &DurabilityRoot,
+        runtime: &mut ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        map: &mut CurrentMonsterMap<'_, '_>,
+    ) -> impl Future<Output = Result<(), ()>>;
+
+    fn save_weapon_proficiency(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        force: bool,
+    ) -> impl Future<Output = TrainingSave>;
+
+    fn schedule_quest_refresh(&self, session: GameSessionId);
 }
