@@ -3,10 +3,9 @@ use super::classic_quest_native_fixtures::{expect_step, reward, use_object, walk
 use super::fixture::{Harness, debug, id};
 use super::kill_reward_e2e_fixtures::scenario_thread;
 use super::l6_paradox_native_fixtures::at;
-use super::quest_catalogue_chests_fixtures::cases_including;
+use super::quest_catalogue_chests_fixtures::cases;
 use super::{Dependencies, TestResult};
 use crate::content::channel_content_pin::ChannelContentPin;
-use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::ChannelRuntimeV1;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
@@ -52,10 +51,27 @@ async fn play(h: &Harness) -> TestResult {
         .as_ref()
         .ok_or("wall cycle")?
         .position;
-    let claims = cases_including(|key| key == "oteryn:reward-claim.kv.triangletower")?;
-    let [claim] = claims.as_slice() else {
-        return Err("one tower chest".into());
+    let definitions: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/quests/definitions/quests-00000-00099.json"
+    )))?;
+    let quest = definitions["records"]
+        .as_array()
+        .ok_or("quest definitions")?
+        .iter()
+        .map(|row| &row["definition"])
+        .find(|row| row["identity"]["key"] == callback.quest)
+        .ok_or("tower quest")?;
+    assert_eq!(
+        quest["requirements"],
+        serde_json::json!({"min_level":0,"premium":false})
+    );
+    let [key] = quest["claims"].as_array().ok_or("tower claims")?.as_slice() else {
+        return Err("one tower reward".into());
     };
+    let mut claims = cases()?.into_iter().filter(|row| key["key"] == row.claim);
+    let claim = claims.next().ok_or("tower chest")?;
+    assert!(claims.next().is_none());
     assert!(claim.servable);
     let (x, y, floor) = claim.position;
     let chest = Position { x, y, floor };
@@ -228,24 +244,19 @@ async fn play(h: &Harness) -> TestResult {
     // walk_to verifies the authoritative landing of every STEP, including each stair.
     walk_to(&mut owner, &mut admitted, chest, 1).await?;
     assert_eq!(at(&owner, &admitted).await?.floor, chest.floor);
-    let before = h
-        .root
-        .read_character_quest_state(&authority, fence.character_id)
-        .await
-        .map_err(debug)?;
-    assert!(!before.states().contains_key(&callback.quest));
+    // This reward-only quest stores the once flag on the claim, with no journal stages.
+    let claim_count = || {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM game_reward_claims
+         WHERE character_id=encode($1,'hex')::uuid AND claim_production_key=$2",
+        )
+        .bind(fence.character_id.as_bytes().as_slice())
+        .bind(&claim.claim)
+        .fetch_one(&h.pool)
+    };
+    assert_eq!(claim_count().await?, 0);
     reward(&mut owner, &mut admitted, chest, 1).await?;
-    let after = h
-        .root
-        .read_character_quest_state(&authority, fence.character_id)
-        .await
-        .map_err(debug)?;
-    assert!(
-        after
-            .states()
-            .get(&callback.quest)
-            .is_some_and(|state| state.completed)
-    );
+    assert_eq!(claim_count().await?, 1);
 
     let roots: Vec<(String, i64)> = sqlx::query_as(
         "SELECT i.definition_production_key,i.quantity FROM game_reward_claim_mint_receipts r
