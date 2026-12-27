@@ -1,7 +1,7 @@
 //! The first travel gap is Uzon's excluded Eclipse route. Keep the same
 //! character from recruitment through the handoff that sends us to Uzon.
 use super::classic_quests_fixtures::{install_with_offsets, progress, talk};
-use super::fixture::{Harness, debug};
+use super::fixture::Harness;
 use super::m39_bone_journey_fixtures::carried;
 use super::qengine_rewards_fixtures::{talk_outcome, wire_reward};
 use super::quest_world_callbacks_fixtures::scenario::quest_npc_scenario;
@@ -19,12 +19,24 @@ fn inquisition_recruitment_through_eclipse_flask() -> TestResult {
     let start = std::time::Instant::now();
     let result =
         super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(NAME, 256 << 20, || {
-            // Standard qengine NPC staging cell. Only proximity is prepared.
-            let at = Position {
-                x: 33294,
-                y: 31677,
-                floor: -15,
-            };
+            // The NPC scenario starts the player one cell west of the trigger.
+            // Keep Henricus at his published position and stage the five guards nearby.
+            let placements: serde_json::Value = serde_json::from_str(include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/npc-placements/placements-00500-00999.json"
+            )))?;
+            let npc = &contact("inquisition-eclipse-start")?.npc;
+            let row = placements["records"]
+                .as_array()
+                .ok_or("NPC placements")?
+                .iter()
+                .map(|row| &row["declaration"])
+                .find(|row| row["npc"] == npc.as_str())
+                .ok_or("Henricus placement")?;
+            let mut at: Position = serde_json::from_value(row["cell"].clone())?;
+            at.floor = -at.floor;
+            at.x += 2;
+            at.y += 1;
             quest_npc_scenario(at, None, false, 7, |owner, a, h| {
                 Box::pin(play(owner, a, h))
             })
@@ -37,23 +49,35 @@ fn inquisition_recruitment_through_eclipse_flask() -> TestResult {
     result
 }
 
+fn contact(key: &str) -> TestResult<&'static reward_callbacks::RewardCallback> {
+    let key = format!("oteryn:quest-reward/{key}");
+    reward_callbacks::embedded_callbacks()?
+        .iter()
+        .find(|row| row.key == key)
+        .ok_or_else(|| format!("missing contact {key}").into())
+}
+
 async fn play(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
-    let all = reward_callbacks::load().map_err(debug)?;
-    let contact = |key: &str| {
-        all.iter()
-            .find(|row| row.key == format!("oteryn:quest-reward/{key}"))
-            .ok_or_else(|| format!("missing contact {key}"))
-    };
     let eclipse = contact("inquisition-eclipse-start")?;
     let guards = ["walter", "kulag", "grof", "miles", "tim"];
     let mut keys = [eclipse.npc.as_str(); 6];
     for (slot, guard) in keys[1..].iter_mut().zip(guards) {
         *slot = &contact(&format!("qnpcfx-inquisition-{guard}_guard"))?.npc;
     }
+    super::qd_world_fixtures::select_talk_capabilities(
+        owner,
+        a,
+        &[
+            3,
+            6,
+            25,
+            oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1,
+        ],
+    )?;
     let npcs = install_with_offsets(
         owner,
         a,
@@ -117,7 +141,8 @@ async fn play(
             .fetch_one(&h.pool)
     };
     let before = receipts().await?;
-    talk_outcome(owner, a, henricus, 31011, "mission").await?;
+    let replay = talk_outcome(owner, a, henricus, 31011, "mission").await?;
+    assert!(!replay.unknown, "replay must have a definite outcome");
     assert_eq!(receipts().await?, before, "cannot claim another flask");
     assert_eq!(carried(h, 133).await?, 1);
     assert_eq!(progress(owner, a, authority, &line).await?, 4);
