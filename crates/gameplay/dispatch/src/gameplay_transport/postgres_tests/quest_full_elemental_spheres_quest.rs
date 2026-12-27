@@ -14,7 +14,6 @@ use crate::{
     gameplay_transport::{capabilities::SelectedCapabilities, connection::FirstEntryOutcome},
     map::overlay::TilePos,
 };
-use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::{
     elemental_spheres,
     npc_rules::{NpcRuleCatalog, NpcRuleGuard},
@@ -65,7 +64,7 @@ fn tile(p: Position) -> TilePos {
 }
 
 async fn exercise(h: &Harness) -> TestResult {
-    let _fresh = prepare_current_session(h).await?;
+    let fresh = prepare_current_session(h).await?;
     let evidence = super::house_transfer_fixtures::RecoverySource::start(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -187,6 +186,41 @@ async fn exercise(h: &Harness) -> TestResult {
     let mut admitted = deps.admitted;
     admitted.runtime_actor = Some(deps.actor);
     admitted.first_entry = FirstEntryOutcome::Positioned;
+    let fence = owner
+        .current_quest_fence_durable(admitted.game_session_id)
+        .await
+        .map_err(debug)?
+        .ok_or("initial fence")?
+        .item_fence();
+    deps.bind_lease(fence).await?;
+    h.root
+        .initialize_admission_equipment(
+            &authority,
+            &h.node,
+            &fence,
+            generation.identity().server_artifact_digest(),
+            fresh.operation(),
+        )
+        .await
+        .map_err(debug)?;
+    let template = crate::durability::starter_grant::StarterTemplate {
+        definition: crate::durability::item_mint::TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: "oteryn:item.tibia.i2854".into(),
+            revision_ref: "definition-r1".into(),
+        },
+        ..crate::durability::starter_grant::StarterTemplate::main()
+    };
+    h.root
+        .grant_starter_items(
+            &authority,
+            &h.node,
+            &fence,
+            &crate::gameplay_transport::item_ref_admission::NativeItemWeights(native),
+            &template,
+        )
+        .await
+        .map_err(debug)?;
     owner.admit_progression_session(&mut admitted).await;
 
     super::memory_cast_fixtures::store_druid(h, 0).await?;
