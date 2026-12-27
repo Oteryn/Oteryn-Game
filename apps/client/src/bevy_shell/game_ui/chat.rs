@@ -16,6 +16,7 @@ use oteryn_client_ui_bevy as source;
 mod channels;
 mod commands;
 mod console_clicks;
+mod skin;
 #[cfg(test)]
 mod layout_tests;
 #[cfg(test)]
@@ -176,6 +177,8 @@ pub(super) fn install(app: &mut App) {
     app.init_resource::<ChatState>()
         .init_resource::<bevy::clipboard::Clipboard>()
         .add_systems(Startup, widgets::setup.after(super::setup))
+        .add_systems(PostStartup, skin::attach)
+        .add_systems(Last, skin::update.after(widgets::overflow_colors))
         .add_systems(
             Update,
             (

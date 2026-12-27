@@ -50,6 +50,12 @@ F10 opens the live inspector. Select a widget and check its source file, line, g
 
 Repeat at 1280 x 720, 1920 x 1080 and 2560 x 1440. Check bottom chat, toolbar, unclipped glyphs and both states of a filter. Collapse and restore Battle List by clicking its scaled header control. Recheck after returning to the baseline. Record the commit, backend, resolution, zoom and reference revision with each result. Keep captures, local profiles, scratch files and credentials out of Git.
 
+## Checking console icons
+
+The optional local icon directory supplies ui/console_buttons.png for the channel list, close and ignore buttons. The tab arrows use ui/console_flash_left.png and ui/console_flash_right.png. The voice selector switches to local art only when console_say.png, console_yell.png and console_whisper.png are all present under ui/. The preview retains the existing controls and text when a sheet is missing or has unexpected dimensions.
+
+Check the pressed and released states, unread arrows and all three voice modes. The extra server-message and split buttons retain their own symbols. The offline channel picker can open and cancel without a session.
+
 ## Checking the minimap offline
 
 The optional local icon directory is read at startup. The compass uses automap/timedisplay_scroll.png (124 by 31) and the floor control uses automap/automap_indicator_maplayers.png (224 by 67). These files stay outside the repository. If the floor strip is missing, the separate arrows and slider remain available. Click the upper and lower halves of the strip to change camera floor. Click the centre of the compass to follow the player again.

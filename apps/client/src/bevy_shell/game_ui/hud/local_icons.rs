@@ -9,7 +9,15 @@ use std::{collections::HashMap, path::Path};
 #[derive(Resource, Default)]
 pub(in crate::bevy_shell) struct Icons(HashMap<String, (Handle<Image>, u8)>);
 impl Icons {
-    pub(super) fn get(&self, key: &str) -> Option<&(Handle<Image>, u8)> {
+    #[cfg(test)]
+    pub(in crate::bevy_shell) fn fixture(keys: &[&str]) -> Self {
+        Self(
+            keys.iter()
+                .map(|k| (k.to_string(), (Handle::default(), 0)))
+                .collect(),
+        )
+    }
+    pub(in crate::bevy_shell) fn get(&self, key: &str) -> Option<&(Handle<Image>, u8)> {
         self.0.get(key)
     }
 }
@@ -172,7 +180,7 @@ pub(super) fn setup(mut commands: Commands, mut images: Option<ResMut<Assets<Ima
             warn!("Incomplete local icon group {prefix}, keeping built-in icons");
         }
     }
-    let mut strip = |path, size| {
+    let mut strip = |path: &str, size| {
         let image = read_bounded(&root, path, 224)?;
         (image.size() == size).then(|| images.add(image))
     };
@@ -183,6 +191,18 @@ pub(super) fn setup(mut commands: Commands, mut images: Option<ResMut<Assets<Ima
             UVec2::new(224, 67),
         ),
     });
+    for (key, w, h) in [
+        ("console_buttons", 48, 111),
+        ("console_flash_left", 54, 18),
+        ("console_flash_right", 54, 18),
+        ("console_say", 36, 18),
+        ("console_yell", 36, 18),
+        ("console_whisper", 36, 18),
+    ] {
+        if let Some(handle) = strip(&format!("ui/{key}.png"), UVec2::new(w, h)) {
+            map.0.insert(key.to_owned(), (handle, 0));
+        }
+    }
     info!("Local HUD icons: {}", map.0.len());
     commands.insert_resource(map);
 }
