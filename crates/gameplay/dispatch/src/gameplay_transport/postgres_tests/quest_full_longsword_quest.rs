@@ -1,4 +1,5 @@
-//! Dusalk's cave. Start on the surface with a shovel, then use only STEP and USE.
+//! The retained locked door has no key action. Test both sides independently.
+//! Never credit the surface character with loot from the separate cave fixture.
 //! Crystal 201189f8 data-global/startup/tables/chest.lua:1712-1735.
 use super::annihilator_route_fixtures::{step, use_target};
 use super::fixture::{Harness, debug};
@@ -22,25 +23,37 @@ use oteryn_protocol_oteryn::world_object::{
 };
 use oteryn_protocol_oteryn::world_spatial::StepDirection;
 
-const NAME: &str = "longsword_full_journey";
+const NAME: &str = "longsword_entry_and_reward_slices";
 
 const ENTRY: &str = "oteryn:quest-callback/m01b/longsword/s1/entry";
 const PREFIX: &str = "oteryn:reward-claim.kv.longsword";
 // Loose stone pile over the rope spot in region-z07-x127-y124.b3.
 const PILE: TilePos = tile(32663, 31962, -7);
+// region-z08-x127-y124.b3, the only south passage from the rope spot.
+const DOOR: TilePos = tile(32657, 31965, -8);
 const PILE_APPEARANCE: u16 = 593;
 const SHOVEL: &str = "oteryn:item.tibia.i3457";
 
 #[test]
-fn longsword_full_journey() -> TestResult {
+fn longsword_entry_and_reward_slices() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     let started = std::time::Instant::now();
     let result = super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
-        let h = Harness::create_with_admission_seed(admin, NAME, false, false).await?;
+        let h = Harness::create_with_admission_seed(admin.clone(), NAME, false, false).await?;
         eprintln!("POSTGRES_CASE_STARTED {NAME}");
-        super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(h, play).await
+        super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(h, async |h| {
+            play(h, true).await
+        })
+        .await?;
+        eprintln!("LONGSWORD_ENTRY_LOCKED");
+        let cave =
+            Harness::create_with_admission_seed(admin, "longsword_cave", false, false).await?;
+        super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(cave, async |h| {
+            play(h, false).await
+        })
+        .await
     });
     eprintln!(
         "POSTGRES_CASE_COMPLETED {NAME} duration={:?} success={}",
@@ -50,13 +63,17 @@ fn longsword_full_journey() -> TestResult {
     result
 }
 
-async fn play(h: &Harness) -> TestResult {
+async fn play(h: &Harness, surface: bool) -> TestResult {
     let entry = oteryn_gameplay_quests::quest::world_callbacks::embedded_callbacks()?
         .iter()
         .find(|row| row.key == ENTRY)
         .ok_or("Dusalk entry")?;
     let pos = entry.selector.position.ok_or("entry position")?;
-    let start = tile(pos.x + 1, pos.y, pos.floor);
+    let start = if surface {
+        tile(pos.x + 1, pos.y, pos.floor)
+    } else {
+        tile(DOOR.x, DOOR.y + 1, DOOR.floor)
+    };
     let mut chests = cases_including(|key| key.starts_with(PREFIX))?;
     chests.retain(|row| row.claim.starts_with(PREFIX));
     chests.sort_by_key(|row| row.unique);
@@ -188,53 +205,77 @@ async fn play(h: &Harness) -> TestResult {
     };
     let before = backpack().await?;
     progress(false, 0).await?;
-    step(&mut owner, &mut admitted, StepDirection::West).await?;
-    progress(true, 0).await?;
-    walk(
-        &mut owner,
-        &mut admitted,
-        tile(PILE.x + 1, PILE.y, PILE.floor),
-    )
-    .await?;
-    let dig = encode_item_use_intent(&UseIntent {
-        target: UseTarget::Item(NonZeroU64::MIN),
-        use_with_map_item: Some(MapUseTarget::Object(pile)),
-        use_with: None,
-        use_with_position: None,
-    })
-    .map_err(debug)?;
-    owner.clock_origin = owner
-        .clock_origin
-        .checked_sub(Duration::from_secs(2))
-        .ok_or("clock")?;
-    let (next, outcome, _) = super::rust_lottery_fixtures::exchange(
-        &owner,
-        admitted,
-        admitted.continuity.next_command_id,
-        &dig,
-        Some(shovel),
-        None,
-    )
-    .await?;
-    admitted = next;
-    assert_eq!(
-        outcome,
-        UseDisposition::Committed,
-        "shovel opens the loose stone pile"
-    );
+    if surface {
+        step(&mut owner, &mut admitted, StepDirection::West).await?;
+        progress(true, 0).await?;
+        walk(
+            &mut owner,
+            &mut admitted,
+            tile(PILE.x + 1, PILE.y, PILE.floor),
+        )
+        .await?;
+        let dig = encode_item_use_intent(&UseIntent {
+            target: UseTarget::Item(NonZeroU64::MIN),
+            use_with_map_item: Some(MapUseTarget::Object(pile)),
+            use_with: None,
+            use_with_position: None,
+        })
+        .map_err(debug)?;
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(Duration::from_secs(2))
+            .ok_or("clock")?;
+        let (next, outcome, _) = super::rust_lottery_fixtures::exchange(
+            &owner,
+            admitted,
+            admitted.continuity.next_command_id,
+            &dig,
+            Some(shovel),
+            None,
+        )
+        .await?;
+        admitted = next;
+        assert_eq!(
+            outcome,
+            UseDisposition::Committed,
+            "shovel opens the loose stone pile"
+        );
 
-    super::annihilator_route_fixtures::step(&mut owner, &mut admitted, StepDirection::West).await?;
-    let landing = super::full_world_support::position(&owner, deps.actor).await?;
-    assert_eq!(
-        landing,
-        MovementLocalPosition {
-            x: i32::from(PILE.x),
-            y: i32::from(PILE.y),
-            floor: 1 - i16::from(PILE.floor),
-        }
-    );
+        step(&mut owner, &mut admitted, StepDirection::West).await?;
+        let landing = super::full_world_support::position(&owner, deps.actor).await?;
+        assert_eq!(
+            landing,
+            MovementLocalPosition {
+                x: i32::from(PILE.x),
+                y: i32::from(PILE.y),
+                floor: 1 - i16::from(PILE.floor),
+            }
+        );
 
-    progress(true, 0).await?;
+        progress(true, 0).await?;
+
+        walk(
+            &mut owner,
+            &mut admitted,
+            tile(DOOR.x, DOOR.y - 1, DOOR.floor),
+        )
+        .await?;
+        let door = object(&world, DOOR, 6251, None)?;
+        assert!(!world.enterable(DOOR));
+        assert_eq!(
+            use_target(&mut owner, &mut admitted, &door).await?,
+            UseDisposition::Locked
+        );
+        assert!(!world.enterable(DOOR));
+        progress(true, 0).await?;
+        assert_eq!(backpack().await?, before);
+        return Ok(());
+    }
+
+    // Fresh admission on the south side. No entry credit or claims are seeded.
+    // The lower stair landing is one tile south of the upward stair (1947).
+    walk(&mut owner, &mut admitted, tile(32648, 32004, -9)).await?;
+    progress(false, 0).await?;
     for (i, chest) in chests.iter().enumerate() {
         let (x, y, floor) = chest.position;
         let target = object(
@@ -244,13 +285,13 @@ async fn play(h: &Harness) -> TestResult {
             Some(chest.unique),
         )?;
         if i == 0 {
-            // Walk south to the stair and north into the room. Reach is required.
-            walk(&mut owner, &mut admitted, tile(x, y + 2, floor)).await?;
+            // Stand west of the big table, still two tiles from the box.
+            walk(&mut owner, &mut admitted, tile(x - 1, y + 2, floor)).await?;
             assert_eq!(
                 use_target(&mut owner, &mut admitted, &target).await?,
                 UseDisposition::TooFar
             );
-            progress(true, 0).await?;
+            progress(false, 0).await?;
             assert_eq!(backpack().await?, before);
         }
         walk(&mut owner, &mut admitted, tile(x, y + 1, floor)).await?;
@@ -259,7 +300,7 @@ async fn play(h: &Harness) -> TestResult {
             use_target(&mut owner, &mut admitted, &target).await?,
             UseDisposition::Committed
         );
-        progress(true, i + 1).await?;
+        progress(false, i + 1).await?;
         let after = backpack().await?;
         assert_eq!(after.entries.len(), prior.entries.len() + 1);
         let mut added = after
@@ -282,7 +323,7 @@ async fn play(h: &Harness) -> TestResult {
             UseDisposition::NothingToUse
         );
         assert_eq!(backpack().await?, after);
-        progress(true, i + 1).await?;
+        progress(false, i + 1).await?;
     }
     Ok(())
 }
