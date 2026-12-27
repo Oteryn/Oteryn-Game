@@ -3321,8 +3321,11 @@
         "Thank. I. Will. Start. Analysing. No-No-No-No*chhrrrk*Now."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/broken_servant_sentry.lua:sha256:d46dec4a9ad615539e6e918d650770a9e7dbe86777e4e9c842bc94c2f8380796"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/broken_servant_sentry.lua:sha256:d46dec4a9ad615539e6e918d650770a9e7dbe86777e4e9c842bc94c2f8380796",
+        "https://tibia.fandom.com/wiki/Elementalist_Outfits_Quest"
+      ],
+      "requires_premium": true,
+      "minimum_level": 8
     },
     {
       "key": "oteryn:quest-reward/l2-festive-base",
@@ -6332,7 +6335,8 @@
         "Alright then, if you bring me 100 pieces of fine minotaur leather I will see what I can do for you. You probably have to kill really many minotaurs though... so good luck!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/amber.lua:sha256:00a81c0a699f019923ec1d906166c7dae13f7f60b4e3fcc321aff41c9b32a7f9"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/amber.lua:sha256:00a81c0a699f019923ec1d906166c7dae13f7f60b4e3fcc321aff41c9b32a7f9",
+        "https://tibia.fandom.com/wiki/Citizen_Outfits_Quest_on_Rook"
       ],
       "participants": [
         {
@@ -6353,7 +6357,8 @@
             }
           ]
         }
-      ]
+      ],
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l6-citizen-rook-hat",
@@ -6442,8 +6447,10 @@
         "Okay, here we go, listen closely! I need a few things... a basic hat of course, maybe a legion helmet would do. Then about 100 chicken feathers... and 50 honeycombs as glue.That's it, come back to me once you gathered it!!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/norma.lua:sha256:c1eb0cbfdf9520fe110dd90b07674729d70aeaf69926f8f40a5f65d2983e2105"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/norma.lua:sha256:c1eb0cbfdf9520fe110dd90b07674729d70aeaf69926f8f40a5f65d2983e2105",
+        "https://tibia.fandom.com/wiki/Citizen_Outfits_Quest_on_Rook"
+      ],
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l6-druid-rook-body",

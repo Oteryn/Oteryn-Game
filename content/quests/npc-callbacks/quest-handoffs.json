@@ -48,9 +48,11 @@
       ],
       "sources": [
         "Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/an_ominous_bat.lua:53-69",
-        "https://tibia.fandom.com/index.php?curid=108482&oldid=1204827"
+        "https://tibia.fandom.com/index.php?curid=108482&oldid=1204827",
+        "https://tibia.fandom.com/wiki/Bloody_Tusks_Quest"
       ],
-      "minimum_level": 250
+      "minimum_level": 250,
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/dream-courts-join-summer",

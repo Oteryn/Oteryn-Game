@@ -41,6 +41,25 @@
       ]
     },
     {
+      "npc": "oteryn:npc.muhad",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "reply": [
+        "So who sent you to me?"
+      ]
+    },
+    {
       "npc": "oteryn:npc.arito",
       "keywords": [
         "nomads"
@@ -85,25 +104,6 @@
       "requires_premium": true,
       "reply": [
         "What did they say? Do I have to leave Ankrahmun?"
-      ]
-    },
-    {
-      "npc": "oteryn:npc.muhad",
-      "keywords": [
-        "mission"
-      ],
-      "topic": 0,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1
-        }
-      ],
-      "reply": [
-        "So who sent you to me?"
       ]
     }
   ]

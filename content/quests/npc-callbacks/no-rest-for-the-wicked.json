@@ -61,8 +61,11 @@
         "Investigate the disturbance on Azzilon. Take my teleporter and speak to Lai in the castle."
       ],
       "sources": [
-        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler"
-      ]
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest"
+      ],
+      "minimum_level": 250,
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/nrwicked-lai-initial-essences",

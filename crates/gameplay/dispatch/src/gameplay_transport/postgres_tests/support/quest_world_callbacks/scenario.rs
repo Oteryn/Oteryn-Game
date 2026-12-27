@@ -2513,6 +2513,7 @@ fn scenario_case(
                 Some(300)
             }
             super::super::classic_quest_parity_fixtures::NPC_CASE => Some(8),
+            "qengine-rewards-l2-elementalist-story" => Some(8),
             "regional-hunt-dialogue-daniel" => Some(29),
             _ if regional_hunt_dialogue => Some(60),
             "catalogue-npc-calendar" | "catalogue-npc-scoped" | "questpc2-henricus-start" => Some(35),
@@ -2981,6 +2982,16 @@ fn scenario_case(
             || feaster
             || cyclops_amulet
             || orcsoberfest
+            || matches!(
+                name,
+                "catalogue-npc"
+                    | "sea-of-light"
+                    | "qengine-rewards-joe-start"
+                    | "qengine-rewards-l2-elementalist-story"
+                    | "qengine-rewards-l6-amber-main-outfit-pin"
+                    | "qengine-rewards-l6-citizen-rook-story"
+                    | "qengine-rewards-quest-slice-bloody-tusks"
+            )
             || name == "catalogue-npc-inventory"
             || matches!(
                 name,
