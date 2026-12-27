@@ -5577,6 +5577,7 @@ dependencies = [
 name = "oteryn-gameplay-dispatch-quests"
 version = "0.1.0"
 dependencies = [
+ "oteryn-foundation",
  "oteryn-gameplay-combat",
  "oteryn-gameplay-combat-rules",
  "oteryn-gameplay-content",

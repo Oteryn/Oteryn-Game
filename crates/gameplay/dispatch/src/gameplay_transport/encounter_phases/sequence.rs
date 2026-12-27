@@ -1,6 +1,6 @@
 //! Timed waves and terminal credit owned by the existing channel encounter registry.
 use super::*;
-use oteryn_gameplay_quests::quest::{source_deaths, world_callbacks::EncounterSequence};
+use oteryn_gameplay_quests::quest::world_callbacks::EncounterSequence;
 
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -9,6 +9,8 @@ pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_tr
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::sequence::local;
+#[cfg(test)]
+#[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::sequence::Fight;
 
 pub(in crate::gameplay_transport) fn admit(
@@ -17,42 +19,12 @@ pub(in crate::gameplay_transport) fn admit(
     party: &[(ExactActorRef, GameSessionId)],
     sequence: &EncounterSequence,
 ) -> Result<Vec<Participant>, CarrierError> {
-    let rule = source_deaths::rule(&sequence.death_transition).ok_or(CarrierError::PlanConflict)?;
-    let catalogue = owner
-        .quest_catalogue
-        .as_ref()
-        .ok_or(CarrierError::PlanConflict)?;
-    if catalogue.transition(&rule.transition).is_none() {
-        return Err(CarrierError::PlanConflict);
-    }
-    let sessions = owner
-        .states
-        .quest_sessions
-        .lock()
-        .map_err(|_| CarrierError::PlanConflict)?;
-    party
-        .iter()
-        .map(|&(actor, session)| {
-            let lease = runtime.bound_attacker_lease(actor, session)?;
-            let copy = sessions
-                .get(&session)
-                .and_then(|entry| entry.copy.as_ref())
-                .ok_or(CarrierError::PlanConflict)?;
-            if !rule.active(copy.tracks()) {
-                return Err(CarrierError::PlanConflict);
-            }
-            Ok(Participant {
-                actor,
-                session,
-                character: *lease.character_id().as_bytes(),
-                lease_generation: lease.generation(),
-                observed_revision: copy
-                    .character_revision()
-                    .ok_or(CarrierError::PlanConflict)?
-                    .get(),
-            })
-        })
-        .collect()
+    oteryn_gameplay_dispatch_quests::gameplay_transport::encounter_phases::sequence::admit(
+        &owner.quests(),
+        runtime,
+        party,
+        sequence,
+    )
 }
 
 #[cfg(test)]

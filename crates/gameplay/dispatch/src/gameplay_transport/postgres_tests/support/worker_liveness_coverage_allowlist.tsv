@@ -18,9 +18,9 @@ durability shared group return	crates/gameplay/durability/src/durability/db/writ
 edit guest	crates/gameplay/durability/src/durability/guild_chat/guests.rs:149	Edits one Guild chat guest for one request; SKIP LOCKED skips a target holding its own session fence. No scheduled worker case covers it.
 freeze	crates/gameplay/durability/src/durability/server_save_sweep.rs:606	Censuses one Channel Ground sweep within one server-save occurrence. Needs a caller-level recovery case.
 evaluate stored skull	crates/gameplay/durability/src/durability/pvp_skull_storage.rs:8	Evaluates a player skull history at one read cut. Needs an owning caller fixture.
-grizzly boss pass	crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:27	Needs two Grizzly lifecycle phases with independently observable results.
-grizzly entry units	crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:97	Needs two entry attempts with retained native and durable entry proofs.
-grizzly return units	crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:49	Needs two return attempts and distinct successor placement receipts.
+grizzly boss pass	crates/gameplay/dispatch-quests/src/gameplay_transport/grizzly_boss/cleanup.rs:14	Needs two Grizzly lifecycle phases with independently observable results.
+grizzly entry units	crates/gameplay/dispatch-quests/src/gameplay_transport/grizzly_boss/cleanup.rs:85	Needs two entry attempts with retained native and durable entry proofs.
+grizzly return units	crates/gameplay/dispatch-quests/src/gameplay_transport/grizzly_boss/cleanup.rs:34	Needs two return attempts and distinct successor placement receipts.
 market projection by	crates/gameplay/durability/src/durability/market/projection.rs:35	Reads a request-scoped market projection. Needs a composed pagination case.
 monster turn facts	crates/gameplay/dispatch/src/gameplay_transport/monster_profile_cycle/memory_turn.rs:108	Refreshes one copy for one room and takes no queued rows. Needs a failed refresh followed by a successful one.
 Platform stream transport	crates/gameplay/social/src/platform_streams.rs:948	Needs a scripted signed Platform stream spanning a refusal and a later page.
@@ -41,7 +41,7 @@ retained activity returns	crates/gameplay/dispatch/src/gameplay_transport/native
 retire registered activity units	crates/gameplay/dispatch/src/gameplay_transport/activity_lifecycle.rs:178	Needs one permanently ineligible room and an independently retireable room.
 return shared soulpit	crates/gameplay/dispatch/src/gameplay_transport/soulpit/handoff_owner.rs:518	Needs two participants in one Instance with separate Channel return outcomes.
 run	apps/game-server/src/node/recovery_locator.rs:119	Needs two independently recoverable Characters under the node recovery locator.
-run raid effects with clock	crates/gameplay/dispatch/src/gameplay_transport/raid_live.rs:930	Needs scripted clock ticks over two separately acknowledged raid firings.
+run raid effects with clock	crates/gameplay/dispatch-quests/src/gameplay_transport/raid_live.rs:951	Needs scripted clock ticks over two separately acknowledged raid firings.
 Store purchase answer recovery	crates/gameplay/dispatch-store/src/gameplay_transport/store/receipt_outbox.rs:404	Needs retained purchase and Platform answer fixtures crossing a page boundary.
 Store receipts	crates/gameplay/dispatch-store/src/gameplay_transport/store/receipt_outbox.rs:35	Needs a peer that returns distinct terminal answers for two retained receipt publications.
 Store reopened services	crates/gameplay/dispatch-store/src/gameplay_transport/store/service_worker.rs:806	Reads the reopened services for the operator restore tool and decides nothing. No scheduled worker calls it.

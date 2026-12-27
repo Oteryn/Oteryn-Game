@@ -12,6 +12,7 @@ use oteryn_gameplay_domain::domain;
 use oteryn_gameplay_durability::durability;
 use oteryn_gameplay_entities as foundation;
 use oteryn_gameplay_monster_ai::ai_think;
+use oteryn_gameplay_monster_ai::monster_owner_cycle;
 use oteryn_gameplay_spell::spell;
 use oteryn_gameplay_world::map;
 use oteryn_gameplay_world::movement;

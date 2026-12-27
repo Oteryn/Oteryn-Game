@@ -1,11 +1,14 @@
 //! What the quest features use from the rest of the transport.
 
+use crate::content::QualifiedNativeEntryRoom;
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
-use crate::durability::{DurabilityError, HolderBusy};
+use crate::durability::{CheckoutResult, DurabilityError, HolderBusy};
 use crate::durability::character_equipment::EquipmentSnapshot;
+use crate::durability::character_last_position::FinalLastPosition;
 use crate::durability::item_loop_move::HouseMoveBinding;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::monster_turn_facts::{FactArea, MonsterTurnFacts};
 use crate::durability::quest_world_callback::QuestWorldContext;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot};
@@ -13,6 +16,7 @@ use crate::gameplay_transport::boss_activity::BossActivityResult;
 use crate::gameplay_transport::quest_callbacks::{CallbackGuards, QuestToolUse};
 use crate::gameplay_transport::quest_callbacks::scene_items::{PreparedSceneItems, SceneItem};
 use crate::gameplay_transport::quest_callbacks::scripts::{BossWaits, Guards};
+use crate::gameplay_transport::raid_live::RaidEffectProgress;
 use crate::map::WorldBase;
 use crate::map::boot::BundleMap;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
@@ -22,6 +26,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::LoopGroundOver
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::{Running, Turn};
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::timed_encounter::shared_trial::Run;
 use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_coordinator::RegisteredSpellAccessOwner;
+use oteryn_gameplay_encounter_rules::raid::source_claustrophobic::Raid;
 use oteryn_gameplay_quests::quest::quest_scripts::Script;
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position, Trigger};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
@@ -51,6 +56,13 @@ pub trait QuestHost: Sync {
         waits: &BossWaits,
     ) -> bool;
 
+    fn area_facts(
+        &self,
+        room: &QualifiedNativeEntryRoom,
+        native: &NativeGameplayState,
+        areas: &[FactArea],
+    ) -> impl Future<Output = Option<Arc<MonsterTurnFacts>>>;
+
     fn boss_activity_start(
         &self,
         admitted: AdmittedSession,
@@ -66,6 +78,20 @@ pub trait QuestHost: Sync {
         session: GameSessionId,
         refresh_locks: bool,
     ) -> impl Future<Output = Option<(SpellLanePermit, Option<bool>)>>;
+
+    fn drive_claustrophobic_raid(
+        &self,
+        firing: [u8; 16],
+        raid: Raid,
+        now_ms: i64,
+        progress: &mut RaidEffectProgress,
+    ) -> impl Future<Output = Result<(), ()>>;
+
+    fn final_last_position(
+        &self,
+        session: GameSessionId,
+        actor: ExactActorRef,
+    ) -> impl Future<Output = Option<FinalLastPosition>>;
 
     fn lock_callback_guards(&self) -> impl Future<Output = CallbackGuards<'_>>;
 
@@ -206,6 +232,12 @@ pub trait QuestHost: Sync {
     ) -> impl Future<Output = MovementPositionSnapshot>;
 
     fn tick(&self, runtime: &mut ChannelRuntimeV1, now_ms: u64);
+
+    fn try_spell_lane_permit(
+        &self,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = CheckoutResult<SpellLanePermit>> + Send + '_>,
+    >;
 
     fn use_quest_callback_with_tool(
         &self,

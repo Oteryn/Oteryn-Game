@@ -1,10 +1,13 @@
 //! Gives `oteryn-gameplay-dispatch-quests` what it needs from the composed admission.
+use crate::content::QualifiedNativeEntryRoom;
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
-use crate::durability::{DurabilityError, HolderBusy};
+use crate::durability::{CheckoutResult, DurabilityError, HolderBusy};
 use crate::durability::character_equipment::EquipmentSnapshot;
+use crate::durability::character_last_position::FinalLastPosition;
 use crate::durability::item_loop_move::HouseMoveBinding;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::monster_turn_facts::{FactArea, MonsterTurnFacts};
 use crate::durability::quest_world_callback::QuestWorldContext;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot};
@@ -21,6 +24,8 @@ use oteryn_gameplay_dispatch_quests::gameplay_transport::boss_activity::BossActi
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::{CallbackGuards, QuestToolUse};
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scene_items::{PreparedSceneItems, SceneItem};
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::{BossWaits, Guards};
+use oteryn_gameplay_dispatch_quests::gameplay_transport::raid_live::RaidEffectProgress;
+use oteryn_gameplay_encounter_rules::raid::source_claustrophobic::Raid;
 use oteryn_gameplay_quests::quest::quest_scripts::Script;
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position, Trigger};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
@@ -51,6 +56,15 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::admits(self, map, arg2, turn, script, waits)
     }
 
+    async fn area_facts(
+        &self,
+        room: &QualifiedNativeEntryRoom,
+        native: &NativeGameplayState,
+        areas: &[FactArea],
+    ) -> Option<Arc<MonsterTurnFacts>> {
+        ComposedFreshAdmission::area_facts(self, room, native, areas).await
+    }
+
     async fn boss_activity_start(
         &self,
         admitted: AdmittedSession,
@@ -72,6 +86,25 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<(SpellLanePermit, Option<bool>)> {
         ComposedFreshAdmission::command_special_movement_policy(self, actor, session, refresh_locks)
             .await
+    }
+
+    async fn drive_claustrophobic_raid(
+        &self,
+        firing: [u8; 16],
+        raid: Raid,
+        now_ms: i64,
+        progress: &mut RaidEffectProgress,
+    ) -> Result<(), ()> {
+        ComposedFreshAdmission::drive_claustrophobic_raid(self, firing, raid, now_ms, progress)
+            .await
+    }
+
+    async fn final_last_position(
+        &self,
+        session: GameSessionId,
+        actor: ExactActorRef,
+    ) -> Option<FinalLastPosition> {
+        ComposedFreshAdmission::final_last_position(self, session, actor).await
     }
 
     async fn lock_callback_guards(&self) -> CallbackGuards<'_> {
@@ -282,6 +315,14 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
 
     fn tick(&self, runtime: &mut ChannelRuntimeV1, now_ms: u64) {
         super::primal_pods::tick(self, runtime, now_ms);
+    }
+
+    fn try_spell_lane_permit(
+        &self,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = CheckoutResult<SpellLanePermit>> + Send + '_>,
+    > {
+        ComposedFreshAdmission::try_spell_lane_permit(self)
     }
 
     async fn use_quest_callback_with_tool(

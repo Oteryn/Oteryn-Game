@@ -73,19 +73,19 @@ const MEMORY_LOCKS_IN_A_PASS: &[(&str, usize)] = &[
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/raid_live_world.rs",
+        "crates/gameplay/dispatch-quests/src/gameplay_transport/raid_live_world.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/raid_live_world/cake.rs",
+        "crates/gameplay/dispatch-quests/src/gameplay_transport/raid_live_world/cake.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/raid_live_world/feroxa_map.rs",
+        "crates/gameplay/dispatch-quests/src/gameplay_transport/raid_live_world/feroxa_map.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/raid_live_world/feroxa_spectators.rs",
+        "crates/gameplay/dispatch-quests/src/gameplay_transport/raid_live_world/feroxa_spectators.rs",
         1,
     ),
     (
