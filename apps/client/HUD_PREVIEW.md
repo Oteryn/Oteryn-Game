@@ -12,11 +12,12 @@ The development HUD runs the real Bevy widget systems with a local mailbox and a
 
 ## Reproduce on Windows
 
-Run PowerShell from the repository root with Rust, Python 3 and Pillow. Set $otc to a local OTClient 4.2 directory containing modules and data/styles. Use a fresh scratch directory outside the checkout.
+Run PowerShell from the repository root with Rust, Python 3 and Pillow. Set $otc to a local OTClient 4.2 directory containing modules and data/styles. Set $uiAssets to the existing Oteryn ui-assets directory (including the packaged fonts), separate from the optional icon root. Run the local development executable from the Cargo target directory. Do not mix it with an installed release manifest. Use a fresh scratch directory outside the checkout.
 
 ```powershell
 $tools = Join-Path $PWD 'apps/client/build_support'
 $live = Join-Path $env:TEMP ('oteryn-hud-' + [guid]::NewGuid())
+$env:OTERYN_UI_ASSETS = (Resolve-Path $uiAssets).Path
 $env:OTERYN_ASSET_DIR = "$PWD"
 $env:OTERYN_OTUI_ROOT = "$otc"
 $env:OTERYN_UI_ICON_ROOT = Join-Path $otc 'data/images'
