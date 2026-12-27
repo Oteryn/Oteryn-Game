@@ -395,7 +395,7 @@
       "next_topic": 1,
       "storage": [],
       "reply": [
-        "The fungus has spread. Will you help us clear it?"
+        "Defeat. Slime. We. Will. Why. Did. You. Kill. Us? Do. You. Want. To. Rectify. And. Help?"
       ],
       "requires": [
         {
@@ -415,7 +415,7 @@
       "next_topic": 0,
       "storage": [],
       "reply": [
-        "Our master has left the tower."
+        "Our. Master. Is. Gone. You. Can. Not. Visit. Him! We. Stand. Sentry!"
       ],
       "requires": [],
       "any_topic": true
@@ -429,7 +429,7 @@
       "next_topic": 0,
       "storage": [],
       "reply": [
-        "Our master conducted experiments here. Keep clear of the fungus."
+        "Master. Conducted. Experiments. Great. Problems. You. Must. Go!"
       ],
       "requires": [],
       "any_topic": true
@@ -443,7 +443,7 @@
       "next_topic": 0,
       "storage": [],
       "reply": [
-        "The slime is dangerous. We will stand sentry."
+        "Slime. Dangerous. We. Have. It. Under. Control. ... We. Will. Stand. Sentry."
       ],
       "requires": [
         {
