@@ -809,8 +809,8 @@ pub(in crate::gameplay_transport) struct PendingShot {
     actor: ExactActorRef,
     session: GameSessionId,
     pub(super) fence: CurrentCharacterItemFence,
-    before: PlayerSpellState,
-    paid: PlayerSpellState,
+    /// The mana that the shot costs its shooter.
+    mana: u32,
     request: SpellItemTransactionRequest,
     impact: ShotImpact,
     /// The shooter's claim of [`ChannelAttackStates::claim_shot`] while the shot is being paid.
@@ -1033,7 +1033,9 @@ impl StagedShot {
             && states
                 .get(runtime, entry.actor, entry.session)
                 .is_some_and(|state| {
-                    state.revision() == self.before.revision()
+                    // An open training save holds the build: the shot waits for its answer.
+                    state.pending_training_checkpoint().is_none()
+                        && state.revision() == self.before.revision()
                         && state.vitals() == self.before.vitals()
                         && state.character_facts().level == self.before.character_facts().level
                 })

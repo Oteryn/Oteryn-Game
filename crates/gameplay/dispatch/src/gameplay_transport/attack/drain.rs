@@ -1066,7 +1066,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let impact = if attempt.is_free() {
                     entry.state = state_after;
                     entry.next_ordinal = ordinal_after;
-                    let Some(impact) = ranged::install_free_shot(&runtime, &mut states, attempt)
+                    let Some(impact) =
+                        ranged::install_free_shot(&runtime, &mut states, attempt, now)
                     else {
                         entry.state = state_before;
                         entry.next_ordinal = ordinal_before;
@@ -1088,6 +1089,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             &mut states,
                             &mut attack,
                             attempt,
+                            now,
                         ) else {
                             continue;
                         };
