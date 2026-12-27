@@ -368,6 +368,11 @@ fn wandering_uses_native_occupancy_and_keeps_its_original_radius_after_a_real_st
         .commit_cardinal(prepared.expected_position(), at(12, 10))
         .expect("native Movement step");
     assert_eq!(moved.position(), at(12, 10));
+    assert_eq!(
+        crate::gameplay_transport::world_spatial::shown_direction(&f.runtime, f.npc),
+        oteryn_protocol_oteryn::world_spatial::StepDirection::East,
+        "a client sees the NPC look where it walks"
+    );
     assert!(matches!(
         prepared.ordered_destinations(&mut f.runtime),
         Err(WalkError::PositionChanged)

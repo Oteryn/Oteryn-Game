@@ -2,8 +2,6 @@ use super::super::item_ref_admission::{NativeItemWeights, definition_ref, pinned
 use super::super::world_spatial::VisibleKind;
 use super::*;
 
-use oteryn_protocol_oteryn::world_spatial::StepDirection;
-
 /// More than any visibility rule reaches from either of two traders.
 const TRADE_VIEW_REACH: u16 = 34;
 
@@ -194,16 +192,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 motion: None,
                 display_name: None,
                 health_percent: 100,
-                direction: match runtime
-                    .read_actor_position(e.actor)
-                    .ok()
-                    .and_then(|at| at.facing())
-                {
-                    Some(crate::foundation::MovementFacing::North) => StepDirection::North,
-                    Some(crate::foundation::MovementFacing::East) => StepDirection::East,
-                    Some(crate::foundation::MovementFacing::West) => StepDirection::West,
-                    Some(crate::foundation::MovementFacing::South) | None => StepDirection::South,
-                },
+                direction: super::super::world_spatial::shown_direction(&runtime, e.actor),
                 kind,
                 identity: e.actor.placement_identity(),
                 generation: e.generation,

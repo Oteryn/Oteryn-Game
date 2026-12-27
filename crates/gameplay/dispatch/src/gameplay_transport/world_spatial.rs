@@ -109,6 +109,26 @@ pub fn encode_visibility_delta_lit(
 
 /// Default direction until an actor has committed a movement or an explicit turn.
 pub const PLACEHOLDER_ACTOR_DIRECTION: StepDirection = StepDirection::South;
+
+/// Where any placed actor looks. The combat reader leaves NPCs out, so this asks the Movement
+/// reader: an NPC faces the way it last stepped, like everybody else.
+pub fn shown_direction(
+    runtime: &crate::foundation::ChannelRuntimeV1,
+    actor: crate::foundation::ExactActorRef,
+) -> StepDirection {
+    use crate::foundation::MovementFacing;
+    match runtime
+        .read_movement_actor_position(actor)
+        .ok()
+        .and_then(|at| at.facing())
+    {
+        Some(MovementFacing::North) => StepDirection::North,
+        Some(MovementFacing::East) => StepDirection::East,
+        Some(MovementFacing::West) => StepDirection::West,
+        Some(MovementFacing::South) => StepDirection::South,
+        None => PLACEHOLDER_ACTOR_DIRECTION,
+    }
+}
 /// VIS-3 known gap: the runtime carries no appearance yet.
 pub const PLACEHOLDER_APPEARANCE_REF: u32 = 0;
 /// VIS-3 known gap: the runtime keeps no maximum health beside the slot, so a live actor shows

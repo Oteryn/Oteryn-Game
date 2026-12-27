@@ -379,16 +379,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .ok()
                 }),
                 health_percent,
-                direction: match runtime
-                    .read_actor_position(entry.actor)
-                    .ok()
-                    .and_then(|at| at.facing())
-                {
-                    Some(crate::foundation::MovementFacing::North) => StepDirection::North,
-                    Some(crate::foundation::MovementFacing::East) => StepDirection::East,
-                    Some(crate::foundation::MovementFacing::West) => StepDirection::West,
-                    Some(crate::foundation::MovementFacing::South) | None => StepDirection::South,
-                },
+                direction: super::world_spatial::shown_direction(&runtime, entry.actor),
                 kind,
                 identity: entry.actor.placement_identity(),
                 generation: entry.generation,
