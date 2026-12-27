@@ -4163,6 +4163,8 @@ mod tests {
         // Quest callbacks add six more (quest_callback_profiles.py: i22254, i23810, i25306
         // and the ectoplasm buckets i29307-i29309), and the inventory grants four
         // (inventory_grant_sources.py: i27498, i28709, i31370, i31372).
+        // The rubbish amulet, the secret map and the ornamented key add three
+        // (i25296, i28908, i29351).
         assert_eq!(
             state.item_profiles().count(),
             10_818
@@ -4193,6 +4195,7 @@ mod tests {
                 + 4
                 + 6
                 + 4
+                + 3
         );
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();

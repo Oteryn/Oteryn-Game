@@ -3,32 +3,10 @@
 //! the gate (one use in flight, `ITEMUSE0-RL-01`, the cooldowns) and `FULL` in the owner lane
 //! and starts the cooldown. Only a known commit of the one-item DUR-03 transaction applies the effect.
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PromotionScrollText {
-    used: String,
-    success: String,
-}
-
-// A malformed embedded record is a build defect.
-#[allow(clippy::expect_used)]
-static PROMOTION_SCROLL: std::sync::LazyLock<PromotionScrollText> =
-    std::sync::LazyLock::new(|| {
-        serde_json::from_str(include_str!(
-            "../../../../../content/items/promotion-scroll.json"
-        ))
-        .expect("invalid embedded items/promotion-scroll.json")
-    });
-
-#[cfg(test)]
-#[test]
-fn loads_promotion_scroll() {
-    assert!(!PROMOTION_SCROLL.used.is_empty() && !PROMOTION_SCROLL.success.is_empty());
-}
-
 mod arbaziloth_rod;
 #[path = "drome_cube_use.rs"]
 pub(super) mod drome_cube;
+mod facts;
 pub(super) mod from_memory;
 #[path = "item_use_gourmet.rs"]
 pub(super) mod gourmet;
@@ -93,123 +71,20 @@ use oteryn_protocol_oteryn::world_object::UseDisposition;
 pub(super) mod condition_potions;
 pub(super) use condition_potions::utterance as condition_potion_utterance;
 
-oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/items/use-cooldowns.json"),
-    potion_cooldown_ms: u64,
-    food_cooldown_ms: u64,
-    world_action_ms: u64,
-    world_use_with_seconds: u64,
-    wheel_action_ms: u64,
-);
-pub(super) const WORLD_ACTION_MS: u64 = PROFILE.world_action_ms;
-pub(super) const WORLD_USE_WITH_SECONDS: u64 = PROFILE.world_use_with_seconds;
-pub(super) const WHEEL_ACTION_MS: u64 = PROFILE.wheel_action_ms;
+// The values of the uses below are content: `facts` reads the cooldowns, foods, fluids, ground
+// splashes and scroll texts from `content/items/` and checks their shape. The rules stay here.
+use facts::{FLUIDS, FOODS, GROUND_FIELDS, PROMOTION_SCROLL};
+
+pub(super) use facts::{WHEEL_ACTION_MS, WORLD_ACTION_MS, WORLD_USE_WITH_SECONDS};
 
 /// `ITEMUSE0-RL-01`: item uses per actor per second.
 pub(super) const ITEMUSE0_RL_01_USES_PER_SECOND: usize = 5;
 /// `ITEMUSE0-RL-04`: the ambiguous-commit bound before the in-flight slot is freed.
 pub(super) const ITEMUSE0_RL_04_AMBIGUOUS_MS: u64 = 2_000;
 /// Crystal 201189f config.lua.dist:455 / src/lua/creature/actions.cpp:624-627: shared potion delay.
-const POTION_COOLDOWN_MS: u64 = PROFILE.potion_cooldown_ms;
+const POTION_COOLDOWN_MS: u64 = facts::POTION_COOLDOWN_MS;
 /// The `food` cooldown. `PARITY_PENDING`: no official value.
-const FOOD_COOLDOWN_MS: u64 = PROFILE.food_cooldown_ms;
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct GroundFields {
-    #[serde(rename = "bare")]
-    _bare: serde::de::IgnoredAny,
-    #[serde(rename = "tool")]
-    _tool: serde::de::IgnoredAny,
-    splash_id: u32,
-    splash_ms: u64,
-    #[serde(rename = "transform")]
-    _transform: serde::de::IgnoredAny,
-    #[serde(rename = "transform_ms")]
-    _transform_ms: serde::de::IgnoredAny,
-}
-
-// A malformed embedded record is a build defect.
-#[allow(clippy::expect_used)]
-static GROUND_FIELDS: std::sync::LazyLock<GroundFields> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../content/items/ground-fields.json"
-    ))
-    .expect("invalid embedded items/ground-fields.json")
-});
-
-#[cfg(test)]
-#[test]
-fn loads_ground_fields() {
-    assert!(GROUND_FIELDS.splash_id > 0 && GROUND_FIELDS.splash_ms > 0);
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct FoodActions {
-    units: std::collections::HashMap<String, u16>,
-    empty_speech: String,
-    speech: String,
-}
-
-// A malformed embedded record is a build defect.
-#[allow(clippy::expect_used)]
-static FOODS: std::sync::LazyLock<FoodActions> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../content/items/food-actions.json"
-    ))
-    .expect("invalid embedded items/food-actions.json")
-});
-
-#[cfg(test)]
-#[test]
-fn loads_foods() {
-    assert!(
-        !FOODS.units.is_empty()
-            && FOODS
-                .units
-                .values()
-                .all(|units| units.checked_mul(12).is_some())
-    );
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct FluidActions {
-    sources: Vec<(u32, u32, u8)>,
-    dawnport_town: u32,
-    drunk: Vec<u8>,
-    drunk_ms: u32,
-    poison: u8,
-    poison_interval_ms: u32,
-    poison_max: u32,
-    poison_min: u32,
-    poison_initial: u32,
-    poison_threshold: u32,
-    dawnport_reserve: u32,
-    restores: Vec<(u8, ReferencePotionRestore)>,
-}
-
-// A malformed embedded record is a build defect.
-#[allow(clippy::expect_used)]
-static FLUIDS: std::sync::LazyLock<FluidActions> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../content/items/fluid-actions.json"
-    ))
-    .expect("invalid embedded items/fluid-actions.json")
-});
-
-#[cfg(test)]
-#[test]
-fn loads_fluids() {
-    assert!(
-        !FLUIDS.sources.is_empty()
-            && FLUIDS.sources.iter().all(|(lo, hi, _)| lo <= hi)
-            && FLUIDS
-                .restores
-                .iter()
-                .all(|(_, r)| r.min > 0 && r.min <= r.max)
-    );
-}
+const FOOD_COOLDOWN_MS: u64 = facts::FOOD_COOLDOWN_MS;
 
 #[cfg(test)]
 thread_local! {
