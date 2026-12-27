@@ -75,6 +75,33 @@
           255
         ]
       }
+    },
+    {
+      "names": [
+        "Control buttons"
+      ],
+      "style": {
+        "padding": [
+          0,
+          4,
+          0,
+          8
+        ]
+      }
+    },
+    {
+      "names": [
+        "Minimap"
+      ],
+      "style": {
+        "padding": [
+          0,
+          0,
+          0,
+          8
+        ],
+        "column_gap": 2
+      }
     }
   ]
 }

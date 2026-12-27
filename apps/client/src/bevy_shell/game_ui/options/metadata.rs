@@ -376,7 +376,7 @@ const THEME: Row = Row {
     id: "interface.theme",
     label: "Interface Theme",
     editor: Editor::Choice {
-        values: &["Oteryn", "Stonowany", "Klasyczny"],
+        values: &["Oteryn", "Soft", "Classic"],
         read: |p| match p.miscellaneous.interface_theme {
             crate::play::InterfaceTheme::Oteryn => 0,
             crate::play::InterfaceTheme::Soft => 1,

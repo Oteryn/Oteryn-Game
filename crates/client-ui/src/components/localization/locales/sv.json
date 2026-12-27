@@ -1200,6 +1200,8 @@
  "Item cooldown query unavailable; no action sent": "Kan inte fråga om föremålets omladdning; ingen åtgärd skickades",
  "Item cooldown data unavailable in this session": "Data om föremåls omladdning är inte tillgängliga i den här sessionen",
  "Correct the connection settings to open Platform pages in the browser.": "Rätta anslutningsinställningarna för att öppna plattformssidor i webbläsaren.",
+  "Soft": "Mjuk",
+  "Classic": "Klassisk",
   "Interface Theme": "Gränssnittstema",
   "Loading...": "Laddar…",
   "Description": "Beskrivning",
