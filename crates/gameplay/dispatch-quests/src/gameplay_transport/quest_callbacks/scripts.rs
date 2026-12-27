@@ -1081,14 +1081,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .scripts
             .lock()
             .is_ok_and(|scripts| scripts.has_due(now));
-            let credits = scripts
-                .owed
-                .iter()
-                .filter(|(_, owed)| owed.due_us <= now)
-                .map(|(id, owed)| (*id, owed.clone()))
-                .collect::<Vec<_>>();
-            (scripts.has_due(now), credits)
-        };
         if steps && let Some(map) = self.bundle_map() {
             let (mut runtime, mut states) = self.host.lock_callback_guards().await;
             let due = self
