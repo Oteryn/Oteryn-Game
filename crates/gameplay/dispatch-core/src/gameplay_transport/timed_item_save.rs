@@ -13,8 +13,8 @@ use crate::gameplay_transport::AdmissionOwners;
 const MARK_AFTER_MS: u64 = 4_000;
 
 impl ItemClock {
-    #[cfg(test)]
-    fn unsaved_ms(&self, now: u64) -> Option<u64> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn unsaved_ms(&self, now: u64) -> Option<u64> {
         self.unsaved_after(now, MARK_AFTER_MS)
     }
 

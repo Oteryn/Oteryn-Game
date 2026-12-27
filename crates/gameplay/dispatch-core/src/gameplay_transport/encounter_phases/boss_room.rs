@@ -2891,7 +2891,7 @@ impl DoorCall {
     }
 
     /// A call whose fight is already over.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn after_the_fight(
         (actor, session): (ExactActorRef, GameSessionId),
         boss: &'static str,
