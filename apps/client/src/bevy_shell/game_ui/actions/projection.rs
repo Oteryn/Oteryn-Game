@@ -599,7 +599,10 @@ fn compact_caption(
             .flatten()
             .filter(|(number, _)| number.parse::<usize>().ok() == Some(slot + 1));
         let mut line = header.map_or(line, |(_, label)| label);
-        if action.is_none() && header.is_none() && matches!(line, "Ready" | "Empty") {
+        // The textual client reports missing cooldown observations before the
+        // first snapshot. Never abbreviate that status into a slot caption.
+        if action.is_none() && header.is_none() && matches!(line, "Ready" | "Empty" | "Cooldown ?")
+        {
             continue;
         }
         if action.is_none() && header.is_some() && line.parse::<u32>().is_ok() {
@@ -675,6 +678,11 @@ fn compact_slots_keep_keys_separate_from_actions_and_timers() {
         ("1: \nEmpty", false, ""),
         ("1: 1\nReady", true, ""),
         ("SHIFT+K", true, ""),
+        ("1: 1\nCooldown ?\nSHIFT+K", false, ""),
+        ("1: 1\nCooldown ?", true, ""),
+        ("Cooldown ?", false, ""),
+        ("1: Heal\nCooldown ?", true, "Heal"),
+        ("1: Cooldown ?\nReady", false, "Cooldo"),
         ("1: Heal\nReady\nSHIFT+K", false, "Heal"),
         ("1: Heal\n250 ms", true, "Heal\n0,3"),
         ("10001 ms", false, "11s"),

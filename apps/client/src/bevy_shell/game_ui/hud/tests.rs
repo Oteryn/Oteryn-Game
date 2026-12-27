@@ -606,6 +606,48 @@ fn combat_column_follows_the_reference_order() -> TestResult {
     Ok(())
 }
 
+#[cfg(feature = "live-ui")]
+#[test]
+fn offline_combat_expander_shows_disabled_pvp_controls() -> TestResult {
+    use crate::bevy_shell::hud_preview::Preview;
+    let (mut app, mut commands, _) = app()?;
+    app.insert_resource(Preview);
+    app.update();
+    let mut toggle = None;
+    let mut disabled = 0;
+    for (entity, action, node, blocked) in app
+        .world_mut()
+        .query::<(Entity, &HudAction, &Node, Has<InteractionDisabled>)>()
+        .iter(app.world())
+    {
+        match action.command {
+            Command::ToggleExpert => {
+                assert_eq!(node.display, Display::Flex);
+                assert!(!blocked);
+                toggle = Some(entity);
+            }
+            Command::Secure(_) | Command::Expert(_) => {
+                assert_eq!(node.display, Display::Flex);
+                assert!(blocked);
+                disabled += 1;
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(disabled, 5);
+    let entity = toggle.ok_or("expert toggle")?;
+    let mut group = app
+        .world_mut()
+        .query_filtered::<&Node, With<ExpertControls>>();
+    for display in [Display::Grid, Display::None] {
+        app.world_mut().trigger(Activate { entity });
+        app.update();
+        assert_eq!(group.single(app.world())?.display, display);
+    }
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
 #[test]
 fn unsupported_expert_mode_cannot_open_an_empty_grid() -> TestResult {
     let (mut app, mut commands, _) = app()?;

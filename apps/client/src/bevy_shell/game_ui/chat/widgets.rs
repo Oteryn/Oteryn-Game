@@ -308,11 +308,17 @@ pub(super) fn setup(
             Node {
                 position_type: PositionType::Absolute,
                 left: px(3.),
+                right: px(3.),
                 top: px(2.),
+                overflow: Overflow::clip(),
                 ..default()
             },
         ))
-        .try_insert((TextColor(INACTIVE_TAB), Pickable::IGNORE))
+        .try_insert((
+            TextLayout::no_wrap(),
+            TextColor(INACTIVE_TAB),
+            Pickable::IGNORE,
+        ))
         .id();
     commands.entity(frame).add_children(&[input, hint]);
     let chat_mode = sized_button(
@@ -644,16 +650,20 @@ pub(super) fn button(
         ))
         .id();
     if tab {
-        commands.entity(caption).insert(source::CustomCaption);
+        let mut node = Node {
+            min_width: px(0.),
+            max_width: percent(100.),
+            overflow: Overflow::clip(),
+            ..default()
+        };
         if let Some(table) = &crate::bevy_shell::game_ui::otui::TAB_CAPTIONS {
             let (_, [x, y]) = source::caption_state(table, false, false, false, false, false);
-            commands.entity(caption).insert(Node {
-                left: px(x as f32),
-                top: px(y as f32),
-                flex_shrink: 0.,
-                ..default()
-            });
+            node.left = px(x as f32);
+            node.top = px(y as f32);
         }
+        commands
+            .entity(caption)
+            .insert((source::CustomCaption, TextLayout::no_wrap(), node));
     }
     commands.entity(entity).add_child(caption);
     entity

@@ -45,6 +45,7 @@ fn automate(owner: NonSend<HostOwner>, clock: Option<Res<Time<Real>>>) {
 }
 fn project(
     mut commands: Commands,
+    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,
     mut windows: ResMut<Windows>,
@@ -115,7 +116,7 @@ fn project(
             commands.entity(entity).despawn_related::<Children>();
             entity
         } else {
-            commands
+            let entity = commands
                 .spawn((
                     Window { index, generation },
                     crate::bevy_shell::window_drag::DraggableDialog,
@@ -139,7 +140,31 @@ fn project(
                         ..default()
                     },
                 ))
-                .id()
+                .id();
+            #[cfg(feature = "live-ui")]
+            if preview.is_some() {
+                commands
+                    .entity(entity)
+                    .remove::<(
+                        crate::bevy_shell::window_drag::DraggableDialog,
+                        GlobalZIndex,
+                    )>()
+                    .insert((
+                        super::super::hud_panes::PreviewTracker,
+                        Name::new(format!("quest.tracker.{index}")),
+                    ))
+                    .entry::<Node>()
+                    .and_modify(|mut node| {
+                        node.position_type = PositionType::Relative;
+                        node.right = Val::Auto;
+                        node.top = Val::Auto;
+                        node.width = percent(100.);
+                        node.max_width = percent(100.);
+                        node.max_height = Val::Auto;
+                        node.flex_shrink = 0.;
+                    });
+            }
+            entity
         };
         source::dialog_caption(
             &mut commands,

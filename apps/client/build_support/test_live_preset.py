@@ -1,0 +1,40 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from live_preset import compile_preset, run
+
+BAR = (b"id: options\r\nlayout:\r\n  type: grid\r\n  cell-size: 20 20\r\n"
+       b"  cell-spacing: 2\r\nPanel\r\n  cell-size: 20 20\r\n")
+
+
+class LivePreset(unittest.TestCase):
+    def test_multiple_widgets_and_grid(self):
+        before = b'{"Skills":{"width":176}}'
+        rules = [{"names": ["Skills", "VIP"], "style": {"padding": [0,2,0,2]}}]
+        sheet, bar = compile_preset({"grid":[18,3], "rules":rules}, before, BAR)
+        self.assertEqual(json.loads(sheet)["Skills"]["width"], 176)
+        self.assertEqual(json.loads(sheet)["VIP"]["padding"], [0,2,0,2])
+        self.assertIn(b"18 18\r\n  cell-spacing: 3\r\n", bar)
+        self.assertTrue(bar.endswith(b"Panel\r\n  cell-size: 20 20\r\n"))
+
+    def test_invalid_style_never_writes_grid(self):
+        with tempfile.TemporaryDirectory() as d:
+            sheet, bar, preset = (Path(d)/n for n in ("widget-styles.json","ui.otui","preset.json"))
+            sheet.write_bytes(b"{}")
+            bar.write_bytes(BAR)
+            for style in ({"width":0},{"width":True},{"unknown":1},{"background":[0,0,0,256]}):
+                preset.write_text(json.dumps({"grid":[19,2],"rules":[{"names":["Skills"],"style":style}]}))
+                with self.assertRaises(ValueError):
+                    run(preset,bar,False)
+                self.assertEqual(bar.read_bytes(),BAR)
+                self.assertEqual(sheet.read_bytes(),b"{}")
+
+    def test_bad_grid(self):
+        for pair in ([20,4],[12,3],[22,0],[20,False]):
+            with self.assertRaises(ValueError):
+                compile_preset({"grid":pair}, b"{}", BAR)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,51 @@
+{
+  "grid": [
+    20,
+    2
+  ],
+  "rules": [
+    {
+      "names": [
+        "Skills",
+        "VIP",
+        "Battle List",
+        "Containers"
+      ],
+      "style": {
+        "padding": [
+          0,
+          2,
+          0,
+          2
+        ]
+      }
+    },
+    {
+      "names": [
+        "window.reward_wall"
+      ],
+      "style": {
+        "width": 538,
+        "height": 522
+      }
+    },
+    {
+      "names": [
+        "window.highscores"
+      ],
+      "style": {
+        "width": 698,
+        "height": 590
+      }
+    },
+    {
+      "names": [
+        "window.prey"
+      ],
+      "style": {
+        "width": 688,
+        "height": 520
+      }
+    }
+  ]
+}

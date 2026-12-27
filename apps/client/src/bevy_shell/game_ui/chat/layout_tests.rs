@@ -246,6 +246,17 @@ fn chat_fits_offline_preview_dock() -> TestResult {
 }
 
 #[test]
+fn narrow_chat_keeps_hint_inside_input_at_minimum_zoom() -> TestResult {
+    let mut app = app(Vec2::new(180., 150.), ModuleScale::MIN)?;
+    let hint = single::<With<widgets::Placeholder>>(&mut app)?;
+    let frame = single::<With<widgets::InputArea>>(&mut app)?;
+    let hint = rect(&app, hint)?;
+    let frame = rect(&app, frame)?;
+    assert!(hint.min.x >= frame.min.x && hint.max.x <= frame.max.x);
+    Ok(())
+}
+
+#[test]
 fn chat_fits_a_tall_side_column_dock() -> TestResult {
     assert_docked(Vec2::new(300., 700.), 1.)
 }

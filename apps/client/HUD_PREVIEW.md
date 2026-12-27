@@ -49,3 +49,17 @@ Open captures/index.html locally. Each comparison shows reference, Bevy and abso
 F10 opens the live inspector. Select a widget and check its source file, line, geometry and binding status. Change the live sidebar or supported style overrides in the scratch directory. For source edits, run `python -B "$tools/watch_otui.py" "$otc" "$live"` in another terminal. It watches modules and data/styles. Existing widget-styles.json entries win over generated values, so start with an empty JSON object for source-driven iteration. Stop the watcher before editing that JSON directly. The watcher refreshes styles and catalogue only. Copy verified changes back to versioned inputs. Rust behavior, generated code and new callbacks require a rebuild. Restart to reload PNGs.
 
 Repeat at 1280 x 720, 1920 x 1080 and 2560 x 1440. Check bottom chat, toolbar, unclipped glyphs and both states of a filter. Collapse and restore Battle List by clicking its scaled header control. Recheck after returning to the baseline. Record the commit, backend, resolution, zoom and reference revision with each result. Keep captures, local profiles, scratch files and credentials out of Git.
+
+## Live preset for an already running HUD
+
+Use the sidebar path from the running process, for example $env:OTERYN_LIVE_SIDEBAR. Keep the preset next to the development sidebar and use a scratch copy of the bundled example.
+
+```powershell
+$preset = Join-Path $live 'hud-preset.json'
+if (!(Test-Path $preset)) { Copy-Item "$tools/hud-preset.json" $preset }
+python -B "$tools/live_preset.py" $preset $env:OTERYN_LIVE_SIDEBAR --watch
+```
+
+Edit hud-preset.json and save. This updates the five-column options grid and named Bevy widgets through the existing file watchers. Grid values are cell size and gap in logical pixels. Style names are exact Bevy Name strings. Padding order is top, right, bottom, left. Each rule can target several widgets. Width, height, padding, row_gap, column_gap, background RGBA and text_rgb are supported where the corresponding components exist. Layout-owned dimensions may be overwritten by their controlling system. The toolbar's list of visible actions is controlled separately by Manage Buttons.
+
+Use only one writer at a time. Stop watch_otui.py before starting this tool. Stop live_preset.py with Ctrl+C before saving via F10. Invalid presets retain the last good layout. External edits stop the writer. On exit the last layout stays on disk. Save the original two files before experimenting if you need to restore them after exiting. The preset does not reload image files, fonts, callbacks or Rust code. Validate changes by capturing the same restored window before and after the edit, then undo and compare the RGB buffers. Run python -B "$tools/test_live_preset.py" for the preset tests.

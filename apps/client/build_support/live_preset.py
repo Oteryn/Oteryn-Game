@@ -1,0 +1,122 @@
+"""Apply a local HUD preset to a running live-ui client. No Cargo or login."""
+import argparse
+import json
+from pathlib import Path
+import re
+import time
+from watch_otui import publish
+
+
+def valid(value, lo, hi):
+    return type(value) is int and lo <= value <= hi
+
+
+def grid(raw, cell, gap):
+    if not (valid(cell, 14, 21) and valid(gap, 0, 8)
+            and 5 * cell + 4 * gap <= 108 and cell + gap <= 22):
+        raise ValueError("Invalid five-column grid")
+    lines = raw.decode("utf8").splitlines(keepends=True)
+    ids = [i for i, line in enumerate(lines) if line.strip() == "id: options"]
+    if len(ids) != 1:
+        raise ValueError("Expected one options widget")
+    start = ids[0]
+    depth = len(lines[start]) - len(lines[start].lstrip())
+    fields = {"cell-size": f"{cell} {cell}", "cell-spacing": str(gap)}
+    for index in range(start + 1, len(lines)):
+        line = lines[index]
+        if not line.strip() or line.lstrip().startswith("//"):
+            continue
+        indent = len(line) - len(line.lstrip())
+        if indent < depth:
+            break
+        name = line.strip().partition(":")[0]
+        if indent == depth + 2 and name in fields:
+            lines[index] = re.sub(r":.*?(?=\r?\n?$)", ": " + fields.pop(name), line)
+    if fields:
+        raise ValueError("Incomplete toolbar grid")
+    return "".join(lines).encode()
+
+
+def compile_preset(preset, base, sidebar):
+    if not isinstance(preset, dict) or set(preset) - {"grid", "rules"}:
+        raise ValueError("Expected grid and/or rules")
+    if "grid" in preset:
+        pair = preset["grid"]
+        if not isinstance(pair, list) or len(pair) != 2:
+            raise ValueError("Expected [cell, gap]")
+        sidebar = grid(sidebar, *pair)
+    sheet = json.loads(base)
+    rules = preset.get("rules", [])
+    if not isinstance(rules, list):
+        raise ValueError("Expected a list of rules")
+    for rule in rules:
+        if not isinstance(rule, dict) or set(rule) != {"names", "style"}:
+            raise ValueError("Expected names and style")
+        names, style = rule["names"], rule["style"]
+        if not isinstance(names, list) or not names or not isinstance(style, dict):
+            raise ValueError("Expected widget names and a style object")
+        for key, value in style.items():
+            if key in ("width", "height"):
+                ok = valid(value, 1, 4096)
+            elif key in ("row_gap", "column_gap"):
+                ok = valid(value, 0, 256)
+            elif key in ("padding", "text_rgb", "background"):
+                ok = (isinstance(value, list) and len(value) == (3 if key == "text_rgb" else 4)
+                      and all(valid(v, 0, 256 if key == "padding" else 255) for v in value))
+            else:
+                ok = False
+            if not ok:
+                raise ValueError(f"Unsupported style or invalid value for {key}")
+        for name in names:
+            if not isinstance(name, str) or not 1 <= len(name.encode()) <= 128:
+                raise ValueError("Invalid name")
+            sheet.setdefault(name, {}).update(style)
+    result = json.dumps(sheet, indent=2, ensure_ascii=False).encode()
+    if len(sheet) > 512 or len(result) > 65536 or len(sidebar) > 65536:
+        raise ValueError("Live editor limits exceeded")
+    return result, sidebar
+
+
+def run(preset, sidebar, watch):
+    sheet = sidebar.with_name("widget-styles.json")
+    original = current = (sheet.read_bytes(), sidebar.read_bytes())
+    last = None
+    while True:
+        raw = preset.read_bytes()
+        if raw != last:
+            last = raw
+            try:
+                new = compile_preset(json.loads(raw), *original)
+            except ValueError as exc:
+                if not watch:
+                    raise
+                print("Keeping last good style:", exc, flush=True)
+            else:
+                if (sheet.read_bytes(), sidebar.read_bytes()) != current:
+                    raise RuntimeError("External edit detected. Restart after reviewing the files.")
+                if new[0] != current[0]:
+                    publish(sheet, current[0], new[0])
+                try:
+                    if new[1] != current[1]:
+                        publish(sidebar, current[1], new[1])
+                except Exception:
+                    if new[0] != current[0]:
+                        publish(sheet, new[0], current[0])
+                    raise
+                current = new
+                print("Published", len(json.loads(new[0])), "named rules", flush=True)
+        if not watch:
+            return
+        time.sleep(.25)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("preset", type=Path)
+    parser.add_argument("sidebar", type=Path)
+    parser.add_argument("--watch", action="store_true")
+    args = parser.parse_args()
+    try:
+        run(args.preset, args.sidebar, args.watch)
+    except KeyboardInterrupt:
+        pass

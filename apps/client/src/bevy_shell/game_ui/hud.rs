@@ -183,8 +183,10 @@ fn button(
     commands.entity(entity).add_child(caption);
     entity
 }
+#[allow(clippy::too_many_arguments)]
 fn activate(
     event: On<Activate>,
+    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
     guard: ModalGuard,
     actions: Query<&HudAction>,
     mut owner: NonSendMut<HostOwner>,
@@ -306,7 +308,12 @@ fn activate(
         Command::Secure(secure) => battle::request_pvp(&play.link, Some(secure), None),
         Command::ToggleExpert => {
             let state = play.link.pvp_expert_panel();
-            if !state.selected || state.confirmed.is_none() {
+            // Only the local expander is interactive in the offline HUD.
+            #[cfg(feature = "live-ui")]
+            let offline = preview.is_some() && play.view.preference_character().is_none();
+            #[cfg(not(feature = "live-ui"))]
+            let offline = false;
+            if !offline && (!state.selected || state.confirmed.is_none()) {
                 return;
             }
             if equipment.minimised {
@@ -349,7 +356,13 @@ fn project(
     mut fills: Query<(&VitalFill, &mut Node), Without<MonkRow>>,
     mut actions: Query<(Entity, &mut HudAction, Has<InteractionDisabled>), Without<CombatControl>>,
     mut controls: Query<
-        (&mut HudAction, &mut BorderColor, &mut Node),
+        (
+            Entity,
+            &mut HudAction,
+            &mut BorderColor,
+            &mut Node,
+            Has<bevy::ui::Checked>,
+        ),
         (With<CombatControl>, Without<VitalFill>, Without<MonkRow>),
     >,
     mut entered: Local<Option<u64>>,
@@ -463,12 +476,18 @@ fn project(
     let combat = play.link.battle_panel().combat;
     let pvp = play.link.pvp_expert_panel();
     let expert = pvp.confirmed.filter(|_| pvp.selected);
-    for (mut action, mut border, mut node) in &mut controls {
+    // Keep the real capability and command guards. Preview reveals disabled
+    // controls for layout inspection without inventing negotiated PvP state.
+    #[cfg(feature = "live-ui")]
+    let offline = preview.is_some() && play.view.preference_character().is_none();
+    #[cfg(not(feature = "live-ui"))]
+    let offline = false;
+    for (entity, mut action, mut border, mut node, checked) in &mut controls {
         action.generation = generation;
         let (selected, shown) = match action.command {
             Command::Fight(mode) => (combat.is_some_and(|c| c.modes.fight_mode == mode), true),
             Command::Chase(mode) => (combat.is_some_and(|c| c.modes.chase == mode), true),
-            Command::ToggleExpert => (false, expert.is_some()),
+            Command::ToggleExpert => (false, offline || expert.is_some()),
             Command::Secure(_) | Command::Expert(_) => match expert {
                 Some(state) => {
                     let controls = battle::pvp_controls(state);
@@ -481,10 +500,17 @@ fn project(
                     }
                     (controls.get(index).is_some_and(|control| control.2), true)
                 }
-                None => (false, false),
+                None => (false, offline),
             },
             _ => (false, true),
         };
+        if selected != checked {
+            if selected {
+                commands.entity(entity).try_insert(bevy::ui::Checked);
+            } else {
+                commands.entity(entity).remove::<bevy::ui::Checked>();
+            }
+        }
         let next = BorderColor::all(if selected {
             Color::srgb_u8(230, 230, 230)
         } else {

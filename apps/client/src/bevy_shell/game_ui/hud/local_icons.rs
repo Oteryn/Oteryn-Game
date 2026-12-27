@@ -21,7 +21,7 @@ const BUTTONS: &[(&str, &str)] = &[
     ("quest-log", "button_questlog"),
     ("quest-tracker", "button_questlog_tracker"),
     ("prey", "button_preydialog"),
-    ("prey-tracker", "button_prey"),
+    ("prey-widget", "button_prey"),
     ("analysers", "analyzers"),
     ("imbuement-tracker", "button_imbuementtracker"),
     ("unjustified-points", "button_frags"),
@@ -34,7 +34,8 @@ const BUTTONS: &[(&str, &str)] = &[
     ("highscores", "highscores"),
     ("task-board", "button_taskboard"),
     ("weapon-proficiency", "button_proficiency"),
-    ("wheel-of-destiny", "button_skillwheeldialog"),
+    ("manage-shortcuts", "hotkeys"),
+    ("wheel", "button_skillwheeldialog"),
     ("options", "button_options"),
     ("logout", "button_logout"),
 ];
@@ -63,6 +64,26 @@ const COMBAT: &[(&str, &str)] = &[
     ("pvp-whitehand", "whitehandmode"),
     ("pvp-yellowhand", "yellowhandmode"),
 ];
+const EQUIPMENT: &[(&str, &str)] = &[
+    ("head", "head"),
+    ("armor", "torso"),
+    ("backpack", "back"),
+    ("legs", "legs"),
+    ("feet", "feet"),
+    ("ring", "finger"),
+    ("necklace", "neck"),
+    ("ammo", "hip"),
+    ("left-hand", "left_hand"),
+    ("right-hand", "right_hand"),
+];
+const RESOURCES: &[(&str, &str)] = &[("health", "hitpoints_symbol"), ("mana", "mana_symbol")];
+const ZOOM: &[(&str, &str)] = &[("zoom-in", "zoom_in"), ("zoom-out", "zoom_out")];
+const EQUIPMENT_BUTTONS: &[(&str, &str)] = &[
+    ("maximise", "max_button_small"),
+    ("minimise", "min_button_small"),
+    ("blessings", "button_blessings_grey"),
+];
+
 fn read(root: &Path, path: &str) -> Option<Image> {
     let file = root.join(path).canonicalize().ok()?;
     if !file.starts_with(root) || file.metadata().ok()?.len() > 131072 {
@@ -100,6 +121,10 @@ pub(super) fn setup(mut commands: Commands, mut images: Option<ResMut<Assets<Ima
         (BUTTONS, "control-", "options/", 1),
         (FILTERS, "battle-filter-", "game/battle/icon-battlelist-", 0),
         (COMBAT, "combat-", "game/combatmodes/", 2),
+        (EQUIPMENT, "slot-", "inventory/inventory_", 3),
+        (RESOURCES, "status-", "healthmana/", 4),
+        (ZOOM, "minimap-", "game/minimap/", 5),
+        (EQUIPMENT_BUTTONS, "inventory-", "inventory/", 6),
     ] {
         let group: Option<Vec<_>> = keys
             .iter()
@@ -109,6 +134,10 @@ pub(super) fn setup(mut commands: Commands, mut images: Option<ResMut<Assets<Ima
                 if !match mode {
                     1 => dim == UVec2::new(40, 20),
                     2 => dim == UVec2::new(20, 40),
+                    3 => dim == UVec2::splat(32),
+                    4 => dim == UVec2::new(12, 11),
+                    5 => dim == UVec2::splat(16),
+                    6 => dim == UVec2::new(24, 12),
                     _ => dim.max_element() <= 20,
                 } {
                     return None;
@@ -132,6 +161,10 @@ pub(super) fn clip(mode: u8, down: bool) -> Option<Rect> {
     match mode {
         1 => Some(Rect::new(offset, 0., offset + 20., 20.)),
         2 => Some(Rect::new(0., offset, 20., offset + 20.)),
+        6 => {
+            let x = if down { 12. } else { 0. };
+            Some(Rect::new(x, 0., x + 12., 12.))
+        }
         _ => None,
     }
 }
@@ -141,4 +174,9 @@ fn local_icon_states_are_inside_the_source() {
     assert_eq!(clip(2, true), Some(Rect::new(0., 20., 20., 40.)));
     assert_eq!(clip(0, true), None);
     assert_eq!(FILTERS.len(), 12);
+    assert_eq!(clip(6, true), Some(Rect::new(12., 0., 24., 12.)));
+    for mode in 3..=5 {
+        assert_eq!(clip(mode, true), None);
+    }
+    assert_eq!(EQUIPMENT.len(), 10);
 }

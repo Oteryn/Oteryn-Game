@@ -149,7 +149,15 @@ impl SidebarWidgets {
     pub(in crate::bevy_shell) fn preview_layout(&mut self) {
         self.set_sidebar(Side::Left, true);
         self.set_sidebar(Side::Right, true);
-        for (widget, height) in [(Widget::Skills, 318.), (Widget::Vip, 150.)] {
+        // Include the offline training line and all eight progress bars.
+        for (widget, height) in [
+            (Widget::Skills, 372.),
+            (Widget::Vip, 150.),
+            (
+                Widget::AnalyticsSelector,
+                super::otui::SELECTOR_H - HEADER - BORDER,
+            ),
+        ] {
             self.place(widget, Dock::Extra, None);
             self.set_open(widget, true);
             if let Some(entry) = self.entry_mut(widget) {
@@ -259,7 +267,56 @@ pub(super) struct SidebarArrow {
     add: bool,
 }
 
+#[cfg(feature = "live-ui")]
+#[derive(Component)]
+pub(super) struct PreviewTracker;
+
+// Open the actual panel owners once. Their normal close/toggle controls stay authoritative.
+#[cfg(feature = "live-ui")]
+fn open_preview_trackers(owner: NonSend<HostOwner>, mut prey: ResMut<super::PreyTracker>) {
+    let Some(play) = &owner.play else { return };
+    play.link.open_quest_tracker();
+    play.link.open_imbue_tracker();
+    prey.visible = Some(owner.generation());
+}
+
+#[cfg(feature = "live-ui")]
+fn dock_preview_trackers(
+    mut commands: Commands,
+    sidebar: Option<Res<super::Sidebar>>,
+    layout: Res<SidebarWidgets>,
+    trackers: Query<(Entity, Option<&ChildOf>), With<PreviewTracker>>,
+) {
+    let Some(sidebar) = sidebar else { return };
+    let pane = if layout.left {
+        sidebar.left_widgets
+    } else if layout.extra {
+        sidebar.extra_widgets
+    } else {
+        sidebar.right_widgets
+    };
+    for (entity, parent) in &trackers {
+        if parent.map(ChildOf::parent) != Some(pane) {
+            commands.entity(pane).add_child(entity);
+        }
+    }
+}
+
 pub(super) fn install(app: &mut App) {
+    #[cfg(feature = "live-ui")]
+    {
+        use crate::bevy_shell::hud_preview::Preview;
+        app.add_systems(
+            PostStartup,
+            open_preview_trackers.run_if(resource_exists::<Preview>),
+        )
+        .add_systems(
+            PostUpdate,
+            dock_preview_trackers
+                .before(bevy::ui::UiSystems::Prepare)
+                .run_if(resource_exists::<Preview>),
+        );
+    }
     art::install(app);
     app.add_message::<bevy::input::keyboard::KeyboardInput>()
         .init_resource::<SidebarWidgets>()
@@ -868,4 +925,61 @@ fn dock_survives_widget_despawn_before_apply() {
     assert!(world.get::<ChildOf>(unrelated).is_none());
     world.despawn(pane);
     replace_live_widgets(&mut world, pane, vec![unrelated]);
+}
+
+#[cfg(all(test, feature = "live-ui"))]
+#[test]
+fn preview_dock_preserves_tracker_controls_and_fits_full_skill_rows()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut host = HostOwner::new(None)?;
+    let (link, _commands, _outbox) = crate::play::play_channel();
+    host.preview_hud(link)?;
+    let generation = host.generation();
+    let mut app = App::new();
+    app.insert_non_send(host)
+        .init_resource::<super::PreyTracker>()
+        .add_systems(PostStartup, open_preview_trackers);
+    app.update();
+    let host = app.world().non_send::<HostOwner>();
+    let link = &host.play.as_ref().ok_or("play")?.link;
+    assert!(link.quest_tracker_visible());
+    assert!(link.imbue_panel().tracker_open);
+    assert_eq!(
+        app.world().resource::<super::PreyTracker>().visible,
+        Some(generation)
+    );
+    link.quest_close_tracker();
+    link.imbue_tracker_close();
+    app.world_mut()
+        .resource_mut::<super::PreyTracker>()
+        .toggle(generation);
+    app.update();
+    let link = &app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link;
+    assert!(!link.quest_tracker_visible());
+    assert!(!link.imbue_panel().tracker_open);
+    assert!(
+        app.world()
+            .resource::<super::PreyTracker>()
+            .visible
+            .is_none()
+    );
+    let mut layout = SidebarWidgets::default();
+    layout.preview_layout();
+    assert!(layout.left && layout.extra);
+    assert_eq!(
+        layout.entry(Widget::Skills).and_then(|e| e.height),
+        Some(372.)
+    );
+    assert!(
+        layout
+            .entry(Widget::AnalyticsSelector)
+            .is_some_and(|e| e.open && e.dock == Dock::Extra)
+    );
+    Ok(())
 }
