@@ -403,7 +403,7 @@ async fn play(
                     npc,
                     reward,
                     false,
-                    vec!["hi", "beard", "yes", "yes"],
+                    vec!["hi", "outfit", "yes", "yes"],
                 )
                 .await?
             }
@@ -414,7 +414,7 @@ async fn play(
                     npc,
                     reward,
                     false,
-                    vec!["hi", "ape fur", "yes"],
+                    vec!["hi", "100 ape fur", "yes"],
                 )
                 .await?
             }
