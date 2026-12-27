@@ -4,6 +4,7 @@ use crate::foundation::{ExactActorRef, GameSessionId};
 use oteryn_protocol_oteryn::chat::{ChatIntent, ChatIntentResult};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    #[cfg(test)]
     pub(super) async fn party_shared_xp_chat_command(
         &self,
         actor: ExactActorRef,

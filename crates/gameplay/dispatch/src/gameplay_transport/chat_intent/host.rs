@@ -31,6 +31,12 @@ pub(in crate::gameplay_transport) use super::super::npc_talk::{
 };
 pub(in crate::gameplay_transport) use super::super::npc_trade_command::derived;
 pub(in crate::gameplay_transport) use super::super::pvp_live::logout_blocked;
+/// The quest track of the Beregar victory, the room it counts in and where its winner lands.
+pub(in crate::gameplay_transport) fn beregar_victory()
+-> (&'static str, (i32, i32), (i32, i32), (u16, u16, i8)) {
+    let room = &*super::super::quest_kills::KILL_FEEDBACK;
+    (room.defeated, room.room_x, room.room_y, room.reward)
+}
 pub(in crate::gameplay_transport) use super::super::quest_kill_objectives::{
     apply_in_transaction as apply_kill_objectives, boss_objective_recipients,
     has_grave_boss_credit, publish as publish_kill_objectives,

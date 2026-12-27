@@ -2,6 +2,7 @@
 
 pub mod animus_mastery;
 pub mod character_info;
+pub mod character_info;
 pub mod character_progression_binding;
 pub mod charm;
 pub mod charm_progression;
