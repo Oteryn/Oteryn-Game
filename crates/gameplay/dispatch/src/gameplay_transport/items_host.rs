@@ -1,14 +1,16 @@
 //! Gives `oteryn-gameplay-dispatch-items` what it needs from the composed admission.
 use super::ComposedFreshAdmission;
+use super::quest_callbacks::temporary_portal::CARRIED_PORTALS;
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::domain::premium::PremiumGate;
 use crate::durability::character_equipment::{EquipmentSnapshot, HotkeyPress};
 use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::command_replay::CommandReceipt;
 use crate::durability::consume_transform::{ConsumeTransformRequest, ConsumeTransformResult};
+use crate::durability::house_hireling::HirelingLampInput;
 use crate::durability::item_loop_move::QuickLootInput;
 use crate::durability::item_mint::TypedDefinitionRef;
-use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::item_transfer::{CurrentCharacterItemFence, InventoryItem};
 use crate::durability::item_use::{ItemUseInventory, ItemUseRequest};
 use crate::durability::map_item_mint::{MapItemMintError, MapItemMintRequest};
 use crate::durability::quest_state::collect_outcome::{CollectProbe, RecoverableCollectReceipt};
@@ -21,6 +23,7 @@ use crate::map::WorldBase;
 use crate::map::boot::BundleMap;
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::ChannelJournal;
+use oteryn_gameplay_dispatch_core::gameplay_transport::combat_lock_fact::CombatLockFact;
 use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::ReceiptOutcome;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
     AdmittedSession, UseCommand, UseOutcome,
@@ -46,9 +49,10 @@ use oteryn_gameplay_dispatch_items::gameplay_transport::host::{
 };
 use oteryn_gameplay_dispatch_items::gameplay_transport::inspection::InspectionRetry;
 use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::from_memory::{CarriedUse, Turn};
+use oteryn_gameplay_progression::condition_potions::PotionCondition;
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
-use oteryn_protocol_oteryn::world_object::{UseIntent, WorldObjectTarget};
+use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, WorldObjectTarget};
 use std::any::Any;
 use std::sync::Arc;
 
@@ -94,6 +98,14 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
 
     fn collect_probe(&self, command: &UseCommand) -> Option<Arc<CollectProbe>> {
         super::quest_collections::collect_probe(self, command)
+    }
+
+    async fn combat_lock_fact(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> CombatLockFact {
+        ComposedFreshAdmission::combat_lock_fact(self, actor, session).await
     }
 
     async fn commit_gem_build_at(
@@ -191,6 +203,19 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    async fn flush_stamina_for_extension(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        permit: &SpellLanePermit,
+    ) -> bool {
+        ComposedFreshAdmission::flush_stamina_for_extension(self, actor, session, permit).await
+    }
+
+    async fn home_temple(&self, session: GameSessionId) -> Option<MovementLocalPosition> {
+        ComposedFreshAdmission::home_temple(self, session).await
+    }
+
     async fn inspected_trade_item(
         &self,
         admitted: AdmittedSession,
@@ -217,6 +242,10 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
             self, runtime, actor, session, effects,
         )
         .await
+    }
+
+    fn is_carried_portal(&self, item: &str) -> bool {
+        CARRIED_PORTALS.iter().any(|rule| rule.item == item)
     }
 
     async fn loop_ground(
@@ -262,6 +291,21 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
         request: EquipmentMove,
     ) -> EquipmentMoveResult {
         super::equipment_move::move_hotkey_equipment(self, actor, command, request).await
+    }
+
+    fn open_carried_portal(
+        &self,
+        item: &str,
+        index: &ItemDefinitionIndex,
+        session: GameSessionId,
+        at: MovementLocalPosition,
+    ) -> UseDisposition {
+        CARRIED_PORTALS
+            .iter()
+            .find(|rule| rule.item == item)
+            .map_or(UseDisposition::NothingToUse, |rule| {
+                rule.open(&self.quests(), index, session, at)
+            })
     }
 
     fn optional_spell_lane_permit(
@@ -367,12 +411,24 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::refresh_cake_world_map(self).await
     }
 
+    async fn refresh_pvp_locks_for_use(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> bool {
+        ComposedFreshAdmission::refresh_pvp_locks_for_use(self, actor, session).await
+    }
+
     async fn refresh_quest_session(&self, session: GameSessionId, insert: bool) {
         ComposedFreshAdmission::refresh_quest_session(self, session, insert).await;
     }
 
     async fn refresh_wheel_vitals(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
         ComposedFreshAdmission::refresh_wheel_vitals(self, actor, session).await
+    }
+
+    fn refuse_stone(&self, session: GameSessionId) -> UseDisposition {
+        ComposedFreshAdmission::refuse_stone(self, session)
     }
 
     async fn reload_quest_copy(&self, session: GameSessionId) {
@@ -385,6 +441,15 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
 
     async fn repeats_move_from_memory(&self, actor: ExactActorRef, command: UseCommand) -> bool {
         ComposedFreshAdmission::repeats_move_from_memory(self, actor, command).await
+    }
+
+    async fn replay_lamp(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        input: HirelingLampInput,
+    ) -> Result<Option<UseDisposition>, ()> {
+        super::hireling::replay_lamp(self, actor, command, input).await
     }
 
     async fn reshape_hireling_stash(
@@ -473,6 +538,16 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::try_spell_lane_permit(self)
     }
 
+    async fn use_adventurers_stone(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        fence: CurrentCharacterItemFence,
+        item: [u8; 16],
+    ) -> Result<UseDisposition, UseDisposition> {
+        ComposedFreshAdmission::use_adventurers_stone(self, actor, command, fence, item).await
+    }
+
     async fn use_carried_demand(
         &self,
         actor: ExactActorRef,
@@ -494,6 +569,35 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
         intent: &UseIntent,
     ) -> Result<Option<UseOutcome>, ()> {
         ComposedFreshAdmission::use_channel_watch(self, runtime, actor, command, fence, intent)
+    }
+
+    async fn use_condition_potion(
+        &self,
+        permit: &mut SpellLanePermit,
+        actor: ExactActorRef,
+        command: UseCommand,
+        fence: CurrentCharacterItemFence,
+        native: &NativeGameplayState,
+        inventory: &ItemUseInventory,
+        item: &InventoryItem,
+        equipped: bool,
+        record: &ItemProfileRecord,
+        potion: PotionCondition,
+    ) -> Result<UseDisposition, UseDisposition> {
+        ComposedFreshAdmission::use_condition_potion(
+            self, permit, actor, command, fence, native, inventory, item, equipped, record, potion,
+        )
+        .await
+    }
+
+    async fn use_lamp(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        lamp: [u8; 16],
+        input: HirelingLampInput,
+    ) -> Option<UseDisposition> {
+        super::hireling::use_lamp(self, actor, command, lamp, input).await
     }
 
     async fn use_shared_callback_handle(

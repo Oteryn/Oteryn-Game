@@ -6,8 +6,8 @@ use std::{cell::Cell, future::Future};
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::{
-    CURSOR_READ_REFUSED, CURSOR_READ_STALLED, TIMEOUT_USE_CURSOR, UseWriterPause, test_use_writer,
-    with_lost_use_ack, with_use_writer_pause,
+    CURSOR_READ_REFUSED, CURSOR_READ_STALLED, TIMEOUT_USE_CURSOR, UseWriterPause,
+    test_use_cursor_read, test_use_writer, with_lost_use_ack, with_use_writer_pause,
 };
 
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::{
@@ -21,8 +21,8 @@ pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::command_write:
 };
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::{
-    forget_failed_read, park_unsaved_corpse, prewrite_checkout_parked, record_definitive_refusal,
-    record_prewrite_read_error, repeat_cancelled_read,
+    forget_failed_read, park_unsaved_corpse, prewrite_checkout_parked, record_prewrite_read_error,
+    repeat_cancelled_read,
 };
 
 #[cfg(test)]
@@ -42,15 +42,4 @@ pub(crate) async fn with_cursor_read_timeout<F: Future>(action: F) -> (F::Output
             ),
         )
         .await
-}
-
-#[cfg(test)]
-pub(crate) async fn test_use_cursor_read<F: Future>(read: F) -> F::Output {
-    if TIMEOUT_USE_CURSOR.try_with(|armed| armed.replace(false)) == Ok(true) {
-        let (output, stalled) = crate::durability::with_stalled_commit_response(read).await;
-        CURSOR_READ_STALLED.with(|seen| seen.set(stalled));
-        output
-    } else {
-        read.await
-    }
 }
