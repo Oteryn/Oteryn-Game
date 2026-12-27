@@ -1,0 +1,180 @@
+//! Modern Rookgaard starts at Defence. Use the shipped barn and rooftop objects.
+use super::fixture::debug;
+use super::{
+    TestResult,
+    classic_quests_fixtures::{install, talk},
+    m39_bone_journey_fixtures::carried,
+    quest_world_callbacks_fixtures::callback,
+    source_map_walk_fixtures::{Place, Walk, tile, walk},
+};
+use crate::map::overlay::TilePos;
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+use oteryn_gameplay_quests::quest::{reward_callbacks, world_callbacks::Callback};
+use oteryn_protocol_oteryn::world_object::UseDisposition;
+use std::time::Instant;
+
+fn at(row: &Callback) -> TestResult<TilePos> {
+    let p = row.selector.position.ok_or("missing position")?;
+    Ok(tile(p.x, p.y, p.floor))
+}
+
+#[test]
+fn rookie_guard_from_vascalir() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    let started = Instant::now();
+    let barn = at(&callback("rookie-stone-pile-1")?)?;
+    let roof = at(&callback("rookie-catapult-3")?)?;
+    let grease = at(&callback("rookie-grease")?)?;
+    let place = Place {
+        from: tile(grease.x - 2, grease.y - 2, grease.floor),
+        to: tile(roof.x + 3, roof.y + 3, roof.floor),
+        start: tile(barn.x + 1, barn.y - 1, barn.floor),
+    };
+    let result = walk("rookie_guard_from_vascalir", place, |w| Box::pin(play(w)));
+    eprintln!(
+        "POSTGRES_CASE_COMPLETED rookie_guard_from_vascalir duration={:?} success={}",
+        started.elapsed(),
+        result.is_ok()
+    );
+    result
+}
+
+async fn xp(w: &Walk<'_, '_, '_, '_>) -> TestResult<i64> {
+    Ok(sqlx::query_scalar("SELECT coalesce((SELECT total_experience FROM game_character_progression_state),0)::bigint").fetch_one(&w.h.pool).await?)
+}
+
+async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
+    let pile = callback("rookie-stone-pile-1")?;
+    let barn = at(&pile)?;
+    let ordinal = pile.selector.native.as_ref().ok_or("barn")?.ordinal;
+    let mission = &pile.storage[0].track;
+    let start = reward_callbacks::embedded_callbacks()?
+        .iter()
+        .find(|r| r.quest == pile.quest && r.key.ends_with("/rookie-start"))
+        .ok_or("Vascalir")?;
+    let reward = |key: &str| {
+        reward_callbacks::embedded_callbacks()?
+            .iter()
+            .find(|r| r.quest == pile.quest && r.key.ends_with(key))
+            .ok_or_else(|| format!("missing {key}"))
+    };
+    let herbs = reward("/rookie-herbs")?;
+    let delivery = reward("/rookie-herbs-delivered")?;
+    let [npc, lily, hyacinth] =
+        install(w.owner, w.admitted, [&start.npc, &herbs.npc, &delivery.npc]).await?;
+    let now = w.h.root.quest_clock_seconds().await?;
+    let _clock = w.h.root.scoped_test_quest_clock(now)?;
+    eprintln!("POSTGRES_STARTED rookie_guard_from_vascalir");
+    assert_eq!(w.track(mission).await?, None);
+    assert_ne!(
+        w.use_object(barn, ordinal).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(carried(w.h, 12724).await?, 0);
+    for (id, word) in [(101, "hi"), (102, "mission"), (103, "yes"), (104, "bye")] {
+        talk(w.owner, w.admitted, npc, id, word).await?;
+    }
+    assert_eq!(w.track(mission).await?, Some(1));
+    let before = xp(w).await?;
+    for (i, name) in [(1, "rookie-catapult-2"), (2, "rookie-catapult-3")] {
+        w.stand(tile(barn.x + 1, barn.y - 1, barn.floor)).await?;
+        if i == 2 {
+            w.h.root.advance_test_quest_clock(120)?;
+        }
+        assert_eq!(
+            w.use_object(barn, ordinal).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(w.track(mission).await?, Some(i + 1));
+        assert_eq!(carried(w.h, 12724).await?, 1);
+        w.pass(2)?;
+        assert_ne!(
+            w.use_object(barn, ordinal).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(carried(w.h, 12724).await?, 1);
+        let row = callback(name)?;
+        let roof = at(&row)?;
+        let index = (0..=u8::MAX)
+            .find(|&n| w.shows(roof, n) == row.selector.appearance)
+            .ok_or("catapult")?;
+        super::questpc8_venore_fixtures::arrive_near(w.owner, w.admitted, roof).await?;
+        assert_eq!(
+            w.use_tool("oteryn:item.tibia.i12724", roof, index).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(w.track(mission).await?, Some(i + 2));
+        assert_eq!(carried(w.h, 12724).await?, 0);
+        assert_eq!(xp(w).await?, before + i * 5);
+    }
+
+    w.stand(tile(barn.x + 1, barn.y - 1, barn.floor)).await?;
+    talk(w.owner, w.admitted, npc, 105, "hi").await?;
+    talk(w.owner, w.admitted, npc, 106, "yes").await?;
+    assert_eq!(w.track(mission).await?, Some(5));
+    assert_eq!(carried(w.h, 3426).await?, 1);
+    // The report is no longer eligible, even under a fresh command ID.
+    talk(w.owner, w.admitted, npc, 107, "yes").await?;
+    assert_eq!(carried(w.h, 3426).await?, 1);
+    let rats = reward("/rookie-rats")?;
+    let hunt = &rats.storage[1].track;
+    let kills = &rats.storage[2].track;
+    talk(w.owner, w.admitted, npc, 108, "rats").await?;
+    talk(w.owner, w.admitted, npc, 109, "bye").await?;
+    assert_eq!(w.track(hunt).await?, Some(1));
+    w.owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .ok_or("native gameplay")?
+        .install_companion_policies(&mut *w.owner.runtime.lock().await)
+        .map_err(debug)?;
+    for n in 1..=5 {
+        super::creature_death_fixtures::death(w.owner, w.admitted, "oteryn:creature.rat", 200 + n)
+            .await?;
+        assert_eq!(w.track(kills).await?, Some(i64::try_from(n)?));
+    }
+    let before = xp(w).await?;
+    talk(w.owner, w.admitted, npc, 110, "hi").await?;
+    talk(w.owner, w.admitted, npc, 111, "yes").await?;
+    assert_eq!(w.track(hunt).await?, Some(2));
+    assert_eq!(carried(w.h, 3273).await?, 1);
+    assert_eq!(xp(w).await?, before + 30);
+    let brew = &herbs.storage[0].track;
+    assert_eq!(w.track(brew).await?, Some(1));
+    talk(w.owner, w.admitted, npc, 112, "bye").await?;
+    talk(w.owner, w.admitted, lily, 113, "hi").await?;
+    talk(w.owner, w.admitted, lily, 114, "herbs").await?;
+    assert_eq!(w.track(brew).await?, Some(2));
+    assert_eq!(carried(w.h, 12671).await?, 1);
+    talk(w.owner, w.admitted, lily, 115, "bye").await?;
+    talk(w.owner, w.admitted, hyacinth, 116, "hi").await?;
+    talk(w.owner, w.admitted, hyacinth, 117, "herbs").await?;
+    assert_eq!(w.track(brew).await?, Some(3));
+    assert_eq!(carried(w.h, 12671).await?, 0);
+    talk(w.owner, w.admitted, hyacinth, 118, "potions").await?;
+    assert_eq!(w.track(brew).await?, Some(4));
+    assert_eq!(carried(w.h, 7876).await?, 2);
+    talk(w.owner, w.admitted, hyacinth, 119, "ring").await?;
+    assert_eq!(w.track(brew).await?, Some(5));
+    assert_eq!(carried(w.h, 12669).await?, 1);
+    talk(w.owner, w.admitted, hyacinth, 120, "bye").await?;
+    talk(w.owner, w.admitted, npc, 121, "hi").await?;
+    talk(w.owner, w.admitted, npc, 122, "yes").await?;
+    assert_eq!(w.track(brew).await?, Some(6));
+    talk(w.owner, w.admitted, npc, 123, "spider").await?;
+    talk(w.owner, w.admitted, npc, 124, "bye").await?;
+    let stone = callback("rookie-grease")?;
+    let spider = &stone.storage[0].track;
+    assert_eq!(w.track(spider).await?, Some(1));
+    let cave = at(&stone)?;
+    w.stand(tile(cave.x, cave.y + 1, cave.floor)).await?;
+    let rock = (0..=u8::MAX)
+        .find(|&n| w.shows(cave, n) == stone.selector.appearance)
+        .ok_or("grease rock")?;
+    assert_eq!(w.use_object(cave, rock).await?, UseDisposition::Committed);
+    assert_eq!(w.track(spider).await?, Some(2));
+    // No timed invisibility or capture/reset route is bound to this transition.
+    Ok(())
+}
