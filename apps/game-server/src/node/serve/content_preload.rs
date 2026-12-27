@@ -99,7 +99,7 @@ mod tests {
     pub(super) const LARGE: u64 = 64 * 1024;
 
     /// Large statics that need no preload, with the reason.
-    const EXEMPT: [(&str, &str); 6] = [
+    const EXEMPT: [(&str, &str); 7] = [
         // Read by the preloaded values of the same module.
         ("daily.rs", "MAP"),
         ("bundle_npcs.rs", "CELLS"),
@@ -110,6 +110,7 @@ mod tests {
         ("conditional.rs", "PLACEMENTS"),
         // An offline import tool, not part of the node.
         ("cw2_b1_import.rs", "NATIVE_ITEM_BATCH"),
+        ("cw2_b1_import.rs", "PRODUCT"),
     ];
 
     #[test]
@@ -144,6 +145,11 @@ mod tests {
             .sum()
     }
 
+    /// The braces of the code; a quoted brace character opens and closes nothing.
+    fn braces(text: &str, brace: char) -> usize {
+        text.matches(brace).count() - text.matches(format!("'{brace}'").as_str()).count()
+    }
+
     /// A new large embedded document needs an entry here or a recorded reason.
     #[test]
     fn every_large_embedded_document_is_preloaded() -> std::io::Result<()> {
@@ -175,8 +181,7 @@ mod tests {
                             .rfind('\n')
                             .map_or("", |start| &rest[start + 1..*end]);
                         line.len() - line.trim_start().len() <= indent + 4
-                            && rest[..*end].matches('{').count()
-                                == rest[..*end].matches('}').count()
+                            && braces(&rest[..*end], '{') == braces(&rest[..*end], '}')
                     })
                     .unwrap_or(rest.len());
                 let item = &rest[..end];

@@ -408,6 +408,7 @@ use {
 
 /// Parses this crate's large embedded documents before the node serves.
 pub fn preload_content() {
+    furniture_catalog::preload_content();
     monster_ai_cycle::companion::welter::preload_content();
     quest_callbacks::phosphorus::preload_content();
     world_respawns::secret_chamber_blooms::preload_content();
