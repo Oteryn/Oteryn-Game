@@ -1341,9 +1341,6 @@
               "give": null,
               "outfit": null,
               "achievement": null,
-              "requires_actor_conditions": [
-                "drunk"
-              ],
               "reply": [
                 "Ah, the joyous art of kissing is a sophisticated thing indeed. In my youth I enjoyed the delights of kissing with a few fine ladies. Would you like to learn more about kissing?"
               ],
@@ -1375,9 +1372,6 @@
                 "give": null,
                 "outfit": null,
                 "achievement": null,
-                "requires_actor_conditions": [
-                  "drunk"
-                ],
                 "reply": [
                   "I could tell you much about kissing but I rather show you how to kiss properly. Are you prepared?"
                 ],
