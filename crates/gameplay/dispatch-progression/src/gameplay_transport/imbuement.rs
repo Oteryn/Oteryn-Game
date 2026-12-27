@@ -987,6 +987,58 @@ pub fn shrine_picker_reply(admitted: AdmittedSession) -> Option<Vec<u8>> {
     Some(payload)
 }
 
+impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
+    pub async fn imbuing_shrine_use(
+        &self,
+        admitted: AdmittedSession,
+        target: &WorldObjectTarget,
+    ) -> Option<UseOutcome> {
+        use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::MapViewSource;
+        use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::resolve_map_target;
+        let mut runtime = self.runtime.lock().await;
+        let actor = imbuement_actor(&runtime, admitted)?;
+        let index = pinned_index(&runtime, self.active_generation)?;
+        let at = oteryn_gameplay_dispatch_core::gameplay_transport::bundle_map_position::bundle_map_position(
+            &mut runtime,
+            self.movement_cells(),
+            actor,
+        )?;
+        let facts = at.map.facts.pinned();
+        let source = MapViewSource {
+            overlay: &at.map.overlay,
+            facts: &facts,
+            content_generation: at.content_generation,
+            reset_epoch: self.reset_epoch,
+        };
+        let resolved = resolve_map_target(&source, target, |_| None::<()>).ok()?;
+        let tile = view::compose_tile(source.overlay, &facts, resolved.pos).ok()??;
+        if !tile.entries.iter().any(|entry| {
+            entry.source.key() == view::MapEntryKey::Base(resolved.placement_key)
+                && is_shrine(index, entry.facts.definition)
+        }) {
+            return None;
+        }
+        let floor = i16::from(resolved.pos.floor);
+        let reachable = at.at.floor == floor
+            && at.at.x.abs_diff(i32::from(resolved.pos.x)) <= 1
+            && at.at.y.abs_diff(i32::from(resolved.pos.y)) <= 1;
+        let refusal_detail = oteryn_protocol_oteryn::refusal_detail::RefusalDetail::of_floors(
+            i32::from(at.at.floor),
+            i32::from(floor),
+        );
+        drop(runtime);
+        Some(UseOutcome {
+            disposition: if reachable {
+                self.shrine_knowledge(admitted).await
+            } else {
+                UseDisposition::TooFar
+            },
+            refusal_detail,
+            ..UseOutcome::rejected()
+        })
+    }
+}
+
 #[cfg(test)]
 #[path = "imbuement_tests.rs"]
 mod tests;
@@ -1070,57 +1122,5 @@ mod knowledge_gate_tests {
             assert!(quest_learning_permits(3, tier, rule, &neither));
         }
         Ok(())
-    }
-}
-
-impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
-    pub async fn imbuing_shrine_use(
-        &self,
-        admitted: AdmittedSession,
-        target: &WorldObjectTarget,
-    ) -> Option<UseOutcome> {
-        use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::MapViewSource;
-        use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::resolve_map_target;
-        let mut runtime = self.runtime.lock().await;
-        let actor = imbuement_actor(&runtime, admitted)?;
-        let index = pinned_index(&runtime, self.active_generation)?;
-        let at = oteryn_gameplay_dispatch_core::gameplay_transport::bundle_map_position::bundle_map_position(
-            &mut runtime,
-            self.movement_cells(),
-            actor,
-        )?;
-        let facts = at.map.facts.pinned();
-        let source = MapViewSource {
-            overlay: &at.map.overlay,
-            facts: &facts,
-            content_generation: at.content_generation,
-            reset_epoch: self.reset_epoch,
-        };
-        let resolved = resolve_map_target(&source, target, |_| None::<()>).ok()?;
-        let tile = view::compose_tile(source.overlay, &facts, resolved.pos).ok()??;
-        if !tile.entries.iter().any(|entry| {
-            entry.source.key() == view::MapEntryKey::Base(resolved.placement_key)
-                && is_shrine(index, entry.facts.definition)
-        }) {
-            return None;
-        }
-        let floor = i16::from(resolved.pos.floor);
-        let reachable = at.at.floor == floor
-            && at.at.x.abs_diff(i32::from(resolved.pos.x)) <= 1
-            && at.at.y.abs_diff(i32::from(resolved.pos.y)) <= 1;
-        let refusal_detail = oteryn_protocol_oteryn::refusal_detail::RefusalDetail::of_floors(
-            i32::from(at.at.floor),
-            i32::from(floor),
-        );
-        drop(runtime);
-        Some(UseOutcome {
-            disposition: if reachable {
-                self.shrine_knowledge(admitted).await
-            } else {
-                UseDisposition::TooFar
-            },
-            refusal_detail,
-            ..UseOutcome::rejected()
-        })
     }
 }
