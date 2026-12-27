@@ -173,7 +173,6 @@ async fn journey(admin: String) -> TestResult {
         crate::gameplay_transport::connection::fresh_capability_selection(
             &owner,
             &[
-                3,
                 4,
                 6,
                 7,
@@ -184,7 +183,6 @@ async fn journey(admin: String) -> TestResult {
                 17,
                 18,
                 23,
-                25,
                 30,
                 92,
                 wire::CAPABILITY_BOSS_ENCOUNTER_V1,
@@ -250,6 +248,7 @@ async fn journey(admin: String) -> TestResult {
     // Each Soul War target gets a new combat command, including across rooms.
     let mut next_combat_id = 32101;
     for (index, &(kind, key)) in chain.iter().enumerate() {
+        let session = admitted.game_session_id;
         let player = admitted.runtime_actor.ok_or("current World player")?;
         // Left-to-right portal indices from Soul War Quest/Spoiler.
         if let Some(&portal) = [0, 4, 2, 3, 1].get(index) {
@@ -365,7 +364,11 @@ async fn journey(admin: String) -> TestResult {
 
         let state = h
             .root
-            .read_soul_war_state(&authority, &h.node, current(&owner, session).await?)
+            .read_soul_war_state(
+                &authority,
+                &h.node,
+                current(&owner, admitted.game_session_id).await?,
+            )
             .await?;
         let final_boss = index + 1 == chain.len();
         assert_eq!(state.completed(), final_boss);
@@ -380,6 +383,14 @@ async fn journey(admin: String) -> TestResult {
             assert_eq!(at, *first_taint.get_or_insert(at));
         }
     }
+    // Each scope handoff retires the previous chat and NPC conversation.
+    let session = admitted.game_session_id;
+    owner
+        .states
+        .chat
+        .admit(session, "Revenant Hero", owner.owner_now());
+    owner.states.chat.set_npc_service(session);
+    owner.admit_quest_session(&admitted).await;
     let player = admitted.runtime_actor.ok_or("returned player")?;
     relocate(&owner, player, session, start).await?;
     let grants: serde_json::Value = serde_json::from_str(include_str!(
@@ -399,6 +410,23 @@ async fn journey(admin: String) -> TestResult {
         .await?;
         assert_eq!(count, i64::from(text == "task"));
     }
+    // Use the World outfit fixture's capability set after the boss transfers.
+    let mut selected = admitted
+        .continuity
+        .selected_capabilities
+        .as_slice()
+        .to_vec();
+    selected.extend([
+        3,
+        oteryn_protocol_oteryn::appearance::CAPABILITY_APPEARANCE_V1,
+    ]);
+    selected.sort_unstable();
+    selected.dedup();
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::connection::fresh_capability_selection(&owner, &selected)
+            .await
+            .ok_or("World outfit capabilities")?;
+    owner.admit_premium(super::fixture::id(40), session);
     admitted.item_fence = Some(current(&owner, session).await?.item_fence());
     owner.admit_quest_session(&admitted).await;
     let outfit = &skull.outfit.as_ref().ok_or("Revenant")?.outfit;
