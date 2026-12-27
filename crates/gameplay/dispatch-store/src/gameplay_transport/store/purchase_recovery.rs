@@ -186,7 +186,9 @@ async fn run_attempt(
         break outcome;
     };
     match modal {
-        Some(modal) => owner.host.settle_completion(&modal, outcome),
+        Some(modal) => {
+            crate::gameplay_transport::server_modal::store::settle(&modal, owner.owners, outcome)
+        }
         None => outcome,
     }
 }

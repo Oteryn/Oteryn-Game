@@ -1,7 +1,6 @@
 //! Registers the Store of `oteryn-gameplay-dispatch-store` and gives it the owners it needs.
 use super::connection::{AdmissionRefusal, AdmittedSession};
 use super::item_use::from_memory::StoredItems;
-use super::server_modal::store::Completion;
 use super::session_ingress::UseReceipt;
 use super::{AdmissionRetryBudget, ComposedFreshAdmission, ReceiptOutcome};
 use crate::domain::CharacterId;
@@ -15,6 +14,7 @@ use crate::foundation::{CommandRef, ExactActorRef, GameSessionId};
 use crate::spell::Vocation;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::{Hosted, ImbuementHost};
 use oteryn_gameplay_dispatch_core::gameplay_transport::imbuement_clock::ImbuementAvailability;
+use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::store::Completion;
 use oteryn_gameplay_dispatch_core::gameplay_transport::store::claim::Recovery as ClaimRecovery;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::store::purchase_recovery::Recovery as PurchaseRecovery;
 use oteryn_gameplay_dispatch_store::gameplay_transport::store::{self as feature, StoreHost};
@@ -26,7 +26,7 @@ pub(super) use oteryn_gameplay_dispatch_store::gameplay_transport::store::{
     platform_unit_kind, receipt_outbox, service_worker,
 };
 pub(super) use oteryn_gameplay_dispatch_store::gameplay_transport::store::{
-    REJECTED, offer_paid_awaiting_delivery, purchase_refusal, refused, uuid_bytes,
+    REJECTED, offer_paid_awaiting_delivery, refused, uuid_bytes,
 };
 pub use oteryn_gameplay_dispatch_store::gameplay_transport::store::{
     ReopenedStoreServices, StorePlatform, StorePurchaseMode, StoreServiceRestoreError,
@@ -200,14 +200,6 @@ impl StoreHost for ComposedFreshAdmission<'_, '_, '_> {
         self.states
             .command_ingress
             .complete_reconciled(command, refused, reply)
-    }
-
-    fn settle_completion(
-        &self,
-        completion: &Completion,
-        outcome: ReceiptOutcome<(CommandStatus, Vec<u8>)>,
-    ) -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
-        super::server_modal::store::settle(completion, self, outcome)
     }
 
     fn mark_level_refresh(&self, character: CharacterId) {

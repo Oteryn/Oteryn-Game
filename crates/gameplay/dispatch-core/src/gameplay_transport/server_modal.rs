@@ -3,6 +3,7 @@ pub mod motd;
 pub mod owner;
 pub mod rules;
 pub mod store;
+pub mod warning;
 use super::connection::AdmittedSession;
 use super::connection::UseOutcome;
 use super::item_view::ItemKey;
@@ -14,6 +15,20 @@ use oteryn_protocol_oteryn::server_modal::CAPABILITY_SERVER_MODAL_V1;
 use oteryn_protocol_oteryn::server_modal::Dialog;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 pub use owner::ModalHub;
+
+/// A bundle binding failure requires a wire resync before another command can run.
+#[derive(Debug)]
+pub enum BedUseError {
+    Resync,
+    Refused(oteryn_protocol_oteryn::world_object::UseDisposition),
+    Unavailable,
+}
+
+impl From<crate::durability::DurabilityError> for BedUseError {
+    fn from(_: crate::durability::DurabilityError) -> Self {
+        Self::Unavailable
+    }
+}
 
 /// An uncertain rule commit must not become a refusal or a successful answer.
 pub enum ServerModalOutcome {

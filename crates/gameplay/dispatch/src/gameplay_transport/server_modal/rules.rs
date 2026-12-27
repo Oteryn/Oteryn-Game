@@ -1,10 +1,8 @@
-//! Server rules retain exact callback inputs; answers never supply gameplay authority.
-use super::{BedUseError, ComposedFreshAdmission, ServerModalOutcome, actor_is_current, owner::Root};
-use crate::durability::bed_sleep::{BedReservation, BedUseOutcome, BedUsePlacement};
+//! The bed rules of `oteryn-gameplay-dispatch-house`.
+use super::{BedUseError, ComposedFreshAdmission, ServerModalOutcome, owner::Root};
 #[cfg(test)]
 #[allow(unused_imports)]
-use crate::durability::bed_sleep::BedAccessEvidence;
-use crate::durability::consume_transform::HouseActionContext;
+use crate::durability::bed_sleep::{BedAccessEvidence, BedUsePlacement};
 #[cfg(test)]
 #[allow(unused_imports)]
 use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -12,36 +10,19 @@ use crate::durability::item_transfer::CurrentCharacterItemFence;
 #[allow(unused_imports)]
 use crate::foundation::{ExactActorRef, RuntimeScopeRefV1};
 use crate::gameplay_transport::{
-    AdmissionRetryBudget,
-    connection::{AdmittedSession, UseCommand, UseOutcome},
+    connection::{AdmittedSession, UseOutcome},
     item_view::ItemKey,
-    world_map::{
-        DecoratedFacts, MapTargetRefusal, MapViewSource, resolve_map_handle, resolve_map_target,
-    },
-};
-use oteryn_protocol_oteryn::{
-    server_modal::{Answer, Reply},
-    world_object::{CAPABILITY_WORLD_INTERACTION_V1, UseDisposition, UseTarget},
 };
 #[cfg(test)]
 #[allow(unused_imports)]
-use oteryn_protocol_oteryn::server_modal::Dialog;
-
-use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::rules::bed_target_reachable;
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::rules::{BedSelection, Selection};
-
+use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::rules::{
+    BedSelection, Selection, bed_dialog, bed_target_reachable,
+};
+use oteryn_gameplay_dispatch_house::gameplay_transport::server_modal::rules as package;
 #[cfg(test)]
 #[allow(unused_imports)]
-use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::rules::bed_dialog;
-
-// Crystal 201189f items_definitions.hpp:99, RETURNVALUE_YOUNEEDPREMIUMACCOUNT.
-const BED_PREMIUM_MESSAGE_ID: u8 = 54;
-
-struct PreparedBedUse {
-    context: HouseActionContext,
-    placement: BedUsePlacement,
-    target: ItemKey,
-}
+use oteryn_protocol_oteryn::server_modal::{Answer, Dialog};
+use oteryn_protocol_oteryn::world_object::UseTarget;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn offer_bed_modal(
@@ -51,189 +32,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         target: UseTarget,
         resolved: Option<ItemKey>,
     ) -> Result<Option<UseOutcome>, BedUseError> {
-        let budget = AdmissionRetryBudget::for_item_command(self.root);
-        let resolved = tokio::time::timeout_at(
-            budget.deadline,
-            Box::pin(self.resolve_bed_use(admitted, command_id, target, resolved, &budget)),
-        )
-        .await;
-        let PreparedBedUse {
-            context,
-            placement,
-            target,
-        } = match resolved {
-            Ok(Ok(Some(prepared))) => prepared,
-            Ok(Err(BedUseError::Refused(disposition))) => {
-                return Ok(Some(UseOutcome { disposition, ..UseOutcome::rejected() }));
-            }
-            Ok(Err(error)) => return Err(error),
-            Ok(Ok(None)) => return Ok(None),
-            Err(_) => return Err(BedUseError::Unavailable),
-        };
-        // Crystal 201189f bed.cpp:102-123 applies Premium before USE.
-        if !self
-            .session_premium_gate(admitted.game_session_id)
+        self.house()
+            .offer_bed_modal(admitted, command_id, target, resolved)
             .await
-            .premium_current()
-        {
-            return Ok(Some(UseOutcome {
-                disposition: UseDisposition::Sealed,
-                gate_message_id: Some(BED_PREMIUM_MESSAGE_ID),
-                ..UseOutcome::rejected()
-            }));
-        }
-        // Sleep and House movement already use this lane. Keep the vacancy
-        // observation and the modal claim in the same turn as those writers.
-        let _lane = match tokio::time::timeout_at(budget.deadline, self.spell_lane_permit()).await {
-            Ok(Ok(lane)) => lane,
-            Ok(Err(error)) => {
-                super::super::command_write::record_prewrite_read_error(&error);
-                return Err(BedUseError::Unavailable);
-            }
-            Err(_) => return Err(BedUseError::Unavailable),
-        };
-        let fence = context.fence();
-        {
-            let runtime = self.runtime.lock().await;
-            if !admitted.runtime_actor.is_some_and(|actor| bed_target_reachable(&runtime, actor, fence, target)) {
-                return Ok(Some(UseOutcome {
-                    disposition: UseDisposition::StaleState,
-                    ..UseOutcome::rejected()
-                }));
-            }
-        }
-        // Crystal 201189f bed.cpp:162-175,221-259: occupied USE ends at refusal or wake.
-        let decision =
-            Box::pin(self.production_bed_use(admitted, command_id, context, placement, &budget))
-                .await?;
-        let disposition = match decision {
-            BedUseOutcome::Occupied => UseDisposition::BedOccupied,
-            BedUseOutcome::Woken => UseDisposition::BedWoken,
-            BedUseOutcome::Denied => UseDisposition::Rejected,
-            BedUseOutcome::Stale => UseDisposition::StaleState,
-            BedUseOutcome::RolledBack => {
-                UseDisposition::Exhausted
-            }
-            BedUseOutcome::Vacant(access) => {
-                self.offer_vacant_bed(admitted, target, placement, fence, access).await
-            }
-        };
-        Ok(Some(UseOutcome {
-            disposition,
-            ..UseOutcome::rejected()
-        }))
-    }
-
-    async fn resolve_bed_use(
-        &self,
-        admitted: AdmittedSession,
-        command_id: u64,
-        target: UseTarget,
-        resolved: Option<ItemKey>,
-        budget: &AdmissionRetryBudget<'_>,
-    ) -> Result<Option<PreparedBedUse>, BedUseError> {
-        if !admitted
-            .continuity
-            .selected_capabilities
-            .contains(CAPABILITY_WORLD_INTERACTION_V1)
-            || (matches!(&target, UseTarget::Item(_))
-                && !matches!(resolved, Some(ItemKey::MapBase { .. })))
-        {
-            return Ok(None);
-        }
-        let (Some(actor), Some(fence), Some(map)) = (
-            admitted.runtime_actor,
-            admitted.item_fence,
-            self.bundle_map(),
-        ) else {
-            return Ok(None);
-        };
-        let context = {
-            let runtime = self.runtime.lock().await;
-            if !actor_is_current(&runtime, admitted) {
-                return Ok(None);
-            }
-            let Ok(context) = HouseActionContext::from_native_owner(
-                &runtime,
-                actor,
-                admitted.game_session_id,
-                fence,
-            ) else {
-                return Ok(None);
-            };
-            context
-        };
-        let bundle_digest = map.overlay.base().digest();
-        let Some(changes) = budget.retry_command_guard(async || {
-            self.house_base_decoration_facts_checked(&context, bundle_digest).await
-        }).await.map_err(|error| {
-            super::super::command_write::record_prewrite_read_error(&error);
-            BedUseError::Unavailable
-        })?
-        else {
-            return Ok(None);
-        };
-        let runtime = self.runtime.lock().await;
-        if !actor_is_current(&runtime, admitted) {
-            return Ok(None);
-        }
-        let base = map.facts.base_only();
-        let facts = DecoratedFacts {
-            base: &base,
-            changes: &changes,
-        };
-        let source = MapViewSource {
-            overlay: &map.overlay,
-            facts: &facts,
-            content_generation: runtime.content_pin().client_artifact_digest(),
-            reset_epoch: self.reset_epoch,
-        };
-        let target = match target {
-            UseTarget::Item(_) => {
-                let Some(key) = resolved else {
-                    return Ok(None);
-                };
-                resolve_map_handle(&source, key).map_err(BedUseError::Refused)?;
-                key
-            }
-            UseTarget::WorldObject(target) => {
-                match resolve_map_target(&source, &target, |_| None::<()>) {
-                    Ok(key) => ItemKey::MapBase {
-                        bundle_digest,
-                        placement_key: key.placement_key,
-                        reset_epoch: self.reset_epoch,
-                    },
-                    Err(MapTargetRefusal::Use(UseDisposition::NothingToUse)) => return Ok(None),
-                    Err(MapTargetRefusal::Use(disposition)) => return Err(BedUseError::Refused(disposition)),
-                    Err(MapTargetRefusal::StateRevisionMismatch) => return Err(BedUseError::Resync),
-                }
-            }
-            _ => return Ok(None),
-        };
-        let Some(placement) = self
-            .bed_use_placement(&runtime, admitted, target, &changes)
-            .map_err(BedUseError::Refused)? else {
-            return Ok(None);
-        };
-        if !self.states.command_ingress.bed_use_admitted(&admitted, command_id)
-            && !self
-            .states
-            .world_gate
-            .lock()
-            .is_ok_and(|mut gate| gate.admit(actor, self.clock_origin.elapsed()))
-        {
-            return Err(BedUseError::Refused(UseDisposition::Exhausted));
-        }
-        if let Ok(command) = crate::foundation::CommandId::new(command_id) {
-            self.states.command_ingress.mark_bed_use(crate::foundation::CommandRef::new(
-                admitted.game_session_id, command,
-            ));
-        }
-        Ok(Some(PreparedBedUse {
-            context,
-            placement,
-            target,
-        }))
     }
 }
 
@@ -244,78 +45,7 @@ pub(super) async fn answer(
     command_id: u64,
     payload: &[u8],
 ) -> Option<Option<ServerModalOutcome>> {
-    let answer = Answer::decode(payload).ok()?;
-    let (selection, None, _) = owner.states.server_modals.rule_selection(root, answer)? else {
-        return None;
-    };
-    match selection {
-        Selection::Bed(selection) => {
-            Some(complete(owner, admitted, root, command_id, answer, selection).await)
-        }
-        Selection::StaffWarning(stream) => {
-            Some(super::warning::acknowledge(owner, admitted, root, answer, stream).await)
-        }
-        Selection::HirelingStore(_) | Selection::HirelingRenameName(_) => None,
-    }
-}
-
-async fn complete(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: AdmittedSession,
-    root: Root,
-    command_id: u64,
-    answer: Answer,
-    selection: BedSelection,
-) -> Option<ServerModalOutcome> {
-    if answer.button_id == 2 {
-        return owner
-            .states
-            .server_modals
-            .finish_rule(root, answer)
-            .map(ServerModalOutcome::Reply);
-    }
-    if admitted.item_fence != Some(selection.fence)
-        || !owner.states.server_modals.accepts_terminal_reply(root)
-    {
-        owner.states.server_modals.refused_rule(root, answer)?;
-        return None;
-    }
-    let actor = admitted.runtime_actor?;
-    let acknowledgement = Reply::AnsweredAndLoggedOut(answer).encode().ok()?;
-    // The durable owner future is deliberately kept off the connection's stack,
-    // as on the existing command-31 path.
-    let outcome = Box::pin(owner.production_bed_skill(
-        actor,
-        UseCommand {
-            game_session_id: admitted.game_session_id,
-            command_id,
-            item_fence: admitted.item_fence,
-        },
-        answer.choice_id?,
-        selection.target,
-        Some(BedReservation { placement: selection.placement, access: selection.access }),
-    ))
-    .await;
-    match outcome {
-        Ok(outcome) if outcome.disposition == UseDisposition::OfflineTraining => {
-            // The native owner committed the final release. Send its exact modal ACK
-            // and end the connection; do not attempt another current-session mutation.
-            let _ = owner
-                .states
-                .server_modals
-                .finish_terminal_rule(root, answer);
-            Some(ServerModalOutcome::LoggedOut(acknowledgement))
-        }
-        Ok(outcome) if outcome.disposition == UseDisposition::StaleState => {
-            owner.states.server_modals.release_bed(root);
-            None
-        }
-        Ok(_) => {
-            owner.states.server_modals.refused_rule(root, answer)?;
-            None
-        }
-        Err(_) => Some(ServerModalOutcome::Unavailable),
-    }
+    package::answer(&owner.house(), admitted, root, command_id, payload).await
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
