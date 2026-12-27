@@ -21,12 +21,6 @@ pub use oteryn_gameplay_progression::atelier::{
     AtelierAction, AtelierCommit, AtelierRefusal, AtelierState,
 };
 
-#[cfg(test)]
-pub(super) mod checkout_probe {
-    pub(in  crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::atelier::checkout_probe::BUSY;
-    pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::atelier::checkout_probe::Read;
-}
-
 impl super::ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn atelier_wire(
         &self,
@@ -568,4 +562,10 @@ mod tests {
         }
         assert_eq!(state.grades[&(FragmentKind::Basic, 0)], 3);
     }
+}
+
+#[cfg(test)]
+pub(super) mod checkout_probe {
+    pub(in  crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::atelier::checkout_probe::BUSY;
+    pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::atelier::checkout_probe::Read;
 }
