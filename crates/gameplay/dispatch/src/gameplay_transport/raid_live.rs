@@ -10,14 +10,14 @@ use crate::foundation::ScopeOwnershipGeneration;
 use crate::monster_owner_cycle::respawn_job::RespawnExit;
 use oteryn_foundation::CancellationToken;
 #[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::raid_live::RaidEffectProgress;
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::raid_live::advance_feroxa_forms;
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::raid_live::continue_feroxa_death;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::raid_live::{
     FiringDiscovery, RoundPause, creature_identity, dead_bosses, follows_source_clock,
     has_unrecorded_death, next_page_firing, next_source_time,
-};
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::raid_live::{
-    RaidEffectProgress, continue_feroxa_death,
 };
 #[cfg(test)]
 use oteryn_gameplay_encounter_rules::raid::{MAX_CANDIDATES, RaidCatalogue, SelectedRaid};

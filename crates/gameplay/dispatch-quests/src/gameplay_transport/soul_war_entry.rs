@@ -1,6 +1,7 @@
 //! Literal Soul War source recipes through the shared native handoff owner.
 
 use crate::content::bosses::activity_template::PinnedActivitySourceRoom as Room;
+use crate::content::bosses::activity_template::QualifiedActivityRoomTemplate;
 use crate::durability::DurabilityError;
 use crate::durability::activity_handoff::boss_room::BossRoomDefinition;
 use crate::durability::activity_handoff::{ActivityHandoffOwner, ActivityRefusal};
@@ -47,7 +48,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         admitted: AdmittedSession,
         key: &str,
     ) -> Result<(), SoulWarCatalogueError> {
-        let template = self.host.soul_war_template(key)?;
+        let template = self.soul_war_template(key)?;
         let active = self
             .active_generation
             .ok_or(ActivityRefusal::ContentUnavailable)?;
@@ -118,7 +119,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         &self,
         definition: &BossRoomDefinition,
     ) -> Result<(), ActivityRefusal> {
-        let template = self.host.soul_war_template(&definition.boss_key)?;
+        let template = self.soul_war_template(&definition.boss_key)?;
         let cell = |p: crate::content::LogicalCell| {
             crate::durability::character_last_position::LastPositionCell {
                 x: p.x,
@@ -178,5 +179,33 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 eprintln!("PR3056_SOUL_WAR_ENTRY stage=pinned_runtime refusal={_error:?}");
             })?;
         Ok(())
+    }
+}
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    pub fn soul_war_template(
+        &self,
+        key: &str,
+    ) -> Result<QualifiedActivityRoomTemplate, ActivityRefusal> {
+        let kind = source(key).ok_or(ActivityRefusal::ContentUnavailable)?;
+        let active = self
+            .active_generation
+            .ok_or(ActivityRefusal::ContentUnavailable)?;
+        let room = self
+            .host
+            .activity_source_room(kind)
+            .ok_or(ActivityRefusal::ContentUnavailable)?;
+        let revision = active
+            .native_gameplay()
+            .and_then(|n| n.training_formula())
+            .map(|f| f.content_revision())
+            .ok_or(ActivityRefusal::ContentUnavailable)?;
+        active
+            .qualify_soul_war_activity_template(room, revision, kind)
+            .map_err(|_error| {
+                #[cfg(any(test, feature = "test-support"))]
+                eprintln!("PR3056_SOUL_WAR_ENTRY stage=qualified_template refusal={_error:?}");
+                ActivityRefusal::ContentUnavailable
+            })
     }
 }

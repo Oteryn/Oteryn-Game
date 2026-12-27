@@ -1,5 +1,6 @@
 //! Source-qualified Primal lever admission through the shared W02 handoff owner.
 
+use crate::content::bosses::activity_template::QualifiedActivityRoomTemplate;
 use crate::content::bosses::activity_template::{PinnedActivitySourceRoom, primal};
 use crate::durability::activity_handoff::boss_room::BossRoomDefinition;
 use crate::durability::activity_handoff::{ActivityHandoffOwner, ActivityRefusal};
@@ -20,7 +21,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         admitted: AdmittedSession,
         command_id: u64,
     ) -> Result<(), ActivityRefusal> {
-        let template = self.host.primal_template()?;
+        let template = self.primal_template()?;
         let active = self
             .active_generation
             .ok_or(ActivityRefusal::ContentUnavailable)?;
@@ -92,7 +93,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         &self,
         definition: &BossRoomDefinition,
     ) -> Result<(), ActivityRefusal> {
-        let template = self.host.primal_template()?;
+        let template = self.primal_template()?;
         let cell = |p: crate::content::LogicalCell| {
             crate::durability::character_last_position::LastPositionCell {
                 x: p.x,
@@ -162,4 +163,51 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
 pub fn loads_primal_entry() {
     assert!(primal::PRIMAL_CREATURE.starts_with("oteryn:creature."));
     assert!(primal::MINIMUM_PLAYERS as usize <= primal::PRIMAL_SLOTS);
+}
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    pub fn primal_template(&self) -> Result<QualifiedActivityRoomTemplate, ActivityRefusal> {
+        let active = self
+            .active_generation
+            .ok_or(ActivityRefusal::ContentUnavailable)
+            .inspect_err(|_| {
+                #[cfg(any(test, feature = "test-support"))]
+                eprintln!("PR3056_PRIMAL_ENTRY stage=active_generation refusal=ContentUnavailable");
+            })?;
+        let room = self
+            .host
+            .activity_source_room(PinnedActivitySourceRoom::Primal)
+            .ok_or(ActivityRefusal::ContentUnavailable)
+            .inspect_err(|_| {
+                #[cfg(any(test, feature = "test-support"))]
+                eprintln!(
+                    "PR3056_PRIMAL_ENTRY stage=registered_source_room refusal=ContentUnavailable"
+                );
+            })?;
+        let revision = active
+            .native_gameplay()
+            .and_then(|native| native.training_formula())
+            .map(|formula| formula.content_revision())
+            .ok_or(ActivityRefusal::ContentUnavailable)
+            .inspect_err(|_| {
+                #[cfg(any(test, feature = "test-support"))]
+                eprintln!("PR3056_PRIMAL_ENTRY stage=training_revision refusal=ContentUnavailable");
+            })?;
+        active
+            .qualify_primal_activity_template(room, revision)
+            .map_err(|_error| {
+                #[cfg(any(test, feature = "test-support"))]
+                {
+                    let native = active.native_gameplay();
+                    eprintln!(
+                        "PR3056_PRIMAL_ENTRY stage=qualified_template refusal={_error:?} closure={} callbacks={} pod_present={} corpse_present={}",
+                        native.is_some_and(|native| crate::content::bosses::primal_closure::qualify(native).is_some()),
+                        native.is_some_and(|native| native.qualifies_primal_callbacks(active.identity().server_artifact_digest())),
+                        native.is_some_and(|native| native.item_policy(primal::PRIMAL_POD, "definition-r1").is_some()),
+                        native.is_some_and(|native| native.reward_table().row(primal::PRIMAL_CREATURE).ok().is_some_and(|reward| reward.corpse_item.is_some())),
+                    );
+                }
+                ActivityRefusal::ContentUnavailable
+            })
+    }
 }

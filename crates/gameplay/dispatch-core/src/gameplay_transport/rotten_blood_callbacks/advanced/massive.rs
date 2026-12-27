@@ -3,6 +3,8 @@
 use super::*;
 use crate::durability::creature_source_items::RottenPortalCallback;
 
+pub const MAX_PENDING: usize = 16;
+
 #[derive(Debug, Clone)]
 pub enum Stage {
     Attack,

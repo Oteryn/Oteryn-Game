@@ -118,7 +118,6 @@ pub async fn after_opening(
         Ok(QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)) => {
             settle(captured, owner, true);
             owner
-                .host
                 .refresh_quest_session(command.game_session_id, false)
                 .await;
             UseDisposition::Committed

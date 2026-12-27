@@ -777,7 +777,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             )
         {
             return self
-                .host
                 .drive_claustrophobic_raid(firing, raid, now_ms, progress)
                 .await;
         }

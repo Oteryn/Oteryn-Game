@@ -41,7 +41,7 @@ retained activity returns	crates/gameplay/dispatch-activities/src/gameplay_trans
 retire registered activity units	crates/gameplay/dispatch/src/gameplay_transport/activity_lifecycle.rs:178	Needs one permanently ineligible room and an independently retireable room.
 return shared soulpit	crates/gameplay/dispatch/src/gameplay_transport/soulpit/handoff_owner.rs:462	Needs two participants in one Instance with separate Channel return outcomes.
 run	apps/game-server/src/node/recovery_locator.rs:119	Needs two independently recoverable Characters under the node recovery locator.
-run raid effects with clock	crates/gameplay/dispatch-quests/src/gameplay_transport/raid_live.rs:951	Needs scripted clock ticks over two separately acknowledged raid firings.
+run raid effects with clock	crates/gameplay/dispatch-quests/src/gameplay_transport/raid_live.rs:950	Needs scripted clock ticks over two separately acknowledged raid firings.
 Store purchase answer recovery	crates/gameplay/dispatch-store/src/gameplay_transport/store/receipt_outbox.rs:404	Needs retained purchase and Platform answer fixtures crossing a page boundary.
 Store receipts	crates/gameplay/dispatch-store/src/gameplay_transport/store/receipt_outbox.rs:35	Needs a peer that returns distinct terminal answers for two retained receipt publications.
 Store reopened services	crates/gameplay/dispatch-store/src/gameplay_transport/store/service_worker.rs:785	Reads the reopened services for the operator restore tool and decides nothing. No scheduled worker calls it.

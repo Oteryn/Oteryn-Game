@@ -22,6 +22,7 @@ pub(super) fn spawn_creature(
     )
 }
 
+#[cfg(test)]
 pub(super) fn spawn_fungosaurus_from_pod(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     runtime: &mut ChannelRuntimeV1,

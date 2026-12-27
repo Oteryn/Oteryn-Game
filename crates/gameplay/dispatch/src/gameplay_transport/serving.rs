@@ -1,47 +1,17 @@
 use super::channel_journal::RunEnd;
 use super::*;
+#[cfg(test)]
 use crate::durability::DurabilityError;
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::serving::QuiescedKillOwners;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::serving::{
+    QuiescedKillOwners, read_startup_owner,
+};
 
 fn log_owner_unavailable(owner: &str, scope: crate::foundation::RuntimeScopeRefV1) {
     let scope = world_respawns::log_scope(scope);
     operator_event(&format!(
         "event=gameplay_owner_unavailable owner={owner} scope={scope}"
     ));
-}
-
-/// A startup read that ended without an answer, and not because the answer is bad: a holder
-/// refusal, or a pass that ran out of its own deadline or lost its connection while the node was
-/// still busy starting. Such a read wrote nothing, so repeating it has no unknown commit.
-fn startup_read_unanswered(error: &DurabilityError) -> bool {
-    use crate::durability::SqlxFailureClass;
-    checkout_outcome(error).is_some()
-        || matches!(
-            error,
-            DurabilityError::RootPassDeadlineExceeded
-                | DurabilityError::Database(
-                    SqlxFailureClass::RetryableStatement | SqlxFailureClass::Transport
-                )
-        )
-}
-
-/// Retries only a read-only step that got no answer ([`startup_read_unanswered`]); every other
-/// error stays fatal. Startup callers use the bound from `AdmissionRetryBudget::for_initial_read`.
-pub(super) async fn read_startup_owner<T>(
-    budget: &AdmissionRetryBudget<'_>,
-    mut read: impl AsyncFnMut() -> Result<T, DurabilityError>,
-) -> Result<T, DurabilityError> {
-    loop {
-        match read().await {
-            Err(error)
-                if startup_read_unanswered(&error)
-                    && budget
-                        .retries_unavailable(AdmissionRefusal::Unavailable)
-                        .await => {}
-            result => return result,
-        }
-    }
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

@@ -252,7 +252,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             Ok(QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_))
         );
         if committed {
-            self.host.refresh_quest_session(session, false).await;
+            self.refresh_quest_session(session, false).await;
         }
         committed
     }

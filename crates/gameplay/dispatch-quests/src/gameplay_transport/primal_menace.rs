@@ -139,7 +139,7 @@ pub fn hazard_drops(
         match death.drop {
             HazardDrop::PrimalPod => {
                 if let Some(at) = free {
-                    owner.host.spawn(runtime, at, now_ms);
+                    crate::gameplay_transport::primal_pods::spawn(owner, runtime, at, now_ms);
                 }
             }
             // hazard_primal.lua:130 forces the death position when no tile is free.
@@ -214,7 +214,7 @@ pub fn tick(
     );
     // The pod owner independently proves its pin and must also forget old
     // generation occurrences when this generation no longer qualifies Primal.
-    owner.host.tick_primal_pods(runtime, now_ms);
+    crate::gameplay_transport::primal_pods::tick(owner, runtime, now_ms);
     if !qualified {
         return;
     }
@@ -307,7 +307,9 @@ pub fn tick(
             }
             match effect {
                 PrimalMenaceEffect::SpawnSparkle { position, .. } => {
-                    owner.host.sparkle(runtime, position, now_ms);
+                    crate::gameplay_transport::primal_pods::sparkle(
+                        owner, runtime, position, now_ms,
+                    );
                 }
                 PrimalMenaceEffect::ScheduledSpawn {
                     kind: WaveKind::Pod,
@@ -316,7 +318,7 @@ pub fn tick(
                 } => {
                     // Source spawnPod ignores the boss ID: an already scheduled
                     // pod still appears if its boss died during the three seconds.
-                    owner.host.spawn(runtime, position, now_ms);
+                    crate::gameplay_transport::primal_pods::spawn(owner, runtime, position, now_ms);
                 }
                 PrimalMenaceEffect::ScheduledSpawn {
                     kind: WaveKind::Beast,

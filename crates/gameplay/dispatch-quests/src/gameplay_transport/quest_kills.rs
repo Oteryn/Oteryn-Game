@@ -242,10 +242,7 @@ pub async fn settle(
                         .item_deadline_epoch
                         .fetch_add(1, std::sync::atomic::Ordering::Release);
                 }
-                owner
-                    .host
-                    .refresh_quest_session(recipient.session, false)
-                    .await;
+                owner.refresh_quest_session(recipient.session, false).await;
                 if let Some(rule) =
                     oteryn_gameplay_quests::quest::source_deaths::rule(&recipient.death.transition)
                     && let Some(destination) = rule.reward_destination

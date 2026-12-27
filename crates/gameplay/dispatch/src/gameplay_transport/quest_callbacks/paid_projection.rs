@@ -1,98 +1,11 @@
 //! Checkpoint a paid movement and restore the paid source scene on a rebuilt map.
 use super::*;
-use crate::gameplay_transport::{AdmissionRetryBudget, serving::read_startup_owner};
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::paid_projection::{DREAD_LORD_SCROLL};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn restore_paid_quest_scene(
         &self,
         map: &BundleMap,
     ) -> Option<()> {
-        let source_loaded = self.callback_content().iter().any(|callback| {
-            callback.key == DREAD_LORD_SCROLL
-                && callback.selector.native.as_ref().is_some_and(|source| {
-                    let pos = tile(source.position);
-                    map.overlay.base().tile(pos.x, pos.y, pos.floor).is_some()
-                })
-        });
-        if !source_loaded {
-            return Some(());
-        }
-        let (binding, frame) = {
-            let runtime = self.runtime.lock().await;
-            runtime.owner_fence().ok()?;
-            (
-                runtime.binding(),
-                runtime.content_pin().frame_binding_digest(),
-            )
-        };
-        let (_permit, scenes) = read_startup_owner(
-            &AdmissionRetryBudget::for_initial_read(self.root),
-            async || {
-                // A busy read drops the permit before the retry waits for the holder.
-                let permit = self.spell_lane_permit().await?;
-                let scenes = self
-                    .root
-                    .read_paid_scroll_scenes(
-                        self.character,
-                        self.holder,
-                        &permit,
-                        binding.runtime_scope(),
-                        binding.scope_generation().get(),
-                        crate::map::overlay::map_revision(map.overlay.base()),
-                        frame,
-                    )
-                    .await?;
-                Ok((permit, scenes))
-            },
-        )
-        .await
-        .ok()?;
-        let runtime = self.runtime.lock().await;
-        runtime.owner_fence().ok()?;
-        if runtime.binding() != binding || runtime.content_pin().frame_binding_digest() != frame {
-            return None;
-        }
-        for (receipt, source, edits) in scenes {
-            let pos = tile(source.position);
-            let key = placement_key(pos, source.ordinal)?;
-            let base = map.overlay.base().tile(pos.x, pos.y, pos.floor)?;
-            let (id, _) = base
-                .ids()
-                .iter()
-                .zip(base.depths())
-                .filter(|(_, depth)| **depth == 0)
-                .nth(usize::from(source.ordinal))?;
-            let before = map.facts.base_entry(pos, source.ordinal, *id)?;
-            if before.appearance_id != source.appearance || map.facts.house_tile(pos) {
-                return None;
-            }
-            let [edit] = edits.as_slice() else {
-                return None;
-            };
-            let position = tile(edit.position);
-            if edit.remove.is_some()
-                || edit.passable != Some(true)
-                || map.facts.house_tile(position)
-                || map
-                    .overlay
-                    .base()
-                    .tile(position.x, position.y, position.floor)
-                    .is_none()
-            {
-                return None;
-            }
-            let facts = map
-                .facts
-                .movement_item_facts(edit.create?)
-                .filter(|facts| !facts.pickupable)?;
-            if !map
-                .facts
-                .restore_paid_scene_item(key, position, facts, receipt)
-            {
-                return None;
-            }
-        }
-        Some(())
+        self.quests().restore_paid_quest_scene(map).await
     }
 }

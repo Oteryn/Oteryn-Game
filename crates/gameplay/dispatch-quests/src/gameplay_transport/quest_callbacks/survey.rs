@@ -214,8 +214,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                         .chat
                         .push_quest_feedback(command.game_session_id, message);
                 }
-                self.host
-                    .refresh_quest_session(command.game_session_id, false)
+                self.refresh_quest_session(command.game_session_id, false)
                     .await;
             }
             QuestTransitionOutcome::AlreadyCommitted(_) => {}

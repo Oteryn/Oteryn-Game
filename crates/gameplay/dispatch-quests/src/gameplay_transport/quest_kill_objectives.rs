@@ -311,12 +311,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         if let Some(session) =
             crate::gameplay_transport::grizzly_kills::native_goals::session(entry)
         {
-            self.host.refresh_quest_session(session, false).await;
+            self.refresh_quest_session(session, false).await;
         }
         if let Some(captured) = &entry.objectives {
             for objective in captured.iter() {
-                self.host
-                    .refresh_quest_session(objective.snapshot.session, false)
+                self.refresh_quest_session(objective.snapshot.session, false)
                     .await;
             }
         }

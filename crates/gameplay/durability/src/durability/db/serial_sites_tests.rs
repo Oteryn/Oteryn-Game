@@ -107,7 +107,7 @@ const MEMORY_LOCKS_IN_A_PASS: &[(&str, usize)] = &[
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/soul_war_world_raid.rs",
+        "crates/gameplay/dispatch-quests/src/gameplay_transport/soul_war_world_raid.rs",
         1,
     ),
     (
