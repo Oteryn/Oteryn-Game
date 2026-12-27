@@ -93,6 +93,8 @@ syn.workspace = true
 [[test]]
 name = "oteryn-gameplay-dispatch-scenarios"
 path = "src/scenarios.rs"
+# Selected by name; the plain integration shards leave it out.
+test = false
 required-features = ["scenarios"]
 
 [lints]
