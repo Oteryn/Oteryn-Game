@@ -1131,6 +1131,9 @@ impl NpcConversations {
         if source.currency.is_some() || !entry.offers().contains(source) {
             return Err(Box::new(rejected()));
         }
+        if self.quest_price_moved(session, npc_key, source) {
+            return Err(Box::new(stale()));
+        }
         let Some((offer, _)) = projected(std::slice::from_ref(source), items).next() else {
             return Err(Box::new(stale()));
         };

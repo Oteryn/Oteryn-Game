@@ -82,6 +82,22 @@ pub(super) async fn blank_scroll_available<H: NpcHost>(
             })
 }
 
+/// A quest can move the price while the window is open. Only the context of such a shop is
+/// refreshed: the blank scroll of another shop depends on the words that opened its window.
+pub(in crate::gameplay_transport) fn refresh_conditional_prices<H: NpcHost>(
+    admission: &NpcOwner<'_, '_, '_, '_, H>,
+    session: GameSessionId,
+    native: &crate::content::native_gameplay::NativeGameplayState,
+) {
+    let conversations = admission.host.npc_conversations();
+    if conversations.shows_conditional_prices(session) {
+        conversations.refresh_quest_shop_context(
+            session,
+            eligible_items(admission, session, Some(native), false),
+        );
+    }
+}
+
 pub(super) fn eligible_items<H: NpcHost>(
     admission: &NpcOwner<'_, '_, '_, '_, H>,
     session: GameSessionId,
@@ -121,9 +137,11 @@ pub(super) fn eligible_items<H: NpcHost>(
     };
     for shop in shops {
         for offer in &shop.offers {
-            if !quest_shops::eligible(offer, |r| copy.tracks().get(&r.track).copied()) {
+            let Some(unit_price) =
+                quest_shops::price(offer, |r| copy.tracks().get(&r.track).copied())
+            else {
                 continue;
-            }
+            };
             let item = crate::durability::item_mint::TypedDefinitionRef {
                 family: "Item".into(),
                 production_key: offer.item.key.clone(),
@@ -138,7 +156,7 @@ pub(super) fn eligible_items<H: NpcHost>(
             }) {
                 visible.insert((
                     shop.npc.clone(),
-                    protected_offer_id(&offer.item, offer.unit_price, offer.count.unwrap_or(1)),
+                    protected_offer_id(&offer.item, unit_price, offer.count.unwrap_or(1)),
                     offer.direction,
                 ));
             }
@@ -150,7 +168,9 @@ pub(super) fn eligible_items<H: NpcHost>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::quest_shop::visible;
+    use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::quest_shop::{
+        visible, visible_in,
+    };
 
     #[test]
     fn quest_shop_projection_requires_exact_protected_offer_identity() -> Result<(), &'static str> {
@@ -219,6 +239,65 @@ mod tests {
             ),
             "family aliases"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_quest_state_replaces_the_shown_price_before_the_purchase() -> Result<(), &'static str> {
+        let requirement = quest_shops::Requirement {
+            quest: "oteryn:quest.the_postman_missions_quest".into(),
+            track: "oteryn:quest-progress/quest/u7_24/the_postman_missions/rank".into(),
+            initial: 0,
+            minimum: 5,
+            maximum: 5,
+        };
+        let npc = "oteryn:npc.fixture_postman";
+        let source = quest_shops::Offer {
+            item: ProjectV2DefinitionRef {
+                family: crate::content::ProjectV2Family::Item,
+                key: "oteryn:item.tibia.i3503".into(),
+                revision: "definition-r1".into(),
+            },
+            direction: ProjectV2ServiceOfferDirection::SellToPlayer,
+            unit_price: 15,
+            count: None,
+            sub_type: None,
+            requirements: Vec::new(),
+            prices: vec![quest_shops::ConditionalPrice {
+                unit_price: 10,
+                requirements: vec![requirement],
+            }],
+        };
+        let shops = [quest_shops::Shop {
+            npc: npc.into(),
+            service: "oteryn:service.quest_shop.fixture_postman".into(),
+            offers: vec![source.clone()],
+            sources: vec!["fixture".into()],
+        }];
+        let at_price = |unit_price| ProjectV2ServiceOffer {
+            item: source.item.clone(),
+            direction: source.direction,
+            unit_price,
+            currency: None,
+            count: None,
+            sub_type: None,
+            parity_pending: false,
+        };
+        for (rank, shown, hidden) in [(4, 15, 10), (5, 10, 15)] {
+            let price = quest_shops::price(&source, |_| Some(rank)).ok_or("price")?;
+            assert_eq!(price, shown);
+            let cache: Visible = [(
+                npc.to_owned(),
+                protected_offer_id(&source.item, price, 1),
+                source.direction,
+            )]
+            .into();
+            assert!(visible_in(&shops, npc, &at_price(shown), &cache));
+            assert!(
+                !visible_in(&shops, npc, &at_price(hidden), &cache),
+                "the price of the other state at rank {rank}"
+            );
+        }
         Ok(())
     }
 
