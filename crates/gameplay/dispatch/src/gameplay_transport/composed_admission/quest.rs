@@ -61,11 +61,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if let Some(controller) = terrain {
                     self.retry_recovered_terrain_use(controller).await;
                 }
-                if self.wheel_load_is_owed(session) {
-                    self.admit_wheel_session(session).await;
-                }
             })
             .await;
+            // The player already plays without the Wheel, and its load takes several passes: the
+            // short background turn above, or none while other players use the database, never
+            // finished it. It waits in line like any request of a player.
+            if self.wheel_load_is_owed(session) {
+                crate::durability::DurabilityRoot::with_holder_owner(Box::pin(
+                    self.admit_wheel_session(session),
+                ))
+                .await;
+            }
         }
     }
 
