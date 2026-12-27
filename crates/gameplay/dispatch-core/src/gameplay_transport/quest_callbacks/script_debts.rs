@@ -245,3 +245,25 @@ impl ScriptDebts {
     }
 }
 
+impl crate::gameplay_transport::AdmissionOwners<'_, '_, '_> {
+    /// The session no longer owns its character, so nothing can be written for it any more.
+    pub fn close_script_debts(&self, session: GameSessionId) {
+        let closed = self
+            .states
+            .quest_callbacks
+            .scripts
+            .lock()
+            .map(|mut scripts| {
+                let debts = &mut scripts.debts;
+                let before = debts.len();
+                debts.open.retain(|(owner, _), _| *owner != session);
+                before - debts.len()
+            })
+            .unwrap_or_default();
+        if closed > 0 {
+            crate::gameplay_transport::operator_event(&format!(
+                "event=quest_script_debt_lost reason=session count={closed}"
+            ));
+        }
+    }
+}

@@ -44,7 +44,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             match self.debt_owner(session).await {
                 Ok(Some(_)) => {}
                 Ok(None) => {
-                    self.quests().close_script_debts(session);
+                    self.close_script_debts(session);
                     return true;
                 }
                 Err(_) => return false,
@@ -54,10 +54,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         false
-    }
-
-    pub(in crate::gameplay_transport) fn close_script_debts(&self, session: GameSessionId) {
-        self.quests().close_script_debts(session);
     }
 
     pub(in crate::gameplay_transport) fn script_debtors(&self) -> BTreeSet<GameSessionId> {
