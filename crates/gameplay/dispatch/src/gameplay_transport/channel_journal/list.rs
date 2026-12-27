@@ -879,8 +879,12 @@ impl List {
     }
 
     pub(super) const fn look_ended(&mut self, served: u64, (began, ended): (Instant, Instant)) {
+        // A look that no new ask waited for leaves the older one in place. Players who move bring
+        // new values with every look, and an ask that waited for the newest would never end.
+        if served > self.served {
+            self.looked = Some((began, ended, self.left_out));
+        }
         self.served = served;
-        self.looked = Some((began, ended, self.left_out));
     }
 
     pub(super) const fn count_refused(&mut self, entries: usize) {

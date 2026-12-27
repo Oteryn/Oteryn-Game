@@ -97,9 +97,13 @@ impl DamageReceipts {
     /// generation was superseded (fenced, and refused by [`DamageContributors::admission`], so
     /// it can never be re-applied) or the current session's mark covers its
     /// `(sequence, sub_ordinal)`. EQMOD2 reflections instead use the source stream's
-    /// retained clock. Other unsequenced receipts are never evictable.
+    /// retained clock. A hit that the world dealt in one call nobody repeats is evictable too.
+    /// Other unsequenced receipts are never evictable.
     fn oldest_evictable(&self, contributors: &DamageContributors) -> Option<usize> {
         self.entries.iter().position(|record| {
+            if record.one_shot {
+                return true;
+            }
             if let Some((key, sequence)) = record.reflection {
                 return self
                     .reflection_marks
@@ -1263,6 +1267,7 @@ impl ChannelActorCarrier {
             ordinal,
             origin: attacker.map(AttackerCommand::origin),
             reflection: None,
+            one_shot: false,
         };
         if fail_before_write {
             return Err(CarrierError::InjectedCommitFailure);

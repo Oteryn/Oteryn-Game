@@ -546,10 +546,13 @@ pub struct OwnerCommitRecord {
     /// D142: this creature generation's owner damage-application ordinal of this receipt.
     pub(crate) ordinal: u64,
     /// D141: the player-command replay identity. Source-owned reflections use their
-    /// separate mark; other unsequenced receipts remain non-evictable.
+    /// separate mark; other unsequenced receipts remain non-evictable, except a `one_shot` one.
     pub(crate) origin: Option<DamageOrigin>,
     /// EQMOD2: source stream key and semantic clock, independent of player commands.
     pub(super) reflection: Option<([u8; 32], u64)>,
+    /// The world itself dealt this hit in one call that nobody repeats, so no replay of it can
+    /// come: it makes room for a later hit.
+    pub(super) one_shot: bool,
 }
 
 #[cfg(any(test, feature = "test-support"))]
