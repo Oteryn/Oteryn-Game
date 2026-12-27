@@ -1,7 +1,14 @@
 //! One Premium character. Earn Lost Brother in play, borrow the three reusable
 //! feathers (Fandom, Of Feathers and Flowers), and travel between published sites.
 use super::classic_quests_fixtures::{install_published, talk, talk_expecting, travel};
-use super::fixture::{Harness, debug};
+use super::fixture::{Harness, debug, id};
+use super::{Dependencies, prepare_current_session};
+use crate::content::NativeEntryStart;
+use crate::durability::starter_grant::StarterTemplate;
+use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, NodeId};
+use crate::gameplay_transport::connection::FirstEntryOutcome;
+use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
+
 use super::lovers_fixtures::use_source;
 use super::nihaka_fixtures::{carried_prerequisites, track};
 use super::quest_world_callbacks_fixtures::{self as world, local, wire};
@@ -32,17 +39,13 @@ fn within_the_tides_from_tarun_to_saraki() -> TestResult {
         return Ok(());
     }
     let start = Instant::now();
-    let result = super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
-        "within-the-tides",
+    let result = super::kill_reward_e2e_fixtures::scenario_thread::run_async_with_stack(
         256 << 20,
-        || {
-            world::scenario::quest_npc_scenario(
-                super::shards_research_fixtures::TARUN_APPROACH,
-                Some(250),
-                true,
-                40,
-                |o, a, h| Box::pin(play(o, a, h)),
-            )
+        async move |admin| {
+            let h = Harness::create_quest_reward(admin, "within_the_tides", true).await?;
+            let result = Box::pin(play(&h)).await;
+            let cleanup = h.cleanup().await;
+            result.and(cleanup)
         },
     );
     eprintln!(
@@ -53,11 +56,7 @@ fn within_the_tides_from_tarun_to_saraki() -> TestResult {
     result
 }
 
-async fn play(
-    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    h: &Harness,
-) -> TestResult {
+async fn play(h: &Harness) -> TestResult {
     let journey: serde_json::Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../../content/quests/authored-bindings/within_the_tides_journey.json"
@@ -96,42 +95,154 @@ async fn play(
     sites.extend(SITES.map(|(p, _)| p));
     sites.extend([at(33762, 32776, -9), at(33708, 32804, -5), SHELL_APPROACH]);
     sites.extend(super::timira_fixtures::SECTORS);
-    let native = owner
-        .active_generation
-        .and_then(|g| g.native_gameplay())
-        .ok_or("native gameplay")?;
-    let map = super::qc_pinned_world::crop(native, tarun_at, &sites)?;
-    // Field ingress reads the combat room, while travel and map USE read the
-    // movement index. Both must see the same sectors and live overlay.
-    let (_, activation) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
-        owner.world_id,
-        "content-1",
-    )?;
-    let source = activation.qualified_room();
-    let cells = map.movement_cells(source.movement_cells()).map_err(debug)?;
-    let start = local(tarun_at);
-    // Keep the frame and revision used for this session’s database activation.
-    let (frame, revision) = {
-        let runtime = owner.runtime.lock().await;
-        let pin = runtime.content_pin();
-        (pin.frame_binding_digest(), pin.map_revision_digest())
-    };
-    let room = source
+    prepare_current_session(h).await?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let mut deps = Dependencies::new()?;
+    let (controller, activated) =
+        super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+            deps.admitted.world_id,
+            "content-1",
+        )?;
+    let generation = controller.active().ok_or("generation")?;
+    let native = generation.native_gameplay().ok_or("native gameplay")?;
+
+    // Set up a level 250 Monk as in the quest NPC scenarios.
+    let initial_level = 250_u32;
+    let policy = generation
+        .native_gameplay()
+        .and_then(|n| n.progression())
+        .ok_or("native progression")?
+        .policy_for("profile-1", "ruleset-1", "content-1")
+        .map_err(debug)?;
+    let binding = crate::gameplay_transport::SessionProgressionBinding::from_content(policy);
+    let xp = binding
+        .policy
+        .thresholds
+        .iter()
+        .find(|t| t.level == initial_level)
+        .ok_or("native initial level threshold")?
+        .minimum_experience
+        .get();
+    let inserted = sqlx::query("INSERT INTO game_character_progression_state VALUES(encode($1,'hex')::uuid,1,$2,$3,'profile-1','ruleset-1','content-1',$4,$5,$6,$7,$8)")
+                .bind(id(41).as_slice()).bind(i64::from(initial_level)).bind(xp).bind(&binding.context.simulation).bind(&binding.context.evidence)
+                .bind(&binding.context.declaration).bind(&binding.policy_revision).bind(&binding.reward_revision).execute(&h.pool).await?;
+    assert_eq!(inserted.rows_affected(), 1);
+    // The live actor is initialized as a Monk; the durable build carries the same
+    // class, so the classed level projection is the one eligibility reads. The build
+    // is the receipt-backed `none` -> `monk` choice at r1 -> r2 that the deferred
+    // Character consistency guard accepts (same chain as the atelier fixture).
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    for advance in [
+        "UPDATE game_character_roots SET character_revision=2 WHERE character_id=encode($1,'hex')::uuid AND character_revision=1",
+        "UPDATE game_character_progression_state SET character_revision=2 WHERE character_id=encode($1,'hex')::uuid AND character_revision=1",
+    ] {
+        let advanced = sqlx::query(advance)
+            .bind(id(41).as_slice())
+            .execute(&mut *tx)
+            .await?;
+        assert_eq!(advanced.rows_affected(), 1);
+    }
+    let skills = "0,0,10,0,10,0,10,0,10,0,10,0,10,0,10,0";
+    let columns = "magic_level{s},mana_spent{s},fist_level{s},fist_tries{s},club_level{s},club_tries{s},sword_level{s},sword_tries{s},axe_level{s},axe_tries{s},distance_level{s},distance_tries{s},shielding_level{s},shielding_tries{s},fishing_level{s},fishing_tries{s}";
+    let receipt = format!(
+        "INSERT INTO game_character_build_receipts(build_occurrence_id,command_binding,policy_digest,character_id,original_character_revision,committed_character_revision,cause,level_before,level_after,experience_before,experience_after,vocation_before,{before},vocation_after,{after},stance_before,stance_after,profile_revision,ruleset_revision,content_revision,simulation_revision,evidence_revision,declaration_revision,policy_revision,reward_revision,committed_at) \
+                 SELECT encode($2,'hex')::uuid,$3,$4,character_id,1,2,'vocation_choice',level,level,total_experience,total_experience,'none',{skills},'monk',{skills},NULL,NULL,profile_revision,ruleset_revision,content_revision,simulation_revision,evidence_revision,declaration_revision,policy_revision,reward_revision,1 \
+                 FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid",
+        before = columns.replace("{s}", "_before"),
+        after = columns.replace("{s}", "_after"),
+    );
+    let receipted = sqlx::query(sqlx::AssertSqlSafe(receipt))
+        .bind(id(41).as_slice())
+        .bind(id(119).as_slice())
+        .bind([119_u8; 33].as_slice())
+        .bind([119_u8; 32].as_slice())
+        .execute(&mut *tx)
+        .await?;
+    assert_eq!(receipted.rows_affected(), 1);
+    let built = sqlx::query(sqlx::AssertSqlSafe(format!(
+                "INSERT INTO game_character_build_state(character_id,vocation,{plain},committed_character_revision,last_build_occurrence_id) VALUES(encode($1,'hex')::uuid,'monk',{skills},2,encode($2,'hex')::uuid)",
+                plain = columns.replace("{s}", ""),
+            )))
+            .bind(id(41).as_slice())
+            .bind(id(119).as_slice())
+            .execute(&mut *tx)
+            .await?;
+    assert_eq!(built.rows_affected(), 1);
+    tx.commit().await?;
+
+    // One revision for admission, movement, corpse settlement and looting.
+    let world = super::qc_pinned_world::crop(native, tarun_at, &sites)?;
+    let start = tarun_at;
+    let origin = super::quest_world_callbacks_fixtures::local(start);
+    let cells = world
+        .movement_cells(activated.qualified_room().movement_cells())
+        .map_err(debug)?;
+    let frame = world.frame_binding_digest(deps.admitted.world_id);
+    let room = activated
+        .qualified_room()
         .bundle_view(
             cells.clone(),
             frame,
-            revision,
-            crate::content::NativeEntryStart {
-                x: start.x,
-                y: start.y,
-                floor: start.floor,
+            world.map_revision_digest(),
+            NativeEntryStart {
+                x: origin.x,
+                y: origin.y,
+                floor: origin.floor,
             },
         )
-        .ok_or("Marapur bundle room")?;
-    owner.rooms = crate::gameplay_transport::SeamRooms::owned(Arc::new(room), true);
+        .ok_or("native Bundle room")?;
+    let pin = ChannelContentPin::from_activation(
+        deps.admitted.world_id,
+        1,
+        generation.identity().server_artifact_digest(),
+        generation.identity().client_artifact_digest(),
+        frame,
+        world.map_revision_digest(),
+        (origin.x, origin.y, origin.floor),
+    );
+    let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+        deps.admitted.world_id,
+        deps.admitted.channel_id,
+        NodeId::decode(&id(1)).map_err(debug)?,
+        1,
+        1,
+        1,
+        "runtime-scope-assignment:1",
+        40,
+        pin,
+    )
+    .map_err(debug)?;
+    runtime.use_classic_creature_deaths().map_err(debug)?;
+    let reservation = runtime
+        .reserve_fresh_session(deps.admitted.game_session_id)
+        .map_err(debug)?;
+    deps.actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+    runtime
+        .initialize_pinned_test_position(deps.actor, origin)
+        .map_err(debug)?;
+    deps.runtime = tokio::sync::Mutex::new(runtime);
+
+    let (premium, _expire) =
+        crate::gameplay_transport::spell_premium_coordinator::purchase_fixture::expiring_travel(
+            id(40),
+            &h.root,
+        )
+        .await?;
+    let mut owner = deps.owner(h, &authority);
+    owner.active_generation = Some(generation);
+    owner.movement_cells = (&cells).into();
+
+    world::scenario::install_rooms(&mut owner, &room, true);
     owner.test_step_wait_receipts = Some(true);
-    owner.movement_cells =
-        crate::gameplay_transport::activity_runtime::SharedOwner::Owned(Arc::new(cells));
+    owner.premium_coordinator = Some(&premium);
     let loaded = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
         .map_err(debug)?;
     let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&loaded)?;
@@ -139,6 +250,93 @@ async fn play(
         crate::gameplay_transport::quest_log::QuestLogLines::new(journal.content)
             .ok_or("journal")?,
     );
+    owner.quest_catalogue = Some(Arc::new(loaded.catalogue().clone()));
+    let mut admitted = deps.admitted;
+    admitted.runtime_actor = Some(deps.actor);
+    admitted.first_entry = FirstEntryOutcome::Positioned;
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "quest fence")?
+        .ok_or("quest fence")?;
+    owner
+        .runtime
+        .lock()
+        .await
+        .bind_attacker_lease(
+            deps.actor,
+            admitted.game_session_id,
+            crate::foundation::CharacterLease::new(
+                crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
+                    .map_err(debug)?,
+                fence.character_lease_generation,
+            )
+            .map_err(debug)?,
+        )
+        .map_err(debug)?;
+    admitted.item_fence = Some(fence.item_fence());
+    sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
+        .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
+    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, NULL, $3, $4, $5)")
+        .bind(id(42).as_slice()).bind(id(43).as_slice())
+        .bind(generation.identity().server_artifact_digest().as_slice())
+        .bind(generation.identity().client_artifact_digest().as_slice())
+        .bind(frame.as_slice()).execute(&h.pool).await?;
+    let fresh = super::fresh_fixture::fresh::Source::new(0)?.request()?;
+    h.root
+        .initialize_admission_equipment(
+            &authority,
+            &h.node,
+            &fence.item_fence(),
+            generation.identity().server_artifact_digest(),
+            fresh.operation(),
+        )
+        .await
+        .map_err(debug)?;
+    let template = StarterTemplate {
+        definition: crate::durability::item_mint::TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: "oteryn:item.tibia.i2854".into(),
+            revision_ref: "definition-r1".into(),
+        },
+        ..StarterTemplate::main()
+    };
+    h.root
+        .grant_starter_items(
+            &authority,
+            &h.node,
+            &fence.item_fence(),
+            &NativeItemWeights(native),
+            &template,
+        )
+        .await
+        .map_err(debug)?;
+    owner.admit_progression_session(&mut admitted).await;
+    assert!(
+        owner
+            .progression_binding(admitted.game_session_id)
+            .is_some()
+    );
+    deps.initialize(&owner).await;
+    {
+        owner.states.level_refresh.mark([fence.character_id]);
+        Box::pin(owner.refresh_level_up_vitals(deps.actor, admitted.game_session_id)).await;
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        assert_eq!(
+            states
+                .get(&runtime, deps.actor, admitted.game_session_id)
+                .ok_or("seeded live character facts")?
+                .character_facts()
+                .level,
+            initial_level,
+            "source eligibility uses the actual durable starting level"
+        );
+    }
+
+    owner.admit_premium(id(40), admitted.game_session_id);
+    owner.admit_quest_session(&admitted).await;
+    let (owner, admitted) = (&mut owner, &mut admitted);
     super::fresh_session_fixtures::publish_open_world_policy(h).await?;
     enable_native_views(owner, admitted)?;
     let (bytes, _) = super::qc_pinned_world::artifact()?;
