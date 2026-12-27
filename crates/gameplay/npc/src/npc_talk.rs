@@ -16,6 +16,7 @@ struct Lines<'a> {
     passage: &'a str,
     promotion: &'a str,
     healing: &'a str,
+    // Crystal's defaults, npc_handler.lua:81-90, for a contact without its own text.
     player_greeting: &'a str,
     player_farewell: &'a str,
     goodbye: &'a str,
@@ -78,12 +79,35 @@ use crate::greeting::{GreetingNpc, greeted_npc, matches_greeting};
 use crate::r4_entries::{R4_DIALOGUES_QUESTS, R4_NPC_CALLBACKS};
 use ordinary::Role;
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../content/npcs/talk-words.json"),
+    greetings: [Key; 3],
+    farewells: [Key; 3],
+    topics: [Key; 4],
+    trade: [Key; 2],
+);
+
+#[test]
+fn loads_talk_words() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../content/npcs/talk-words.json"))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "greetings": PROFILE.greetings,
+            "farewells": PROFILE.farewells,
+            "topics": PROFILE.topics,
+            "trade": PROFILE.trade,
+        })
+    );
+    Ok(())
+}
+
 /// Words that start a conversation, until an NPC carries its own.
-const GREETINGS: [&str; 3] = ["hi", "hello", "hail"];
+const GREETINGS: [&str; 3] = PROFILE.greetings;
 /// Words that end a conversation.
-const FAREWELLS: [&str; 3] = ["bye", "farewell", "goodbye"];
+const FAREWELLS: [&str; 3] = PROFILE.farewells;
 /// Words that ask what the NPC offers.
-const TOPICS: [&str; 4] = ["job", "offer", "trade", "travel"];
+const TOPICS: [&str; 4] = PROFILE.topics;
 
 const REWARD_CALLBACKS: &[&str] = &[
     include_str!("../../../../content/quests/chosen-reward-callbacks.json"),
@@ -914,12 +938,12 @@ impl NpcTalkBook {
                         .greet
                         .first()
                         .cloned()
-                        .unwrap_or_else(|| regional_contacts::GREET.into()),
+                        .unwrap_or_else(|| LINES.player_greeting.into()),
                     dialogue
                         .farewell
                         .first()
                         .cloned()
-                        .unwrap_or_else(|| regional_contacts::FAREWELL.into()),
+                        .unwrap_or_else(|| LINES.player_farewell.into()),
                     None,
                     dialogue
                         .keywords
@@ -934,12 +958,12 @@ impl NpcTalkBook {
                     contact
                         .greet
                         .as_deref()
-                        .unwrap_or(regional_contacts::GREET)
+                        .unwrap_or(LINES.player_greeting)
                         .into(),
                     contact
                         .farewell
                         .as_deref()
-                        .unwrap_or(regional_contacts::FAREWELL)
+                        .unwrap_or(LINES.player_farewell)
                         .into(),
                     None,
                     contact.keywords.clone(),
@@ -1077,8 +1101,8 @@ impl NpcTalkBook {
                 )
             } else if native_quest && has(Role::NativeDefaultFocus) {
                 (
-                    regional_contacts::GREET.into(),
-                    regional_contacts::FAREWELL.into(),
+                    LINES.player_greeting.into(),
+                    LINES.player_farewell.into(),
                     None,
                     Vec::new(),
                 )
@@ -1103,8 +1127,8 @@ impl NpcTalkBook {
                 // pinned default handler's focus text, never a generic value-bearing topic.
                 journal_fallback = true;
                 (
-                    regional_contacts::GREET.into(),
-                    regional_contacts::FAREWELL.into(),
+                    LINES.player_greeting.into(),
+                    LINES.player_farewell.into(),
                     None,
                     Vec::new(),
                 )
@@ -1283,7 +1307,7 @@ impl NpcTalkBook {
                     {
                         Some(line)
                     } else if dark_messages.is_some() {
-                        Some(dark_trails::WALKAWAY.into())
+                        Some(LINES.goodbye.into())
                     } else if rune_shop || has(Role::AuthoredWalkaway) {
                         npc.bank_dialogue
                             .as_ref()
@@ -1311,7 +1335,7 @@ impl NpcTalkBook {
                                     contact
                                         .walkaway
                                         .as_deref()
-                                        .unwrap_or(regional_contacts::WALKAWAY)
+                                        .unwrap_or(LINES.goodbye)
                                         .into()
                                 })
                             })
@@ -1402,7 +1426,7 @@ impl<K> NpcReply<K> {
 }
 
 /// Words that open the trade window (Canary modules.lua `FOCUS_TRADE_MESSAGE`).
-const TRADE_WORDS: [&str; 2] = ["trade", "offers"];
+const TRADE_WORDS: [&str; 2] = PROFILE.trade;
 
 /// Whether `text` asks the NPC to trade: the topic that opens the trade window.
 pub fn asks_to_trade(text: &str) -> bool {
