@@ -14,8 +14,8 @@ use super::{
     creature_death_fixtures::{drain_deaths, queue_death_at},
     kill_reward_e2e_fixtures::scenario_thread,
     quest_world_callbacks_fixtures::callback,
-    questpc8_authored_programmes_fixtures::{object_target, use_target},
     questpc8_mystery_geometry_fixtures::arrive,
+    threatened_dreams_treasure::use_site,
 };
 use crate::content::npc_catalogue::quest_shops;
 use crate::durability::character_authority::ReconciledCharacterAuthority;
@@ -416,10 +416,21 @@ async fn hunt(
         .states
         .chat
         .admit(admitted.game_session_id, "Dragon hunter", owner.owner_now());
-    for expected in [UseDisposition::Committed, UseDisposition::Rejected] {
-        let cmd = admitted.continuity.next_command_id;
-        let target = object_target(owner, EXPLORER, 1)?;
-        assert_eq!(use_target(owner, admitted, cmd, &target).await?, expected);
+    // The palace journal consumes commands on its own copy of the session.
+    // Dispatch USE directly with fresh command IDs and current item fences.
+    let site = |p: TilePos| Position {
+        x: p.x,
+        y: p.y,
+        floor: p.floor,
+    };
+    for (cmd, expected) in [
+        (4000, UseDisposition::Committed),
+        (4001, UseDisposition::Rejected),
+    ] {
+        assert_eq!(
+            use_site(owner, admitted, site(EXPLORER), cmd).await?,
+            expected
+        );
     }
     assert_eq!(progress(owner, admitted, authority, skeleton).await?, 1);
     assert_eq!(
@@ -438,9 +449,8 @@ async fn hunt(
         ..HOARD
     };
     arrive(owner, admitted, at_hoard).await?;
-    let early = object_target(owner, HOARD, 1)?;
     assert_eq!(
-        use_target(owner, admitted, admitted.continuity.next_command_id, &early).await?,
+        use_site(owner, admitted, site(HOARD), 4002).await?,
         UseDisposition::Rejected
     );
     let lines = owner.states.chat.drain(admitted.game_session_id);
@@ -498,10 +508,9 @@ async fn hunt(
             );
         }
         arrive(owner, admitted, at_hoard).await?;
-        let target = object_target(owner, HOARD, 1)?;
-        let cmd = admitted.continuity.next_command_id;
+        let cmd = 4010 + u64::try_from(round)?;
         assert_eq!(
-            use_target(owner, admitted, cmd, &target).await?,
+            use_site(owner, admitted, site(HOARD), cmd).await?,
             UseDisposition::Committed,
             "round {round}"
         );
@@ -566,15 +575,8 @@ async fn hunt(
         }
         eprintln!("POSTGRES_HOARD round={round} items={}", minted.len());
     }
-    let replay = object_target(owner, HOARD, 1)?;
     assert_eq!(
-        use_target(
-            owner,
-            admitted,
-            admitted.continuity.next_command_id,
-            &replay
-        )
-        .await?,
+        use_site(owner, admitted, site(HOARD), 4100).await?,
         UseDisposition::Rejected
     );
     assert_eq!(
