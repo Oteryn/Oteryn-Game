@@ -4,7 +4,6 @@ use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::domain::premium::PremiumGate;
 use crate::durability::character_equipment::EquipmentSnapshot;
-use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::command_replay::CommandReceipt;
 use crate::durability::consume_transform::{ConsumeTransformRequest, ConsumeTransformResult};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -16,13 +15,13 @@ use crate::durability::{CheckoutResult, DurabilityError};
 use crate::foundation::{
     ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
-use crate::gameplay_transport::atelier::{GemBuildAttempt, GemBuildCommand, GemBuildOutcome};
 use crate::gameplay_transport::item_use::from_memory::{CarriedUse, Turn};
 use crate::map::WorldBase;
 use crate::map::boot::BundleMap;
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::ChannelJournal;
 use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::ReceiptOutcome;
+use oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmittedSession;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{UseCommand, UseOutcome};
 use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::AdmissionEffects;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::{Hosted, ImbuementHost};
@@ -31,8 +30,9 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{
     LaneGroundError, LoopGroundOverlay,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::RotationReply;
+use oteryn_gameplay_dispatch_core::gameplay_transport::wheel_allocation::FencedWheelChange;
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
-use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
+use oteryn_protocol_oteryn::atelier::v2;
 use oteryn_protocol_oteryn::world_object::{UseIntent, WorldObjectTarget};
 use std::future::Future;
 use std::sync::Arc;
@@ -74,15 +74,6 @@ pub trait ItemsHost: ImbuementHost + Sync {
 
     fn collect_probe(&self, command: &UseCommand) -> Option<Arc<CollectProbe>>;
 
-    fn commit_gem_build_at(
-        &self,
-        session: GameSessionId,
-        command: GemBuildCommand<'_>,
-        at_temple: bool,
-        expected: Option<CurrentCharacterItemFence>,
-        refusal: Option<RefusalDetail>,
-    ) -> impl Future<Output = GemBuildAttempt>;
-
     fn commit_kooldown_attempt(
         &self,
         actor: ExactActorRef,
@@ -116,12 +107,6 @@ pub trait ItemsHost: ImbuementHost + Sync {
         session: GameSessionId,
         receipt: Option<ConsumeTransformResult>,
     ) -> impl Future<Output = Result<Option<UseOutcome>, ()>>;
-
-    fn finish_gem_build(
-        &self,
-        session: GameSessionId,
-        result: GemBuildAttempt,
-    ) -> impl Future<Output = Result<GemBuildOutcome, CharacterProgressionError>>;
 
     fn finish_novelty_item(
         &self,
@@ -315,4 +300,10 @@ pub trait ItemsHost: ImbuementHost + Sync {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> impl Future<Output = Option<EquipmentSnapshot>>;
+
+    fn replace_vessel(
+        &self,
+        admitted: AdmittedSession,
+        request: v2::ReplaceVesselRequest,
+    ) -> impl Future<Output = FencedWheelChange>;
 }

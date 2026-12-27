@@ -1,5 +1,8 @@
 //! Native dispatch boundary for Gem Atelier/Fragment Workshop commands.
 
+use crate::durability::character_atelier::EncodeAtelierRefusal;
+use crate::durability::character_wheel::EncodeVesselRefusal;
+use oteryn_protocol_oteryn::refusal_detail::command_refusal_detail_selected;
 pub mod resources;
 pub mod v2;
 pub mod workshop;
@@ -282,7 +285,6 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 false
             };
             let result = self
-                .host
                 .commit_gem_build_at(
                     admitted.game_session_id,
                     GemBuildCommand::Atelier(request),
@@ -329,7 +331,6 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
             }
             drop(permit);
             let result = self
-                .host
                 .finish_gem_build(admitted.game_session_id, result)
                 .await;
             match result {
@@ -432,7 +433,6 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         use crate::durability::character_progression::CharacterProgressionError as Error;
 
         let outcome = self
-            .host
             .commit_gem_build_at(
                 fence.game_session_id,
                 GemBuildCommand::Atelier(AtelierRequest::initialize(fence.character_id)),
@@ -441,11 +441,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 None,
             )
             .await;
-        match self
-            .host
-            .finish_gem_build(fence.game_session_id, outcome)
-            .await
-        {
+        match self.finish_gem_build(fence.game_session_id, outcome).await {
             Ok(GemBuildOutcome::Atelier(AtelierOutcome::Committed { state, .. })) => {
                 Ok(Some(state))
             }
@@ -483,10 +479,9 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
     ) -> Result<GemBuildOutcome, crate::durability::character_progression::CharacterProgressionError>
     {
         let result = self
-            .host
             .commit_gem_build_at(session, command, false, None, None)
             .await;
-        self.host.finish_gem_build(session, result).await
+        self.finish_gem_build(session, result).await
     }
 }
 
@@ -755,4 +750,189 @@ pub static FRAGMENTS: std::sync::LazyLock<FragmentsContent> = std::sync::LazyLoc
 #[test]
 pub fn load_fragments_content() {
     assert!(!FRAGMENTS.supreme.is_empty());
+}
+
+impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
+    pub async fn atelier_wire(
+        &self,
+        admitted: oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmittedSession,
+        kind: u32,
+        payload: &[u8],
+    ) -> AtelierWireReply {
+        use oteryn_protocol_oteryn::atelier::v2 as wire;
+        if (wire::COMMAND_TYPE_ATELIER_V2_QUERY..=wire::COMMAND_TYPE_ATELIER_V2_RESHAPE)
+            .contains(&kind)
+            || kind == wire::COMMAND_TYPE_RESOLVE_RESHAPE
+        {
+            match self.atelier_v2_wire(admitted, kind, payload).await {
+                AtelierWireReply::RejectedWithDetail(_)
+                    if !command_refusal_detail_selected(
+                        &admitted.continuity.selected_capabilities.to_vec(),
+                    ) =>
+                {
+                    AtelierWireReply::Rejected
+                }
+                reply => reply,
+            }
+        } else {
+            match self
+                .atelier_v1_wire(
+                    admitted,
+                    kind,
+                    payload,
+                    kind == oteryn_protocol_oteryn::atelier::COMMAND_TYPE_ATELIER_QUERY,
+                )
+                .await
+            {
+                AtelierWireReply::RejectedWithDetail(_) => AtelierWireReply::Rejected,
+                AtelierWireReply::RefusedPayload(bytes, _) => AtelierWireReply::Payload(bytes),
+                AtelierWireReply::RecordedRefusal(reply) => AtelierWireReply::Payload(reply.legacy),
+                reply => reply,
+            }
+        }
+    }
+
+    pub async fn commit_gem_build_at(
+        &self,
+        session: crate::foundation::GameSessionId,
+        command: GemBuildCommand<'_>,
+        at_temple: bool,
+        expected: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
+        refusal: Option<RefusalDetail>,
+    ) -> GemBuildAttempt {
+        use crate::durability::character_progression::CharacterProgressionError as Error;
+        let ruleset = self.wheel_ruleset.as_ref().ok_or(Error::InvalidInput)?;
+        let gate = self.premium_coordinator.ok_or(Error::InvalidInput)?;
+        let initializing = matches!(
+            &command,
+            GemBuildCommand::Atelier(request) if matches!(
+                request.mutation, crate::durability::character_atelier::AtelierMutation::Initialize
+            )
+        );
+        #[cfg(any(test, feature = "test-support"))]
+        let checkout = oteryn_gameplay_dispatch_core::gameplay_transport::atelier::checkout_probe::hold(self.root, oteryn_gameplay_dispatch_core::gameplay_transport::atelier::checkout_probe::Read::Fence);
+        let fence = self.current_quest_fence_durable(session).await;
+        #[cfg(any(test, feature = "test-support"))]
+        oteryn_gameplay_dispatch_core::gameplay_transport::atelier::checkout_probe::release(
+            checkout,
+        )
+        .await;
+        let fence = fence
+            .map_err(|error| match error {
+                crate::durability::DurabilityError::CommitRejected => Error::AuthorityRejected,
+                error if error.is_holder_unavailable() => {
+                    if expected.is_some() && !initializing {
+                        oteryn_gameplay_dispatch_core::gameplay_transport::command_write::record_prewrite_read_error(&error);
+                    }
+                    Error::Unavailable(error)
+                }
+                error if initializing => Error::Unavailable(error),
+                _ => Error::AuthorityRejected,
+            })?
+            .ok_or(Error::AuthorityRejected)?;
+        if expected.is_some_and(|expected| {
+            expected.character_id != fence.character_id
+                || expected.game_session_id != fence.game_session_id
+                || expected.connection_generation != fence.connection_generation
+                || expected.character_lease_generation != fence.character_lease_generation
+                || expected.runtime_scope != fence.runtime_scope
+                || expected.scope_ownership_generation != fence.scope_ownership_generation
+        }) {
+            return Err(Error::AuthorityRejected);
+        }
+        let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
+        // A failed or unknown commit must not leave a usable stale actor projection.
+        self.states
+            .wheel_sessions
+            .lock()
+            .map_err(|_| Error::InvalidInput)?
+            .insert(session, None);
+        self.states
+            .atelier_sessions
+            .lock()
+            .map_err(|_| Error::InvalidInput)?
+            .insert(session, None);
+        // The durable writer invokes this only after its locked receipt lookup.
+        // Keep the first decision across the Character sequencer's revision retry;
+        // the leaf gate lock is released before any database or owner await.
+        let admitted = std::sync::OnceLock::new();
+        let admit = || {
+            *admitted.get_or_init(|| {
+                self.states.world_gate.lock().is_ok_and(|mut gate| {
+                    gate.admit_wheel_mutation(
+                        session,
+                        std::time::Duration::from_micros(self.owner_now().get()),
+                    )
+                })
+            })
+        };
+        let encode_atelier = |read, reason| {
+            crate::gameplay_transport::atelier::v2::encode_atelier_refusal(
+                read,
+                ruleset,
+                at_temple,
+                refusal.unwrap_or_else(|| {
+                    crate::gameplay_transport::atelier::v2::atelier_refusal(reason)
+                }),
+            )
+        };
+        let encode_vessel = |read| {
+            crate::gameplay_transport::atelier::v2::encode_vessel_refusal(read, ruleset, at_temple)
+        };
+        let outcome = match command {
+            GemBuildCommand::Atelier(request) => slot
+                .atelier_with_admission(
+                    self.root,
+                    self.character,
+                    self.holder,
+                    fence,
+                    request,
+                    std::sync::Arc::clone(ruleset),
+                    gate,
+                    &admit,
+                    expected.map(|_| &encode_atelier as &EncodeAtelierRefusal<'_>),
+                )
+                .await
+                .map(GemBuildOutcome::Atelier),
+            GemBuildCommand::Wheel(request) => slot
+                .commit_wheel_with_admission(
+                    self.root,
+                    self.character,
+                    self.holder,
+                    fence,
+                    *request,
+                    std::sync::Arc::clone(ruleset),
+                    crate::durability::character_wheel::WheelChangeFacts { at_temple },
+                    gate,
+                    &admit,
+                    expected.map(|_| &encode_vessel as &EncodeVesselRefusal<'_>),
+                )
+                .await
+                .map(|outcome| GemBuildOutcome::Wheel(Box::new(outcome))),
+        };
+        if let Err(Error::Unavailable(error)) = &outcome
+            && error.is_holder_unavailable()
+            && expected.is_some()
+            && !initializing
+            && admitted.get().is_none()
+        {
+            oteryn_gameplay_dispatch_core::gameplay_transport::command_write::record_prewrite_read_error(error);
+        }
+        Ok((fence.character_id, outcome))
+    }
+
+    pub async fn finish_gem_build(
+        &self,
+        session: crate::foundation::GameSessionId,
+        result: GemBuildAttempt,
+    ) -> Result<GemBuildOutcome, crate::durability::character_progression::CharacterProgressionError>
+    {
+        // An outer error refused before the writer invalidated the projections.
+        let (character, outcome) = result?;
+        // Refresh even when the writer rejected the request. A reload failure
+        // leaves the invalidated projections unavailable and is returned, so no
+        // caller refreshes vitals from a missing Wheel projection.
+        self.reload_gem_build_projection(session, character).await?;
+        outcome
+    }
 }
