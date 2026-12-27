@@ -316,6 +316,15 @@ impl Walk<'_, '_, '_, '_> {
         at: TilePos,
         ordinal: u8,
     ) -> TestResult<UseDisposition> {
+        Ok(self.use_tool_command(item, at, ordinal).await?.0)
+    }
+
+    pub(super) async fn use_tool_command(
+        &mut self,
+        item: &str,
+        at: TilePos,
+        ordinal: u8,
+    ) -> TestResult<(UseDisposition, Vec<u8>)> {
         self.pass(2)?;
         let reference = self
             .owner
@@ -333,7 +342,7 @@ impl Walk<'_, '_, '_, '_> {
             use_with_position: None,
         })
         .map_err(debug)?;
-        let (next, result, _) = super::rust_lottery_fixtures::exchange_latest_source(
+        let (next, result, actual) = super::rust_lottery_fixtures::exchange_latest_source(
             self.owner,
             *self.admitted,
             self.next(),
@@ -342,7 +351,7 @@ impl Walk<'_, '_, '_, '_> {
         )
         .await?;
         *self.admitted = next;
-        Ok(result)
+        Ok((result, actual))
     }
 
     /// The appearance that the object of the map file shows now.

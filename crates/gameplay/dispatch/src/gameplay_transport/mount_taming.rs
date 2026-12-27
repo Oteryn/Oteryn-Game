@@ -635,6 +635,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Ok(Some(answer));
                 }
             }
+            // A hotkey for this quest's own missing tool has no carried source.
+            // The ordinary craft fallback would request a map resync for it.
+            if let UseTarget::ItemByDefinition(wanted) = intent.target
+                && let Some((key, _)) = self
+                    .active_generation
+                    .and_then(crate::content::ActiveGeneration::native_gameplay)
+                    .and_then(|native| native.item_index())
+                    .and_then(|index| index.definition_at(wanted))
+                && tools.iter().any(|(required, _, fluid, _)| {
+                    fluid.is_none() && quest_objects::is_required_tool(required, key)
+                })
+            {
+                return Ok(Some(outcome(UseDisposition::NothingToUse)));
+            }
             // A quest row on this object owns only its own tool: a rod, a vessel or a key
             // keeps its ordinary handler there, which also gives the refusal.
             return Ok(None);
