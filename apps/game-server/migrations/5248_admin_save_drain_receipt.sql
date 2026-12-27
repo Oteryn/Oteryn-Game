@@ -60,6 +60,10 @@ BEGIN
        AND drain.envelope ->> 'dry_run' = 'false'
        AND drain.envelope #>> '{target,world_id}' = p_world::text
        AND drain.envelope #>> '{target,node_id}' = v_node::text
+       -- One drain has one receipt. After the Channel moved to a new assignment the World needs
+       -- another drain, and until then a save has no receipt to give.
+       AND NOT EXISTS (SELECT 1 FROM public.admin_host_drain_receipts AS used
+                        WHERE used.drain_operation_id = drained.operation_id)
        AND uuid_extract_timestamp(v_admission) <= (drained.receipt ->> 'completed_at')::timestamptz
      ORDER BY (drained.receipt ->> 'completed_at')::timestamptz DESC LIMIT 1;
     IF v_drain IS NULL THEN

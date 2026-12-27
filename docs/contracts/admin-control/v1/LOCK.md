@@ -400,7 +400,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/gpo-9/result-signer.json` | `2b5e6e7d997de2f016e8ba5b5eb6325946edfcf0e00323ec110b961bbaa4377d` |
 | `fixtures/gpo-9/snapshot.json` | `9e0e835e13e929678d28a3b361ba084977aaa37d90650b6e1cd76330143b062a` |
 | `gpo-0.md` | `81a056f0fff223e03757f701b4740d20ba79c885df851f267dc160c6edb98c3e` |
-| `gpo-1.md` | `d1120acf8784ba34b8c47663d92347e89c45b513b14ac9fac7c2e1a38f6d021d` |
+| `gpo-1.md` | `818ad893ca1782e1190ee5619b5c2dfbf57c2644ebfde80eb9a4d08c81c16a2b` |
 | `gpo-10.md` | `e8a74c9a56e492f9956a41e8e0692c24a34dbff8d57b782304df36cb6df94796` |
 | `gpo-11.md` | `01821ae53bfe94db96f030f12cd926c75e97200657b1edae4b0edd2d1c83cf6c` |
 | `gpo-12.md` | `4913857793f723e2f3b821e03bcc45f32a1c6bdde80da21a4479f897564ef7ef` |

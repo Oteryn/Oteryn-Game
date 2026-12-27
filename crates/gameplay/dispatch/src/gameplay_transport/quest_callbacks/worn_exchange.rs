@@ -12,13 +12,4 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> bool {
         self.quests().exchange_worn(arg1, command, arg3).await
     }
-
-    pub(super) async fn drop_worn(
-        &self,
-        arg1: (ExactActorRef, GameSessionId),
-        command: CommandRef,
-        items: &'static [String],
-    ) -> bool {
-        self.quests().drop_worn(arg1, command, items).await
-    }
 }

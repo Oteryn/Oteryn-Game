@@ -2,7 +2,7 @@
 //!
 //! Locks and waiting steps are Channel memory. A restart drops both, and the map comes back as its
 //! file shows it, so a change that a later step would have undone is gone as well. Nothing that a
-//! player keeps waits here except a due credit, which is tried again while the Channel runs.
+//! player keeps waits here except what a script owes, which `script_debts` settles.
 #[cfg(test)]
 use super::script_actors::roll;
 use super::*;
@@ -28,15 +28,12 @@ use std::sync::Arc;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::Turn;
 
 #[cfg(test)]
-use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::Debt;
-#[cfg(test)]
-#[allow(unused_imports)]
-use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::MAX_OWED;
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::script_debts::Debt;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::Scripts;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::lock_key;
-use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::{Owed, Running};
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::Running;
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::{
     BossWaits, Guards, inside, place_of, shows,
 };
@@ -45,7 +42,7 @@ use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::script
 };
 #[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::{
-    SECOND_US, spawn_on_entry,
+    spawn_on_entry,
 };
 #[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::{

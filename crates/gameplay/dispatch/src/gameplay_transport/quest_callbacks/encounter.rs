@@ -2565,7 +2565,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .live
             .retain_mut(|visit| visit.retain_after_departure(runtime, states));
         let doors = crate::map::floor::BundleDoors(&map.facts);
-        visits.expire_returns(runtime, now, |runtime, player, exit| {
+        let owed = states.encounter_phases.paid_uses.owed_cannons();
+        let owes_load = |cannon| owed.contains(&cannon);
+        visits.expire_returns(runtime, now, owes_load, |runtime, player, exit| {
             let (actor, session, before) = player;
             let Ok(proof) = crate::map::floor::prepare_quest_encounter_ejection(
                 runtime,

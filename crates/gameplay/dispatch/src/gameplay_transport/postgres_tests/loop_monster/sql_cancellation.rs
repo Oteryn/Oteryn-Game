@@ -26,7 +26,9 @@ pub(super) async fn cancel_then_retry(
     .bind(deps.admitted.channel_id.as_bytes().as_slice())
     .execute(&mut *blocker)
     .await?;
+    // Exactly when the step is due: on a slow machine the rat's next turn would be due by now.
     let now = owner.owner_now().get();
+    owner.clock_origin += std::time::Duration::from_micros(now.saturating_sub(step));
     owner.clock_origin -= std::time::Duration::from_micros(step.saturating_sub(now) + 100);
     assert!(
         tokio::time::timeout(

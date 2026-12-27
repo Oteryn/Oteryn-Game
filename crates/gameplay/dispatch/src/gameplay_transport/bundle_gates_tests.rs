@@ -229,6 +229,8 @@ const INVENTORY: &[Entry] = &[
             ("gameplay_transport/kill_reward.rs", 1),
             // Cave rope qualifies the published map through the existing combat room.
             ("gameplay_transport/paced_movement/cave_rope.rs", 1),
+            // A quest script asks whether a place is a protection zone of the live world.
+            ("gameplay_transport/quest_callbacks/scripts.rs", 1),
             ("gameplay_transport/raid_live_world/feroxa_map.rs", 1),
             ("gameplay_transport/primal_callbacks.rs", 3),
             ("gameplay_transport/soul_war_cloak_blood.rs", 1),

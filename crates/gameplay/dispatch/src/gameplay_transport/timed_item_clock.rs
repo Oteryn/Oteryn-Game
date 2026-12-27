@@ -4,7 +4,7 @@ use super::owner_copy::Part;
 use super::timed_item::*;
 use crate::durability::character_equipment::{EquipmentError, EquipmentSnapshot};
 use crate::durability::item_timed_runtime::{TimedOperation, TimedRequest};
-use crate::durability::item_timed_state::TimedWriteError;
+use crate::durability::item_timed_state::{TimedDefinitionFacts, TimedWriteError};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::{CheckoutOutcome, DurabilityError};
 use crate::foundation::{ExactActorRef, GameSessionId};
@@ -68,7 +68,9 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             .timed_items
             .imbuement_clocks()
             .contains_key(&session);
-        if !has_timed_items && !has_imbuement_clock {
+        // A weapon that was emptied before the end of the session would keep its last charge.
+        let has_empty_weapon = self.states.timed_items.weapon_charges.has_empty(session);
+        if !has_timed_items && !has_imbuement_clock && !has_empty_weapon {
             return true;
         }
         let Some(_permit) = self.optional_spell_lane_permit().await else {
@@ -405,11 +407,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             if lane.retired {
                 continue;
             }
-            lane.runs_out = definition
-                .full
-                .charges()
-                .is_none()
-                .then(|| definition.clone());
+            lane.runs_out = runs_out_by_time(definition.clone());
             // The row is behind this lane until its entry is saved.
             if let Some(journal) = self.states.journal.get()
                 && journal.unsaved_items().contains(&item.item_instance_id)

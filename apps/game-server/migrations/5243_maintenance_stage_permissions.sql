@@ -27,8 +27,23 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
                 substring(p_stage->>'operation' FROM '^world\.maintenance\.(.*)$'))))
         END
 $$;
+-- What a stage acts on: its signed targets, and every Channel the admitted maintenance job planned.
+-- A stage signs only the World, so without them a grant on a Channel that is gone since the
+-- admission would not be missed.
+CREATE FUNCTION public.game_admin_stage_targets(p_job_id uuid, p_envelope jsonb, p_stage jsonb)
+RETURNS jsonb
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+    SELECT coalesce(p_stage->'targets', '[]') || coalesce((
+        SELECT jsonb_agg((p_envelope->'target') || jsonb_build_object(
+            'node_id', c.channel->'node_id', 'channel_id', c.channel->'channel_id')
+            ORDER BY c.position)
+        FROM public.admin_maintenance_jobs j
+        CROSS JOIN jsonb_array_elements(j.plan->'channels') WITH ORDINALITY AS c(channel, position)
+        WHERE j.operation_id = p_job_id), '[]')
+$$;
 REVOKE ALL ON FUNCTION public.game_maintenance_stage_permission(text, text),
-    public.game_admin_stage_permission(jsonb, jsonb) FROM PUBLIC;
+    public.game_admin_stage_permission(jsonb, jsonb),
+    public.game_admin_stage_targets(uuid, jsonb, jsonb) FROM PUBLIC;
 
 DO $migration$
 DECLARE
@@ -40,8 +55,14 @@ BEGIN
     IF length(body) - length(replace(body, before, '')) <> length(before) THEN
         RAISE EXCEPTION 'expected exactly one stage grant check';
     END IF;
-    EXECUTE replace(body, before,
+    body := replace(body, before,
         $q$'permission',public.game_admin_stage_permission(parent.envelope,stage.stage)$q$);
+    before := $q$jsonb_array_elements(stage.stage->'targets')$q$;
+    IF length(body) - length(replace(body, before, '')) <> length(before) THEN
+        RAISE EXCEPTION 'expected exactly one stage target list';
+    END IF;
+    EXECUTE replace(body, before, $q$jsonb_array_elements(
+            public.game_admin_stage_targets(job.job_id,parent.envelope,stage.stage))$q$);
 
     body := pg_get_functiondef('public.game_admit_maintenance_job_v1(jsonb,jsonb,jsonb,text)'::regprocedure);
     before := $q$    -- Multi-permission plans require the shared stage-authorization profile.

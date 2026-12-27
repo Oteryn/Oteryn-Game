@@ -112,6 +112,11 @@ impl ClockCheckpointError {
     }
 }
 
+/// The list saves the wear of what only runs out by time. What has charges too is for the clock.
+fn runs_out_by_time(definition: TimedDefinitionFacts) -> Option<TimedDefinitionFacts> {
+    definition.full.charges().is_none().then_some(definition)
+}
+
 impl ItemClock {
     pub fn begin_pending(&mut self, request: TimedRequest, debit_at: u64, now_ms: u64) {
         self.pending = Some((request, debit_at));
@@ -228,10 +233,9 @@ impl super::AdmissionOwners<'_, '_, '_> {
             .items
             .iter()
             .filter_map(|item| {
-                Some((
-                    item,
-                    facts(native, &item.definition)?.0.full.remaining_ms()?,
-                ))
+                let definition = facts(native, &item.definition)?.0;
+                let full = definition.full.remaining_ms()?;
+                Some((item, definition, full))
             })
             .collect::<Vec<_>>();
         let now = clock_ms(self);
@@ -246,11 +250,13 @@ impl super::AdmissionOwners<'_, '_, '_> {
         };
         let wear = timed
             .into_iter()
-            .filter_map(|(item, full)| {
+            .filter_map(|(item, definition, full)| {
                 let lane = track_item(&mut clock.items, item, session, now, self.root, full);
                 if lane.retired {
                     None
                 } else {
+                    // The list saves this wear from its first moment on.
+                    lane.runs_out = runs_out_by_time(definition);
                     lane.qualified_wear(item.item_instance_id)
                 }
             })

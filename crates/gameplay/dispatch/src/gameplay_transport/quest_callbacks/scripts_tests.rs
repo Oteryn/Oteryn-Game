@@ -113,13 +113,10 @@ fn a_waiting_step_and_a_credit_give_the_next_wake() -> TestResult {
         actor: first.actor,
         session: first.session.ok_or("session")?,
         command: first.command().ok_or("command")?,
-        tries: 1,
         due_us: 700,
     };
-    assert!(scripts.owe(owed.clone()));
+    scripts.debts.owe(owed);
     assert_eq!(scripts.next_due_us(), Some(700));
-    while scripts.owe(owed.clone()) {}
-    assert_eq!(scripts.owed.len(), MAX_OWED);
     Ok(())
 }
 
@@ -144,7 +141,10 @@ fn the_first_failing_condition_gives_the_refusal() -> TestResult {
     let NativeMovementCollisionIndex::Bundle(index) = cells.index() else {
         return Err("bundle cells".into());
     };
-    let (runtime, actor, session) = runtime_with_player(0x75);
+    let (mut runtime, actor, session) = runtime_with_player(0x75);
+    runtime
+        .initialize_first_entry_position(actor)
+        .map_err(|error| format!("{error:?}"))?;
     let mut states = ChannelSpellStates::default();
     states.initialize(
         &runtime,

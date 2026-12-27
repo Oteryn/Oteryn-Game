@@ -1,6 +1,7 @@
 //! Hunt through network attack, visibility, corpse USE and item-move replies.
-use super::client_world::{move_item_unless_busy, report_progress, verdict};
+use super::client_world::{move_item_unless_busy, report_progress, travel_to_spawn, verdict};
 use super::*;
+use crate::map::boot::BundleWorld;
 use oteryn_dev_client::{EntityDetail, ItemHandle};
 
 fn corpse_handle(detail: EntityDetail) -> TestResult<ItemHandle> {
@@ -50,6 +51,67 @@ async fn step_towards(
         }
     }
     Err(format!("hunt corpse unreachable: actor={from:?} corpse={at:?}").into())
+}
+
+/// Where a living target stands that is no longer beside the player.
+fn fled_to(
+    client: &oteryn_dev_client::DevClientSession,
+    target: &oteryn_dev_client::EntityRef,
+) -> Option<ActorPosition> {
+    let at = client.world_spatial().actor_position;
+    client
+        .world_entities()
+        .and_then(|entities| entities.get(target))
+        .map(|entry| entry.position)
+        .filter(|to| to.floor == at.floor && to.x.abs_diff(at.x).max(to.y.abs_diff(at.y)) > 1)
+}
+
+/// One step after a target that moved away, as a player does. A blocked step is tried again at
+/// the next call.
+pub(super) async fn chase(
+    client: &mut oteryn_dev_client::DevClientSession,
+    target: &oteryn_dev_client::EntityRef,
+    next_step: &mut tokio::time::Instant,
+) {
+    if tokio::time::Instant::now() >= *next_step
+        && let Some(to) = fled_to(client, target)
+    {
+        let _ = step_towards(client, to).await;
+        *next_step = tokio::time::Instant::now() + Duration::from_millis(300);
+    }
+}
+
+/// The hunted monster got out of view alive; nothing was killed.
+#[derive(Debug)]
+struct TargetLeft(String);
+
+impl std::fmt::Display for TargetLeft {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for TargetLeft {}
+
+/// Walks to a Rat and kills it. A hurt Rat flees; when one gets away alive, the player hunts
+/// the next one, at most three in all.
+pub(super) async fn hunt_rat(
+    client: &mut oteryn_dev_client::DevClientSession,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+) -> TestResult {
+    let mut escaped = 0;
+    loop {
+        travel_to_spawn(client, world, spawns, "oteryn:creature.rat").await?;
+        match hunt(client).await {
+            Err(error) if escaped < 2 && error.is::<TargetLeft>() => {
+                escaped += 1;
+                evidence(&format!("mechanic=hunt escaped={escaped} {error}"));
+                client.session_mut().attack_target(None).await?;
+            }
+            result => return result,
+        }
+    }
 }
 
 pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> TestResult<()> {
@@ -188,10 +250,9 @@ pub(super) async fn hunt_with_loot(
                 })
                 .map(|entry| entry.position)
                 .collect();
-            return Err(format!(
+            return Err(Box::new(TargetLeft(format!(
                 "hunt target left without a corpse: last={last_position:?} lowest_health={lowest_health} new_corpses={corpses:?}"
-            )
-            .into());
+            ))));
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
@@ -203,11 +264,7 @@ pub(super) async fn hunt_with_loot(
         // A hurt monster can flee: follow it, as a player does. A blocked step is tried again,
         // and a broken session shows at the next liveness call.
         let at = client.world_spatial().actor_position;
-        let fled = client
-            .world_entities()
-            .and_then(|entities| entities.get(&target.entity))
-            .map(|entry| entry.position)
-            .filter(|to| to.floor == at.floor && to.x.abs_diff(at.x).max(to.y.abs_diff(at.y)) > 1);
+        let fled = fled_to(client, &target.entity);
         // Nothing happens to a living target next to the player: the player attacks it again. The
         // line keeps the stall visible.
         if fled.is_none() && !gone && last_update.elapsed() >= Duration::from_secs(20) {
@@ -222,12 +279,7 @@ pub(super) async fn hunt_with_loot(
             ));
             last_update = tokio::time::Instant::now();
         }
-        if let Some(to) = fled
-            && tokio::time::Instant::now() >= next_step
-        {
-            let _ = step_towards(client, to).await;
-            next_step = tokio::time::Instant::now() + Duration::from_millis(300);
-        }
+        chase(client, &target.entity, &mut next_step).await;
     };
     if !damaged
         || client

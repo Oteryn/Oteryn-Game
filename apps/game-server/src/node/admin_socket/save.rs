@@ -16,6 +16,8 @@ use tokio::time::Instant;
 
 /// The most time that the save may take. The usual one takes some milliseconds.
 const SAVED_WITHIN: Duration = Duration::from_millis(2_500);
+/// The most time of the question whether the command may run at all.
+const ASKED_WITHIN: Duration = Duration::from_millis(500);
 /// The most time of the whole command. The agent waits for five seconds.
 pub(super) const COMMAND_WITHIN: Duration = Duration::from_millis(4_500);
 
@@ -27,6 +29,46 @@ pub(super) enum Flushed {
     /// The Channel writes every action at once. Only the positions of players in the game are not
     /// written yet.
     WrittenAtOnce,
+}
+
+/// Whether this command is registered, authorized and still open. It is asked before the save, in
+/// a transaction of its own that keeps nothing; the command proves all of it again when it runs.
+pub(super) async fn may_run(root: &DurabilityRoot, scope: &Scope<'_>, input: &Validated) -> bool {
+    let CheckoutOutcome::Acquired(mut holder) = root.checkout_ready().checkout_outcome() else {
+        return false;
+    };
+    let deadline = Instant::now() + ASKED_WITHIN;
+    let Ok(mut tx) = begin_semantic_transaction(&mut holder, deadline).await else {
+        return false;
+    };
+    let request = &input.envelope.request;
+    let asked = async {
+        sqlx::query("SET LOCAL lock_timeout = '100ms';")
+            .execute(&mut *tx)
+            .await
+            .map_err(read_error)?;
+        let request_json = serde_json::to_value(request).map_err(|_| refused(E::AdmInternal))?;
+        let attempt = lock_effect_attempt(&mut tx, &request_json, &input.envelope.agent_id)
+            .await
+            .map_err(attempt_error)?;
+        check_custody(&mut tx, scope).await?;
+        check_expiry(&mut tx, &request.expires_at).await?;
+        authorize(&mut tx, request, &request_json, attempt).await?;
+        let answered: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM admin_node_receipts
+                           WHERE operation_id=$1::text::uuid OR request_id=$2::text::uuid)
+                 OR EXISTS(SELECT 1 FROM admin_command_claims
+                           WHERE operation_id=$1::text::uuid OR request_id=$2::text::uuid)",
+        )
+        .bind(&request.admin_operation_id)
+        .bind(&request.request_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(read_error)?;
+        Ok::<_, Reply>(!answered)
+    };
+    let open = matches!(tokio::time::timeout_at(deadline, asked).await, Ok(Ok(true)));
+    tx.rollback().await.is_ok() && open
 }
 
 pub(super) async fn flush(scope: &Scope<'_>, request: &Request) -> Result<Flushed, E> {
@@ -62,14 +104,13 @@ pub(super) struct Drained {
     digest: String,
 }
 
-pub(super) async fn execute(
+/// Whether the signed command holds the authority for this save now.
+async fn authorize(
     tx: &mut PgConnection,
-    scope: &Scope<'_>,
-    (request, request_json): (&Request, &Value),
-    params: ReadParams,
-    flushed: Result<Flushed, E>,
+    request: &Request,
+    request_json: &Value,
     attempt: Attempt,
-) -> Result<(NodeResult, Option<Drained>), Reply> {
+) -> Result<(), Reply> {
     if attempt == Attempt::ConflictRecorded {
         return Err(refused(E::AdmIdempotencyConflict));
     }
@@ -82,13 +123,27 @@ pub(super) async fn execute(
         return Err(refused(E::AdmControlMissing));
     }
     // A save changes nothing that a preview could show.
-    if request.dry_run || params.preview_digest.is_some() {
+    if request.dry_run {
         return Err(refused(E::AdmPreconditionFailed));
     }
     let target = serde_json::to_value(&request.target).map_err(|_| refused(E::AdmInternal))?;
     authorize_effect(tx, request_json, &[target])
         .await
-        .map_err(auth_error)?;
+        .map_err(auth_error)
+}
+
+pub(super) async fn execute(
+    tx: &mut PgConnection,
+    scope: &Scope<'_>,
+    (request, request_json): (&Request, &Value),
+    params: ReadParams,
+    flushed: Result<Flushed, E>,
+    attempt: Attempt,
+) -> Result<(NodeResult, Option<Drained>), Reply> {
+    authorize(tx, request, request_json, attempt).await?;
+    if params.preview_digest.is_some() {
+        return Err(refused(E::AdmPreconditionFailed));
+    }
     if request.target.node_id.is_none() && messages::other_channels(tx, scope).await? {
         return Err(refused(E::AdmTargetUnavailable));
     }

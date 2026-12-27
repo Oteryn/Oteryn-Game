@@ -17,8 +17,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-const RELATION_LOCKS: usize = 411;
-const RELATION_LOCKS_NOWAIT: usize = 14;
+// One of them is `write_spent_charges`: the charges of a session without a list have no save
+// that could carry them. Two more belong to messages of the platform: a premium scroll is
+// granted against the open Store units of its character, and a name lock must not appear while
+// an admission proves that there is none.
+const RELATION_LOCKS: usize = 414;
+// One of them is `refund_source_boss_admission`: it gives an entry back after the pass that
+// paid it has ended, and it changes the cooldowns of a whole party.
+const RELATION_LOCKS_NOWAIT: usize = 15;
 const ITEM_WRITES_WITHOUT_COMPARE: usize = 40;
 
 const RAW_CHECKOUTS: &[(&str, usize)] = &[
@@ -32,7 +38,11 @@ const RAW_CHECKOUTS: &[(&str, usize)] = &[
     ),
     ("apps/game-server/src/node/admin_socket/gpo_3.rs", 1),
     ("apps/game-server/src/node/admin_socket/raid/schedule.rs", 1),
+    // The save that an operator asks for, and the pass over the due stages of a maintenance. Both
+    // take the connection only while it is free.
+    ("apps/game-server/src/node/admin_socket/save.rs", 1),
     ("apps/game-server/src/node/admin_socket/spawn.rs", 2),
+    ("apps/game-server/src/node/maintenance_stages.rs", 1),
     ("apps/game-server/src/node/offline_admin.rs", 1),
     (
         "apps/game-server/src/node/serve/qualification_fixture.rs",

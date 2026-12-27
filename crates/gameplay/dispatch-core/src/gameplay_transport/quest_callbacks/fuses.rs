@@ -5,15 +5,10 @@ use std::collections::BTreeMap;
 
 const MAX_FUSES: usize = 256;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
     Burning,
     Lit,
-    /// The item is gone and its player still gets the credit of this row.
-    Owed {
-        room: String,
-        tries: u8,
-    },
 }
 
 #[derive(Clone)]
@@ -33,11 +28,7 @@ pub struct Fuses(pub BTreeMap<u64, Fuse>);
 impl Fuses {
     /// Crystal actions_lever_barrel.lua:134: a player has one item at a time.
     pub fn accepts(&self, session: GameSessionId) -> bool {
-        self.0.len() < MAX_FUSES
-            && !self
-                .0
-                .values()
-                .any(|fuse| fuse.session == session && !matches!(fuse.stage, Stage::Owed { .. }))
+        self.0.len() < MAX_FUSES && !self.0.values().any(|fuse| fuse.session == session)
     }
 
     pub fn due(&self, now_us: u64) -> Vec<(u64, Fuse)> {
@@ -64,12 +55,9 @@ impl Fuses {
 impl PendingCallbacks {
     /// Whether the players may push this item.
     pub fn is_burning(&self, key: u64) -> bool {
-        self.fuses.lock().is_ok_and(|fuses| {
-            fuses
-                .0
-                .get(&key)
-                .is_some_and(|fuse| !matches!(fuse.stage, Stage::Owed { .. }))
-        })
+        self.fuses
+            .lock()
+            .is_ok_and(|fuses| fuses.0.contains_key(&key))
     }
 
     /// The next item or script step of a quest.

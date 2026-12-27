@@ -21,20 +21,27 @@ use sqlx::Row;
 
 type Tx<'a> = sqlx::Transaction<'a, sqlx::Postgres>;
 
+/// What one served page says about the journal.
+#[derive(Clone)]
+pub struct Page {
+    pub after: Option<String>,
+    pub items: usize,
+    pub next: Option<String>,
+    pub checkpoint: Checkpoint,
+}
+
 pub enum Action {
     /// The cursor of the next command page, or of the next reconcile page.
     Cursor {
         reconcile: bool,
     },
+    /// Whether a page extends the stored journal. Asked before its first command is decided, so a
+    /// page of another epoch changes no ban.
+    Examine(Page),
     /// One command as served; its receipt is durable when this returns.
     Decide(Vec<u8>),
     /// A page whose every command is decided.
-    Advance {
-        after: Option<String>,
-        items: usize,
-        next: Option<String>,
-        checkpoint: Checkpoint,
-    },
+    Advance(Page),
     AdvanceReconcile {
         after: Option<String>,
         next: Option<String>,
@@ -60,6 +67,8 @@ pub enum Action {
 pub enum Reply {
     Cursor(Option<String>),
     Done,
+    /// Another node moved the cursor first; its next page proves the state.
+    Moved,
     /// The page did not extend a gapless, current journal. Its reason is a closed token.
     Unproven(&'static str),
     Commands(Vec<Vec<u8>>),
@@ -420,23 +429,42 @@ fn extended(
     }
 }
 
-async fn advance(
+/// The position a page moves the journal to, or why it does not: `Moved` or `Unproven`.
+async fn examine(
     tx: &mut Tx<'_>,
     journal: &Journal,
-    (items, next): (usize, Option<StreamPosition>),
-    checkpoint: Checkpoint,
-    generation: i64,
-    settings: &Settings,
-) -> Result<Reply, DurabilityError> {
-    let position = match extended(journal, items, next, checkpoint) {
-        Ok(position) => position,
+    page: &Page,
+) -> Result<Result<i64, Reply>, DurabilityError> {
+    if page.after != journal.cursor() {
+        return Ok(Err(Reply::Moved));
+    }
+    let next = match &page.next {
+        Some(next) => Some(StreamPosition::parse(next).ok_or(DurabilityError::InvalidStoredState)?),
+        None => None,
+    };
+    match extended(journal, page.items, next, page.checkpoint) {
+        Ok(position) => Ok(Ok(position)),
         Err(reason) => {
             // The old proof does not cover what this page contradicts.
             sqlx::query("UPDATE game_platform_ip_ban_state SET checkpoint_position=NULL,checkpoint_complete_ms=NULL,checkpoint_generation=NULL WHERE singleton")
                 .execute(&mut **tx).await?;
-            return Ok(Reply::Unproven(reason));
+            Ok(Err(Reply::Unproven(reason)))
         }
+    }
+}
+
+async fn advance(
+    tx: &mut Tx<'_>,
+    journal: &Journal,
+    page: &Page,
+    generation: i64,
+    settings: &Settings,
+) -> Result<Reply, DurabilityError> {
+    let position = match examine(tx, journal, page).await? {
+        Ok(position) => position,
+        Err(reply) => return Ok(reply),
     };
+    let checkpoint = page.checkpoint;
     sqlx::query(
         "UPDATE game_platform_ip_ban_state SET stream_epoch=$1,stream_position=$2 WHERE singleton",
     )
@@ -477,24 +505,11 @@ async fn act(
         Action::Decide(raw) => {
             Reply::Result(Some(decide(tx, &raw, generation, settings).await?))
         }
-        Action::Advance {
-            after,
-            items,
-            next,
-            checkpoint,
-        } => {
-            if after != journal.cursor() {
-                // Another node moved the cursor first; its next page proves the state.
-                return Ok(Reply::Done);
-            }
-            let next = match next {
-                Some(next) => {
-                    Some(StreamPosition::parse(&next).ok_or(DurabilityError::InvalidStoredState)?)
-                }
-                None => None,
-            };
-            advance(tx, &journal, (items, next), checkpoint, generation, settings).await?
-        }
+        Action::Examine(page) => match examine(tx, &journal, &page).await? {
+            Ok(_) => Reply::Done,
+            Err(reply) => reply,
+        },
+        Action::Advance(page) => advance(tx, &journal, &page, generation, settings).await?,
         Action::AdvanceReconcile { after, next } => {
             sqlx::query("UPDATE game_platform_ip_ban_state SET reconcile_cursor=$2 WHERE singleton AND reconcile_cursor IS NOT DISTINCT FROM $1")
                 .bind(after).bind(next).execute(&mut **tx).await?;

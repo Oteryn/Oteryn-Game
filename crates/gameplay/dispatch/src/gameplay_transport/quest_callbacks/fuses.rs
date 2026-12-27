@@ -7,7 +7,6 @@ use super::*;
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::fuses::Fuses;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::fuses::{Fuse, Stage};
-use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::fuses::SECOND_US;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::fuses::{
     square, take_where_it_is,
@@ -34,13 +33,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let Some(map) = self.bundle_map() else { return };
         for (key, fuse) in due {
-            let (stage, due_us) = match &fuse.stage {
+            let (stage, due_us) = match fuse.stage {
                 Stage::Burning => self.ignite(map, key, &fuse, now),
-                Stage::Lit => (self.blow_up(map, key, &fuse), now),
-                Stage::Owed { room, tries } => (
-                    self.pay_blast(&fuse, room, *tries).await,
-                    now.saturating_add(SECOND_US),
-                ),
+                Stage::Lit => {
+                    self.blow_up(map, key, &fuse);
+                    (None, now)
+                }
             };
             if let Ok(mut fuses) = self.states.quest_callbacks.fuses.lock() {
                 fuses.next(key, stage, due_us);
@@ -52,12 +50,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.quests().ignite(map, key, fuse, now)
     }
 
-    fn blow_up(&self, map: &BundleMap, key: u64, fuse: &Fuse) -> Option<Stage> {
-        self.quests().blow_up(map, key, fuse)
+    fn blow_up(&self, map: &BundleMap, key: u64, fuse: &Fuse) {
+        self.quests().blow_up(map, key, fuse);
     }
+}
 
-    async fn pay_blast(&self, fuse: &Fuse, room: &str, tries: u8) -> Option<Stage> {
-        self.quests().pay_blast(fuse, room, tries).await
+#[cfg(test)]
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// As an item of this row that blew up here.
+    pub(in crate::gameplay_transport) fn owe_blast_for_test(
+        &self,
+        (actor, session): (ExactActorRef, GameSessionId),
+        command: CommandRef,
+        (row, at): (&str, Position),
+    ) {
+        let fuse = Fuse {
+            row: row.to_owned(),
+            actor,
+            session,
+            command,
+            stage: Stage::Lit,
+            due_us: 0,
+        };
+        self.quests().owe_blast(&fuse, at);
     }
 }
 
@@ -67,7 +82,7 @@ mod tests {
     use crate::gameplay_transport::actor_spell::tests::runtime_with_player;
 
     #[test]
-    fn a_player_has_one_burning_item_and_a_credit_ends() -> Result<(), Box<dyn std::error::Error>> {
+    fn a_player_has_one_burning_item() -> Result<(), Box<dyn std::error::Error>> {
         let (_, actor, session) = runtime_with_player(0x75);
         let (_, _, other) = runtime_with_player(0x76);
         let mut fuses = Fuses::default();
@@ -93,14 +108,9 @@ mod tests {
         fuses.next(7, Some(Stage::Lit), 122);
         assert!(!fuses.accepts(session));
         assert!(fuses.due(121).is_empty());
-        let owed = Stage::Owed {
-            room: "room".into(),
-            tries: 0,
-        };
-        fuses.next(7, Some(owed), 122);
-        assert!(fuses.accepts(session), "the lever works again");
         fuses.next(7, None, 122);
         assert!(fuses.0.is_empty());
+        assert!(fuses.accepts(session), "the lever works again");
         Ok(())
     }
 

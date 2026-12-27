@@ -103,6 +103,9 @@ pub struct VisitRecovery {
     pub return_to: MovementLocalPosition,
 }
 
+/// How soon a visit that waits for an open cannon load looks again.
+const OPEN_LOAD_US: u64 = 250_000;
+
 pub struct ReturningVisit {
     pub visit: EncounterVisit,
     pub timer: RoomReturn,
@@ -158,6 +161,7 @@ impl EncounterVisits {
         &mut self,
         runtime: &mut ChannelRuntimeV1,
         now: u64,
+        owes_load: impl Fn(ExactActorRef) -> bool,
         mut eject: impl FnMut(&mut ChannelRuntimeV1, EncounterPlayer, MovementLocalPosition) -> bool,
     ) {
         let scope = runtime.encounter_owner_scope();
@@ -165,6 +169,13 @@ impl EncounterVisits {
             now,
             |pending| pending.timer.scope.0 != scope.0 || pending.timer.scope == scope,
             |deadline, pending| {
+                // A taken Crystal still has to load its cannon, so the visit waits for it.
+                if pending.timer.scope == scope
+                    && let Some(attempt) = &mut pending.visit.mimar
+                    && attempt.waits_for_loads(&owes_load)
+                {
+                    return Some(now.saturating_add(OPEN_LOAD_US));
+                }
                 (pending.timer.scope != scope || pending.expire(runtime, &mut eject))
                     .then_some(deadline)
             },

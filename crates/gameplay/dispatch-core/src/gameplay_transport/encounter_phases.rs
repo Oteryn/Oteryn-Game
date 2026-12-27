@@ -39,6 +39,7 @@ pub mod cradle;
 pub mod grave_danger;
 pub mod open_rooms;
 pub mod opposed_forces;
+pub mod paid_uses;
 pub mod rebirth;
 pub mod room_deaths;
 pub mod sequence;
@@ -56,6 +57,7 @@ use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
 use crate::foundation::MovementLocalPosition;
+pub use boss_room::ChargeSource;
 pub use boss_room::DoorCall;
 pub use boss_room::KillCharge;
 pub use boss_room::LostItem;
@@ -63,6 +65,8 @@ use boss_room::RoomFight;
 use crackler_vortex::CracklerRoom;
 use grave_danger::Grave;
 use opposed_forces::OpposedForces;
+pub use paid_uses::PaidEffect;
+pub use paid_uses::PaidUse;
 use oteryn_gameplay_encounters::bosses::phase_controller::arbaziloth::ArbazilothEncounter;
 use oteryn_gameplay_encounters::bosses::phase_controller::court_warlock::CourtWarlock;
 use oteryn_gameplay_encounters::bosses::phase_controller::cults::CultsEncounter;
@@ -278,10 +282,13 @@ impl Fight {
 pub struct Registry {
     pub active: Mutex<Vec<ActivePhase>>,
     pub shared_deaths: shared_deaths::SharedDeaths,
+    /// Items that a fight takes, until their durable answer is known.
+    pub(super) paid_uses: paid_uses::PaidUses,
     /// Boss cooldowns owed for a kill, until each player's own turn writes them.
-    pub kill_charges: Mutex<Vec<KillCharge>>,
-    /// Players on the doors of open rooms, until each one's own turn answers.
-    pub door_calls: Mutex<Vec<DoorCall>>,
+    kill_charges: Mutex<BTreeMap<GameSessionId, Vec<KillCharge>>>,
+    /// Players on the doors of open rooms, until each one's own turn answers. By session, so
+    /// a turn does not look at the calls of the others.
+    door_calls: Mutex<BTreeMap<GameSessionId, Vec<boss_room::OpenCall>>>,
     /// Real items that hurt creatures lost, until the Channel's own task saves them.
     pub lost_items: Mutex<Vec<LostItem>>,
     /// The deaths that may start the fight of an open room.
@@ -810,10 +817,8 @@ impl Registry {
                     .filter_map(|(actor, _, session)| Some((actor, session?)))
                     .collect();
                 let owed = fight.kill_charges(target, &entry.damage_shares, &present);
-                if !owed.is_empty()
-                    && let Ok(mut charges) = self.kill_charges.lock()
-                {
-                    charges.extend(owed);
+                for charge in owed {
+                    self.keep_kill_charge(charge);
                 }
                 return;
             }

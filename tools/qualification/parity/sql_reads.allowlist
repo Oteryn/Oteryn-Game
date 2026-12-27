@@ -4,7 +4,7 @@ sql-read-01 C1-STATIC crates/gameplay/durability/src/adm_g18_migrations/maintena
 sql-read-03 C1-STATIC crates/gameplay/durability/src/durability/admin_value/staff_grant.rs:61 game_adm_g10_staff_enrollment | Staff grants use the recorded enrollment.
 sql-read-23 C1-STATIC crates/gameplay/durability/src/durability/admin_value/staff_grant.rs:77 game_staff_rosters | Staff tools use the recorded roster.
 sql-read-31 C1-STATIC crates/gameplay/durability/src/durability/bazaar/audit.rs:13 game_bazaar_audit_legal_holds | Audit expiry keeps rows under a recorded legal hold.
-sql-read-11 C1-STATIC crates/gameplay/durability/src/durability/bazaar/characters.rs:850 game_durability_admission_signing_trust_guards | Admission uses the configured signing trust policy.
+sql-read-11 C1-STATIC crates/gameplay/durability/src/durability/bazaar/characters.rs:852 game_durability_admission_signing_trust_guards | Admission uses the configured signing trust policy.
 sql-read-04 C1-STATIC crates/gameplay/durability/src/durability/character_atelier.rs:449 game_atelier_decision_root | Atelier decisions use the configured decision root.
 sql-read-04 C1-STATIC crates/gameplay/durability/src/durability/character_atelier/actions.rs:51 game_atelier_decision_root | Atelier decisions use the configured decision root.
 sql-read-12 C1-STATIC crates/gameplay/durability/src/durability/character_equipment.rs:2551 game_floor_transform_recipes | Floor transforms and expiry use admitted recipes.
@@ -31,6 +31,7 @@ sql-read-18 C1-STATIC crates/gameplay/durability/src/durability/platform_streams
 sql-read-29 C1-STATIC crates/gameplay/durability/src/durability/platform_streams/enforcement/jail.rs:179 game_platform_enforcement_jail_worlds | JAIL uses the configured jail worlds.
 sql-read-29 C1-STATIC crates/gameplay/durability/src/durability/platform_streams/enforcement/jail.rs:37 game_platform_enforcement_jail_worlds | JAIL uses the configured jail worlds.
 sql-read-18 C1-STATIC crates/gameplay/durability/src/durability/platform_streams/enforcement_transport.rs:73 game_platform_enforcement_configuration | Enforcement uses the configured platform policy.
+sql-read-18 C1-STATIC crates/gameplay/durability/src/durability/platform_streams/ip_ban.rs:99 game_platform_ip_ban_configuration | IP bans use the configured platform policy.
 sql-read-19 C1-STATIC crates/gameplay/durability/src/durability/prey/command.rs:505 game_prey_decision_root | Prey decisions use the configured decision root.
 sql-read-24 C1-STATIC crates/gameplay/durability/src/durability/quest_state/npc_program/postman_olrik.rs:61 game_type2_audit_activation | Audit producers use the configured activation.
 sql-read-21 C1-STATIC crates/gameplay/durability/src/durability/quest_state/server_timer.rs:25 game_quest_timer_rules | Quest timers follow admitted rules.

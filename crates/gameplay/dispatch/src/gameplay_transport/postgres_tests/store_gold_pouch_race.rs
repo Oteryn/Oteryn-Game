@@ -132,8 +132,13 @@ async fn exercise(harness: &Harness) -> TestResult {
         )
         .ok_or("Store capability")?;
     }
-    // Two commands of one session have different numbers.
-    second_session.continuity.next_command_id += 1;
+    // Two commands of one session have different numbers. The second process answers its first
+    // command before the race, so its stream knows where it stands.
+    let unknown = purchase_request(82, "store:not-for-sale", 175)?;
+    assert_eq!(
+        purchase(&second, &mut second_session, unknown).await?.code,
+        wire::StorePurchaseCode::OfferUnavailable
+    );
 
     let (left, right) = join_two(
         attempt(&first, &mut first_session, 80, &answered),

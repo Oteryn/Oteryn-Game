@@ -187,6 +187,8 @@ fn source_cast_case_inner(
             let mut damaged = false;
             let mut selected_at = None;
             for _ in 0..128 {
+                // A refused pass is no scheduler turn: the one before may still return the holder.
+                owner.root.await_ready().await?;
                 let turn = owner.drain_monster_melee();
                 if slug == "lady_tenebris" {
                     // Keep the main native chance sequence across unrelated provider changes.

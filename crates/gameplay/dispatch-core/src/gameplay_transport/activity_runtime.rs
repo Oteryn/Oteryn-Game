@@ -958,6 +958,8 @@ impl<'a, 'f, 's> AdmissionOwners<'a, 'f, 's> {
         self.states.npc_conversations.forget(old);
         self.states.tutorial_sessions.forget(old);
         self.states.newhaven_travel.forget(old);
+        // What the rules refused until the move cannot be written for the old session any more.
+        self.close_script_debts(old);
         if Arc::ptr_eq(
             &self.states.server_messages,
             &destination.states.server_messages,

@@ -1,5 +1,6 @@
 //! The storage credit of every other player near a committed Use, such as the lava pumps
 //! of the Dangerous Depths, which open the way for the whole team at once.
+use super::script_debts::Payment;
 use super::*;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::nearby_credit::near;

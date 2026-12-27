@@ -2,6 +2,7 @@
 use super::fixture::{Harness, debug, id};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::DurabilityError;
+use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::premium_scroll::PREMIUM_SCROLL_KEY;
 use crate::durability::premium_fence::{EntitlementState, PremiumEvidence, PremiumFenceOutcome};
@@ -18,10 +19,14 @@ use std::time::Duration;
 const DAY_US: i64 = 86_400_000_000;
 const FIRST: u8 = 170;
 const SECOND: u8 = 172;
+const THIRD: u8 = 174;
+const FOURTH: u8 = 176;
+
+type Answer = Box<dyn Fn(&str) -> Result<Vec<u8>, PullFailure> + Send + Sync>;
 
 /// Platform's stand-in: one answer for every request, and the bodies it received.
 struct Platform {
-    answer: Box<dyn Fn(&str) -> Result<Vec<u8>, PullFailure> + Send + Sync>,
+    answer: Answer,
     received: Mutex<Vec<Vec<u8>>>,
 }
 
@@ -99,6 +104,8 @@ async fn scenario(admin: String) -> TestResult {
         room,
         crate::spell::cast::v1_spell_book().map_err(debug)?,
     )?;
+    // The backpack that holds the scrolls.
+    super::atelier_fixtures::fixture::prepare(&h).await?;
     seed_scrolls(&h).await?;
 
     // The switch is off: valid evidence does not matter and nothing is consumed.
@@ -254,11 +261,52 @@ async fn scenario(admin: String) -> TestResult {
             .map_err(debug)?
     );
     assert_eq!(returned(&h).await?, 1);
+    a_stuck_request_lets_the_next_one_pass(&h, &authority, &mut owner, (&deps, fence)).await?;
     eprintln!("PREMIUM_SCROLL_GRANTS POSTGRES_CASE_COMPLETED");
     drop(owner);
     drop(authority);
     drop(seal);
     h.cleanup().await
+}
+
+/// Platform refuses to read one request. The same pass still sends the next one.
+async fn a_stuck_request_lets_the_next_one_pass(
+    h: &Harness,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    (deps, fence): (&Dependencies, CurrentCharacterItemFence),
+) -> TestResult {
+    for (command, seed) in [(6, THIRD), (7, FOURTH)] {
+        assert_eq!(
+            use_scroll(owner, deps, fence, command, seed).await?,
+            UseDisposition::Committed
+        );
+    }
+    let (stuck, stuck_text) = receipt(h, THIRD).await?;
+    let (next, _) = receipt(h, FOURTH).await?;
+    sqlx::query(
+        "UPDATE game_premium_scroll_grants \
+         SET next_attempt_at_ms=CASE WHEN receipt_id=$1::uuid THEN 0 ELSE 1 END WHERE state=1",
+    )
+    .bind(&stuck_text)
+    .execute(&h.pool)
+    .await?;
+    let platform = Platform::new(move |receipt| {
+        if receipt == stuck_text {
+            return Err(PullFailure::Status {
+                status: 409,
+                retry_after: None,
+            });
+        }
+        Ok(answer(receipt, "GRANTED", "null"))
+    });
+    publish(&h.root, authority, &platform)
+        .await
+        .map_err(debug)?;
+    assert_eq!(platform.received()?.len(), 2);
+    assert_eq!(request(h, stuck).await?, (1, 1, false));
+    assert_eq!(request(h, next).await?, (2, 1, false));
+    Ok(())
 }
 
 async fn item_fence(
@@ -401,7 +449,7 @@ async fn seed_scrolls(h: &Harness) -> TestResult {
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    for (ordinal, seed) in (2_i64..).zip([FIRST, SECOND]) {
+    for (ordinal, seed) in (2_i64..).zip([FIRST, SECOND, THIRD, FOURTH]) {
         let sql = crate::durability::item_fee_burn::test_support::item(
             seed,
             PREMIUM_SCROLL_KEY,

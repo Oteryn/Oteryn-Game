@@ -11,6 +11,7 @@ use super::stage::SAY;
 use super::stage::Stage;
 use super::stage::YELL;
 use super::*;
+use crate::foundation::CommandId;
 use crate::foundation::CommandRef;
 use crate::foundation::RewardDamageShare;
 use crate::player_lethal::PlayerHitKind;
@@ -35,6 +36,8 @@ use oteryn_gameplay_quests::quest::world_callbacks::boss_room::interned;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::sync::Weak;
 
 /// A fight whose creatures and timers are all gone cannot be won any more.
 const DEAD_END_US: u64 = 30_000_000;
@@ -44,11 +47,8 @@ const MAX_DUE: usize = 256;
 /// A step that failed, or a creature without a free tile, is tried again after this time.
 const AGAIN_US: u64 = 1_000_000;
 
-/// An item use without an answer from its durable write asks for its receipt after this time.
-const CLAIM_US: u64 = 30_000_000;
-
-/// A claim whose player never came back to settle it frees its place after this time.
-const LOST_CLAIM_US: u64 = 600_000_000;
+/// So often a failing step of a paid use is tried before a fight that is over closes anyway.
+const MAX_TRIES: u8 = 10;
 
 /// How long a door waits for the cooldown of a player before it asks again.
 const DOOR_US: u64 = 30_000_000;
@@ -61,6 +61,15 @@ const MAX_STRUCK: u64 = 64;
 
 pub type Feedback = Vec<(GameSessionId, &'static str)>;
 
+/// What a boss cooldown is owed for. A generation and a command may have the same number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChargeSource {
+    /// The boss with this actor generation died.
+    Kill(u64),
+    /// The quest script that this command started. No reward waits for it.
+    Script(CommandId),
+}
+
 /// The cooldown one player owes for a boss that died.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KillCharge {
@@ -70,8 +79,8 @@ pub struct KillCharge {
     pub cooldown_s: u32,
     /// The new cooldown takes the place of the one that the entry paid.
     pub replaces: bool,
-    /// The generation of the boss actor, which names this one death.
-    pub death: u64,
+    /// Names this one charge, together with the boss and the session.
+    pub source: ChargeSource,
 }
 
 /// A player on an open door, until the player's own turn read the cooldown.
@@ -93,6 +102,16 @@ pub struct DoorCall {
     /// The start of the fight behind the door.
     pub fight: u64,
     pub door: usize,
+}
+
+/// A call that waits for its answer. A payment that may be written keeps it open.
+#[derive(Debug)]
+pub struct OpenCall {
+    call: DoorCall,
+    /// Alive while one settlement of this call runs.
+    payer: Weak<()>,
+    /// The cooldown goes back, so nobody may pay or go in with this call any more.
+    refunding: bool,
 }
 
 /// A real item that a hurt creature lost, until the Channel's own task saved it.
@@ -150,8 +169,6 @@ pub struct ItemOffer<'a> {
     pub item: &'a str,
     pub vocation: Option<&'static str>,
     pub command: CommandRef,
-    /// The encoded use, which names the receipt of the taken item.
-    pub wire: &'a [u8],
     pub now_us: u64,
 }
 
@@ -165,14 +182,13 @@ pub enum ItemAnswer {
     Refused(Option<&'static str>),
 }
 
-/// An accepted item use whose item is being taken.
+/// An accepted item use whose item is being taken. It has no time limit: only the durable
+/// answer frees its place (see [`super::paid_uses`]).
 #[derive(Debug)]
 pub struct Claim {
     pub command: CommandRef,
-    pub wire: Vec<u8>,
     rule: usize,
     pub at: MovementLocalPosition,
-    since_us: u64,
 }
 
 #[derive(Debug)]
@@ -184,8 +200,9 @@ pub enum Event {
     Presence(usize),
     /// The time of this mark ran out.
     Faded(String),
-    /// The last object of this rule was used, or an item on its creature.
-    Used(usize, MovementLocalPosition),
+    /// The last object of this rule was used, or an item on its creature. `true`: an item
+    /// was taken for it, so nothing may drop it.
+    Used(usize, MovementLocalPosition, bool),
     Health {
         creature: &'static str,
         at: MovementLocalPosition,
@@ -222,6 +239,8 @@ pub struct Due {
     done: usize,
     /// How often the next action failed.
     tries: u8,
+    /// An item was taken for this run, which did not end yet.
+    paid: bool,
     /// Names this one run, so it can wait for the creatures that it brings.
     pub run: u64,
 }
@@ -446,11 +465,12 @@ impl RoomFight {
         if done && !self.won {
             self.won = true;
             self.won_at = Some(at);
-            // Nothing planned before the victory still happens; the last death may
-            // start its own rules.
-            self.due.clear();
+            // Nothing planned before the victory still happens, except what an item paid for;
+            // the last death may start its own rules.
+            self.due.retain(|due| due.paid);
             self.late.clear();
-            self.events.clear();
+            self.events
+                .retain(|event| matches!(event, Event::Used(_, _, true)));
             let leave_by = now_us.saturating_add(u64::from(self.room.after_kill_ms) * 1_000);
             if !self.room.open {
                 self.deadline = leave_by;
@@ -479,7 +499,8 @@ impl RoomFight {
     }
 
     /// The cooldowns that this death of a boss writes: for everyone who damaged it, or for
-    /// the players `present` in the boss room.
+    /// the players `present` in the boss room. The Channel bounds their number, and each one's
+    /// own turn writes his charge, so nobody waits for the others.
     pub fn kill_charges(
         &self,
         target: ExactActorRef,
@@ -512,7 +533,7 @@ impl RoomFight {
                 creature: interned(&fight.boss),
                 cooldown_s,
                 replaces: self.room.kill_cooldown_s.is_some(),
-                death: target.actor_local_generation(),
+                source: ChargeSource::Kill(target.actor_local_generation()),
             })
             .collect()
     }
@@ -541,7 +562,7 @@ impl RoomFight {
             if state.used.len() == positions.len() {
                 state.fired = true;
                 self.events
-                    .push(Event::Used(index, super::opposed_forces::local(at)));
+                    .push(Event::Used(index, super::opposed_forces::local(at), false));
             }
         }
         answered
@@ -586,8 +607,6 @@ impl RoomFight {
         if !self.takes(offer.player) {
             return None;
         }
-        self.claims
-            .retain(|claim| offer.now_us < claim.since_us.saturating_add(LOST_CLAIM_US));
         if self
             .claims
             .iter()
@@ -600,16 +619,14 @@ impl RoomFight {
             match self.answer_item(runtime, stage, offer, &wanted) {
                 refusal @ ItemAnswer::Refused(_) => refused = refused.or(Some(refusal)),
                 ItemAnswer::Kept => {
-                    self.events.push(Event::Used(wanted.rule, wanted.at));
+                    self.events.push(Event::Used(wanted.rule, wanted.at, false));
                     return Some(ItemAnswer::Kept);
                 }
                 ItemAnswer::Claimed => {
                     self.claims.push(Claim {
                         command: offer.command,
-                        wire: offer.wire.to_vec(),
                         rule: wanted.rule,
                         at: wanted.at,
-                        since_us: offer.now_us,
                     });
                     return Some(ItemAnswer::Claimed);
                 }
@@ -696,7 +713,8 @@ impl RoomFight {
         if let Some(words) = wanted.misfit {
             return ItemAnswer::Refused(words);
         }
-        if self.won || self.claims.len() >= MAX_DUE {
+        // After its time a fight only waits for the uses that it already accepted.
+        if self.won || now >= self.deadline || self.claims.len() >= MAX_DUE {
             return ItemAnswer::Refused(None);
         }
         let kept = match &wanted.keep {
@@ -716,22 +734,6 @@ impl RoomFight {
         ItemAnswer::Claimed
     }
 
-    /// The uses of this player whose answer was lost, with the bytes of each use.
-    pub fn overdue_claims(
-        &self,
-        session: GameSessionId,
-        now_us: u64,
-    ) -> Vec<(CommandRef, Vec<u8>)> {
-        self.claims
-            .iter()
-            .filter(|claim| {
-                claim.command.game_session_id() == session
-                    && now_us >= claim.since_us.saturating_add(CLAIM_US)
-            })
-            .map(|claim| (claim.command, claim.wire.clone()))
-            .collect()
-    }
-
     /// Whether a condition holds for a new use. Uses that are accepted but did not run yet
     /// count, so two players cannot both use the last step of a counter.
     fn met(
@@ -745,7 +747,7 @@ impl RoomFight {
             BossCondition::Counter { counter, min, max } => {
                 let claimed = self.claims.iter().map(|claim| (claim.rule, 0));
                 let used = self.events.iter().filter_map(|event| match event {
-                    Event::Used(rule, _) => Some((*rule, 0)),
+                    Event::Used(rule, ..) => Some((*rule, 0)),
                     _ => None,
                 });
                 let due = self.due.iter().map(|due| (due.rule, due.done));
@@ -795,7 +797,8 @@ impl RoomFight {
         }
     }
 
-    /// The item of this claim was taken, or was not. `true` if the fight still knew it.
+    /// The item of this claim was taken, or was not. `true` if the fight still knew it. A
+    /// taken item has its effect also when the fight was won meanwhile.
     pub fn settle_item(&mut self, command: CommandRef, taken: bool) -> bool {
         let Some(index) = self
             .claims
@@ -805,8 +808,8 @@ impl RoomFight {
             return false;
         };
         let claim = self.claims.remove(index);
-        if taken && !self.won {
-            self.events.push(Event::Used(claim.rule, claim.at));
+        if taken {
+            self.events.push(Event::Used(claim.rule, claim.at, true));
         }
         true
     }
@@ -846,19 +849,44 @@ impl RoomFight {
                 .events
                 .iter()
                 .any(|event| matches!(event, Event::Death(..)));
-        if (now_us >= self.deadline && !last_death) || deserted {
+        let over = (now_us >= self.deadline && !last_death) || deserted;
+        if over && !self.owes_an_effect() {
             return self.close(runtime, stage, &players, feedback);
         }
         self.leave_due(runtime, now_us);
         self.open_portal(runtime, stage, &players)?;
         self.expire(now_us);
-        self.ask_at_doors(runtime, stage, (&players, now_us), feedback)?;
+        if !over {
+            self.ask_at_doors(runtime, stage, (&players, now_us), feedback)?;
+        }
         self.fade_marks(now_us);
         self.schedule(stage, now_us);
+        if over {
+            // Only the paid effects keep this fight open, so they do not wait for their time.
+            for due in self.due.iter_mut().filter(|due| due.paid && due.tries == 0) {
+                due.at_us = due.at_us.min(now_us);
+            }
+        }
         self.bring_late(runtime, stage, &players, now_us, feedback);
         self.run_due(runtime, stage, &players, now_us, feedback);
         self.watch_presence();
         Ok(true)
+    }
+
+    /// Whether an item use is still open here: its answer is missing, or its effect did not
+    /// run yet. Such a fight does not close, so a taken item always has its effect. A run that
+    /// only waits for the tile of a creature keeps no fight open: the creature would go with it.
+    /// A step that fails again and again does not keep it open for good either.
+    fn owes_an_effect(&self) -> bool {
+        !self.claims.is_empty()
+            || self
+                .due
+                .iter()
+                .any(|due| due.paid && due.tries < MAX_TRIES && !self.waits_for_a_tile(due.run))
+            || self
+                .events
+                .iter()
+                .any(|event| matches!(event, Event::Used(_, _, true)))
     }
 
     /// Whether something still happens by itself.
@@ -1024,21 +1052,31 @@ impl RoomFight {
     }
 
     /// Whether the player of this call still stands before the door, so a cooldown may be
-    /// charged. A call of a player who left ends here; the next step asks again.
+    /// charged. The door must still be open to him, as it was when he stepped on it. A call
+    /// that ends here is asked again by the next step.
     pub fn waits_at_door(
         &mut self,
         runtime: &ChannelRuntimeV1,
         stage: &Stage<'_>,
         (call, now_us): (&DoorCall, u64),
     ) -> Result<bool, CarrierError> {
-        let door = self.room.doors.get(call.door);
-        let waits = match door.map(|door| super::opposed_forces::local(door.at)) {
-            Some(at) if now_us < self.deadline => stage.players(runtime)?.iter().any(|player| {
+        let open = self.room.doors.get(call.door).and_then(|door| {
+            let at = super::opposed_forces::local(door.at);
+            let open = now_us < self.deadline
+                && holds_item(stage, &self.placed, at, door.item)
+                && !door
+                    .refusals
+                    .iter()
+                    .any(|refusal| self.holds(runtime, stage, (Some(at), now_us), &refusal.when));
+            open.then_some(at)
+        });
+        let waits = match open {
+            Some(at) => stage.players(runtime)?.iter().any(|player| {
                 player.0 == call.actor
                     && player.2 == Some(call.session)
                     && player.1.position() == at
             }),
-            _ => false,
+            None => false,
         };
         if !waits {
             self.asked.retain(|asked| asked.0 != call.session);
@@ -1430,8 +1468,8 @@ impl RoomFight {
                     ) if creature == seen && holds_item(stage, &self.placed, *at, *item) => {
                         Some(*at)
                     }
-                    (BossWhen::Used { .. }, Event::Used(of, at)) if *of == index => Some(*at),
-                    (BossWhen::UsedOn { .. } | BossWhen::UsedAt { .. }, Event::Used(of, at))
+                    (BossWhen::Used { .. }, Event::Used(of, at, _)) if *of == index => Some(*at),
+                    (BossWhen::UsedOn { .. } | BossWhen::UsedAt { .. }, Event::Used(of, at, _))
                         if self
                             .rules
                             .get(*of)
@@ -1536,13 +1574,17 @@ impl RoomFight {
                     _ => continue,
                 };
                 let endless = rule.every_ms.is_some() && rule.times == 0;
+                let mut paid = matches!(event, Event::Used(_, _, true));
                 if endless && starts > 0 {
                     // The trigger starts the clock of a rule without an end over again.
-                    self.due.retain(|due| due.rule != index);
+                    self.due.retain(|due| {
+                        paid |= due.rule == index && due.paid;
+                        due.rule != index
+                    });
                 }
                 // A rule without an end has one clock, however many hits started it.
                 for _ in 0..(if endless { starts.min(1) } else { starts }) {
-                    if self.due.len() >= MAX_DUE {
+                    if self.due.len() >= MAX_DUE && !paid {
                         break;
                     }
                     self.sequence = self.sequence.wrapping_add(1);
@@ -1555,6 +1597,7 @@ impl RoomFight {
                         place,
                         done: 0,
                         tries: 0,
+                        paid,
                         run: self.runs,
                     });
                 }
@@ -1639,7 +1682,7 @@ impl RoomFight {
                     continue;
                 }
             }
-            (due.done, due.tries) = (0, 0);
+            (due.done, due.tries, due.paid) = (0, 0, false);
             self.runs = self.runs.wrapping_add(1);
             due.run = self.runs;
             if let Some(every) = rule.every_ms
@@ -2840,9 +2883,39 @@ fn around(at: MovementLocalPosition, radius: i32) -> Vec<MovementLocalPosition> 
         .collect()
 }
 
+impl DoorCall {
+    /// The same step on the same door.
+    fn is_same(&self, other: &Self) -> bool {
+        (self.key, self.fight, self.door, self.at_us)
+            == (other.key, other.fight, other.door, other.at_us)
+    }
+
+    /// A call whose fight is already over.
+    #[cfg(test)]
+    pub fn after_the_fight(
+        (actor, session): (ExactActorRef, GameSessionId),
+        boss: &'static str,
+        cooldown_s: u32,
+    ) -> Self {
+        Self {
+            actor,
+            session,
+            boss,
+            creature: "oteryn:creature.gnomevil",
+            cooldown_s,
+            waiting: "",
+            at_us: 1,
+            tried: false,
+            key: 1,
+            fight: 1,
+            door: 0,
+        }
+    }
+}
+
 impl Registry {
     /// Tell the running boss fights what their creatures cast in this monster turn.
-    pub(in crate::gameplay_transport) fn hear_casts(
+    pub fn hear_casts(
         &self,
         runtime: &ChannelRuntimeV1,
         proposals: &[crate::creature_auto_attack::ProfileAbilityProposal],
@@ -2920,26 +2993,6 @@ impl Registry {
         }
     }
 
-    /// The item uses of this session that never got an answer. They stay claimed until
-    /// [`Self::settle_item`] knows from the receipt whether the item is gone.
-    pub fn overdue_claims(
-        &self,
-        session: GameSessionId,
-        now_us: u64,
-    ) -> Vec<(CommandRef, Vec<u8>)> {
-        let Ok(active) = self.active.lock() else {
-            return Vec::new();
-        };
-        active
-            .iter()
-            .filter_map(|phase| match &phase.fight {
-                Fight::BossRoom(fight) => Some(fight.overdue_claims(session, now_us)),
-                _ => None,
-            })
-            .flatten()
-            .collect()
-    }
-
     /// Whether the player of this call still stands before the door of its running fight.
     pub fn waits_at_door(
         states: &ChannelSpellStates,
@@ -2969,25 +3022,82 @@ impl Registry {
             && waits
     }
 
-    /// Take the calls of this session at the doors of open rooms.
-    pub fn take_door_calls(&self, session: GameSessionId) -> Vec<DoorCall> {
+    /// Keep new calls until the turns of their players. An old one that never tried to pay is
+    /// dropped: its player left the server or steps again.
+    pub fn queue_door_calls(&self, new: Vec<DoorCall>, now_us: u64) {
         let Ok(mut calls) = self.door_calls.lock() else {
-            return Vec::new();
+            return;
         };
-        if !calls.iter().any(|call| call.session == session) {
-            return Vec::new();
+        calls.retain(|_, own| {
+            own.retain(|open| {
+                open.call.tried || now_us < open.call.at_us.saturating_add(DOOR_CALL_US)
+            });
+            !own.is_empty()
+        });
+        for call in new {
+            calls.entry(call.session).or_default().push(OpenCall {
+                call,
+                payer: Weak::new(),
+                refunding: false,
+            });
         }
-        let (own, rest) = std::mem::take(&mut *calls)
-            .into_iter()
-            .partition(|call| call.session == session);
-        *calls = rest;
-        own
     }
 
-    /// Put back a call that a busy database could not answer yet.
-    pub fn keep_door_call(&self, call: DoorCall) {
-        if let Ok(mut calls) = self.door_calls.lock() {
-            calls.push(call);
+    /// The oldest open call of this session with the right to settle it, or without the right
+    /// while another settlement still runs. The call stays open until [`Self::close_door_call`].
+    pub fn lease_door_call(
+        &self,
+        session: GameSessionId,
+    ) -> Option<(DoorCall, Option<Arc<()>>)> {
+        let mut calls = self.door_calls.lock().ok()?;
+        let open = calls.get_mut(&session)?.first_mut()?;
+        if open.payer.strong_count() > 0 {
+            return Some((open.call.clone(), None));
+        }
+        let payer = Arc::new(());
+        open.payer = Arc::downgrade(&payer);
+        Some((open.call.clone(), Some(payer)))
+    }
+
+    /// Remember, before the payment starts, that it may be written. `false`: the call is
+    /// gone, or its payment already goes back.
+    pub fn try_door_call(&self, call: &DoorCall) -> bool {
+        let Ok(mut calls) = self.door_calls.lock() else {
+            return false;
+        };
+        let open = calls
+            .get_mut(&call.session)
+            .and_then(|own| own.iter_mut().find(|open| open.call.is_same(call)));
+        match open {
+            Some(open) if !open.refunding => {
+                open.call.tried = true;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Remember, before the cooldown goes back, that this call may not pay again: the refund
+    /// may be written although its answer is lost.
+    pub fn refund_door_call(&self, call: &DoorCall) {
+        if let Ok(mut calls) = self.door_calls.lock()
+            && let Some(open) = calls
+                .get_mut(&call.session)
+                .and_then(|own| own.iter_mut().find(|open| open.call.is_same(call)))
+        {
+            open.refunding = true;
+        }
+    }
+
+    /// The call is answered, or its payment was given back.
+    pub fn close_door_call(&self, call: &DoorCall) {
+        if let Ok(mut calls) = self.door_calls.lock()
+            && let Some(own) = calls.get_mut(&call.session)
+        {
+            own.retain(|open| !open.call.is_same(call));
+            if own.is_empty() {
+                calls.remove(&call.session);
+            }
         }
     }
 
@@ -3028,25 +3138,88 @@ impl Registry {
             .map_or_else(|_| Vec::new(), |mut lost| std::mem::take(&mut *lost))
     }
 
-    /// Take the cooldowns this session owes for bosses it helped to kill.
-    pub fn take_kill_charges(&self, session: GameSessionId) -> Vec<KillCharge> {
-        let Ok(mut charges) = self.kill_charges.lock() else {
-            return Vec::new();
-        };
-        if !charges.iter().any(|charge| charge.session == session) {
-            return Vec::new();
-        }
-        let (own, rest) = std::mem::take(&mut *charges)
-            .into_iter()
-            .partition(|charge| charge.session == session);
-        *charges = rest;
-        own
-    }
-
-    /// Put back a charge that a busy database could not write yet.
+    /// Remember a cooldown until it is written. By session, so a turn does not look at what
+    /// the others owe.
     pub fn keep_kill_charge(&self, charge: KillCharge) {
         if let Ok(mut charges) = self.kill_charges.lock() {
-            charges.push(charge);
+            charges.entry(charge.session).or_default().push(charge);
         }
+    }
+
+    /// The cooldowns this session owes for bosses it helped to kill. They stay owed until
+    /// [`Self::settle_kill_charge`], so a cancelled settlement loses none.
+    pub fn kill_charges_of(
+        &self,
+        session: GameSessionId,
+    ) -> Vec<KillCharge> {
+        self.kill_charges
+            .lock()
+            .ok()
+            .and_then(|charges| charges.get(&session).cloned())
+            .unwrap_or_default()
+    }
+
+    /// The charge is written, or nobody can write it any more.
+    pub fn settle_kill_charge(&self, charge: &KillCharge) {
+        if let Ok(mut charges) = self.kill_charges.lock()
+            && let Some(own) = charges.get_mut(&charge.session)
+        {
+            own.retain(|owed| owed != charge);
+            if own.is_empty() {
+                charges.remove(&charge.session);
+            }
+        }
+    }
+
+    /// The open cooldowns of the boss with this generation; the rewards of its death wait
+    /// for them.
+    pub fn kill_charges_of_death(
+        &self,
+        death: u64,
+    ) -> Vec<KillCharge> {
+        self.kill_charges.lock().map_or_else(
+            |_| Vec::new(),
+            |charges| {
+                charges
+                    .values()
+                    .flatten()
+                    .filter(|charge| charge.source == ChargeSource::Kill(death))
+                    .cloned()
+                    .collect()
+            },
+        )
+    }
+
+    /// Sessions with an open call at a door.
+    pub fn door_callers(&self) -> Vec<GameSessionId> {
+        self.door_calls
+            .lock()
+            .map(|calls| calls.keys().copied().collect())
+            .unwrap_or_default()
+    }
+
+    /// Taken items without an effect, unwritten cooldowns, and door entries that may be paid
+    /// but are not answered.
+    pub fn open_debts(&self) -> usize {
+        let charges = self
+            .kill_charges
+            .lock()
+            .map_or(0, |charges| charges.values().map(Vec::len).sum());
+        let entries = self.door_calls.lock().map_or(0, |calls| {
+            calls
+                .values()
+                .flatten()
+                .filter(|open| open.call.tried)
+                .count()
+        });
+        self.paid_uses.len() + charges + entries
+    }
+
+    /// Sessions that owe the cooldown of a kill, at most `limit`.
+    pub fn kill_debtors(&self, limit: usize) -> Vec<GameSessionId> {
+        self.kill_charges
+            .lock()
+            .map(|charges| charges.keys().take(limit).copied().collect())
+            .unwrap_or_default()
     }
 }

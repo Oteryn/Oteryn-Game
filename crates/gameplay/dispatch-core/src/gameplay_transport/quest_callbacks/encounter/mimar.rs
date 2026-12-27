@@ -47,6 +47,8 @@ pub struct Attempt {
     pub boss: ExactActorRef,
     pub battery: Battery,
     roster_clock: u64,
+    /// The time of the visit is over; it only waits for the loads that are still open.
+    closing: bool,
     miners: Vec<ExactActorRef>,
     souls: super::mimar_souls::Roster,
 }
@@ -74,9 +76,31 @@ impl Attempt {
             boss,
             battery: Battery::new([left, right]),
             roster_clock: now,
+            closing: false,
             miners: Vec::new(),
             souls: super::mimar_souls::Roster::new([first_soul, second_soul], now),
         })
+    }
+
+    /// A battery without the checks of [`Self::arm`]: the boss, both cannons, both souls.
+    #[cfg(test)]
+    pub(super) fn unarmed(actors: [ExactActorRef; 5]) -> Self {
+        let [boss, left, right, first_soul, second_soul] = actors;
+        Self {
+            boss,
+            battery: Battery::new([left, right]),
+            roster_clock: 0,
+            closing: false,
+            miners: Vec::new(),
+            souls: super::mimar_souls::Roster::new([first_soul, second_soul], 0),
+        }
+    }
+
+    /// Whether the visit of this battery must stay for a load whose answer is missing. After
+    /// the first call nobody starts a new load.
+    pub(super) fn waits_for_loads(&mut self, owes_load: impl Fn(ExactActorRef) -> bool) -> bool {
+        self.closing = true;
+        self.battery.cannons().into_iter().any(owes_load)
     }
 
     pub fn next_due_us(&self) -> Option<u64> {

@@ -117,7 +117,8 @@ impl DurabilityRoot {
                 .await?;
                 let refused: Vec<String> = sqlx::query_scalar(
                     "SELECT receipt_id::text FROM game_premium_scroll_grants \
-                     WHERE state=3 AND returned_item_instance_id IS NULL ORDER BY receipt_id LIMIT $1",
+                     WHERE state=3 AND returned_item_instance_id IS NULL \
+                     ORDER BY game_premium_scroll_grants.receipt_id LIMIT $1",
                 )
                 .bind(RETURNS_PER_PASS)
                 .fetch_all(&mut **tx)

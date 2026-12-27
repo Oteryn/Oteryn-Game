@@ -8,7 +8,7 @@ use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::platform_streams::enforcement_wire::{
     Code, EnforcementResult, Intent, RuntimeEffect, State, StreamState,
 };
-use crate::durability::platform_streams::ip_ban::{Action, Reply};
+use crate::durability::platform_streams::ip_ban::{Action, Page, Reply};
 use crate::durability::platform_streams::ip_ban_wire::{
     Checkpoint, ConnectionSource, IpBanCommand, SourceAddress, StreamPosition, parse_result,
 };
@@ -170,7 +170,7 @@ async fn advance(
     (epoch, through, complete_ms): (i64, i64, i64),
 ) -> TestResult<Option<&'static str>> {
     let cursor = |position: i64| StreamPosition { epoch, position }.cursor();
-    let action = Action::Advance {
+    let action = Action::Advance(Page {
         after: (after > 0).then(|| cursor(after)),
         items,
         next: next.map(cursor),
@@ -179,9 +179,9 @@ async fn advance(
             through_position: through,
             complete_through_ms: complete_ms,
         },
-    };
+    });
     match act(h, authority, action).await? {
-        Reply::Done => Ok(None),
+        Reply::Done | Reply::Moved => Ok(None),
         Reply::Unproven(reason) => Ok(Some(reason)),
         _ => Err("page reply".into()),
     }
@@ -356,21 +356,18 @@ async fn projection(h: &Harness) -> TestResult {
             }
             .cursor(),
         );
-        let reply = act(
-            h,
-            &authority,
-            Action::Advance {
-                after,
-                items: 0,
-                next: None,
-                checkpoint: Checkpoint {
-                    stream_epoch: epoch,
-                    through_position: through,
-                    complete_through_ms: ended,
-                },
+        // The node asks this before it decides the first command of the page.
+        let page = Page {
+            after,
+            items: 0,
+            next: None,
+            checkpoint: Checkpoint {
+                stream_epoch: epoch,
+                through_position: through,
+                complete_through_ms: ended,
             },
-        )
-        .await?;
+        };
+        let reply = act(h, &authority, Action::Examine(page)).await?;
         assert!(matches!(reply, Reply::Unproven(actual) if actual == reason));
         assert!(!admitted(h, Some(CLEAN)).await?);
         assert_eq!(

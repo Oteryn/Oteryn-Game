@@ -316,11 +316,12 @@ pub fn install_queued_shot(
     states: &mut ChannelSpellStates,
     attack: &mut ChannelAttackStates,
     attempt: PendingShot,
+    now: SemanticTimeMicros,
 ) -> Option<ShotImpact> {
     let (actor, session) = (attempt.actor, attempt.session);
     states
         .analyser
         .supplies(actor, session, &attempt.request.operations);
     attack.forget_weapon(actor, session);
-    install_free_shot(runtime, states, attempt)
+    install_free_shot(runtime, states, attempt, now)
 }

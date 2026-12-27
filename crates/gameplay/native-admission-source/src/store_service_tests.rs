@@ -348,3 +348,58 @@ fn a_service_purchase_is_one_unit() {
         Err(ProtocolError::InvalidInput)
     );
 }
+
+/// Platform's answer to the request it receives, with this many ITEM units.
+struct Stacks(usize);
+impl StoreTransport for Stacks {
+    fn exchange<'a>(
+        &'a mut self,
+        _operation: Operation,
+        body: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<u8>, TransportFailure>> {
+        let request: Value = serde_json::from_str(body).unwrap();
+        let units: Vec<String> = (0..self.0)
+            .map(|unit| {
+                let id = format!("0192b6a0-4c00-7000-8000-00000000080{unit}");
+                format!(
+                    "{{\"unit_kind\":\"ITEM\",\"entitlement_id\":\"{id}\",\"delivery_operation_id\":\"{id}\"}}"
+                )
+            })
+            .collect();
+        let answer = format!(
+            "{{\"contract_version\":1,\"purchase_request_id\":{},\"request_digest\":\"{}\",\"result\":\"ACCEPTED\",\"order_id\":\"0192b6a0-4c00-7000-8000-000000000900\",\"currency\":\"COINS\",\"total_price\":{},\"available_after\":\"89\",\"units\":[{}],\"decided_at\":\"1\"}}",
+            request["purchase_request_id"],
+            digest(body.as_bytes()),
+            request["unit_price"],
+            units.join(",")
+        );
+        Box::pin(async move { Ok(answer.into_bytes()) })
+    }
+}
+
+#[test]
+fn an_offer_of_several_stacks_answers_with_that_many_units() {
+    let request = PurchaseStoreOffer {
+        purchase_request_id: "0192b6a0-4c00-7000-8000-000000000424".into(),
+        account_id: "0192b6a0-4c00-7000-8000-000000000101".into(),
+        character_id: "0192b6a0-4c00-7000-8000-000000000201".into(),
+        world_id: "0192b6a0-4c00-7000-8000-000000000301".into(),
+        catalog_revision: "1f6ee35b3b46aa4e5e1a36d7eb0e0b76ce08fa78907a91e3aac5ad22bb11050d".into(),
+        offer_key: "store:health-potion-300".into(),
+        currency: "COINS".into(),
+        unit_price: "11".into(),
+        quantity: 1,
+    };
+    for units in 1..=8 {
+        let mut client = StoreClient::new(Box::new(Stacks(units)), SOURCE.into());
+        let result = block_on(client.purchase_units(&request, "ITEM", units));
+        assert!(
+            matches!(&result, Ok(super::PurchaseResult::Accepted { operation_ids, .. }) if operation_ids.len() == units),
+            "{units}: {result:?}"
+        );
+        assert_eq!(
+            block_on(client.purchase_units(&request, "ITEM", units % 8 + 1)),
+            Err(ProtocolError::Malformed)
+        );
+    }
+}

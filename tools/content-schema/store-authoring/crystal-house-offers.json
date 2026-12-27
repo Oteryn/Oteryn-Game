@@ -8,7 +8,7 @@
   },
   "wiki_source": {
     "url": "https://tibia.fandom.com/wiki/Store",
-    "note": "Prices of Sculptor Table, Sculptor Shelf, Dwarven Stone Chest, Dwarven Stone Cabinet, Artist Table and Artist Shelf: the global Store."
+    "note": "Prices of Sculptor Table, Sculptor Shelf, Dwarven Stone Chest, Dwarven Stone Cabinet, Artist Table, Artist Shelf, Wooden Bookcase, Heart Table, Demon Statue, Kitchen Shelf, Pair of Bellows, Moon Carpet, Log Chest and Shroom Cupboard: the global Store."
   },
   "offers": [
     {
@@ -500,7 +500,7 @@
     {
       "category": "houses.decorations",
       "title": "Demon Statue",
-      "price": 25,
+      "price": 100,
       "item_keys": [
         "oteryn:item.tibia.i34058"
       ],
@@ -977,7 +977,7 @@
     {
       "category": "houses.decorations",
       "title": "Kitchen Shelf",
-      "price": 80,
+      "price": 50,
       "item_keys": [
         "oteryn:item.tibia.i34282"
       ],
@@ -1247,7 +1247,7 @@
     {
       "category": "houses.decorations",
       "title": "Moon Carpet",
-      "price": 35,
+      "price": 30,
       "item_keys": [
         "oteryn:item.tibia.i35898"
       ],
@@ -1364,7 +1364,7 @@
     {
       "category": "houses.decorations",
       "title": "Pair of Bellows",
-      "price": 250,
+      "price": 50,
       "item_keys": [
         "oteryn:item.tibia.i35181"
       ],
@@ -2471,7 +2471,7 @@
     {
       "category": "houses.furniture",
       "title": "Heart Table",
-      "price": 80,
+      "price": 50,
       "item_keys": [
         "oteryn:item.tibia.i33034"
       ],
@@ -2732,7 +2732,7 @@
     {
       "category": "houses.furniture",
       "title": "Log Chest",
-      "price": 80,
+      "price": 50,
       "item_keys": [
         "oteryn:item.tibia.i37011"
       ],
@@ -2984,7 +2984,7 @@
     {
       "category": "houses.furniture",
       "title": "Shroom Cupboard",
-      "price": 80,
+      "price": 100,
       "item_keys": [
         "oteryn:item.tibia.i37009"
       ],
@@ -3164,7 +3164,7 @@
     {
       "category": "houses.furniture",
       "title": "Wooden Bookcase",
-      "price": 50,
+      "price": 80,
       "item_keys": [
         "oteryn:item.tibia.i31194"
       ],

@@ -30,6 +30,7 @@
           "increment": true
         }
       ],
+      "per_occurrence_mint": true,
       "take": [
         {
           "item": "oteryn:item.tibia.i23813",

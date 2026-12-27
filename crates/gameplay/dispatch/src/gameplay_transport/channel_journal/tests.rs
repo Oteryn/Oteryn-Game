@@ -3537,9 +3537,11 @@ async fn the_save_of_everything_holds_the_present_values() {
                 journal.save_all(soon()).await
             } => end,
         };
-        let SavedAll::Saved { at } = end else {
-            panic!("{end:?}");
-        };
+        let at = match end {
+            SavedAll::Saved { at } => Some(at),
+            _ => None,
+        }
+        .expect("the ask saves everything");
         assert!(at >= begin + Duration::from_millis(100));
         store.with(|durable| {
             assert_eq!(durable.positions[&session(A).character], 100);
@@ -3567,6 +3569,37 @@ async fn the_save_of_everything_tells_what_it_did_not_save() {
     .await;
     let off = ChannelJournal::new(false, scope(), generation(), rules(), Timing::default());
     assert_eq!(off.save_all(soon()).await, SavedAll::Off);
+}
+
+/// An owner that reads somebody and then needs a moment for the others. The first look misses one.
+#[derive(Default)]
+struct Slow(std::sync::atomic::AtomicUsize);
+
+impl ChannelOwner for Slow {
+    async fn collect(&self, journal: &ChannelJournal) {
+        if self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 {
+            journal.values_left_out();
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+
+    fn report(&self, _: SaveReport) {}
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_save_of_everything_looks_again_and_tells_when_its_look_began() {
+    let (journal, store, owner) = (journal(), Store::default(), Slow::default());
+    let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+    let asked = Instant::now();
+    let end = tokio::select! {
+        _ = journal.run(&store, &owner, &sequencer, &shutdown) => panic!("the saver ended"),
+        end = journal.save_all(soon()) => end,
+    };
+    let SavedAll::Saved { at } = end else {
+        unreachable!("not saved: {end:?}")
+    };
+    assert!(at > asked, "the first look left somebody out");
+    assert!(at.elapsed() >= Duration::from_millis(200));
 }
 
 /// An owner that never reaches everybody.

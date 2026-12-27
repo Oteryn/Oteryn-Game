@@ -11,6 +11,14 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         let destination = attempt.destination.clone();
         let source_view = self.runtime_view(&source);
         let destination_view = self.runtime_view(&destination);
+        // The source loses its fence with the commit. A script may have come to owe something
+        // since the preparation; it is paid first, before the lanes and the slot.
+        if attempt.receipt.is_none() {
+            source_view
+                .settle_moving_sessions(&[attempt.admitted.game_session_id])
+                .await
+                .map_err(|_| ())?;
+        }
         // Shared-XP settlement acquires its lane before recipient revisions.
         // Both scope lanes must precede every participant slot here as well.
         let source_first = ScopeKey::new(source.scope, source.generation)

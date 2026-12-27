@@ -6,8 +6,8 @@ use crate::durability::creature_source_items::CreatureDropCallback;
 use crate::gameplay_transport::encounter_phases::LostItem;
 
 const LOOK_EVERY: Duration = Duration::from_millis(250);
-/// A busy database is asked again after this time.
-const ASK_AGAIN: Duration = Duration::from_secs(1);
+/// A busy lane or database is asked again after this time.
+const ASK_AGAIN: Duration = Duration::from_millis(250);
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Runs until it is dropped; it rests once the shutdown is requested.
@@ -57,7 +57,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         loop {
             let saved = world_respawns::stopping_first(
-                self.root.commit_creature_drop(self.holder, &callback),
+                async {
+                    // The holder is waited for before the lane, so no cast waits for the database.
+                    let _ = self.root.await_scheduled_holder_turn().await;
+                    let permit = self.spell_lane_permit().await?;
+                    self.root
+                        .commit_creature_drop(self.holder, &permit, &callback)
+                        .await
+                },
                 shutdown,
             )
             .await;

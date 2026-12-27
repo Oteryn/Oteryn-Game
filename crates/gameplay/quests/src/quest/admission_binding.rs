@@ -142,6 +142,8 @@ fn registry() -> Result<&'static Registry, String> {
                     .ok_or_else(|| format!("missing Grave Danger operation {key}"))?;
                 add(transition.clone(), false, false)?;
             }
+            // The Sleeping Dragon's last reply shares the Wrath tracks with its World callbacks.
+            add(super::wrath_sleeping_dragon::completion(), false, false)?;
             // The level-gated reconciliation NPC protects the qualification track that the
             // two Makeshift item uses advance.
             for key in [

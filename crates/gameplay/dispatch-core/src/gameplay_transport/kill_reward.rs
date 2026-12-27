@@ -185,6 +185,8 @@ pub struct PendingKillSettlement {
     /// PREY-DIFF: freeze selection and access on the lethal turn; retries must not
     /// re-evaluate a later Premium state or attribute this kill to a successor.
     pub prey_checkpoint: Option<crate::durability::prey::PreyCheckpoint>,
+    /// The Prey of the principal was not loaded at the death. The reward waits for it.
+    late_prey: Option<late_prey::LatePrey>,
     pub forge: Option<ForgeDeath>,
     /// Special drops frozen at death and added after ordinary loot modifiers.
     pub corpse_bonus_loot: Option<Arc<CorpseBonusLoot>>,
@@ -365,6 +367,7 @@ impl PendingKillSettlement {
             world_change: None,
             world_encounter: None,
             prey_checkpoint: None,
+            late_prey: None,
             forge: None,
             corpse_bonus_loot: None,
             echo: None,
@@ -489,6 +492,8 @@ pub struct KillQueueState {
     pub proficiency_deaths: Vec<FrozenProficiencyDeath>,
     /// One frozen contribution per retained exact corpse projection; pruned on each death.
     pub prey_loot: Vec<(ExactActorRef, u8)>,
+    /// Since when the kills of a session wait for its Prey.
+    prey_waits: Vec<(GameSessionId, std::time::Instant)>,
     /// At most one clock per bounded native corpse projection, including settled
     /// deaths whose original command may still replay. Pruned on every capture.
     death_clocks: Vec<(ExactActorRef, CapturedActivityDeath)>,

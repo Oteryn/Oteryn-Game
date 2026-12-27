@@ -19,6 +19,8 @@ struct Table {
 }
 
 static TABLE: Table = DOCUMENT;
+// Read at compile time only; the constants below take their values from it.
+#[allow(clippy::large_const_arrays)]
 const DOCUMENT: Table = read(include_str!(
     "../../../../../../../rulesets/economy/hireling-trade.json"
 ));

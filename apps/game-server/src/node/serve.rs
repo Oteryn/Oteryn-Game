@@ -4937,7 +4937,8 @@ pub(crate) fn security_stream_startup<'leaf>(
     native: impl IntoIterator<Item = &'leaf CertificateDer<'static>>,
 ) -> Result<Vec<oteryn_gameplay_social::platform_streams::StreamPuller>, BootError> {
     use oteryn_gameplay_social::platform_streams::{
-        SANCTIONS_ENABLED_VAR, SECURITY_REVOCATIONS_ENABLED_VAR, StreamPuller, enabled,
+        NAME_LOCKS_ENABLED_VAR, SANCTIONS_ENABLED_VAR, SECURITY_REVOCATIONS_ENABLED_VAR,
+        StreamPuller, enabled,
     };
     let sanctions = enabled(SANCTIONS_ENABLED_VAR, lookup(SANCTIONS_ENABLED_VAR))
         .map_err(|_| invalid(SANCTIONS_ENABLED_VAR))?;
@@ -4946,6 +4947,8 @@ pub(crate) fn security_stream_startup<'leaf>(
         lookup(SECURITY_REVOCATIONS_ENABLED_VAR),
     )
     .map_err(|_| invalid(SECURITY_REVOCATIONS_ENABLED_VAR))?;
+    let name_locks = enabled(NAME_LOCKS_ENABLED_VAR, lookup(NAME_LOCKS_ENABLED_VAR))
+        .map_err(|_| invalid(NAME_LOCKS_ENABLED_VAR))?;
     match StreamPuller::from_startup_lookup_with_native(
         lookup,
         |error| {
@@ -4959,7 +4962,7 @@ pub(crate) fn security_stream_startup<'leaf>(
     ) {
         Ok(pullers) => Ok(pullers),
         Err(crate::premium::client::ClientConfigError::Invalid(key))
-            if sanctions || revocations =>
+            if sanctions || revocations || name_locks =>
         {
             Err(invalid(key))
         }
@@ -6308,7 +6311,8 @@ mod tests {
     #[test]
     fn enabled_security_streams_must_validate_before_readiness() {
         use oteryn_gameplay_social::platform_streams::{
-            LOYALTY_ENABLED_VAR, SANCTIONS_ENABLED_VAR, SECURITY_REVOCATIONS_ENABLED_VAR,
+            LOYALTY_ENABLED_VAR, NAME_LOCKS_ENABLED_VAR, SANCTIONS_ENABLED_VAR,
+            SECURITY_REVOCATIONS_ENABLED_VAR,
         };
         assert!(security_stream_startup(|_| None, None, []).is_ok());
         assert!(
@@ -6319,15 +6323,21 @@ mod tests {
             )
             .is_ok()
         );
-        for enabled in [SANCTIONS_ENABLED_VAR, SECURITY_REVOCATIONS_ENABLED_VAR] {
-            assert!(
-                security_stream_startup(
-                    |key| { (key == enabled).then(|| std::ffi::OsString::from("true")) },
-                    None,
-                    []
-                )
-                .is_err()
-            );
+        for enabled in [
+            SANCTIONS_ENABLED_VAR,
+            SECURITY_REVOCATIONS_ENABLED_VAR,
+            NAME_LOCKS_ENABLED_VAR,
+        ] {
+            for value in ["true", "yes"] {
+                assert!(
+                    security_stream_startup(
+                        |key| { (key == enabled).then(|| std::ffi::OsString::from(value)) },
+                        None,
+                        []
+                    )
+                    .is_err()
+                );
+            }
         }
     }
 

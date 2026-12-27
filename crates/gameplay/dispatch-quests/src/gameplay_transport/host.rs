@@ -294,6 +294,12 @@ pub trait QuestHost: Sync {
 
     fn tick_primal_pods(&self, runtime: &mut ChannelRuntimeV1, now_ms: u64);
 
+    fn probe_loop_move_receipt(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+    ) -> impl Future<Output = Result<ReceiptOutcome<ItemMoveOutcome>, HolderBusy>>;
+
     fn try_spell_lane_permit(
         &self,
     ) -> std::pin::Pin<
