@@ -226,6 +226,17 @@ fn journey() -> TestResult {
             )
             .await
             .map_err(debug)?;
+        // Eldoran must be able to put the broken sword in the player's backpack.
+        h.root
+            .grant_starter_items(
+                &authority,
+                &h.node,
+                &fence.item_fence(),
+                &crate::gameplay_transport::item_ref_admission::NativeItemWeights(native),
+                &crate::durability::starter_grant::StarterTemplate::main(),
+            )
+            .await
+            .map_err(debug)?;
         h.root
             .read_movement_equipment(
                 &authority,
@@ -307,6 +318,15 @@ fn journey() -> TestResult {
         owner.refresh_quest_session(session, false).await;
         assert_eq!(stag().await?, guard.minimum);
         let items = live_items(&h).await?;
+        let experience = || {
+            sqlx::query_scalar::<_, String>(
+                "SELECT total_experience::text FROM game_character_progression_state
+             WHERE character_id=encode($1,'hex')::uuid",
+            )
+            .bind(character)
+            .fetch_one(&h.pool)
+        };
+        let before_xp = experience().await?;
         assert_eq!(progress().await?, (0, 0, 0));
         framed_talk(
             &mut owner,
@@ -368,6 +388,7 @@ fn journey() -> TestResult {
             assert_eq!(progress().await?, (3, 3, 1));
             assert_eq!(stag().await?, guard.minimum);
             assert_eq!(live_items(&h).await?, items);
+            assert_eq!(experience().await?, before_xp);
             let (_, line) =
                 super::full_world_support::journey_quest_line(&owner, &admitted, &route.quest)
                     .await?;
