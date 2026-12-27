@@ -470,6 +470,43 @@ async fn hunt(
     )
     .await?;
     let mut move_command = 3000;
+    // Corpses persist between rounds. Hunt on a different pair of walkable
+    // tiles each time so a full ground stack cannot block kill settlement.
+    use crate::content::{CollisionClass, LogicalCell};
+    #[derive(serde::Deserialize)]
+    struct HuntingGrounds {
+        areas: Vec<(u16, u16, u16, u16, i8)>,
+    }
+    let grounds: HuntingGrounds = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/dragon-hunt-areas.json"
+    ))?;
+    let (x0, y0, x1, y1, floor) = grounds
+        .areas
+        .into_iter()
+        .find(|&(x0, y0, x1, y1, z)| {
+            z == LAIR.floor && (x0..=x1).contains(&LAIR.x) && (y0..=y1).contains(&LAIR.y)
+        })
+        .ok_or("published lair")?;
+    let cells = &owner.movement_cells;
+    let walkable = |x: u16, y: u16| {
+        matches!(
+            cells.index().lookup(
+                cells.scope(),
+                LogicalCell {
+                    x: i32::from(x),
+                    y: i32::from(y),
+                    z: -i32::from(floor)
+                }
+            ),
+            Ok(CollisionClass::Walkable)
+        )
+    };
+    let mut hunting_tiles = (y0..=y1)
+        .flat_map(|y| (x0..x1).step_by(2).map(move |x| (x, y)))
+        .filter(|&(x, y)| walkable(x, y) && walkable(x + 1, y))
+        .take(usize::try_from(achievement.minimum)?)
+        .collect::<Vec<_>>()
+        .into_iter();
     let mut damage = 1000;
     for round in 1..=achievement.minimum {
         assert_eq!(
@@ -477,20 +514,9 @@ async fn hunt(
             round - 1
         );
         assert_eq!(progress(owner, admitted, authority, &kills.track).await?, 0);
-        arrive(
-            owner,
-            admitted,
-            TilePos {
-                x: LAIR.x + 1,
-                ..LAIR
-            },
-        )
-        .await?;
-        let spawn = super::quest_world_callbacks_fixtures::local(Position {
-            x: LAIR.x,
-            y: LAIR.y,
-            floor: LAIR.floor,
-        });
+        let (x, y) = hunting_tiles.next().ok_or("walkable lair pair")?;
+        arrive(owner, admitted, TilePos { x: x + 1, y, floor }).await?;
+        let spawn = super::quest_world_callbacks_fixtures::local(Position { x, y, floor });
         for n in 1..=kills.minimum {
             let creature = if n % 2 == 0 {
                 "oteryn:creature.dragon_lord"
