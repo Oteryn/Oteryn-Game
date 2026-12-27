@@ -686,8 +686,8 @@ async fn shop(row: &mut Row, client: &mut DevClientSession, actor: EntityRef) ->
     )
     .await?;
     let looked = result.result.ok_or("shop look returned no result")?;
-    let index = provisioning::item_index()?;
-    let (key, revision) = index
+    let definitions = provisioning::item_index()?;
+    let (key, revision) = definitions
         .definition_at(std::num::NonZeroU32::new(offer.item_definition_ref).ok_or("empty item definition")?)
         .ok_or("shop item missing from the pinned index")?;
     let profiles: crate::content::native_gameplay::ItemProfilesDocument = serde_json::from_slice(
@@ -1764,13 +1764,28 @@ async fn fund_market(
     npcs: &oteryn_world_bundle::npc::Table,
     required: u64,
 ) -> TestResult {
+    if fund_market_bank(client, clients, world, npcs, required, "E05/E07/S03", true).await? {
+        locker(client, world).await?;
+    }
+    Ok(())
+}
+
+pub(super) async fn fund_market_bank(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+    required: u64,
+    row: &str,
+    reapproach_on_range_refusal: bool,
+) -> TestResult<bool> {
     use super::client_row_e02::{backpack_coins, coin_refs, wait_coins};
     use super::full_row_e06::bank_balance;
 
     let before = bank_balance(clients, 1).await?;
     let needed = required.saturating_sub(before);
     if needed == 0 {
-        return Ok(());
+        return Ok(false);
     }
     let gap = "market-funding: no reachable authored Thais banker Naji for the gold deposit; source:content/world/npc-placements/placements-00500-00999.json";
     let banker = npcs
@@ -1793,7 +1808,7 @@ async fn fund_market(
     let mut held = backpack_coins(client, refs)?;
     if held[0] < needed {
         character_prep::declare_seeded(
-            "E05/E07/S03",
+            row,
             "gold-coins-for-the-banker",
             "rat loot is random; the deposit and every later payment are played",
         );
@@ -1807,7 +1822,13 @@ async fn fund_market(
     town(client, world)
         .await
         .map_err(|error| format!("market-funding: {error}"))?;
-    let actor = greet_banker(client, world, banker).await?;
+    let actor = if reapproach_on_range_refusal {
+        greet_banker(client, world, banker).await?
+    } else {
+        let actor = super::client_row_e02::approach(client, world, banker).await?;
+        super::client_row_e01::talk(client, actor, "hi", None).await?;
+        actor
+    };
     let text = format!("deposit {needed} gold");
     let quote = super::client_row_e01::talk(client, actor, &text, None).await?;
     if !quote
@@ -1827,7 +1848,7 @@ async fn fund_market(
             "market-funding: accepted dialogue did not credit exact required bank gold".into(),
         );
     }
-    locker(client, world).await
+    Ok(true)
 }
 
 /// The Market refuses with action 0 and code 15 while its book is busy, and nothing changed
