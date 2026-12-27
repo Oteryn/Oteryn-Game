@@ -208,10 +208,9 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
         initial: bool,
         cycle: [u8; 32],
     ) -> Result<u32, DurabilityError> {
-        ComposedFreshAdmission::equipped_field_damage(
-            self, tx, write, element, damage, initial, cycle,
-        )
-        .await
+        self.owners
+            .equipped_field_damage(tx, write, element, damage, initial, cycle)
+            .await
     }
 
     async fn gourmet_checkpoint(
@@ -260,7 +259,7 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
         MutexGuard<'_, ChannelSpellStates>,
         Option<MutexGuard<'_, LocalObjectRuntime>>,
     ) {
-        ComposedFreshAdmission::lock_spell_cast_owners(self, needs_objects).await
+        self.owners.lock_spell_cast_owners(needs_objects).await
     }
 
     async fn lock_training_turn(
