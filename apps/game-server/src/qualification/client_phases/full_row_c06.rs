@@ -18,7 +18,6 @@ const BLANK_RUNE_ID: u32 = 3147;
 /// Wand of inferno: 56 to 74 fire damage a shot, level 33. The way out of the cave is 56 steps long
 /// and a creature stands on it every few tiles; 8 to 18 damage a shot cannot clear it in the budget.
 const WAND_ID: u32 = 3071;
-const STARTER_CONJURE: &str = "adori dis min vis";
 const ORDINARY_CONJURE: &str = "adori min vis";
 const CONJURED_CHARGES: u64 = 10;
 const XODET: &str = "oteryn:npc.xodet";
@@ -94,27 +93,36 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let spell = conjure_index(&mut client)?;
     let blank_before = quantity(&client, blank)?;
     let damage_on_entry = quantity(&client, damage)?;
-    let mana = client
-        .actor_vitals()
-        .ok_or("step=2 observed=no-vitals")?
-        .mana;
+    let before = *client.actor_vitals().ok_or("step=2 observed=no-vitals")?;
+    let definition = native_spell_book()?
+        .indexed(spell)
+        .ok_or("conjure absent from pinned book")?;
+    let crate::spell::ManaCost::Fixed(mana_cost) = definition.mana else {
+        return Err("step=conjure-exact-cost expected fixed mana".into());
+    };
+    if definition.soul == 0 {
+        return Err("step=conjure-exact-cost expected a nonzero soul cost".into());
+    }
     client.take_events();
     let cast = client.cast_spell(spell, SpellTarget::None, false).await?;
     if cast.status != CommandStatus::Accepted
         || cast.disposition != SpellCastDisposition::Cast
-        || cast
-            .actor_vitals_delta
-            .as_ref()
-            .is_none_or(|delta| delta.value.mana >= mana)
+        || cast.actor_vitals_delta.as_ref().is_none_or(|delta| {
+            delta.value.mana >= before.mana
+                || Some(delta.value.mana) != before.mana.checked_sub(mana_cost)
+                || Some(delta.value.soul) != before.soul.checked_sub(definition.soul)
+        })
     {
-        return Err(format!("step=2 observed={cast:?} need=Cast-mana-delta").into());
+        return Err(format!(
+            "step=conjure-exact-cost observed={cast:?} need=Cast-and-exact-mana-and-soul"
+        )
+        .into());
     }
     let damage_before = damage_on_entry + CONJURED_CHARGES;
     let blank_after = blank_before.checked_sub(1).ok_or("blank rune absent")?;
-    let paid_mana = client
+    let paid = *client
         .actor_vitals()
-        .ok_or("step=2 observed=no-post-cast-vitals")?
-        .mana;
+        .ok_or("step=2 observed=no-post-cast-vitals")?;
     let refused = client.cast_spell(spell, SpellTarget::None, false).await?;
     inventory_wait(
         &mut client,
@@ -123,7 +131,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     .await?;
     drain_after(&mut client, refused.result_server_sequence).await?;
     if refused.disposition != SpellCastDisposition::CoolingDown
-        || client.actor_vitals().is_none_or(|v| v.mana != paid_mana)
+        || client
+            .actor_vitals()
+            .is_none_or(|v| v.mana != paid.mana || v.soul != paid.soul)
         || quantity(&client, damage)? != damage_before
         || quantity(&client, blank)? != blank_before - 1
     {
@@ -329,19 +339,15 @@ fn conjure_index(client: &mut DevClientSession) -> TestResult<NonZeroU32> {
         .session_mut()
         .spell_catalog()?
         .ok_or("step=2 observed=no-spell-catalog")?;
-    [ORDINARY_CONJURE, STARTER_CONJURE]
-        .into_iter()
-        .find_map(|words| {
-            catalogue
-                .entries
-                .iter()
-                .find(|e| e.words == words && e.available && e.rune_item.is_none())
-                .and_then(|e| NonZeroU32::new(e.cast_index))
+    // The level-100 Sorcerer must use the ordinary soul-cost conjure.
+    catalogue
+        .entries
+        .iter()
+        .find(|entry| {
+            entry.words == ORDINARY_CONJURE && entry.available && entry.rune_item.is_none()
         })
-        .ok_or_else(|| {
-            format!("step=2 observed=no-eligible-conjure need={ORDINARY_CONJURE}|{STARTER_CONJURE}")
-                .into()
-        })
+        .and_then(|entry| NonZeroU32::new(entry.cast_index))
+        .ok_or_else(|| format!("step=conjure-exact-cost need={ORDINARY_CONJURE}").into())
 }
 
 fn require_rune_eligibility(
