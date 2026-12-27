@@ -205,6 +205,8 @@ include!("full_row_w11_mount.rs");
 include!("full_row_w05a_mount.rs");
 include!("full_row_w03_mount.rs");
 include!("full_row_w01a_mount.rs");
+#[path = "full_e2ef6.rs"]
+mod full_e2ef6;
 include!("full_row_s16b_mount.rs");
 include!("full_row_s15b_mount.rs");
 include!("full_row_s10_mount.rs");
@@ -1153,6 +1155,31 @@ async fn walk_with_landing_budget(
         fights = 0;
         verdict::Harness::global().progress("walk");
         let after = client.world_spatial().actor_position;
+        // A quest teleport that refuses the character puts it back where it stood. The tile is no
+        // way through for this character, so the walk leads around it.
+        if after == before
+            && let Some(refused) = expected.filter(|at| *at != from)
+            && blocked.len() < 8
+            && blocked.insert(refused)
+        {
+            let mut closed = visible_blocking_tiles(client);
+            closed.insert(refused);
+            if let Some(detour) = route_around_blocker(
+                from,
+                detour_center.unwrap_or(from),
+                refused,
+                &closed,
+                &path,
+                |at| !blocked.contains(&at),
+                &landing,
+            ) {
+                evidence(&format!(
+                    "town_route put_back direction={direction:?} at={from:?} refused={refused:?}"
+                ));
+                path = detour.into();
+                continue;
+            }
+        }
         if Some(tile(after)?) != expected {
             return Err(Box::new(WalkLandingRedirect(format!(
                 "town step changed position unexpectedly: {before:?} -> {after:?}"
@@ -1471,8 +1498,6 @@ pub(super) async fn journeys(
         share_row_characters(clients);
         // Default runs retain the ordinary packets alongside the indexed rows.
         // Explicit groups can isolate those packets from the row batch.
-        #[path = "full_e2ef6.rs"]
-        mod full_e2ef6;
         let verified_deaths = include!("full_e2ef6_mount.rs");
         if groups.runs("rows") {
             packets_released = packets_released.and(all_characters_released(clients).await);

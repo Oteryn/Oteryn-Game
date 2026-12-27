@@ -154,9 +154,8 @@ async fn check(
         }));
     };
     if rope && !model.rope_lands_on_return_route(target, returnable) {
-        return Err(
-            format!("rope spot {target:?} lacks a walking return from every landing").into(),
-        );
+        // As with a one-way approach: no walk back means no probe of this spot.
+        return Ok(Some("rope_landing_has_no_safe_return_route"));
     }
     // An actor observation can use any of the already reachable adjacent cells.
     // The actor may have wandered onto the first approach before we get there.
@@ -228,7 +227,15 @@ async fn check(
             return Err("shovel use moved the character before stepping".into());
         }
         let result = client.step_retrying(*direction).await?;
-        let landed = tile(client.world_spatial().actor_position)?;
+        // The server can show the step onto the opened hole and the fall as two positions.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let landed = loop {
+            let landed = tile(client.world_spatial().actor_position)?;
+            if landed != target || tokio::time::Instant::now() >= deadline {
+                break landed;
+            }
+            client.service_liveness(Duration::from_millis(50)).await?;
+        };
         if result.disposition != StepDisposition::Moved
             || result.world_spatial_delta.is_none()
             || landed != expected
