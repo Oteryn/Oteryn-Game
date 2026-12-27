@@ -1,5 +1,6 @@
 //! Vocationless admission uses the same accepted maxima and owned build as every class.
 use super::*;
+use crate::domain::CharacterRevision;
 
 pub fn load(
     build: &DurableBuildState,

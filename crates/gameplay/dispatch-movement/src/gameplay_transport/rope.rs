@@ -17,14 +17,13 @@ use crate::gameplay_transport::loop_move::{
 };
 use crate::gameplay_transport::paced_movement::special_movement::DoorClose;
 use crate::map::view;
+use crate::durability::item_loop_move::LoopMoveRefusal;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{UseCommand, UseOutcome};
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::rope::{
     agent_tool_jams, is_hole, ordinary_rope, secret_agent_rope, terrain_target,
 };
-use oteryn_gameplay_dispatch_core::gameplay_transport::item_move::{
-    LoopMoveRefusal, LoopMoveResult,
-};
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_move::LoopMoveResult;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::pinned_index;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::ItemKey;
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::GroundChange;
