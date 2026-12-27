@@ -11,7 +11,7 @@ use super::quest_world_callbacks_fixtures::{local, world_cells};
 use super::{ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session};
 use crate::content::{NativeEntryStart, channel_content_pin::ChannelContentPin};
 use crate::foundation::{ChannelRuntimeV1, NodeId};
-use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
+use crate::gameplay_transport::connection::FirstEntryOutcome;
 use oteryn_gameplay_quests::quest::{
     loader, reward_callbacks,
     world_callbacks::{self, Position, Trigger},
