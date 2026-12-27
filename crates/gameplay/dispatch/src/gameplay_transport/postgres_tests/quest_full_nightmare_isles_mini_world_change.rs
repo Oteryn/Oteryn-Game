@@ -151,6 +151,10 @@ async fn play(h: &Harness) -> TestResult {
         });
     }
     let (bytes, pins) = crop(&points)?;
+    let board: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/encounters/world-changes/world-board.json"
+    )))?;
     let mut days = Vec::new();
     let mut next = 1;
     for entry in &entries {
@@ -305,6 +309,18 @@ async fn play(h: &Harness) -> TestResult {
         owner.reset_epoch = epoch;
         let day = h.root.world_changes(wid, epoch).await?.ok_or("day")?;
         assert_eq!(day.nightmare_isles, layer);
+        let message = layer
+            .rsplit('/')
+            .next()
+            .ok_or("board variant")?
+            .replace('-', "_");
+        let lines = h
+            .root
+            .world_board_announcements(&authority, &h.node, fence.item_fence(), epoch)
+            .await
+            .map_err(debug)?;
+        let expected = board[message].as_str().ok_or("board text")?;
+        assert!(lines.iter().any(|line| line == expected));
         let current = scene((epoch, layer))?;
         owner.movement_cells = Arc::new(
             current
@@ -313,6 +329,35 @@ async fn play(h: &Harness) -> TestResult {
         )
         .into();
         let portal = at(entry)?;
+        if i == 0 {
+            // A free account must neither land on the Isles nor earn the visit.
+            owner.premium_coordinator = None;
+            seat(&owner, &admitted, east(portal)).await?;
+            classic::expect_step(
+                &mut owner,
+                &mut admitted,
+                StepDirection::West,
+                StepDisposition::Moved,
+            )
+            .await?;
+            assert_ne!(
+                owner
+                    .runtime
+                    .lock()
+                    .await
+                    .read_actor_position(deps.actor)
+                    .map_err(debug)?
+                    .position(),
+                local(entry.teleport.ok_or("landing")?)
+            );
+            for effect in &entry.storage {
+                assert_ne!(
+                    super::engworldchg_journals_fixtures::value(h, &effect.track).await?,
+                    effect.set
+                );
+            }
+            owner.premium_coordinator = Some(&premium);
+        }
         seat(&owner, &admitted, east(portal)).await?;
         classic::expect_step(
             &mut owner,
@@ -398,6 +443,11 @@ async fn play(h: &Harness) -> TestResult {
             i64::try_from(n + 1)?
         );
     }
+    assert_eq!(
+        super::engworldchg_journals_fixtures::value(h, &goal.counter).await?,
+        i64::from(goal.count)
+    );
+    // The source drawers currently pay through the separate Nightmare Teddy Quest.
     seat(&owner, &admitted, east(drawer)).await?;
     let ordinal = pinned::ordinal(
         world.base().tile(x, y, floor).ok_or("drawers")?,
@@ -405,5 +455,11 @@ async fn play(h: &Harness) -> TestResult {
         Some(chest.unique),
     )?;
     classic::reward(&mut owner, &mut admitted, drawer, ordinal).await?;
-    classic::reload_reward(&owner, &admitted, h, &chest.claim, &chest.root).await
+    classic::reload_reward(&owner, &admitted, h, &chest.claim, &chest.root).await?;
+    let completed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM game_character_quest_states WHERE quest_key=$1 AND completed_character_revision IS NOT NULL)").bind(&goal.quest).fetch_one(&h.pool).await?;
+    eprintln!(
+        "POSTGRES nightmare native kills={} reward={} mini_world_change_completed={completed}",
+        goal.count, chest.root
+    );
+    Ok(())
 }
