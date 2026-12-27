@@ -276,7 +276,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Ok(());
     }
     Err(format!(
-        "step=combat-effect need=measured-bonus-{}-on-selected-race-{};checkpoint-proven;source=crates/gameplay/dispatch/src/gameplay_transport/attack/drain.rs:2401",
+        "step=combat-effect need=measured-bonus-{}-on-selected-race-{};checkpoint-proven;source=crates/gameplay/dispatch-combat/src/gameplay_transport/attack/drain.rs:3609",
         checkpoint.bonus, checkpoint.selected
     ).into())
 }

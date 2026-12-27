@@ -1789,7 +1789,7 @@ async fn acquire_units(
     let selected = reached.and_then(|_| found.get());
     let Some(npc) = selected else {
         let balances = runtime::balances(client.session_mut()).await?;
-        return Err(format!("rune {id} acquisition blocked: no player-walk route within the admitted town window to a compiled-world seller; eligible_sellers={sellers:?}; observed_balances={balances:?}; carried_quantity={}; no item mint or remote vendor interaction; source:crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:1", rune_quantity(client, reference)?).into());
+        return Err(format!("rune {id} acquisition blocked: no player-walk route within the admitted town window to a compiled-world seller; eligible_sellers={sellers:?}; observed_balances={balances:?}; carried_quantity={}; no item mint or remote vendor interaction; source:crates/gameplay/dispatch-npc/src/gameplay_transport/npc_trade_command.rs:1", rune_quantity(client, reference)?).into());
     };
     let deadline = tokio::time::Instant::now() + Duration::from_secs(125);
     loop {
@@ -1856,15 +1856,15 @@ async fn acquire_units(
                 match tokio::time::timeout_at(deadline, hunt).await {
                     Ok(Ok(())) => continue,
                     Ok(Err(error)) => {
-                        return Err(format!("rune {id} funds: real hunt/loot failed: {error}; vendor={} price={price} observed_balances={balances:?}; source:crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:385", npc.key).into());
+                        return Err(format!("rune {id} funds: real hunt/loot failed: {error}; vendor={} price={price} observed_balances={balances:?}; source:crates/gameplay/dispatch-npc/src/gameplay_transport/npc_trade_command.rs:342", npc.key).into());
                     }
                     Err(_) => {
-                        return Err(format!("rune {id} funds: hunt budget exhausted; vendor={} price={price} observed_balances={balances:?}; source:crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:385", npc.key).into());
+                        return Err(format!("rune {id} funds: hunt budget exhausted; vendor={} price={price} observed_balances={balances:?}; source:crates/gameplay/dispatch-npc/src/gameplay_transport/npc_trade_command.rs:342", npc.key).into());
                     }
                 }
             }
             let room = carried_room(client).await?;
-            return Err(format!("rune {id} player purchase refused by {}: {reply:?}; quantity={quantity} unit_price={} observed_balances={balances:?} carried_quantity={before} {room}; no earned funds or rune were granted by this journey; source:crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:1", npc.key, offer.unit_price).into());
+            return Err(format!("rune {id} player purchase refused by {}: {reply:?}; quantity={quantity} unit_price={} observed_balances={balances:?} carried_quantity={before} {room}; no earned funds or rune were granted by this journey; source:crates/gameplay/dispatch-npc/src/gameplay_transport/npc_trade_command.rs:1", npc.key, offer.unit_price).into());
         }
         let expected = before
             .checked_add(u64::from(offer.count) * u64::from(quantity))
@@ -2125,7 +2125,7 @@ pub(super) async fn cast_rune(
     client.take_events();
     let (reply, sequence) = rune_use(client, reference, creature, position).await?;
     if reply != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
-        return Err(format!("rune {} player USE refused: {reply:?}; observed_level={player_level} required_level={} observed_mana={} required_mana={mana} required_vocations={:?} premium_required={}; current player eligibility/PvP legality was not bypassed; source:crates/gameplay/dispatch/src/gameplay_transport/rune_use_bridge.rs:231", spell.key, spell.level, vitals.mana, spell.vocations, spell.premium).into());
+        return Err(format!("rune {} player USE refused: {reply:?}; observed_level={player_level} required_level={} observed_mana={} required_mana={mana} required_vocations={:?} premium_required={}; current player eligibility/PvP legality was not bypassed; source:crates/gameplay/dispatch-core/src/gameplay_transport/rune_use_bridge.rs:48", spell.key, spell.level, vitals.mana, spell.vocations, spell.premium).into());
     }
     let remaining = before
         .checked_sub(1)
@@ -2606,7 +2606,7 @@ async fn barriers(
             paid_rune(client, reference, remaining, vitals, spell).await?,
         );
         if definition == Some(references[1]) {
-            return Err(format!("C16a rune {id} produced Optional-PvP safe item {}; current world permits traversal/collapse, so this row's blocked-traversal requirement cannot be asserted without changing world policy; source:crates/gameplay/dispatch/src/gameplay_transport/native_world_item_cast.rs:716", ids[1]).into());
+            return Err(format!("C16a rune {id} produced Optional-PvP safe item {}; current world permits traversal/collapse, so this row's blocked-traversal requirement cannot be asserted without changing world policy; source:crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/native_combat_cast/native_world_item_cast.rs:812", ids[1]).into());
         }
         let blocked = client.step_retrying(direction).await?;
         if blocked.disposition != StepDisposition::Blocked
@@ -2861,7 +2861,7 @@ async fn player_spell(
     };
     if result.status != CommandStatus::Accepted || result.disposition != SpellCastDisposition::Cast
     {
-        return Err(format!("{words} native player cast refused: {:?} status={:?} payload={:?} answered_ms={}; observed_level={observed_level} required_level={} observed_mana={} required_mana={cost} required_vocations={:?} premium_required={}; the fixture grants level and vocation only; source:crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs:2520", result.disposition, reply.status, reply.payload, answered.as_millis(), spell.level, before.mana, spell.vocations, spell.premium).into());
+        return Err(format!("{words} native player cast refused: {:?} status={:?} payload={:?} answered_ms={}; observed_level={observed_level} required_level={} observed_mana={} required_mana={cost} required_vocations={:?} premium_required={}; the fixture grants level and vocation only; source:crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/native_combat_cast.rs:927", result.disposition, reply.status, reply.payload, answered.as_millis(), spell.level, before.mana, spell.vocations, spell.premium).into());
     }
     if result.actor_vitals_delta.as_ref().is_none_or(|delta| {
         delta.server_sequence == 0
@@ -4696,7 +4696,7 @@ async fn summon_rat(
     let reply = say(client, words).await?;
     if reply.status != CommandStatus::Accepted || reply.disposition != ChatDisposition::Ok {
         return Err(format!(
-            "Summon Creature refused: {:?}; required_level={} observed_mana={} creature_type_mana={mana} vocations={:?}; source:crates/gameplay/dispatch/src/gameplay_transport/native_companion_item_cast.rs:77",
+            "Summon Creature refused: {:?}; required_level={} observed_mana={} creature_type_mana={mana} vocations={:?}; source:crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/native_combat_cast/native_companion_item_cast.rs:108",
             reply.disposition, spell.level, vitals.mana, spell.vocations
         ).into());
     }

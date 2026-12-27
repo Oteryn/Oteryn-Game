@@ -674,7 +674,7 @@ pub async fn serve_gameplay(
     }
     if !owner_failed && serving_done && cycles_done && activities_done {
         authority.states.input_gate.quiesce().await;
-        let quiesced = QuiescedKillOwners(());
+        let quiesced = QuiescedKillOwners::after_owners_joined();
         authority.finish_daily_kill_statistics(&quiesced).await;
         // Activity views share this same closed input gate. Their autonomous
         // jobs have joined too; include each still-registered Instance queue.

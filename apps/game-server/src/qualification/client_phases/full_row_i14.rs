@@ -227,7 +227,7 @@ async fn refill_keg(
     let keg_id = 25903;
     acquire(client, world, keg_id, 1).await.map_err(|error| {
         verdict::context(format!(
-            "missing=ordinary-health-potion-keg-{keg_id}-acquisition observed={error} owner=crates/gameplay/dispatch/src/gameplay_transport/item_craft/dispenser.rs:6"
+            "missing=ordinary-health-potion-keg-{keg_id}-acquisition observed={error} owner=crates/gameplay/dispatch/src/gameplay_transport/item_craft/dispenser.rs:8"
         ), error)
     })?;
     let keg = provisioning::item_reference(&provisioning::item_index()?, keg_id)?;

@@ -6,8 +6,8 @@ use crate::durability::character_equipment::EquippedItem;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::CommandRef;
 
-/// The durable part of [`load_owned_cast_facts_in_transaction`]: it reads under the cast's
-/// transaction without any Channel guard. Only [`qualify_owned_cast_read`], under the guards,
+/// The durable part of `load_owned_cast_facts_in_transaction`: it reads under the cast's
+/// transaction without any Channel guard. Only `qualify_owned_cast_read`, under the guards,
 /// turns it into cast facts (ARCH-SPELL-LOCK-2 §1.6).
 pub struct OwnedCastRead {
     pub quiver_ammunition: Vec<EquippedItem>,

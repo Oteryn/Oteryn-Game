@@ -42,15 +42,15 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ChannelAttackStat
 use oteryn_gameplay_dispatch_core::gameplay_transport::creature_death::{
     DeathFlow, DeathScene, LethalHit, ProjectedDeath, RecognisedDeath,
 };
+#[cfg(any(test, feature = "test-support", feature = "qualification-clock"))]
+use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::QualificationEchoPortal;
+#[cfg(any(test, feature = "test-support"))]
+use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::TakeOutcome;
 use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::{
     AppendOutcome, BossAchievementSettlement, CorpseBonusLoot, DeathOutfit, DrainOutcome,
     ForgeDeath, KILLRW_RL_01_UNSETTLED_ENTRIES_PER_CHANNEL_MAX, KillReleaseMark,
     KillSettlementQueue, KillSink, PendingKillSettlement, PreparedKillExperience, REWARDS,
     ReleaseEnd, Seal, SettleReport, SettleVerdict, cradle_boss, exclude_world_loot, refuse,
-};
-#[cfg(any(test, feature = "test-support"))]
-use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::{
-    QualificationEchoPortal, TakeOutcome,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::operator_event;
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::weapon_proficiency::daily_proficiency_points;
@@ -754,9 +754,9 @@ pub fn record_quest_encounter_kill<H: MonsterHost>(
             REWARDS.portal_roll[1],
         )
     };
-    #[cfg(any(test, feature = "qualification-clock"))]
+    #[cfg(any(test, feature = "test-support", feature = "qualification-clock"))]
     let forced = sink.queue.state().qualification_echo_portal == QualificationEchoPortal::Armed;
-    #[cfg(not(any(test, feature = "qualification-clock")))]
+    #[cfg(not(any(test, feature = "test-support", feature = "qualification-clock")))]
     let forced = false;
     let echo_effect = (if forced { Some(1) } else { portal_draw() }).and_then(|draw| {
         runtime
@@ -772,7 +772,7 @@ pub fn record_quest_encounter_kill<H: MonsterHost>(
             )
             .ok()
     });
-    #[cfg(any(test, feature = "qualification-clock"))]
+    #[cfg(any(test, feature = "test-support", feature = "qualification-clock"))]
     if forced && echo_effect == Some(crate::domain::echo_warden::EchoDeathEffect::SchedulePortal) {
         sink.queue.state().qualification_echo_portal =
             QualificationEchoPortal::Scheduled(facts.occurrence);

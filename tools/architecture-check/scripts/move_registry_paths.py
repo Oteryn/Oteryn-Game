@@ -71,7 +71,12 @@ def blank_literals(source):
 
 def plain(line):
     """A line without what a move changes: indentation and visibility."""
-    return re.sub(r"\bpub(\([^)]*\))?\s+", "", line.strip())
+    line = line.strip()
+    code, kept, at = blank_literals(line), [], 0
+    for word in re.finditer(r"\bpub(\([^)]*\))?\s+", code):
+        kept.append(line[at:word.start()])
+        at = word.end()
+    return "".join(kept) + line[at:]
 
 
 class Source:
@@ -386,26 +391,32 @@ class Registries:
             text = self.read(name)
             if text is None:
                 continue
+            news = {}
             for old in old_paths:
-                pattern = r'(?<=["/])' + re.escape(old) + r'(?=[":])'
-                if re.search(pattern, text):
-                    new = self.follow(name, old, lambda old=old: self.moves.whole(old))
-                    text = re.sub(pattern, lambda _: new, text)
+                if re.search(r'(?<=["/])' + re.escape(old) + r'(?=[":])', text):
+                    news[old] = self.follow(name, old, lambda old=old: self.moves.whole(old))
+            # All at once: the new path of one move may be the old path of another.
+            if news:
+                olds = "|".join(map(re.escape, news))
+                text = re.sub(rf'(?<=["/])({olds})(?=[":])', lambda match: news[match[1]], text)
             self.new_text[name] = text
         for name in (BELOW_SRC, BELOW_TRANSPORT):
             text = self.read(name)
             if text is None:
                 continue
+            news = {}
+            prefix = r"(?:src/)?" if name == BELOW_SRC else r"(?:dispatch/)?"
             for old in old_paths:
                 if not old.startswith(DISPATCH):
                     continue
                 key = source_key(name, old)
-                prefix = r"(?:src/)?" if name == BELOW_SRC else r"(?:dispatch/)?"
-                pattern = f'"({prefix}){re.escape(key)}"'
-                if re.search(pattern, text):
-                    new = self.follow(name, key,
-                                      lambda old=old: source_key(name, self.moves.whole(old)))
-                    text = re.sub(pattern, lambda match: f'"{match[1]}{new}"', text)
+                if re.search(f'"{prefix}{re.escape(key)}"', text):
+                    news[key] = self.follow(name, key,
+                                            lambda old=old: source_key(name, self.moves.whole(old)))
+            if news:
+                keys = "|".join(map(re.escape, news))
+                text = re.sub(f'"({prefix})({keys})"',
+                              lambda match: f'"{match[1]}{news[match[2]]}"', text)
             self.new_text[name] = text
 
     def run(self):

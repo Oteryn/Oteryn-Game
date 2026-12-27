@@ -244,7 +244,7 @@ async fn check_vocation(client: &mut DevClientSession, level: u32, name: &str) -
     let observed = vocation(client).await?;
     let expected = format!("You see yourself (Level {level}, {name}).");
     if observed != expected {
-        return Err(format!("step=served-vocation observed={observed:?} expected={expected:?}; source:crates/gameplay/dispatch/src/gameplay_transport/item_look.rs:975").into());
+        return Err(format!("step=served-vocation observed={observed:?} expected={expected:?}; source:crates/gameplay/dispatch-items/src/gameplay_transport/item_look.rs:836").into());
     }
     Ok(())
 }
@@ -518,7 +518,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
                     return Err(format!("step=paid-region-expiry unexpected move {before:?}->{after:?} hometown={hometown_before:?}").into());
                 }
                 row.complete("step-5", (old_session, fresh_build, &fresh_promotion));
-                return Err(format!("step=paid-region-expiry observed=hometown-{hometown_before:?} need=Premium-area-hometown-and-authoritatively-ended-entitlement; source:crates/gameplay/dispatch/src/gameplay_transport/character_home_town.rs:60").into());
+                return Err(format!("step=paid-region-expiry observed=hometown-{hometown_before:?} need=Premium-area-hometown-and-authoritatively-ended-entitlement; source:crates/gameplay/dispatch/src/gameplay_transport/character_home_town.rs:20").into());
             };
             let ended = relocation_receipt(clients, client.join_snapshot().game_session_id, premium_home).await?;
             check_vocation(&mut client, fresh_build.1, if ended { "knight" } else { "elite knight" }).await?;
@@ -529,7 +529,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
                 floor: spatial_basis::current(&mut client)?.floor(temple.floor) };
             let hometown_after = home_town(clients, towns.default_town).await?;
             if !relocation_position(ended, before, after, expected) || hometown_after != Some(THAIS) {
-                return Err(format!("step=paid-region-expiry admission-receipt={ended} hometown={hometown_before:?}->{hometown_after:?} observed={before:?}->{after:?} expected={expected:?}; source:crates/gameplay/dispatch/src/gameplay_transport/character_home_town.rs:60").into());
+                return Err(format!("step=paid-region-expiry admission-receipt={ended} hometown={hometown_before:?}->{hometown_after:?} observed={before:?}->{after:?} expected={expected:?}; source:crates/gameplay/dispatch/src/gameplay_transport/character_home_town.rs:20").into());
             }
             row.complete("step-6", (before, after, hometown_after));
             Ok(())

@@ -4,10 +4,18 @@ use super::connection::AdmissionRefusal;
 use super::{AdmissionRetryBudget, checkout_outcome};
 use crate::durability::DurabilityError;
 
-/// Constructed only here after the listener and physical owner jobs have joined
-/// (or been dropped) and the shared input gate has drained. A disabled ready
-/// guard or a source-cycle cancellation alone cannot construct this proof.
-pub struct QuiescedKillOwners(pub ());
+/// The proof that no owner can append another kill. A disabled ready guard or a source-cycle
+/// cancellation alone does not justify it.
+pub struct QuiescedKillOwners(());
+
+impl QuiescedKillOwners {
+    /// To be called only after the listener and the physical owner jobs have joined (or been
+    /// dropped) and the shared input gate has drained, or, for an activity Instance, after its own
+    /// owner group has joined and its runtime is empty.
+    pub fn after_owners_joined() -> Self {
+        Self(())
+    }
+}
 
 /// A startup read that ended without an answer, and not because the answer is bad: a holder
 /// refusal, or a pass that ran out of its own deadline or lost its connection while the node was

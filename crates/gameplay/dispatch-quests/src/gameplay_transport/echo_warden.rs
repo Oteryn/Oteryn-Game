@@ -116,13 +116,13 @@ pub async fn step_in(
     } else {
         false
     };
-    #[cfg(any(test, feature = "qualification-clock"))]
+    #[cfg(any(test, feature = "test-support", feature = "qualification-clock"))]
     let queue = admission.states.attack.lock().await.kills().clone();
     let mut runtime = admission.runtime.lock().await;
     let now_ms = now_ms.max(admission.owner_now().get() / 1000);
-    #[cfg(any(test, feature = "qualification-clock"))]
+    #[cfg(any(test, feature = "test-support", feature = "qualification-clock"))]
     let forced = queue.qualification_echo_raid(occurrence);
-    #[cfg(not(any(test, feature = "qualification-clock")))]
+    #[cfg(not(any(test, feature = "test-support", feature = "qualification-clock")))]
     let forced = false;
     let Some(plan) = (if forced {
         EchoRaidPlan::new(WARDEN_ADDS).ok()
@@ -133,7 +133,7 @@ pub async fn step_in(
     };
     if runtime.activate_echo_portal_with_plan(actor, session, occurrence, now_ms, plan) == Ok(true)
     {
-        #[cfg(any(test, feature = "qualification-clock"))]
+        #[cfg(any(test, feature = "test-support", feature = "qualification-clock"))]
         if forced {
             queue.consume_qualification_echo_portal();
         }

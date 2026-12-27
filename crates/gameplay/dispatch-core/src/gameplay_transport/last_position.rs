@@ -42,7 +42,7 @@ pub const MAX_TRACKED_SESSIONS: usize = 500;
 pub const LAST_POSITION_WRITE_INTERVAL: Duration = Duration::from_secs(300);
 
 /// The part of the interval left for a write pass itself, after the deadline it woke for: its
-/// captures and its batches of fence reads and writes ([`MAX_WRITE_LAG`]).
+/// captures and its batches of fence reads and writes (`MAX_WRITE_LAG`).
 pub const WRITE_PASS_SLACK: Duration = Duration::from_secs(60);
 
 /// The delay from a session's last durable (or unchanged) capture to its next deadline.

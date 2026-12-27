@@ -365,7 +365,7 @@ pub enum StoredItems {
 }
 
 impl AdmissionOwners<'_, '_, '_> {
-    /// As [`Self::save_before_stored_items`] for an owner that writes nothing.
+    /// As `Self::save_before_stored_items` for an owner that writes nothing.
     pub async fn save_before_a_stored_read(
         &self,
         fence: &CurrentCharacterItemFence,
@@ -529,7 +529,7 @@ fn shown_inventory(
 }
 
 impl AdmissionOwners<'_, '_, '_> {
-    /// The command that [`Self::save_before_stored_items`] let begin is over.
+    /// The command that `Self::save_before_stored_items` let begin is over.
     pub fn end_stored_command(&self, session: GameSessionId) {
         if let Some(journal) = self.states.journal.get() {
             // A command that was answered from memory changed nothing that a kill reads.
