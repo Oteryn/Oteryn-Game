@@ -470,8 +470,8 @@ async fn hunt(
     )
     .await?;
     let mut move_command = 3000;
-    // Corpses persist between rounds. Hunt on a different pair of walkable
-    // tiles each time so a full ground stack cannot block kill settlement.
+    // Corpses persist between rounds. Use both directions of adjacent walkable
+    // tiles to give every round its own corpse stack.
     use crate::content::{CollisionClass, LogicalCell};
     #[derive(serde::Deserialize)]
     struct HuntingGrounds {
@@ -504,9 +504,11 @@ async fn hunt(
     let mut hunting_tiles = (y0..=y1)
         .flat_map(|y| (x0..x1).step_by(2).map(move |x| (x, y)))
         .filter(|&(x, y)| walkable(x, y) && walkable(x + 1, y))
+        .flat_map(|(x, y)| [(x, y, x + 1), (x + 1, y, x)])
         .take(usize::try_from(achievement.minimum)?)
         .collect::<Vec<_>>()
         .into_iter();
+    assert_eq!(hunting_tiles.len(), usize::try_from(achievement.minimum)?);
     let mut damage = 1000;
     for round in 1..=achievement.minimum {
         assert_eq!(
@@ -514,8 +516,17 @@ async fn hunt(
             round - 1
         );
         assert_eq!(progress(owner, admitted, authority, &kills.track).await?, 0);
-        let (x, y) = hunting_tiles.next().ok_or("walkable lair pair")?;
-        arrive(owner, admitted, TilePos { x: x + 1, y, floor }).await?;
+        let (x, y, player_x) = hunting_tiles.next().ok_or("walkable lair pair")?;
+        arrive(
+            owner,
+            admitted,
+            TilePos {
+                x: player_x,
+                y,
+                floor,
+            },
+        )
+        .await?;
         let spawn = super::quest_world_callbacks_fixtures::local(Position { x, y, floor });
         for n in 1..=kills.minimum {
             let creature = if n % 2 == 0 {
