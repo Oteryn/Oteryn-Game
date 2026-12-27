@@ -688,25 +688,15 @@ async fn shop(row: &mut Row, client: &mut DevClientSession, actor: EntityRef) ->
     let looked = result.result.ok_or("shop look returned no result")?;
     let index = provisioning::item_index()?;
     let (key, revision) = index
-        .definition_at(
-            std::num::NonZeroU32::new(offer.item_definition_ref).ok_or("empty item definition")?,
-        )
+        .definition_at(std::num::NonZeroU32::new(offer.item_definition_ref).ok_or("empty item definition")?)
         .ok_or("shop item missing from the pinned index")?;
     let profiles: crate::content::native_gameplay::ItemProfilesDocument = serde_json::from_slice(
-        &native_input()?
-            .item_profiles
-            .as_ref()
-            .ok_or("pinned item profiles absent")?
-            .bytes,
+        &native_input()?.item_profiles.as_ref().ok_or("pinned item profiles absent")?.bytes,
     )?;
-    let profile = profiles
-        .records
-        .iter()
-        .find(|record| {
-            record.production_definition.production_key == key
-                && record.production_definition.revision_ref == revision
-        })
-        .ok_or("shop item profile absent")?;
+    let profile = profiles.records.iter().find(|record| {
+        record.production_definition.production_key == key
+            && record.production_definition.revision_ref == revision
+    }).ok_or("shop item profile absent")?;
     // NPC Shop Look describes an item at distance one (npc_shop.rs).
     let count = std::num::NonZeroU32::new(offer.count).ok_or("empty shop offer")?;
     let expected = oteryn_gameplay_items::look::item_text(&profile.semantics, count, 1)
@@ -1647,11 +1637,9 @@ async fn trade(
     // Log the peer out even when it could not get back; that error is reported after.
     let returned = keep_alive(client, return_to_pz(&mut peer, world)).await;
     let (cleanup_result, cleanup, attempts, busy_timed_out) =
-        keep_alive(client, super::fixture_logout_retrying_busy(&mut peer))
-            .await
-            .map_err(|error| {
-                format!("trade peer cleanup logout failed: {error}; journey={result:?}")
-            })?;
+        keep_alive(client, super::fixture_logout_retrying_busy(&mut peer)).await.map_err(|error| {
+            format!("trade peer cleanup logout failed: {error}; journey={result:?}")
+        })?;
     if cleanup_result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("trade peer cleanup logout refused: {cleanup}; attempts={attempts}; busy_timed_out={busy_timed_out}; journey={result:?}").into());
     }
@@ -2124,9 +2112,13 @@ async fn market_settle(
     // A login may place the character beside its last tile, out of the locker's reach.
     keep_alive(seller, locker(buyer, world)).await?;
     let at = buyer.world_spatial().actor_position;
-    let delivered = inbox(&depot_search(buyer, client_id).await.map_err(|error| {
-        format!("relog-settlement: buyer left={left:?} returned={returned:?} at={at:?}: {error}")
-    })?);
+    let delivered = inbox(
+        &depot_search(buyer, client_id)
+            .await
+            .map_err(|error| {
+                format!("relog-settlement: buyer left={left:?} returned={returned:?} at={at:?}: {error}")
+            })?,
+    );
     let balances = (
         bank_balance(clients, 0).await?,
         bank_balance(clients, 1).await?,
@@ -2514,9 +2506,7 @@ async fn inbox_retrieval(
     let retrieved = search::decode_reply(&reply.payload)
         .map_err(|error| format!("inbox: retrieval reply decode: {error:?}"))?;
     if retrieved.outcome != Outcome::Retrieved || retrieved.retrieved != total {
-        return Err(
-            format!("inbox: expected {total} retrieved units, observed {retrieved:?}").into(),
-        );
+        return Err(format!("inbox: expected {total} retrieved units, observed {retrieved:?}").into());
     }
     let emptied = depot_search(client, client_id).await?;
     if emptied.outcome != Outcome::NotFound {
@@ -3400,10 +3390,7 @@ async fn guild_ranks(
         }
         summary = changed;
     }
-    row.pass(
-        "ranks",
-        "rename-promotion-and-demotion-read-by-both-members",
-    );
+    row.pass("ranks", "rename-promotion-and-demotion-read-by-both-members");
     Ok(())
 }
 
@@ -3451,11 +3438,7 @@ async fn guild_chat(
         (true, leader_name, "E2EF4 guild leader line"),
         (false, peer_name, "E2EF4 guild member line"),
     ] {
-        let speaker = if from_leader {
-            &mut *client
-        } else {
-            &mut *peer
-        };
+        let speaker = if from_leader { &mut *client } else { &mut *peer };
         let rank = guild_summary(speaker, "chat").await?.own_rank;
         let deadline = tokio::time::Instant::now() + GUILD_CHAT_RETRY;
         // A busy server cannot confirm the speaker's guild and sends nothing: say it again.
@@ -3582,7 +3565,10 @@ async fn guild_bank(
     {
         return Err(format!("bank: ledger differs from the two movements: {ledger:?}").into());
     }
-    row.pass("bank", "exact-deposit-withdrawal-ledger-and-member-refusal");
+    row.pass(
+        "bank",
+        "exact-deposit-withdrawal-ledger-and-member-refusal",
+    );
     Ok(())
 }
 
@@ -3595,10 +3581,7 @@ async fn guild_relog(
 ) -> TestResult {
     use oteryn_protocol_oteryn::chat::guild_room::GuildRoomState;
 
-    if !["motd", "bank"]
-        .iter()
-        .all(|step| row.passed.contains(step))
-    {
+    if !["motd", "bank"].iter().all(|step| row.passed.contains(step)) {
         return Err("relog-guild-bank: need the written message and the guild bank gold".into());
     }
     let summary = guild_summary(client, "relog-guild-bank").await?;
@@ -3607,10 +3590,7 @@ async fn guild_relog(
     let fresh = guild_summary(client, "relog-guild-bank").await?;
     let fresh_ledger = guild_bank_ledger(client, guild).await?;
     if fresh != summary || fresh_ledger != ledger {
-        return Err(format!(
-            "relog-guild-bank: {summary:?}/{ledger:?} became {fresh:?}/{fresh_ledger:?}"
-        )
-        .into());
+        return Err(format!("relog-guild-bank: {summary:?}/{ledger:?} became {fresh:?}/{fresh_ledger:?}").into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
@@ -3621,7 +3601,9 @@ async fn guild_relog(
             break;
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("relog-guild-bank: guild room lacks the message: {room:?}").into());
+            return Err(
+                format!("relog-guild-bank: guild room lacks the message: {room:?}").into(),
+            );
         }
         client.service_liveness(Duration::from_millis(25)).await?;
         client.take_events();
@@ -3709,10 +3691,7 @@ async fn guild_roster(
     {
         return Ok(member.character);
     }
-    Err(format!(
-        "guild roster lacks {leader_name} at rank 1 or {peer_name} at rank {rank}: {reply:?}"
-    )
-    .into())
+    Err(format!("guild roster lacks {leader_name} at rank 1 or {peer_name} at rank {rank}: {reply:?}").into())
 }
 
 async fn guild_bank_act(
@@ -3751,9 +3730,13 @@ async fn guild_bank_command(
     payload: &[u8],
 ) -> TestResult<oteryn_protocol_oteryn::guild_bank::GuildBankReply> {
     use oteryn_protocol_oteryn::guild_bank as wire;
-    let reply =
-        character_prep::command_unless_busy(client, wire::CAPABILITY_GUILD_BANK_V1, kind, payload)
-            .await?;
+    let reply = character_prep::command_unless_busy(
+        client,
+        wire::CAPABILITY_GUILD_BANK_V1,
+        kind,
+        payload,
+    )
+    .await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!(
             "bank: command status {:?} payload={:?}",
@@ -3775,9 +3758,7 @@ async fn clear_guild(client: &mut DevClientSession) -> TestResult {
         return Ok(());
     };
     if summary.own_rank == 1 {
-        let held = guild_bank_ledger(client, summary.guild)
-            .await?
-            .guild_balance;
+        let held = guild_bank_ledger(client, summary.guild).await?.guild_balance;
         if held > 0 {
             let reply =
                 guild_bank_act(client, summary.guild, GuildBankAction::Withdraw(held)).await?;
