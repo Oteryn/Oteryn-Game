@@ -1,6 +1,6 @@
 //! C02 full-row journey, derived from the matrix, re-audit, and `attack/ranged.rs` owner.
 //!
-//! 1. Admit a dedicated level-100 Sorcerer holding seeded (declared) platinum, walk to compiled-world sellers, say `hi` and `trade`, and buy a bow, ten arrows, a Wand of
+//! 1. Admit a dedicated level-100 Sorcerer holding seeded (declared) platinum, walk to compiled-world sellers, say `hi` and `trade`, and buy a bow, twenty arrows, a Wand of
 //!    Vortex; require every accepted trade reply and exact inventory delta.
 //! 2. Equip the bow and arrows with ITEM_MOVE, send ATTACK against a live rat, and require an Ok
 //!    attack reply, an exact one-arrow inventory decrement, and a damage presentation attributed
@@ -749,7 +749,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let mut client =
         character_prep::connect_world_with_items(clients, 0xc2, &[(3035, 10)]).await?;
     let mut purchase_sequences = Vec::new();
-    for (id, n) in [(BOW, 1), (ARROW, 10), (WAND, 1)] {
+    for (id, n) in [(BOW, 1), (ARROW, 20), (WAND, 1)] {
         purchase_sequences.push(
             buy(&mut client, world, &metadata.npcs, id, n)
                 .await

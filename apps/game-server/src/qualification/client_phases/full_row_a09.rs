@@ -35,6 +35,14 @@ fn record(failures: &mut Vec<String>, step: &str, result: TestResult) {
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut failures = Vec::new();
     let dust = async {
+        // No row forges on this account, so its dust is still the starting value.
+        let (accounts, characters) =
+            character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_I19_ACCOUNT")]).await?;
+        let clients = &SeamClients {
+            accounts: &accounts,
+            characters: &characters,
+            ..*clients
+        };
         let mut client = connect_world(clients, 0xa9).await?;
         let result = forge_dust(&mut client).await;
         let end = logout(&mut client).await;

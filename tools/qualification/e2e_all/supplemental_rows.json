@@ -74,7 +74,8 @@
     ["W19e", "Rust remover, lottery ticket, anniversary items"],
     ["W21", "Boss difficulty selection"],
     ["W25", "NPCs and idle monsters step by themselves and face their step"],
-    ["A04", "Item looks, stacks, containers, corpses and stash in play"]
+    ["A04", "Item looks, stacks, containers, corpses and stash in play"],
+    ["A09", "Backpack pages, forge dust and party invitation revoke"]
   ],
   "client": [
     ["N01", "House guest list capture"],
