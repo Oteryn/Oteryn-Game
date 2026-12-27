@@ -6,7 +6,7 @@ use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_gameplay_encounters::bosses::rotten_blood::RoomPosition;
 use std::sync::Arc;
 mod advanced;
-pub(super) use advanced::step::step_in;
+pub(super) use advanced::step::{committed, step_in};
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::rotten_blood_callbacks::{SourceDue, SourceDueKind, at, context, pos};
 use oteryn_gameplay_dispatch_monsters::gameplay_transport::rotten_blood_callbacks::near;

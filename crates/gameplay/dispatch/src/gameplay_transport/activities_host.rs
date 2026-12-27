@@ -126,7 +126,7 @@ impl<'a> ActivitiesHost<'a> for ComposedFreshAdmission<'a, '_, '_> {
     }
 
     async fn emit_source_boss_exit_effect(&self, admitted: AdmittedSession) -> Result<u64, ()> {
-        ComposedFreshAdmission::emit_source_boss_exit_effect(self, admitted).await
+        self.quests().emit_source_boss_exit_effect(admitted).await
     }
 
     async fn complete_activity_death_return(
