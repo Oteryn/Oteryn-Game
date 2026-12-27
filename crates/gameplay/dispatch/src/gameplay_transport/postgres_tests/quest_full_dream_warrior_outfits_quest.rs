@@ -229,10 +229,6 @@ async fn scenario(h: &Harness) -> TestResult {
             &[3, 4, 6, 11, 15, 18, 25],
         )
         .ok_or("capabilities")?;
-    owner
-        .states
-        .chat
-        .admit(admitted.game_session_id, "Dreamer", owner.owner_now());
     super::qengine_outfit_stories_fixtures::earn_level(
         &owner,
         &admitted,
@@ -313,7 +309,12 @@ async fn scenario(h: &Harness) -> TestResult {
         }
         if *name == "onyx-1" {
             approach(o, a, positions[1]).await?;
-            for word in ["hi", "yes", "yes", "Dreamer"] {
+            let player = o
+                .states
+                .chat
+                .speaker_name(a.game_session_id)
+                .ok_or("player name")?;
+            for word in ["hi", "yes", "yes", player.as_str()] {
                 command += 1;
                 talk(o, a, soul, command, word).await?;
             }
