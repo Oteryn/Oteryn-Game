@@ -58,7 +58,7 @@ async fn exercise(h: &Harness) -> TestResult {
         .movement_cells(room.movement_cells())
         .map_err(debug)?;
     let room = super::rust_lottery_fixtures::bundle_action_room(room, &terrain, world, &cells)?;
-    let mut deps = Dependencies::with_content(
+    let mut deps = Dependencies::with_content_and_capacity(
         ChannelContentPin::from_activation(
             world,
             pin.activation_sequence(),
@@ -70,6 +70,7 @@ async fn exercise(h: &Harness) -> TestResult {
         ),
         room.clone(),
         crate::spell::cast::v1_spell_book().map_err(debug)?,
+        3, // The player, Biff and the live Cake Golem share this room.
     )?;
     deps.combat_room = Some(room);
     let seal = h.recovery.seal_current().map_err(debug)?;
