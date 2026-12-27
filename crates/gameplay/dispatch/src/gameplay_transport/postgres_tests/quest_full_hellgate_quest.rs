@@ -1,6 +1,8 @@
 //! Route:Hellgate ends with a reusable exit bridge, without a personal claim.
+use super::annihilator_route_fixtures::use_target;
 use super::fixture::{Harness, debug, run};
-use super::quest_world_callbacks_fixtures::{callback, wire};
+use super::katana_quest_journey_fixtures::walk;
+use super::quest_world_callbacks_fixtures::callback;
 use super::{Dependencies, TestResult};
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::durability::fresh_admission::FreshAdmissionStore;
@@ -11,13 +13,8 @@ use crate::map::{
     view::{MapFacts, placement_key},
 };
 use oteryn_gameplay_quests::quest::{loader::load_embedded_quest_state, world_callbacks::Position};
-use oteryn_protocol_oteryn::world_object::{
-    UseDisposition, WorldObjectTarget, decode_use_result, encode_use_intent,
-};
-use std::{
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
+use std::{sync::Arc, time::Instant};
 
 #[test]
 fn hellgate_exit_bridge() -> TestResult {
@@ -71,8 +68,12 @@ async fn play(h: &Harness) -> TestResult {
         return Err("Hellgate bridge span".into());
     };
     let at = tile(lever.position);
-    // Begin west of the exit switch, after the dungeon traversal.
-    let start = TilePos { x: at.x - 1, ..at };
+    // Begin southwest of the exit switch, after the dungeon traversal.
+    let start = TilePos {
+        x: at.x - 1,
+        y: first.position.y,
+        ..at
+    };
     let key = placement_key(at, lever.ordinal).ok_or("lever key")?;
     super::reset();
     super::prepare_current_session(h).await?;
@@ -90,8 +91,12 @@ async fn play(h: &Harness) -> TestResult {
         )?;
     let generation = controller.active().ok_or("production generation")?;
     let native = generation.native_gameplay().ok_or("native gameplay")?;
-    let world =
-        super::source_world_crop::compiled_regions(start, tile(last.position), start, native)?;
+    let world = super::source_world_crop::compiled_regions(
+        TilePos { y: at.y, ..start },
+        tile(last.position),
+        start,
+        native,
+    )?;
     let start = world.start();
     super::tutorial_vitals_fixture::publish_native_activation(h, &activation).await?;
     let room = activation.qualified_room();
@@ -181,23 +186,31 @@ async fn play(h: &Harness) -> TestResult {
         (4, 1, UseDisposition::Committed, off, false),
         (5, 2, UseDisposition::Committed, on, true),
     ] {
-        owner.clock_origin = owner
-            .clock_origin
-            .checked_sub(Duration::from_secs(2))
-            .ok_or("clock")?;
-        let payload = encode_use_intent(&WorldObjectTarget {
+        let target = WorldObjectTarget {
             placement: placement.clone(),
             expected_revision: revision,
-        })
-        .map_err(debug)?;
-        let reply = wire(&owner, &mut admitted, sequence, 2, payload).await?;
+        };
         assert_eq!(
-            decode_use_result(&reply).map_err(debug)?,
+            use_target(&mut owner, &mut admitted, &target).await?,
             expected,
             "use {sequence}"
         );
         check(state, open)?;
     }
+    // Take the stairs and cross all the way to the east bank.
+    walk(
+        &mut owner,
+        &mut admitted,
+        TilePos {
+            x: last.position.x + 1,
+            ..tile(last.position)
+        },
+    )
+    .await?;
+    let mints: i64 = sqlx::query_scalar("SELECT count(*) FROM game_reward_claim_mint_receipts")
+        .fetch_one(&h.pool)
+        .await?;
+    assert_eq!(mints, 0);
     let tracks: i64 =
         sqlx::query_scalar("SELECT count(*) FROM game_character_quest_tracks WHERE quest_key=$1")
             .bind(&bridge.quest)
