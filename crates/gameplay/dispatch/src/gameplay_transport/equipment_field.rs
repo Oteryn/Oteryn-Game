@@ -5,6 +5,7 @@ use crate::durability::spell_item_transaction::StandingTileWrite;
 use oteryn_gameplay_domain::domain::condition::DotElement;
 
 impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
+    #[cfg(test)]
     pub(in crate::gameplay_transport) async fn equipped_field_damage(
         &self,
         tx: &mut Type2Transaction<'_>,

@@ -2,6 +2,7 @@
 //! The shared pending-spell gate freezes conflicting owner writes until replay.
 use super::*;
 
+#[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::gourmet::pending::PendingUse;
 #[cfg(test)]
 #[allow(unused_imports)]

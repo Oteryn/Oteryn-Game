@@ -7,9 +7,9 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::analytics_spool::tally::{
     MAX_COUNTS, MAX_KEY_BYTES,
 };
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::analytics_spool::tally::{
-    Counted, Tally,
-};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::analytics_spool::tally::Counted;
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::analytics_spool::tally::Tally;
 
 #[cfg(test)]
 #[allow(unused_imports)]

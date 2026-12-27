@@ -6,7 +6,6 @@ use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{DurabilityError, pvp_live as storage, spell_item_transaction as item_tx};
 use crate::foundation::GameSessionId;
 use crate::foundation::{CommandRef, ExactActorRef};
-pub use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::PendingPvpHit;
 #[cfg(test)]
 #[cfg(any(test, feature = "test-support"))]
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::faults;
@@ -18,6 +17,7 @@ pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::{
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::{
     PvpSwingTarget, StagedPvpEquipment,
 };
+#[cfg(test)]
 use sha2::Digest;
 
 impl ComposedFreshAdmission<'_, '_, '_> {

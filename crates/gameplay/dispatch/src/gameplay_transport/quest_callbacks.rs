@@ -97,7 +97,10 @@ use crate::map::boot::BundleMap;
 use crate::map::overlay::TilePos;
 #[cfg(test)]
 use crate::map::view::EntryFacts;
-use crate::map::view::{MapFacts, placement_key};
+use crate::map::view::MapFacts;
+#[cfg(test)]
+use crate::map::view::placement_key;
+#[cfg(test)]
 use oteryn_gameplay_quests::quest::world_callbacks;
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 #[cfg(test)]
@@ -109,9 +112,9 @@ use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::callbacks;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::local;
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{
-    matches, native, tile,
-};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::native;
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{matches, tile};
 
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::CorpseExpiryProbe;

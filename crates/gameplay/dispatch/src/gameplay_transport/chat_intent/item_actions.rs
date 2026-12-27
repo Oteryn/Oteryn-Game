@@ -1,4 +1,5 @@
 //! Sourced automatic item speech uses the existing bounded local CHAT egress.
+#[cfg(test)]
 use super::*;
 #[cfg(test)]
 #[allow(unused_imports)]

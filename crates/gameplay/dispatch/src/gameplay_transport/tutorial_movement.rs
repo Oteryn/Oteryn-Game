@@ -19,6 +19,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    #[cfg(test)]
     pub(super) async fn tutorial_paced_step_from(
         &self,
         actor: ExactActorRef,

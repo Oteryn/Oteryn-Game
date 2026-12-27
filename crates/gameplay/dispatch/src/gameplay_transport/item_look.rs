@@ -35,6 +35,7 @@ use sha2::Digest;
 use tokio::time::{Duration, Instant};
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::typed_definition;
+#[cfg(test)]
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::{
     ITEM_LOOK_COMMANDS_PER_SECOND, LookWindow,
 };
@@ -52,6 +53,7 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::{
 #[cfg(test)]
 pub use oteryn_gameplay_dispatch_items::gameplay_transport::item_look::ItemLookOutcome;
 pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::item_look::ItemObservationError;
+#[cfg(test)]
 pub use oteryn_gameplay_dispatch_items::gameplay_transport::item_look::ObservedLookItem;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_items::gameplay_transport::item_look::{
@@ -89,6 +91,7 @@ pub(super) async fn look_item(
     .await
 }
 
+#[cfg(test)]
 pub(super) async fn observe_item(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -123,6 +126,7 @@ pub(super) async fn look_world_object(
     .await
 }
 
+#[cfg(test)]
 pub(super) async fn observe_map_look(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,

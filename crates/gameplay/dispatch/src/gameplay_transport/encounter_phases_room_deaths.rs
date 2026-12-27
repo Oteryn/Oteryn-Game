@@ -6,6 +6,7 @@ use super::{ChannelRuntimeV1, GameSessionId, MovementLocalPosition};
 #[allow(unused_imports)]
 use oteryn_gameplay_entities::OwnerDamageCommand;
 
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::room_deaths::RoomDeaths;
 #[cfg(test)]
 #[allow(unused_imports)]

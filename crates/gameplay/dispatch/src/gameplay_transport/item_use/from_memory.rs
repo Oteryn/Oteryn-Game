@@ -22,11 +22,10 @@ pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_tr
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::Remembered;
 
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::StoredItems;
+pub use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::from_memory::CarriedUse;
 use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::from_memory::{
     Class, Outcome, Turn, class_of, plan_fluid, plan_use, refused,
 };
-pub use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::from_memory::{CarriedUse};
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::from_memory::{rune_charge};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Before a command reads or writes stored items of this session: everything the player was

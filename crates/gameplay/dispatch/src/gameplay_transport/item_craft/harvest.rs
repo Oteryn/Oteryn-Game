@@ -6,6 +6,7 @@ use crate::map::overlay::TilePos;
 use oteryn_gameplay_items::event_planting as fishing;
 use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
 
+#[cfg(test)]
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::harvest::OwedOpenings;
 
 impl ComposedFreshAdmission<'_, '_, '_> {

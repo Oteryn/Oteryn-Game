@@ -11,9 +11,6 @@ use super::actor_spell::ChannelSpellStates;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 #[cfg(test)]
 use oteryn_gameplay_dispatch_combat::gameplay_transport::condition_snapshots::current_fields;
-pub use oteryn_gameplay_dispatch_combat::gameplay_transport::condition_snapshots::{
-    Error, PreparedConditionSnapshot, prepare_current_player_in_transaction,
-};
 #[cfg(test)]
 use oteryn_gameplay_foundation::foundation::condition::ConditionStore;
 #[cfg(test)]

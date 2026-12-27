@@ -4,7 +4,6 @@ use super::connection::{AdmittedSession, UseCommand};
 use super::session_ingress::{
     ItemMutationReceipt, RotationReply, TerrainQuestController, UseReceipt,
 };
-use crate::durability::command_replay::ReceiptKey;
 use crate::foundation::CommandRef;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 

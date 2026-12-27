@@ -80,10 +80,14 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::PreparedKill
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::RefusedSourceDrop;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::progression_failure;
+#[cfg(test)]
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::{
-    AppendOutcome, DrainOutcome, KILLRW_RL_01_UNSETTLED_ENTRIES_PER_CHANNEL_MAX, KillReleaseMark,
-    KillSettlementQueue, PendingKillSettlement, ReleaseEnd, ReleasePhase, Seal, SettleReport,
-    SettleVerdict, TakeOutcome, TakenKillSettlement,
+    AppendOutcome, ReleasePhase, Seal, TakenKillSettlement,
+};
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::{
+    DrainOutcome, KILLRW_RL_01_UNSETTLED_ENTRIES_PER_CHANNEL_MAX, KillReleaseMark,
+    KillSettlementQueue, PendingKillSettlement, ReleaseEnd, SettleReport, SettleVerdict,
+    TakeOutcome,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::{
     PreparedKillLoot, apply_scheduled_loot_rate, refuse,

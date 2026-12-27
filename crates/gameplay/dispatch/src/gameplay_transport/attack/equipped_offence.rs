@@ -1,6 +1,7 @@
 //! PARITY-EQUIP-MODIFIERS-1: the worn equipment's critical hit on a drawn swing and its life and
 //! mana leech on a committed creature hit.
 
+#[cfg(test)]
 use super::*;
 #[cfg(test)]
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;

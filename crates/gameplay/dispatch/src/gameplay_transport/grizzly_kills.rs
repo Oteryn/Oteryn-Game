@@ -5,7 +5,6 @@
 #[cfg(test)]
 use std::sync::Arc;
 mod encounters;
-pub(super) use encounters::{KosheiVisitClaim, PreparedEncounter};
 mod guardians;
 pub(super) use guardians::note_projected_death as note_guardian_death;
 pub(super) mod native_goals;
@@ -21,13 +20,16 @@ use crate::durability::DurabilityError;
 #[cfg(test)]
 use crate::foundation::ChannelRuntimeV1;
 #[cfg(test)]
+use crate::foundation::ExactActorRef;
+use crate::foundation::GameSessionId;
+#[cfg(test)]
 use crate::foundation::PartySnapshot;
-use crate::foundation::{ExactActorRef, GameSessionId};
 
 #[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::grizzly_kills::TaskSnapshot;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::grizzly_kills::participants;
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::grizzly_kills::{
     EncounterCredit, FrozenGrizzlyDeath,
 };

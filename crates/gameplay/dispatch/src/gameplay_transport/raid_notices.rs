@@ -5,6 +5,7 @@
 use super::ChannelPlayerLimit;
 use super::ComposedFreshAdmission;
 use super::connection::{AdmittedSession, FreshAdmissionAuthority};
+#[cfg(test)]
 use crate::durability::raid_runner::CommittedRaidStep;
 #[cfg(test)]
 use crate::durability::raid_runner::RaidStepIdentity;

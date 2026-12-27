@@ -16,6 +16,7 @@ use crate::durability::DurabilityError;
 use crate::durability::native_admission_source::NativeSourceOperation;
 #[cfg(test)]
 use crate::native_admission_source::SourceError;
+#[cfg(test)]
 use base64::Engine as _;
 #[cfg(test)]
 use std::sync::Arc;

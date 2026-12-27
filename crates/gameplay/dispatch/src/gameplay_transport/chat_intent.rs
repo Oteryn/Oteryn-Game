@@ -107,6 +107,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    #[cfg(test)]
     async fn chat_relay(
         &self,
         actor: ExactActorRef,

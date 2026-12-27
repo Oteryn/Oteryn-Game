@@ -6,6 +6,7 @@ use oteryn_protocol_oteryn::zones_nologout::MAX_SERVER_MOTD_BYTES;
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::loot_notice::{ITEM_NAMES, describe_item};
+#[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::loot_notice::{LootReasons, LootWords};
 #[cfg(test)]
 #[allow(unused_imports)]

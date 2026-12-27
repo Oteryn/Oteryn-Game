@@ -2,6 +2,7 @@
 //! receipt. It never creates or changes the separate Familiar snapshot owner.
 //! The root supplies independently current acquisition restrictions; absence
 //! of the actual skull/group producer is a refusal before physical allocation.
+#[cfg(test)]
 use super::*;
 #[cfg(test)]
 use crate::durability::spell_items_abi::DurableCorpseReservation;

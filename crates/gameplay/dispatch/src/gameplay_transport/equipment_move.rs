@@ -5,17 +5,16 @@ use super::item_move::{EquipmentMove, EquipmentMoveResult};
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::native_for_move;
 use oteryn_gameplay_dispatch_movement::gameplay_transport::equipment_move as package;
 #[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_movement::gameplay_transport::equipment_move::durable_move;
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_movement::gameplay_transport::equipment_move::{
     BEFORE_EQUIPMENT_CUSTODY, BEFORE_POST_EQUIP_REFRESH, EQUIPMENT_ACK_LOSS,
     EQUIPMENT_PUBLICATION_BUSY, EQUIPMENT_RECEIPT_BUSY, HouseEquipmentFault,
     fail_post_equip_refresh_once,
 };
 pub(super) use oteryn_gameplay_dispatch_movement::gameplay_transport::equipment_move::{
-    durable_move, equipment_view, observe_character_equipment, observe_house_character_equipment,
+    equipment_view, observe_character_equipment, observe_house_character_equipment,
     read_current_equipment, read_house_clock_equipment,
-};
-use oteryn_gameplay_dispatch_movement::gameplay_transport::equipment_move::{
-    read_house_equipment_for, require_pinned_equipment,
 };
 
 #[path = "equipment_effects_owner.rs"]

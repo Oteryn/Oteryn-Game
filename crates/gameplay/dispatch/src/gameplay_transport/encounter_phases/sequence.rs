@@ -13,6 +13,7 @@ pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_tr
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::sequence::Fight;
 
+#[cfg(test)]
 pub(in crate::gameplay_transport) fn admit(
     owner: &super::super::ComposedFreshAdmission<'_, '_, '_>,
     runtime: &ChannelRuntimeV1,

@@ -16,6 +16,7 @@ pub(in crate::gameplay_transport) use pending::resolve;
 use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::gourmet::current;
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::gourmet::{remember};
 
+#[cfg(test)]
 pub(super) async fn use_gourmet(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,

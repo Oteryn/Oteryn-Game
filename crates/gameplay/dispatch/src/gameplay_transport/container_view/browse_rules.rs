@@ -2,7 +2,9 @@
 
 #[cfg(test)]
 use oteryn_protocol_oteryn::item_view::WorldTilePosition;
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_items::gameplay_transport::container_view::browse_rules::{ItemFacts, Reach, display_order, reach};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_items::gameplay_transport::container_view::browse_rules::{Reach, reach};
+#[cfg(test)]
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_items::gameplay_transport::container_view::browse_rules::{ItemFacts, display_order};
 #[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_items::gameplay_transport::container_view::browse_rules::{dummy_view_id, eligible, refresh_index, valid_seek};
 

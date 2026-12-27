@@ -38,14 +38,13 @@ use oteryn_protocol_oteryn::npc_service::NpcTalkIntent;
 #[cfg(test)]
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
+#[cfg(test)]
 pub use oteryn_gameplay_content::content::npc_catalogue::DAWNPORT_CHOICE_NPC;
-pub use oteryn_gameplay_dispatch_core::gameplay_transport::vocation_choice::{
-    ConfirmedNpcVocation, NpcVocationConversation, RetainedNpcVocation, dawnport_choice_dialogue,
-};
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::vocation_choice::RetainedNpcVocation;
+pub use oteryn_gameplay_dispatch_progression::gameplay_transport::vocation_choice::commit_retained_npc_vocation;
 pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::vocation_choice::same_authority;
-pub use oteryn_gameplay_dispatch_progression::gameplay_transport::vocation_choice::{
-    commit_retained_npc_vocation, vocation_choice_request,
-};
+#[cfg(test)]
+pub use oteryn_gameplay_dispatch_progression::gameplay_transport::vocation_choice::vocation_choice_request;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn npc_vocation_fence(

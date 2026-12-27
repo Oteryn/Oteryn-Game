@@ -37,6 +37,7 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::hazard::{
     HazardDeathDrop, HazardDrop,
 };
 
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::hazard::qualified_source_frame;
 /// The death event of hazard_primal.lua:99-135 for a masterless creature that is no reward
 /// boss; the caller proves both and calls this once per death.

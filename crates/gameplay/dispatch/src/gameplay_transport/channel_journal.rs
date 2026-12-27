@@ -37,6 +37,7 @@ pub use saver::{ChannelOwner, RunEnd, SaveReport, SavedAll};
 #[cfg(test)]
 #[allow(unused_imports)]
 use crate::domain::CharacterId;
+#[cfg(test)]
 use crate::durability::channel_batch::ExperienceRules;
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -74,7 +75,6 @@ use std::time::Duration;
 #[allow(unused_imports)]
 use tokio::time::Instant;
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::KeptFreeze;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::new_id;

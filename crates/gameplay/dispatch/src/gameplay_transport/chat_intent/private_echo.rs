@@ -2,6 +2,7 @@
 //! as line kind 2 with field 12 `recipient_name`. The echo is queued only after the World relay
 //! accepted the line (`ChatDisposition::Ok`), carries the sender's admitted name and the text as
 //! the relay carried it, and goes out on the sender's next CHAT refresh, never to anyone else.
+#[cfg(test)]
 use super::*;
 #[cfg(test)]
 #[allow(unused_imports)]

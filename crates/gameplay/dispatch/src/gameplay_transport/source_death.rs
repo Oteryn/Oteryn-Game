@@ -31,6 +31,7 @@ pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_monsters::gamepla
 pub(super) use oteryn_gameplay_dispatch_monsters::gameplay_transport::source_death::{SourceWorkFamily, next_source_work};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    #[cfg(test)]
     pub(super) fn source_profile_pass_can_resume(
         &self,
         runtime: &ChannelRuntimeV1,

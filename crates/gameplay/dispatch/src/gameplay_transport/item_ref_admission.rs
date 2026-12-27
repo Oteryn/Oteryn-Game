@@ -33,9 +33,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::item_
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::offered_capabilities;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::offered_capabilities_when;
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::{
-    NativeItemWeights, native_item_appearance, pinned_index,
-};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::{NativeItemWeights, pinned_index};
 #[cfg(test)]
 pub(super) use oteryn_gameplay_items::item_ref_admission::generation_inbox_item_facts;
 pub(super) use oteryn_gameplay_items::item_ref_admission::{definition_ref, generation_item_facts};
@@ -94,6 +92,7 @@ pub(super) async fn take_corpse_entry(
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    #[cfg(test)]
     pub(super) async fn read_use_inventory(
         &self,
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,

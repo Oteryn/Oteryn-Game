@@ -1,15 +1,16 @@
 //! Current all-role names for source callbacks, separate from client interest.
+#[cfg(test)]
 use super::*;
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::source_names::NativeHealthNamesData;
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::source_names::NativeHealthNamesFrame;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::source_names::SourceNameRole;
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::source_names::{
-    NativeHealthNamesData, creature_named,
-};
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::source_names::creature_named;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod native_health_unknown_tests {

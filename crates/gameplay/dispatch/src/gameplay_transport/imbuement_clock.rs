@@ -6,12 +6,10 @@ use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::imbuement::ImbuementCheckpoint;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::imbuement_clock::ImbuementAvailability;
 use oteryn_gameplay_dispatch_core::gameplay_transport::imbuement_clock::ImbuementCheckpointFailure;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::imbuement_clock::ImbuementClock;
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::imbuement_clock::{
-    FightSource, ImbuementAvailability,
-};
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::LiveWeightOwner;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::imbuement_clock::FAIL_NEXT_WORN_IMBUEMENT_READ;

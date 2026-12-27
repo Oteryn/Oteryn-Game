@@ -1,8 +1,8 @@
 //! Shared boss cooldown query, composed with the admitted Character and native durability.
 use super::{ComposedFreshAdmission, connection::AdmittedSession};
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::boss_encounter::{
-    apply_slot_loot_bonus, slot_bonus_rolls,
-};
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::boss_encounter::apply_slot_loot_bonus;
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::boss_encounter::slot_bonus_rolls;
 #[path = "boss_encounter/catalogue.rs"]
 mod catalogue;
 

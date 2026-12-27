@@ -1,5 +1,6 @@
 //! SEC-1: bounded command work and anonymous, coalesced server refusal observations.
 //! These are operational observations, never bot verdicts or sanction inputs.
+#[cfg(test)]
 use super::*;
 #[cfg(test)]
 #[allow(unused_imports)]

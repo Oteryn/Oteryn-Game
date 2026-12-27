@@ -7,6 +7,7 @@ use crate::durability::consume_transform::{ConsumeTransformRequest, ConsumeTrans
 use crate::foundation::ExactActorRef;
 use oteryn_protocol_oteryn::world_object::UseIntent;
 
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_house::gameplay_transport::house_item_use::*;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

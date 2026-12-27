@@ -32,7 +32,9 @@ use super::item_view::corpse_open::within_reach;
 use super::item_view::{
     InventoryItems, ItemKey, ItemTargetObservation, ItemViewDelta, SessionItemView, UseItemTarget,
 };
-pub use crate::durability::character_equipment::{EquipmentMoveRefusal, EquipmentMoveReplay};
+pub use crate::durability::character_equipment::EquipmentMoveRefusal;
+#[cfg(test)]
+pub use crate::durability::character_equipment::EquipmentMoveReplay;
 use crate::durability::item_loop_move::HouseMoveBinding;
 pub use crate::durability::item_loop_move::{LoopMoveRefusal, LoopMoveReplay};
 use crate::durability::item_transfer::ItemTransferError;
@@ -47,7 +49,7 @@ pub use oteryn_gameplay_dispatch_items::gameplay_transport::item_move::CorpsePic
 pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::item_move::loop_detail;
 pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::item_move::{
     INVENTORY_SNAPSHOT_ATTEMPTS, ItemMoveStep, decode_move, detail_of, equipment_outcome,
-    loop_outcome, outcome_of, retry_sql_step,
+    outcome_of, retry_sql_step,
 };
 use oteryn_gameplay_dispatch_items::gameplay_transport::item_move::{
     admitted, carried_move, corpse_loot, refused, refused_loop_move, worn_move,

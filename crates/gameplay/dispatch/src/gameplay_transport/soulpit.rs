@@ -25,7 +25,6 @@ pub use handoff::{
     BossActivityHandoff, BossActivityHandoffSlot, SoulpitCoreSelection, SoulpitEntryIntent,
     SoulpitSelection,
 };
-use oteryn_gameplay_dispatch_activities::gameplay_transport::soulpit::outcome;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_activities::gameplay_transport::soulpit::{
     SOUL_CORE_CANDIDATE_CHECKOUT, SOULPIT_TEST_HANDOFF_ID,

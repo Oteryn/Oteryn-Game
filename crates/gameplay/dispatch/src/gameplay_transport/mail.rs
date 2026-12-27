@@ -11,7 +11,6 @@ use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId};
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::mail::mailbox::mailbox_at;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::mail::receipt::Receipt;
 use oteryn_gameplay_dispatch_mail::gameplay_transport::mail::{
     self as feature, MailHost, MailSpellStates,

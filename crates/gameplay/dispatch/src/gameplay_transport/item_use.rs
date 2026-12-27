@@ -52,11 +52,9 @@ use crate::durability::item_transfer::{CurrentCharacterItemFence, InventoryItem}
 use crate::durability::item_use::{
     ItemUseError, ItemUseFlaskPlan, ItemUseInventory, ItemUseKind, ItemUseRequest,
 };
-use crate::durability::spell_owner_commit::SpellLanePermit;
 #[cfg(test)]
 use crate::foundation::DamageSchedule;
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, RuntimeScopeRefV1};
-use crate::foundation::{CommandId, CommandRef};
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use crate::interaction_chest_use::entry_chest;
 #[cfg(test)]
 use crate::spell::Vocation;

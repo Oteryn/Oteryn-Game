@@ -14,6 +14,7 @@ use oteryn_gameplay_combat_rules::resolution::{MeleeSkill, SwingWeapon};
 use oteryn_gameplay_foundation::scheduled_events::current_rates;
 #[cfg(test)]
 use oteryn_gameplay_progression::hit_training::{HitBlock, HitTrainingCounters, SkillFamily};
+#[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::skill_training::train_hit;
 #[cfg(test)]
 #[allow(unused_imports)]

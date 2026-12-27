@@ -9,6 +9,7 @@ use crate::player_lethal::PlayerHitKind;
 #[allow(unused_imports)]
 use std::collections::{BTreeMap, BTreeSet};
 
+#[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::combat_charges::CombatCharges;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

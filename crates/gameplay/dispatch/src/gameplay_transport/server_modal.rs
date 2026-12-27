@@ -15,6 +15,7 @@ mod rules;
 pub(super) mod store;
 #[path = "server_modal/warning.rs"]
 mod warning;
+#[cfg(test)]
 pub(super) use owner::ModalHub;
 
 /// A bundle binding failure requires a wire resync before another command can run.

@@ -1,4 +1,5 @@
 //! Charm consumers at the existing attack, leech and source damage seams.
+#[cfg(test)]
 use super::*;
 #[cfg(test)]
 use sha2::Digest;

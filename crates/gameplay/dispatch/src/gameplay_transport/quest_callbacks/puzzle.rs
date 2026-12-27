@@ -4,6 +4,7 @@ use super::*;
 #[cfg(test)]
 use world_callbacks::EjectPlayers;
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::puzzle::{close_orphaned};
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::puzzle::publish;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::puzzle::swap_refused;

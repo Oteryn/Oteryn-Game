@@ -1,8 +1,8 @@
 //! Source boss portals use the existing movement, quest and native creature owners.
 //! A durable room visit retains the original exit and deadline across relog/restart.
 use super::ComposedFreshAdmission;
-use crate::durability::character_progression::CharacterProgressionError;
-use crate::durability::quest_state::grizzly_boss::{GrizzlyBossEntry, GrizzlyBossEntryState};
+#[cfg(test)]
+use crate::durability::quest_state::grizzly_boss::GrizzlyBossEntry;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 #[cfg(test)]
 use crate::foundation::MovementLocalPosition;

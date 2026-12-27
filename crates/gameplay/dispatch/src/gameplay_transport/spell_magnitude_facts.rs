@@ -4,9 +4,6 @@
 use crate::spell::owned_cast_facts::{CastFactsBinding, CurrentProjection};
 #[cfg(test)]
 use oteryn_gameplay_dispatch_combat::gameplay_transport::spell_magnitude_facts::project_current_wheel_flat;
-pub use oteryn_gameplay_dispatch_combat::gameplay_transport::spell_magnitude_facts::{
-    CurrentAttackSkills, project, project_current_attack_skills,
-};
 #[cfg(test)]
 use std::collections::BTreeMap;
 

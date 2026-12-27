@@ -59,6 +59,7 @@ use super::ComposedFreshAdmission;
 use crate::ability::RevisionSet;
 #[cfg(test)]
 use crate::combat_attack::AttackConstants;
+#[cfg(test)]
 use crate::combat_attack::FightMode;
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -76,16 +77,13 @@ use crate::foundation::MovementLocalPosition;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use crate::movement::CardinalStep;
 
-pub use oteryn_gameplay_combat_rules::resolution::WEAPON_REFRESH_MICROS;
-
+#[cfg(test)]
 pub use oteryn_gameplay_combat_rules::resolution::SwingWeapon;
 
-pub use oteryn_gameplay_social_rules::shared_experience::SharedExperienceActivityObservation;
-
+#[cfg(test)]
 pub use oteryn_gameplay_combat_rules::dispatch_target::in_protection_zone as in_protection_zone_rule;
 
-pub use oteryn_gameplay_combat_rules::dispatch_target::chase_path_tile as chase_path_tile_rule;
-
+#[cfg(test)]
 pub use oteryn_gameplay_combat_rules::charm_hook::run_charm_hook;
 
 #[cfg(test)]
@@ -94,22 +92,26 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::attack::{
     BLACK_SKULL_RECHECK, WORLD_TYPE_RECHECK,
 };
 
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::attack::IntentWindow;
+#[cfg(test)]
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::attack::{
-    ATTACK_INTENT_WINDOW, CombatContinuity, IntentWindow,
+    ATTACK_INTENT_WINDOW, CombatContinuity,
 };
 
+pub use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::COMBAT_REFRESH;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::chase_path_tile;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::hex;
-pub use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::{
-    COMBAT_REFRESH, swing_weapon,
-};
+#[cfg(test)]
+pub use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::swing_weapon;
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ChannelAttackStates;
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::sees;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::{
     ActorAttack, swing_draw, target_facts,
 };
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::{
-    AttackTargetReason, log_target_reason, sees,
+    AttackTargetReason, log_target_reason,
 };
 #[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::{WeaponFacts, WeaponSource};

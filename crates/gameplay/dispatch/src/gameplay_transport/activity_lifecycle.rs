@@ -10,6 +10,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.activity_lifecycle_pass_with(true).await
     }
 
+    #[cfg(test)]
     pub(super) async fn activity_lifecycle_pass_with(&self, durable_scan: bool) -> Result<(), ()> {
         self.activities()
             .activity_lifecycle_pass_with(durable_scan)

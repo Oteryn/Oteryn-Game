@@ -8,6 +8,7 @@
 //! lives: the turn reads the parties of his attackers in that transaction.
 use super::*;
 use crate::durability::monster_turn_facts::{FactArea, MonsterTurnFacts, MonsterTurnFactsRequest};
+#[cfg(test)]
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{ExactActorRef, GameSessionId};
 

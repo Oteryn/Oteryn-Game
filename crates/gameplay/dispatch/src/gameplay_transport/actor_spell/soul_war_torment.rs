@@ -1,4 +1,5 @@
 //! Crystal soul_war.lua1398-1450,1545-1579: one canonical HP/counter successor.
+#[cfg(test)]
 use super::*;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

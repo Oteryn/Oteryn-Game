@@ -17,11 +17,13 @@ use oteryn_gameplay_quests::quest::world_callbacks::Position;
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::grave_danger::{FREE, Feedback, boss_health, opposed_pairs};
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::grave_danger::Grave;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::grave_danger::{Hit, mix};
 
+#[cfg(test)]
 pub(in crate::gameplay_transport) async fn use_relic(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,

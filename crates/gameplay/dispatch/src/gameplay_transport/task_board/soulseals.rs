@@ -10,7 +10,6 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::task_board::soulseals::Qu
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::task_board::soulseals::Quotes;
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_progression::gameplay_transport::task_board::soulseals::SOULPIT_STATIONS;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Publishes the recorded entry of an answered command again.

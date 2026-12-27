@@ -2,7 +2,6 @@
 use super::ComposedFreshAdmission;
 use super::connection::{AdmittedSession, FreshAdmissionAuthority};
 use crate::foundation::GameSessionId;
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::staff::staff_mute_end_is_active;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::staff::test_clock;
 use oteryn_protocol_oteryn::staff as wire;

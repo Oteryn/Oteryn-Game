@@ -105,6 +105,7 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
+#[cfg(test)]
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::cyclopedia_tracker::TrackerRefresh;
 
 impl ComposedFreshAdmission<'_, '_, '_> {

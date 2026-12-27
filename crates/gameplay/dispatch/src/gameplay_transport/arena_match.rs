@@ -3,7 +3,9 @@
 //! lane before the gate. Polls use a short gate check after reading durable state.
 
 use super::{ComposedFreshAdmission, connection::AdmittedSession};
-use crate::foundation::{ChannelRuntimeV1, GameSessionId, MovementLocalPosition};
+#[cfg(test)]
+use crate::foundation::GameSessionId;
+use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
 
 #[path = "arena_match/death_poll.rs"]
 mod death_poll;

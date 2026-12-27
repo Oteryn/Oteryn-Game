@@ -19,6 +19,7 @@ pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callba
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::script_actors::refusal_words;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    #[cfg(test)]
     pub(super) fn refuse(
         &self,
         arg1: Guards<'_, '_>,

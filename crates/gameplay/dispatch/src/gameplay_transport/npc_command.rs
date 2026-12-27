@@ -39,6 +39,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::ops::DerefMut;
 use std::sync::{Arc, Mutex};
 
+// The wrappers below take the composed admission and hide the package functions on purpose.
+#[allow(hidden_glob_reexports)]
 pub use oteryn_gameplay_dispatch_npc::gameplay_transport::npc_command::*;
 
 impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
@@ -488,6 +490,7 @@ pub(super) mod catalogue {
 }
 
 pub(super) mod hireling_services {
+    #[cfg(test)]
     use super::NpcTalkOutcome;
     use crate::foundation::ExactActorRef;
     use crate::gameplay_transport::ComposedFreshAdmission;
@@ -523,9 +526,7 @@ pub(super) mod hireling_services {
 pub(super) mod jimmy {
     use crate::foundation::ChannelRuntimeV1;
     use crate::gameplay_transport::ComposedFreshAdmission;
-    pub use oteryn_gameplay_dispatch_npc::gameplay_transport::npc_command::jimmy::{
-        npc, remaining,
-    };
+    pub use oteryn_gameplay_dispatch_npc::gameplay_transport::npc_command::jimmy::remaining;
     use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 
     pub(in crate::gameplay_transport) fn greet(
@@ -544,7 +545,6 @@ pub(super) mod jimmy {
 pub(super) mod reward_callbacks {
     use crate::foundation::{ExactActorRef, GameSessionId};
     use crate::gameplay_transport::ComposedFreshAdmission;
-    pub use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::reward_callbacks::iriana_npc;
     #[cfg(test)]
     pub use oteryn_gameplay_dispatch_npc::gameplay_transport::npc_command::reward_callbacks::dice;
     #[cfg(any(test, feature = "test-support"))]

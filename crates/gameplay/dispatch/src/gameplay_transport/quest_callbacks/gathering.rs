@@ -6,6 +6,7 @@ use crate::map::floor::SceneEvacuation;
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::gathering::admits;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    #[cfg(test)]
     pub(super) fn relocate(
         &self,
         runtime: &mut ChannelRuntimeV1,

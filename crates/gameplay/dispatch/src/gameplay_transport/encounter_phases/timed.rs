@@ -5,8 +5,6 @@ use crate::gameplay_transport::{
     connection::{UseCommand, UseOutcome},
 };
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::timed::TimedFight;
-
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn use_dream_catcher(
         &self,

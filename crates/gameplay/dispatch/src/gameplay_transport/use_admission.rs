@@ -12,11 +12,6 @@ use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::{ItemUseError, ItemUseInventory};
 use std::sync::Arc;
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::use_admission::{
-    is_fresh, rules_out,
-};
-pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::use_admission::forget_use_inventory;
-
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn use_inventory(
         &self,

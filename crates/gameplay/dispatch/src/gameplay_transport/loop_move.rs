@@ -22,37 +22,27 @@ pub(super) mod live_ground;
 pub(super) mod map_pickup;
 
 use super::ComposedFreshAdmission;
-use super::channel_journal::Corpses;
 use super::connection::UseCommand;
 use super::container_view::ContainerObservation;
-use super::equipment_move::native_for_move;
-use super::item_move::{LoopMove, LoopMoveRefusal, LoopMoveResult, LoopTarget};
-use super::item_ref_admission::{
-    NativeItemWeights, definition_ref, generation_item_facts, pinned_index,
-};
+use super::item_move::{LoopMove, LoopMoveResult};
+use super::item_ref_admission::NativeItemWeights;
 use super::item_view::ItemKey;
 use crate::content::item_ref::ItemDefinitionIndex;
-use crate::durability::item_loop_move::{
-    ItemLoopContent, LoopDestination, LoopGround, LoopMoveRequest,
-};
-use crate::durability::item_mint::TypedDefinitionRef;
-use crate::durability::item_transfer::{CurrentCharacterItemFence, ItemDefinitionFacts};
+use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::map::WorldBase;
-use crate::map::overlay::{TilePos, map_revision};
-use crate::map::view;
-use oteryn_protocol_oteryn::item_view::WorldTilePosition;
+#[cfg(test)]
+use crate::map::overlay::TilePos;
 use std::sync::Arc;
 
+#[cfg(test)]
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::LoopGroundCache;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::LoopGroundOverlay;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::SourceRelocationControlLost;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{
     GroundChange, LaneGroundError, retryable_move_error,
 };
-pub use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{
-    LoopGroundCache, LoopGroundFacts, LoopGroundOverlay,
-};
-use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{ground_cell, sha256_revision};
 use oteryn_gameplay_dispatch_movement::gameplay_transport::loop_move as package;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_movement::gameplay_transport::loop_move::SourceItemOrigin;
@@ -62,10 +52,6 @@ pub(super) use oteryn_gameplay_dispatch_movement::gameplay_transport::loop_move:
     DREAMER_REPLAY_OFFERING_READ, FAIL_GROUND_MOVE_READ_ONCE, GROUND_MOVE_READ,
     HOUSE_MOVE_COMMIT_FAULT, HouseMoveCommitFault, fail_next_herald_projection,
     foreground_projection_read, projection_read,
-};
-use oteryn_gameplay_dispatch_movement::gameplay_transport::loop_move::{
-    TILE_ITEMS_MAX, dreamer_ring, floor_assembly, ground_add, ground_teleport, in_reach,
-    items_on_tile, seed_drop,
 };
 pub(super) use oteryn_gameplay_dispatch_movement::gameplay_transport::loop_move::{
     checked_source_drop_cell, source_drop_cell,

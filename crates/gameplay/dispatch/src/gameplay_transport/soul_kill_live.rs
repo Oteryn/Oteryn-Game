@@ -16,6 +16,7 @@ use crate::durability::character_progression::ExperienceCommitOutcome;
 #[allow(unused_imports)]
 use crate::spell::soul_window::SoulWindowChange;
 
+#[cfg(test)]
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::soul_kill_live::SoulKills;
 
 /// The hook of a newly committed award. A replayed award already opened its window.

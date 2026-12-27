@@ -1,5 +1,6 @@
 //! Source-qualified native callbacks selected by the existing profile scheduler.
 
+#[cfg(test)]
 use super::*;
 mod bog;
 mod conditions;
@@ -17,10 +18,10 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::na
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_simulation_determinism::DecisionOccurrenceId;
+#[cfg(test)]
 use sha2::Digest;
 
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::native_callbacks::NativeCallbacks;
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::native_callbacks::visual_position;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod retention_tests;

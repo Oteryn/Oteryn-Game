@@ -4,6 +4,7 @@
 #[cfg(test)]
 #[allow(unused_imports)]
 use super::stage::Cue;
+#[cfg(test)]
 use super::*;
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -12,6 +13,7 @@ use oteryn_gameplay_quests::quest::world_callbacks::CracklerVortex;
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::crackler_vortex::{CHARGED, active_set, death_number};
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::crackler_vortex::CracklerRoom;
 
 #[cfg(test)]

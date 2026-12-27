@@ -7,6 +7,7 @@ use crate::foundation::{GameSessionId, MovementLocalPosition};
 #[allow(unused_imports)]
 use oteryn_gameplay_quests::tutorial::{TutorialProgress, TutorialStep};
 
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::tutorial_session::TutorialSessions;
 #[cfg(test)]
 #[allow(unused_imports)]

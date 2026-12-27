@@ -27,6 +27,7 @@ use oteryn_protocol_oteryn::{
 use sqlx::{Postgres, Transaction};
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::spell_presentation_publisher::damage_color;
+#[cfg(test)]
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::spell_presentation_publisher::{
     Error, SoundPublisher,
 };
@@ -35,8 +36,9 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::spell_presentation_publis
     ScopeContext, view, wire_position,
 };
 
+#[cfg(test)]
 pub use oteryn_gameplay_dispatch_combat::gameplay_transport::spell_presentation_publisher::{
-    CandidateBatch, CandidatePresentationTurn, CandidateSessionPublisher, ObserverSource,
+    CandidatePresentationTurn, CandidateSessionPublisher, ObserverSource,
 };
 #[cfg(test)]
 use oteryn_gameplay_dispatch_combat::gameplay_transport::spell_presentation_publisher::{

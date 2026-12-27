@@ -27,6 +27,7 @@
 #[allow(unused_imports)]
 use std::time::{Duration, Instant};
 
+#[cfg(test)]
 use base64::Engine as _;
 #[cfg(test)]
 use base64::engine::general_purpose::STANDARD;
@@ -36,7 +37,9 @@ use oteryn_foundation::CancellationToken;
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_protocol_oteryn::chat::ChatDisposition;
+#[cfg(test)]
 use sqlx::Executor as _;
+#[cfg(test)]
 use sqlx::Row as _;
 #[cfg(test)]
 use sqlx::postgres::PgConnectOptions;
@@ -62,6 +65,7 @@ use crate::chat::relay::{RelayDestination, ReplayWindow, channel_name};
 #[allow(unused_imports)]
 use crate::domain::character_name::CharacterName;
 
+#[cfg(test)]
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::chat_relay::{
     ChatRelay, RelayConfigError,
 };
@@ -71,9 +75,9 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::chat_relay::{
     PIN_LOGGING_OFF, POOL_CONNECTIONS, TICK_TIMEOUT, logs_nothing, notify_quietly,
     sent_or_unavailable, uuid_text,
 };
-pub use oteryn_gameplay_dispatch_social::gameplay_transport::chat_relay::{
-    KEYS_FILE_ENV, configured, parse_keys,
-};
+pub use oteryn_gameplay_dispatch_social::gameplay_transport::chat_relay::configured;
+#[cfg(test)]
+pub use oteryn_gameplay_dispatch_social::gameplay_transport::chat_relay::parse_keys;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]

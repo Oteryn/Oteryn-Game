@@ -4,7 +4,6 @@
 #[cfg(test)]
 #[allow(unused_imports)]
 use super::raid_notices::ServerMessageHub;
-use super::*;
 
 #[cfg(test)]
 #[allow(unused_imports)]

@@ -2,10 +2,10 @@
 
 #[cfg(test)]
 use super::super::quest_admission::QuestSession;
+#[cfg(test)]
 use super::*;
-pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::monk_shrines::{
-    counts, is_monk, taken,
-};
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::monk_shrines::counts;
 #[cfg(test)]
 use std::collections::HashMap;
 #[cfg(test)]

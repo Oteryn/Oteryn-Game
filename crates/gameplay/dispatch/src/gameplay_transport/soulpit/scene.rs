@@ -10,6 +10,7 @@ pub(super) use oteryn_gameplay_dispatch_activities::gameplay_transport::soulpit:
 use std::collections::BTreeMap;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    #[cfg(test)]
     pub(super) async fn reset_soulpit_obelisk(&self) -> Result<(), ()> {
         self.activities().reset_soulpit_obelisk().await
     }
