@@ -980,6 +980,40 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn two_carried_items_may_break_each_other_for_progress_alone() -> Result<(), String> {
+        let recipe = load()?
+            .into_iter()
+            .find(|c| c.key == "oteryn:quest-reward/m20/cursed-crystal-final-oil")
+            .ok_or("carried recipe with progress")?;
+        let mut row = serde_json::to_value(&recipe).map_err(|e| e.to_string())?;
+        let admitted = |row: &serde_json::Value| {
+            parse(&serde_json::json!({"schema":1,"callbacks":[row]}).to_string())
+        };
+        assert!(admitted(&row).is_ok());
+        row["give"] = serde_json::Value::Null;
+        assert!(
+            admitted(&row).is_err(),
+            "a track that may stay in its range would break items again and again"
+        );
+        let state = row["storage"][0].as_object_mut().ok_or("storage")?;
+        state.remove("at_least");
+        for (field, value) in [("minimum", 2), ("maximum", 2), ("set", 3)] {
+            state.insert(field.into(), value.into());
+        }
+        let broken = admitted(&row)?.remove(0);
+        assert!(!broken.is_paid_exchange(), "it pays once, by its stage");
+        let plan = super::durable_plan(&broken)?;
+        assert!(plan["give"].is_null() && plan["recipe_source"].is_string());
+        for state in row["storage"].as_array_mut().ok_or("storage")? {
+            state["preserve"] = true.into();
+            state["set"] = state["minimum"].clone();
+        }
+        assert!(admitted(&row).is_err(), "nothing would come of it");
+        row["storage"] = serde_json::json!([]);
+        assert!(admitted(&row).is_err(), "nothing would come of it");
+        Ok(())
+    }
+    #[test]
     fn paid_value_only_sources_require_cost_mint_and_bounded_progress() -> Result<(), String> {
         let original = load()?
             .into_iter()

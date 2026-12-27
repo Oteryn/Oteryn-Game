@@ -42,7 +42,7 @@ pub fn matches_carried_site(
 
 /// What an item says when none of its rows applies now, such as a reward taken before. A corpse
 /// row has an own text only for its closed values, which the commit names.
-pub(crate) fn carried_refusal<'a>(
+pub fn carried_refusal<'a>(
     bound: &[&'a oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback],
 ) -> &'a [String] {
     bound
@@ -172,7 +172,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         map.facts.emit_movement_speech(farewell);
     }
 
-    pub(crate) fn say_use_lines(&self, command: UseCommand, lines: &[String]) {
+    pub fn say_use_lines(&self, command: UseCommand, lines: &[String]) {
         for line in lines {
             self.states
                 .chat
@@ -182,8 +182,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
 
     /// The authored effects of a committed carried use appear at the player. A cue at the
     /// creature belongs to `show_driven_out`.
-    pub(crate) async fn show_use_cues(&self, actor: ExactActorRef, cues: &[npc_magic::Cue]) {
-        if cues.iter().all(|cue| cue.target == npc_magic::Target::Creature) {
+    pub async fn show_use_cues(&self, actor: ExactActorRef, cues: &[npc_magic::Cue]) {
+        if cues
+            .iter()
+            .all(|cue| cue.target == npc_magic::Target::Creature)
+        {
             return;
         }
         let runtime = self.runtime.lock().await;

@@ -1022,7 +1022,8 @@ impl RewardCallback {
                 source != target
                     && selected(source)
                     && selected(target)
-                    && self.give.is_some()
+                    // Two items that break each other give only progress.
+                    && (self.give.is_some() || self.storage.iter().any(|state| !state.preserve))
                     && self.peer_requires.is_none()
                     && self.creature_target.is_none()
             }
