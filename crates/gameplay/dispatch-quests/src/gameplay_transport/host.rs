@@ -130,7 +130,7 @@ pub trait QuestHost: Sync {
         source: PinnedActivitySourceRoom,
         initial_boss: Option<(&str, MovementLocalPosition)>,
         capacity: usize,
-    ) -> impl Future<Output = Result<RegisteredRuntime<'a>, ActivityRefusal>>;
+    ) -> impl Future<Output = Result<RegisteredRuntime<'_>, ActivityRefusal>>;
 
     fn final_last_position(
         &self,
@@ -291,6 +291,8 @@ pub trait QuestHost: Sync {
     ) -> impl Future<Output = MovementPositionSnapshot>;
 
     fn tick(&self, runtime: &mut ChannelRuntimeV1);
+
+    fn tick_primal_pods(&self, runtime: &mut ChannelRuntimeV1, now_ms: u64);
 
     fn try_spell_lane_permit(
         &self,

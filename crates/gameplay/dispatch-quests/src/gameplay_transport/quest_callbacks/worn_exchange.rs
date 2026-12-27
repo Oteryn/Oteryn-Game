@@ -14,6 +14,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::item_move::{
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::ItemKey;
 use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::Part;
+use oteryn_gameplay_domain::domain::equipment_policy_abi::EquipmentPolicyLookup;
 use oteryn_gameplay_quests::quest::quest_scripts;
 use oteryn_protocol_oteryn::item_view::WorldTilePosition;
 

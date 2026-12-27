@@ -9,6 +9,7 @@ use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::open_rooms::Hurt;
 use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::{Fight, opposed_forces};
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::world_callbacks::boss_room::{BossBegin, BossRoom, interned};
 use oteryn_gameplay_quests::quest::world_callbacks::{
     Callback, Encounter, EncounterPhase, Position,
