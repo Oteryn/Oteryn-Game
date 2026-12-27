@@ -8101,10 +8101,11 @@
         "royal"
       ],
       "topic": 0,
+      "any_topic": true,
       "next_topic": 14,
       "storage": [],
       "reply": [
-        "Choose armor, shield or crown for a token donation."
+        "I offer the Royal Costume in exchange for silver and gold tokens. Would you like to make a donation?"
       ]
     },
     {
@@ -8116,7 +8117,9 @@
       "next_topic": 15,
       "storage": [],
       "reply": [
-        "Choose armor, shield or crown for a token donation."
+        "The full costume costs 30,000 silver tokens and 25,000 gold tokens.",
+        "The armor costs 15,000 silver and 12,500 gold tokens. The shield and crown each cost 7,500 silver and 6,250 gold tokens.",
+        "Which piece would you like?"
       ]
     },
     {
@@ -8135,7 +8138,7 @@
         }
       ],
       "reply": [
-        "The donation is 15000 silver tokens and 12500 gold tokens."
+        "Would you like to donate 15,000 silver tokens and 12,500 gold tokens for the red armor?"
       ]
     },
     {
@@ -8154,7 +8157,7 @@
         }
       ],
       "reply": [
-        "The donation is 7500 silver tokens and 6250 gold tokens."
+        "Would you like to donate 7,500 silver tokens and 6,250 gold tokens for the crown?"
       ]
     },
     {
@@ -8173,7 +8176,7 @@
         }
       ],
       "reply": [
-        "The donation is 7500 silver tokens and 6250 gold tokens."
+        "Would you like to donate 7,500 silver tokens and 6,250 gold tokens for the shield?"
       ]
     },
     {

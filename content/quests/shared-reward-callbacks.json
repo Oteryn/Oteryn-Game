@@ -4700,7 +4700,10 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Please accept this armor with my gratitude. Let us remember this day, my friend!"
+      ],
+      "failure_reply": [
+        "You do not have enough tokens for this donation."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/percybald.lua:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc"
@@ -4740,7 +4743,10 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Please accept this crown with my gratitude. Let us remember this day, my friend!"
+      ],
+      "failure_reply": [
+        "You do not have enough tokens for this donation."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/percybald.lua:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc"
@@ -4781,7 +4787,10 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Please accept this shield with my gratitude. Let us remember this day, my friend!"
+      ],
+      "failure_reply": [
+        "You do not have enough tokens for this donation."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/percybald.lua:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc"
