@@ -5616,7 +5616,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Here is your beggar outfit. I hope you like it more than I do!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
@@ -5668,7 +5668,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "What a splendid beard! You can wear it with your beggar outfit now."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
@@ -5710,7 +5710,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "A few drops of Instabeard should do it. Come back in five days and ask about your beard."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
@@ -5755,7 +5755,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "I can start sewing now! Come back in a day and ask me about your outfit."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
@@ -5799,7 +5799,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Just ragged enough! Now bring me 50 minotaur leathers."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
@@ -5836,7 +5836,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Here is the gypsy dress and pearl necklace I promised you."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
@@ -5877,7 +5877,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "I have what I need. Ask me about your beard or your gypsy dress."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
@@ -5921,7 +5921,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Bring me 100 ape fur and 20000 gold and I can brew my potion."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
@@ -5957,7 +5957,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "That will do for the leather. Next I need 10 bat wings."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
@@ -6000,7 +6000,7 @@
       },
       "achievement": "oteryn:achievement/life_on_the_streets",
       "reply": [
-        "Thank you for your help."
+        "My favourite staff! Take the one I have been using, as promised."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74",
@@ -6036,7 +6036,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Look for my favourite staff in the ruins north of Edron. Bring it back to me!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
@@ -6070,7 +6070,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Hurry! Bring me 20 brown pieces of cloth first."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
@@ -6104,7 +6104,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Perfectly ugly! Bring me 30 heaven blossoms to cover that ghastly smell."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"

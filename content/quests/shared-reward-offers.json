@@ -5851,7 +5851,7 @@
         }
       ],
       "reply": [
-        "Will you help gather the materials for my creation?"
+        "I need 20 brown pieces of cloth, 50 minotaur leathers, 10 bat wings and 30 heaven blossoms, in that order. Will you help?"
       ]
     },
     {
@@ -9201,7 +9201,8 @@
     {
       "npc": "oteryn:npc.simon_the_beggar",
       "keywords": [
-        "100 ape fur"
+        "100 ape fur",
+        "ape fur"
       ],
       "topic": 0,
       "next_topic": 3,
@@ -9246,7 +9247,7 @@
         }
       ],
       "reply": [
-        "Will you retrieve my favourite staff?"
+        "Our deal is finished. And no, you cannot have my staff!"
       ]
     },
     {
@@ -9272,7 +9273,8 @@
     {
       "npc": "oteryn:npc.simon_the_beggar",
       "keywords": [
-        "outfit"
+        "outfit",
+        "beard"
       ],
       "topic": 0,
       "next_topic": 1,
@@ -9285,7 +9287,7 @@
         }
       ],
       "reply": [
-        "Will you bring 100 ape fur and pay 20000 gold for our deal?"
+        "Want to know how I grew this beard?"
       ]
     },
     {
@@ -9355,7 +9357,7 @@
         }
       ],
       "reply": [
-        "Will you retrieve my favourite staff?"
+        "Well, I do have a suggestion. Will you listen?"
       ]
     },
     {
@@ -9380,7 +9382,7 @@
         }
       ],
       "reply": [
-        "Will you retrieve my favourite staff?"
+        "I lost my favourite staff in the ruins north of Edron. Will you bring it back in exchange for this one?"
       ]
     },
     {
