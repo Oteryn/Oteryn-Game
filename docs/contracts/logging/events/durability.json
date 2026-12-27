@@ -133,7 +133,7 @@
         "dominant_owner"
       ],
       "codes": [],
-      "note": "A call site got the single holder after at least 500 ms of refused checkouts (LOGDBG-C): attempts and the owner site that refused it most; trace when the waiter had a connection trace."
+      "note": "A call site got the single holder after at least 500 ms of refused checkouts (LOGDBG-C): attempts and the owner site that refused it most, or the state of an unowned holder (reserved_for_older_owner names the older owner's last checkout and whether it was refused); trace when the waiter had a connection trace."
     },
     {
       "event": "holder_window",

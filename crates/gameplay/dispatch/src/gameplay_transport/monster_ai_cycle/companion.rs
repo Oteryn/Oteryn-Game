@@ -425,14 +425,15 @@ impl CompanionTurn<'_> {
                 );
             }
             let number = runtime.issue_owner_work().ok().and_then(|stamp| {
-                CreatureVisualCue::player_swing_damage(
+                // Crystal game.cpp: "loses ... due to an attack by" names the creature.
+                CreatureVisualCue::companion_damage(
                     runtime,
                     stamp,
                     master.actor,
+                    blow.attacker,
                     target,
                     removed,
                     crate::gameplay_transport::analyser::element(blow.kind()),
-                    false,
                 )
             });
             self.emit(runtime, number);
