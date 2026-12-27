@@ -449,7 +449,6 @@ pub struct HolderCheckoutOwner {
     pub lease_generation: Option<u64>,
 }
 
-
 pub async fn with_holder_session<F: Future>(future: F) -> F::Output {
     HOLDER_GENERATIONS
         .scope(std::cell::Cell::new((None, None)), future)
@@ -518,7 +517,11 @@ impl std::fmt::Display for Blocker {
                 formatter,
                 "reserved_for_older_owner:{}:{}",
                 site_text(*site),
-                if *refused { "refused" } else { "between_passes" }
+                if *refused {
+                    "refused"
+                } else {
+                    "between_passes"
+                }
             ),
         }
     }
@@ -2698,9 +2701,18 @@ impl DurabilityRoot {
         use oteryn_error_codes::{FieldValue, Level, Line};
         let line = Line::new(Level::Debug, "durability", "premium_checkout_attempt")
             .field("attempt", FieldValue::U64(u64::from(attempt)))
-            .field("checkout_owner", FieldValue::Owned(self.holder_owner_description().unwrap_or_else(|| "none".to_owned())))
+            .field(
+                "checkout_owner",
+                FieldValue::Owned(
+                    self.holder_owner_description()
+                        .unwrap_or_else(|| "none".to_owned()),
+                ),
+            )
             .field("waited_ms", millis(waited))
-            .field("ready", FieldValue::Token(if ready { "true" } else { "false" }));
+            .field(
+                "ready",
+                FieldValue::Token(if ready { "true" } else { "false" }),
+            );
         oteryn_error_codes::emit(DIAGNOSTIC_PROCESS, &line);
     }
 
@@ -3730,6 +3742,8 @@ pub async fn begin_transaction<'a>(
         "db_tx",
         None,
     )
+    // Thousands of these end each minute: a slow or failed one still warns.
+    .with_end_level(oteryn_error_codes::Level::Debug)
     .slow_after(Duration::from_millis(250));
     span.field("operation", "begin");
     span.field("attempts", 1_u64);

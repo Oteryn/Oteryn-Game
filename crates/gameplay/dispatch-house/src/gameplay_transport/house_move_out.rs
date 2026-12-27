@@ -167,10 +167,10 @@ impl<H: HouseHost> HouseOwner<'_, '_, '_, '_, H> {
                 binding.scope_generation().get(),
             )
             .await
-            .inspect_err(|_| {
-                super::house_query::host::operator_event(
-                    "house_disposition_deferred reason=delivery_failed items_retained",
-                );
+            .inspect_err(|error| {
+                super::house_query::host::operator_event(&format!(
+                    "event=house_disposition_deferred reason=delivery_failed error={error:?}"
+                ));
             })?;
         drop(permit);
         Ok(())

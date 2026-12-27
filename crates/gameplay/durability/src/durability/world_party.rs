@@ -821,9 +821,9 @@ async fn apply_world_party_command_inner(
             }
         }
         PartyAction::TransferLeader { target } => {
-            if snapshot.leader != Some(character)
-                || !snapshot.members.iter().any(|m| m.character == target)
-            {
+            if snapshot.leader.is_some_and(|leader| leader != character) {
+                disposition = "NOT_LEADER"
+            } else if !snapshot.members.iter().any(|m| m.character == target) {
                 disposition = "NOT_MEMBER"
             } else {
                 sqlx::query("UPDATE game_parties SET leader_character_id=encode($1,'hex')::uuid,revision=revision+1 WHERE party_id=encode($2,'hex')::uuid").bind(target.as_slice()).bind(party.ok_or(reject("leader party"))?.as_slice()).execute(&mut **tx).await?;
