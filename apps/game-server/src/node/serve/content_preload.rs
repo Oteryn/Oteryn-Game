@@ -78,11 +78,10 @@ impl Running {
     /// Content that does not parse refuses the boot instead of a later player action.
     pub(super) fn finish(self) -> Result<(), super::BootError> {
         // Join every thread, also after a failure.
-        let loaded = self
-            .0
-            .into_iter()
-            .map(|thread| thread.is_ok_and(|thread| thread.join().is_ok()))
-            .fold(true, |all, loaded| all && loaded);
+        let mut loaded = true;
+        for thread in self.0 {
+            loaded &= thread.is_ok_and(|thread| thread.join().is_ok());
+        }
         if loaded {
             Ok(())
         } else {
