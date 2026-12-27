@@ -36,7 +36,7 @@ fn park(attempt: PendingConditionPotion) -> Box<dyn std::any::Any + Send> {
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     #[allow(clippy::too_many_arguments)]
-    pub(super) async fn use_condition_potion(
+    pub(in crate::gameplay_transport) async fn use_condition_potion(
         &self,
         permit: &mut SpellLanePermit,
         actor: ExactActorRef,
