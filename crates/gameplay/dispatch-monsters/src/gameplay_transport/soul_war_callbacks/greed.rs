@@ -175,6 +175,7 @@ pub async fn drive_due_through(
                 players: Vec::new(),
                 effects: [effect].into(),
                 sphere: None,
+                #[cfg(any(test, feature = "test-support"))]
                 committed: 0,
             });
         }
@@ -325,6 +326,7 @@ pub(super) async fn drive(
             players,
             effects: effects.into(),
             sphere,
+            #[cfg(any(test, feature = "test-support"))]
             committed: 0,
         });
         owner.observed[index].last_think = Some(occurrence);

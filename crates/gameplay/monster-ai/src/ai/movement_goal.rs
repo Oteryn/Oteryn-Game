@@ -280,7 +280,7 @@ impl super::CreatureAiState {
                     // zone, or one it may not attack yet) steps at random, a second or
                     // more apart, inside its despawn radius.
                     _ if !self.is_summon => MovementGoal::Wander {
-                        anchor: self.anchor,
+                        anchor: self.spawn.unwrap_or(self.anchor),
                         radius: DESPAWN_RADIUS,
                         interval_ms: RANDOM_STEP_MILLIS,
                     },
