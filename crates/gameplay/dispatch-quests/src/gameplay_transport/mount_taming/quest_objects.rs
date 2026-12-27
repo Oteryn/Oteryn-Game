@@ -1,23 +1,11 @@
 //! Closed carried-tool callbacks routed through the existing World receipt owner.
 
 use oteryn_gameplay_quests::quest::world_callbacks::ItemOnTarget;
-use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Trigger, timira_water};
+use oteryn_gameplay_quests::quest::world_callbacks::{Callback, timira_water};
 use oteryn_gameplay_quests::quest::{
     live_targets, rottin_walls, shards_laboratory, targuna_ram, threatened_dreams,
     world_contributions,
 };
-
-/// Every row whose selected tool acts on an object of the map file. This is the only
-/// owner of such a row, so a row that no route above names must not be lost here.
-pub fn takes_tool(callback: &Callback) -> bool {
-    accepts(callback)
-        || (callback.trigger == Trigger::Use
-            && callback.requires_world_admission
-            && callback
-                .item_on_target
-                .as_ref()
-                .is_some_and(|tool| tool.selected_instance))
-}
 
 /// Match the exact production key of the required tool or an authored alternative.
 pub fn is_required_tool(required: &ItemOnTarget, production_key: &str) -> bool {
@@ -136,6 +124,76 @@ pub fn accepts(callback: &Callback) -> bool {
 mod tests {
     use super::*;
     use oteryn_gameplay_quests::quest::{native_rules::NativeRule, world_callbacks};
+
+    // mount_taming selects a tool at a placement, then quest_callbacks selects the
+    // eligible row again by definition and player state. An authored ordinal can
+    // therefore admit its native counterpart (Ape City) through the same USE.
+    fn has_authored_tool_route(row: &Callback, callbacks: &[Callback]) -> bool {
+        let Some(native) = &row.selector.native else {
+            return false;
+        };
+        callbacks.iter().any(|owner| {
+            owner.quest == row.quest
+                && owner.trigger == row.trigger
+                && owner.actor_kind == row.actor_kind
+                && owner.selector.position == Some(native.position)
+                && owner.selector.ordinal == Some(u16::from(native.ordinal))
+                && owner.selector.appearance == Some(native.appearance)
+                && owner.selector.native.is_none()
+                && owner.selector.action.is_none()
+                && owner.selector.unique.is_none()
+                && owner.item_on_target == row.item_on_target
+                && accepts(owner)
+        })
+    }
+
+    #[test]
+    fn every_selected_player_tool_has_a_route() -> Result<(), String> {
+        use oteryn_gameplay_quests::quest::world_callbacks::{ActorKind, Trigger};
+        use oteryn_gameplay_quests::quest::{ice_seal_paint, lightbearer, loader, nimmersatt};
+
+        let lowered =
+            loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+        let callbacks = world_callbacks::resolved_callbacks(lowered.catalogue())?;
+        let basins = lightbearer::callbacks()?;
+        let lair = nimmersatt::callbacks()?;
+        let mut missing = Vec::new();
+        for row in callbacks {
+            if row.actor_kind != ActorKind::Player
+                || row.trigger != Trigger::Use
+                || !row
+                    .item_on_target
+                    .as_ref()
+                    .is_some_and(|tool| tool.selected_instance)
+                || accepts(row)
+            {
+                continue;
+            }
+
+            // The direct branch of use_quest_tool_object resolves its own anchor.
+            let direct = row.effects.direct_use_area.is_some_and(|[first, last]| {
+                row.admits_direct_use(first)
+                    && row.admits_direct_use(last)
+                    && row.selector.position.is_some()
+                    && row
+                        .selector
+                        .ordinal
+                        .is_some_and(|n| u8::try_from(n).is_ok())
+            });
+            if direct
+                || row.selector.target_definition.is_some() // use_ground_definition_callback
+                || row.effects.carried_target_transform.is_some() // use_carried_target_transform
+                || basins.contains(row) || lair.contains(row) // shared_added_source
+                || ice_seal_paint::historical_only(&row.key) // receipt only, fresh paint uses IceSealPaint
+                || has_authored_tool_route(row, callbacks)
+            {
+                continue;
+            }
+            missing.push(row.key.as_str());
+        }
+        assert!(missing.is_empty(), "Unrouted tools {missing:#?}");
+        Ok(())
+    }
 
     #[test]
     fn all_spirit_shovel_outcomes_reach_the_selected_tool_owner() -> Result<(), String> {
@@ -404,33 +462,6 @@ mod tests {
                 Some("oteryn:item.tibia.i17673")
             );
         }
-        Ok(())
-    }
-
-    #[test]
-    fn every_selected_tool_of_a_map_object_is_taken() -> Result<(), String> {
-        let callbacks = world_callbacks::load()?;
-        let lost: Vec<_> = callbacks
-            .iter()
-            .filter(|row| {
-                row.trigger == Trigger::Use
-                    && row
-                        .item_on_target
-                        .as_ref()
-                        .is_some_and(|tool| tool.selected_instance)
-                    && !takes_tool(row)
-            })
-            .map(|row| row.key.as_str())
-            .collect();
-        assert!(lost.is_empty(), "{lost:?}");
-        let idols: Vec<_> = callbacks
-            .iter()
-            .filter(|row| {
-                row.key
-                    .starts_with("oteryn:quest-callback/dream-courts/idol-")
-            })
-            .collect();
-        assert!(!idols.is_empty() && idols.iter().all(|row| takes_tool(row)));
         Ok(())
     }
 

@@ -592,7 +592,15 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     );
     // Death ends the food and refills health and mana, so the meal waits for a safe place.
     rest_outside_protection_zone(&mut client, world).await?;
-    let rested = *client.actor_vitals().ok_or("rested vitals absent")?;
+    let mut rested = *client.actor_vitals().ok_or("rested vitals absent")?;
+    if rested.health >= rested.max_health {
+        // The fights on the way out can end the deficit, for one by an advance in level. Take the
+        // damage once more.
+        evidence(&format!("C09_REST repeated vitals={rested:?}"));
+        damage_and_spend_mana(&mut client, world).await?;
+        rest_outside_protection_zone(&mut client, world).await?;
+        rested = *client.actor_vitals().ok_or("rested vitals absent")?;
+    }
     if rested.health >= rested.max_health {
         return Err(format!("the way out of the den ended with full health {}: the character died or healed before the meal", rested.health).into());
     }

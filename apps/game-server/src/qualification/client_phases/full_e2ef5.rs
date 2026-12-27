@@ -318,25 +318,35 @@ pub(super) async fn prepare_spell_access(
     let (stats, vocation) = general_stats::query(client, 1).await?;
     require_spell_vocation(spell, spell_vocation(vocation)?)?;
     require_spell_level(spell, stats.level, stats.experience)?;
-    require_premium_spell_access(client, spell)?;
+    require_premium_spell_access(client, spell).await?;
     Ok(stats.level)
 }
 
-fn require_premium_spell_access(
+async fn require_premium_spell_access(
     client: &mut DevClientSession,
     spell: &crate::spell::SpellDefinition,
 ) -> TestResult {
-    if spell.premium {
+    if !spell.premium {
+        return Ok(());
+    }
+    // The join snapshot can precede the Premium fact of the new session; the server then serves
+    // the changed catalogue with its next owner refresh.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
         let available = client.session_mut().spell_catalog()?.is_some_and(|catalog| {
             catalog.entries.iter().any(|entry| {
                 matches!(&spell.carrier, crate::spell::Carrier::Instant { words, .. } if words == &entry.words) && entry.available
             })
         });
-        if !available {
+        if available {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() < deadline {
+            client.service_liveness(Duration::from_millis(100)).await?;
+        } else {
             return Err(format!("spell {} requires Premium and an available native catalog entry; source:crates/protocol-oteryn/src/actor_spell_catalog.rs:24", spell.key).into());
         }
     }
-    Ok(())
 }
 
 fn require_spell_level(spell: &crate::spell::SpellDefinition, observed: u32, xp: u64) -> TestResult {
@@ -4801,10 +4811,14 @@ async fn companion_behavior(
             return Ok(hit);
         }
         if tokio::time::Instant::now() >= until {
-            return Err(
-                "companion lacks exact attributed damage and target HP loss after owner selection"
-                    .into(),
-            );
+            let place = |entity| creature(client, entity).map(|entry| (entry.position, entry.detail));
+            return Err(format!(
+                "companion lacks exact attributed damage and target HP loss after owner selection: hit={hit} initial_hp={initial_hp} owner={:?} companion={:?} target={:?}",
+                client.world_spatial().actor_position,
+                place(owned),
+                place(victim.entity),
+            )
+            .into());
         }
         client.service_liveness(Duration::from_millis(25)).await?;
     }

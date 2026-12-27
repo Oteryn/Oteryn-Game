@@ -3772,6 +3772,56 @@ async fn logout(
     keep_alive(client, idle::report(row, clients, idle?)).await
 }
 
+fn is_no_logout(world: &BundleWorld, at: TilePos) -> bool {
+    world
+        .base()
+        .tile(at.x, at.y, at.floor)
+        .is_some_and(|tile| tile.no_logout())
+}
+
+/// Where a step leads when it enters no teleport.
+fn on_foot(world: &BundleWorld, at: TilePos, direction: StepDirection) -> Option<TilePos> {
+    destination(world, at, direction)
+        .filter(|next| destination_with_teleports(world, at, direction, false) == Some(*next))
+}
+
+/// The tile, nearest to the town, from which one step leads onto an authored NOLOGOUT tile and
+/// one step leads back. Protection zones come first: no monster can hold the character there.
+fn beside_no_logout(world: &BundleWorld) -> Option<(TilePos, StepDirection)> {
+    const STEPS: [(StepDirection, StepDirection, i16, i16); 4] = [
+        (StepDirection::North, StepDirection::South, 0, 1),
+        (StepDirection::East, StepDirection::West, -1, 0),
+        (StepDirection::South, StepDirection::North, 0, -1),
+        (StepDirection::West, StepDirection::East, 1, 0),
+    ];
+    world
+        .base()
+        .tiles()
+        .filter(|(.., tile)| tile.no_logout())
+        .flat_map(|(floor, x, y, _)| STEPS.map(|step| (TilePos { x, y, floor }, step)))
+        .filter_map(|(at, (step, back, dx, dy))| {
+            let start = town_actions::offset(at, dx, dy)?;
+            (world.enterable(start)
+                && world.enterable(at)
+                && !is_no_logout(world, start)
+                && world.facts().house_id(start).is_none()
+                && on_foot(world, start, step) == Some(at)
+                && on_foot(world, at, back) == Some(start))
+            .then_some((start, step))
+        })
+        .min_by_key(|(start, _)| {
+            let protected = world
+                .base()
+                .tile(start.x, start.y, start.floor)
+                .is_some_and(|tile| tile.protection_zone());
+            (
+                !protected,
+                town_actions::apart_from(*start, TOWN),
+                start.floor.abs_diff(TOWN.floor),
+            )
+        })
+}
+
 async fn logout_peer(
     row: &mut Row,
     clients: &SeamClients<'_>,
@@ -3810,9 +3860,32 @@ async fn logout_peer(
 
     let probes: TestResult = async {
         let from = tile(peer.world_spatial().actor_position)?;
-        let no_logout = route(world, from, |at| {
-            world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| tile.no_logout())
-        });
+        // On foot only: a quest teleport puts back a character without its level.
+        let mut no_logout = route_with_landings(
+            from,
+            |at| is_no_logout(world, at),
+            |_| true,
+            |at, direction| on_foot(world, at, direction),
+        );
+        let placed = no_logout.is_none();
+        if placed {
+            fixture_logout_retrying_busy(&mut peer).await?;
+            let (start, step) = beside_no_logout(world)
+                .ok_or("nologout: the world has no authored NOLOGOUT tile with a way onto it")?;
+            character_prep::declare_seeded(
+                "S09",
+                "placement",
+                "no walking route leads from the town to a NOLOGOUT tile; the step onto it and the refusal are played",
+            );
+            character_prep::place_released_character(clients, 0, "S09", start, "beside a NOLOGOUT tile")
+                .await?;
+            peer = connect_character(clients, 0x84, 0).await?;
+            let entered = tile(peer.world_spatial().actor_position)?;
+            if entered != start {
+                return Err(format!("nologout fixture: entered at {entered:?} instead of {start:?}").into());
+            }
+            no_logout = Some(vec![step]);
+        }
         if let Some(path) = no_logout {
             walk(&mut peer, world, &path).await?;
             use oteryn_protocol_oteryn::{
@@ -3841,8 +3914,21 @@ async fn logout_peer(
             .await
             .map_err(|_| "nologout: no matching server notice after the refusal")??;
             row.pass("nologout", "authored-no-logout-server-notice-and-session-live");
-        } else {
-            evidence("E2EF4_GAP S09 nologout: no reachable authored NOLOGOUT tile; source:crates/gameplay/dispatch/src/gameplay_transport/logout.rs:153");
+        }
+        if placed {
+            // Back over the edge, where a logout is allowed, and home for the rats.
+            let here = tile(peer.world_spatial().actor_position)?;
+            let back = route_with_landings(
+                here,
+                |at| !is_no_logout(world, at),
+                |_| true,
+                |at, direction| on_foot(world, at, direction),
+            )
+            .ok_or("nologout: no step back from the NOLOGOUT tile")?;
+            walk(&mut peer, world, &back).await?;
+            fixture_logout_retrying_busy(&mut peer).await?;
+            character_prep::place_released_character(clients, 0, "S09", TOWN, "town").await?;
+            peer = connect_character(clients, 0x84, 0).await?;
         }
         travel_to_spawn(&mut peer, world, spawns, "oteryn:creature.rat").await?;
         if adjacent_creature(&peer).is_none() {
