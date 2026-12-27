@@ -7,7 +7,7 @@
 use super::{
     Attempt, CheckoutOutcome, DurabilityRoot, PgConnection, Reply, Request, Scope, Validated,
     Value, attempt_error, begin_semantic_transaction, check_custody, check_expiry,
-    lock_effect_attempt, messages, raid::auth_error, read_error, refused, uuid_text, write_error,
+    lock_effect_attempt, messages, raid::auth_error, read_error, refused, write_error,
 };
 use crate::gameplay_transport::channel_journal::SavedAll;
 use oteryn_admin_contracts::{ErrorCode as E, NodeResult, Operation, ReadParams, SaveReceipt};
@@ -244,8 +244,8 @@ pub(crate) async fn dispatch_save_fixture(
     let scope = Scope {
         raid: None,
         spawn: None,
-        world: uuid_text(assignment.world_id().as_bytes()),
-        channel: uuid_text(channel.as_bytes()),
+        world: super::uuid_text(assignment.world_id().as_bytes()),
+        channel: super::uuid_text(channel.as_bytes()),
         registration: h.node.fact(),
         generation: 1,
         staff_rename_recovery: None,
