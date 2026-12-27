@@ -2,6 +2,7 @@
 //! The garden is an optional hunting ground, not a prerequisite for Rosemarie.
 use super::TestResult;
 use super::classic_quests_fixtures::{install_positions, talk};
+use super::fixture::Harness;
 use super::m39_bone_journey_fixtures::carried;
 use super::qengine_rewards_fixtures::talk_outcome;
 use super::quest_world_callbacks_fixtures::{input_item, npc_scenario};
@@ -13,7 +14,19 @@ use std::time::Instant;
 // There is no authored exchange row to read these from yet.
 const SEEDS: u32 = 647;
 const PRICE: u16 = 5;
-const POT: u32 = 306;
+// The donor gives 306 (empty), but describes a planted pot (316).
+async fn assert_unspent(h: &Harness) -> TestResult {
+    let pots: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/items/watering-pots.json"
+    )))?;
+    assert_eq!(carried(h, SEEDS).await?, i64::from(PRICE));
+    for kind in ["empty_pot", "seed_pot"] {
+        let id = u32::try_from(pots[kind].as_u64().ok_or("missing pot id")?)?;
+        assert_eq!(carried(h, id).await?, 0, "{kind}");
+    }
+    Ok(())
+}
 
 fn june_visitor() -> TestResult<(&'static str, Position)> {
     let day = |month| DailyWorldChanges::roll(1, month, 1, |_| u64::MAX);
@@ -61,8 +74,7 @@ fn june_rosemarie_seed_exchange_slice() -> TestResult {
                         true,
                     )
                     .await?;
-                    assert_eq!(carried(h, SEEDS).await?, i64::from(PRICE));
-                    assert_eq!(carried(h, POT).await?, 0);
+                    assert_unspent(h).await?;
 
                     let greeting = talk(owner, admitted, npc, 601, "hi").await?;
                     assert!(
@@ -71,10 +83,9 @@ fn june_rosemarie_seed_exchange_slice() -> TestResult {
                             .any(|line| line.contains("nature's blessing")),
                         "{greeting:?}"
                     );
-                    // A bare confirmation cannot spend even a full stack of payment.
+                    // A bare confirmation cannot spend even the full price.
                     talk_outcome(owner, admitted, npc, 602, "yes").await?;
-                    assert_eq!(carried(h, SEEDS).await?, i64::from(PRICE));
-                    assert_eq!(carried(h, POT).await?, 0);
+                    assert_unspent(h).await?;
 
                     let offer = talk(owner, admitted, npc, 603, "offer").await?;
                     assert!(
@@ -83,16 +94,17 @@ fn june_rosemarie_seed_exchange_slice() -> TestResult {
                             .any(|line| line.contains("seeds") && line.contains("flowerpots")),
                         "{offer:?}"
                     );
-                    let request = talk_outcome(owner, admitted, npc, 604, "seeds").await?;
-                    // The prompt itself must never debit the player. The next step
-                    // requires an authored five-seed confirmation and reward.
-                    assert_eq!(carried(h, SEEDS).await?, i64::from(PRICE));
-                    assert_eq!(carried(h, POT).await?, 0);
-                    eprintln!(
-                        "POSTGRES_FLOWER_MONTH seeds disposition={:?} reply={:?}",
-                        request.disposition,
-                        request.conversation.map(|reply| reply.lines)
-                    );
+                    // Probe the missing topic and confirmation. Neither a stray
+                    // yes nor a repeated yes can mint a pot without an offer.
+                    for (id, word) in [(604, "seeds"), (605, "yes"), (606, "yes")] {
+                        let reply = talk_outcome(owner, admitted, npc, id, word).await?;
+                        eprintln!(
+                            "POSTGRES_FLOWER_MONTH {word} disposition={:?} reply={:?}",
+                            reply.disposition,
+                            reply.conversation.map(|c| c.lines)
+                        );
+                        assert_unspent(h).await?;
+                    }
                     Ok(())
                 })
             })
