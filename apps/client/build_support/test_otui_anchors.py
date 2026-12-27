@@ -16,6 +16,23 @@ def layout(source):
 
 
 class Anchors(unittest.TestCase):
+    def test_compass_requires_a_complete_set_of_native_directions(self):
+        from import_otui import compass_layout
+        file = "game_minimap/minimap.otui"
+        source = ("Panel\n  id: mainmappanel\n  Panel\n    id: rosePanel\n"
+                  "    Panel\n      id: ambients\n      Button\n        @onClick: resetMap()\n")
+        for direction in ("north","north-east","east","south-east","south","south-west","west","north-west"):
+            source += f"    Button\n      @onClick: |\n        onClickRoseButton('{direction}')\n"
+        def run(raw, x=1):
+            nodes,warnings = parse(raw)
+            rows = [{"index": n["index"],"rect":[x,2,8,7]} for n in nodes]
+            return compass_layout(raw,{file:dict(nodes=nodes,warnings=warnings)},{file:rows})
+        self.assertEqual(len(run(source)),9)
+        self.assertEqual(run(source)["Rose centre"],dict(left=2,top=4,width=8,height=7))
+        self.assertEqual(run(source.replace("'north'", "'east'")), {})
+        self.assertEqual(run(source.replace("'east')","'east')\n        anotherCall()")), {})
+        self.assertEqual(run(source,40), {})
+
     def test_fill_center_and_margins(self):
         rows, totals = layout("""
         Root

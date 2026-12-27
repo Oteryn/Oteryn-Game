@@ -61,6 +61,8 @@ def compile_preset(preset, base, sidebar):
         for key, value in style.items():
             if key in ("width", "height"):
                 ok = valid(value, 1, 4096)
+            elif key in ("left", "top"):
+                ok = valid(value, 0, 4096)
             elif key in ("row_gap", "column_gap"):
                 ok = valid(value, 0, 256)
             elif key in ("padding", "text_rgb", "background"):

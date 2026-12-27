@@ -12,6 +12,8 @@ use std::{
 #[derive(serde::Deserialize, Debug, Clone, Default, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Style {
+    left: Option<u16>,
+    top: Option<u16>,
     width: Option<u16>,
     height: Option<u16>,
     padding: Option<[u16; 4]>,
@@ -27,6 +29,7 @@ fn parse(raw: &str) -> Option<Sheet> {
         && sheet.iter().all(|(name, s)| {
             !name.is_empty()
                 && name.len() <= 128
+                && [s.left, s.top].into_iter().flatten().all(|v| v <= 4096)
                 && [s.width, s.height]
                     .into_iter()
                     .flatten()
@@ -113,6 +116,8 @@ fn receive(inbox: Res<Inbox>, mut style: ResMut<Current>) {
 
 #[derive(Component, Clone)]
 struct Base {
+    left: Val,
+    top: Val,
     width: Val,
     height: Val,
     padding: UiRect,
@@ -149,6 +154,8 @@ fn apply(
             continue;
         }
         let base = saved.cloned().unwrap_or_else(|| Base {
+            left: node.left,
+            top: node.top,
             width: node.width,
             height: node.height,
             padding: node.padding,
@@ -159,6 +166,10 @@ fn apply(
             fill: fill.copied(),
         });
         let style = rule.cloned().unwrap_or_default();
+        if node.position_type == PositionType::Absolute {
+            node.left = style.left.map_or(base.left, |v| px(v as f32));
+            node.top = style.top.map_or(base.top, |v| px(v as f32));
+        }
         node.width = style.width.map_or(base.width, |v| px(v as f32));
         if !dock {
             node.height = style.height.map_or(base.height, |v| px(v as f32));

@@ -324,23 +324,21 @@ fn navigation_controls(
             width: percent(100.),
             height: percent(100.),
             flex_shrink: 0.,
-            display: Display::Grid,
-            grid_template_columns: RepeatedGridTrack::fr(3, 1.),
-            grid_template_rows: RepeatedGridTrack::fr(3, 1.),
             ..default()
         })
         .id();
     commands.entity(rose).add_child(grid);
-    for (name, action) in [
-        ("Rose NW", Nav::Pan(-5, -5)),
-        ("Rose N", Nav::Pan(0, -5)),
-        ("Rose NE", Nav::Pan(5, -5)),
-        ("Rose W", Nav::Pan(-5, 0)),
-        ("Rose centre", Nav::Centre),
-        ("Rose E", Nav::Pan(5, 0)),
-        ("Rose SW", Nav::Pan(-5, 5)),
-        ("Rose S", Nav::Pan(0, 5)),
-        ("Rose SE", Nav::Pan(5, 5)),
+    // The reset target sits behind the directional buttons where they overlap.
+    for (name, action, x, y, w, h) in [
+        ("Rose centre", Nav::Centre, 6., 6., 31., 31.),
+        ("Rose N", Nav::Pan(0, -5), 14., 0., 15., 8.),
+        ("Rose NE", Nav::Pan(5, -5), 28., 0., 15., 15.),
+        ("Rose E", Nav::Pan(5, 0), 35., 14., 8., 15.),
+        ("Rose SE", Nav::Pan(5, 5), 28., 28., 15., 15.),
+        ("Rose S", Nav::Pan(0, 5), 14., 35., 15., 8.),
+        ("Rose SW", Nav::Pan(-5, 5), 0., 28., 15., 15.),
+        ("Rose W", Nav::Pan(-5, 0), 0., 14., 8., 15.),
+        ("Rose NW", Nav::Pan(-5, -5), 0., 0., 15., 15.),
     ] {
         let point = commands
             .spawn((
@@ -348,7 +346,11 @@ fn navigation_controls(
                 NavigationControl { generation, action },
                 bevy::ui_widgets::Button,
                 Node {
-                    position_type: PositionType::Relative,
+                    position_type: PositionType::Absolute,
+                    left: px(x),
+                    top: px(y),
+                    width: px(w),
+                    height: px(h),
                     ..default()
                 },
             ))
