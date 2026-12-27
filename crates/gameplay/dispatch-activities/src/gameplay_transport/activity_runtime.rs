@@ -12,6 +12,7 @@ use crate::durability::runtime_scope_assignment::{
 };
 use crate::foundation::{ChannelRuntimeV1, RuntimeScopeRefV1};
 use crate::gameplay_transport::host::{ActivitiesHost, ActivitiesOwner};
+use oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionOwners;
 use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::{
     ActivityRuntimeAssets, ActivityRuntimeRegistrationError, ActivityTemplateKey, RegisteredRuntime,
 };
