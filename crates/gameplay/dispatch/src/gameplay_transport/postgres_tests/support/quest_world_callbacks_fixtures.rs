@@ -410,11 +410,23 @@ async fn input_item_seed(
     }
     .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
     let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
-    let ItemMintOutcome::Committed(item) = owner
+    let mut minted = owner
         .root
         .commit_item_mint(&permit, owner.character, owner.holder, &mut candidate)
-        .await
-        .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?
+        .await;
+    // A lost answer is settled by the same candidate: its receipt says whether it committed.
+    if let Err(ItemMintError::Unavailable(
+        crate::durability::DurabilityError::CommitOutcomeUnknown,
+    )) = minted
+    {
+        owner.root.await_ready().await?;
+        minted = owner
+            .root
+            .commit_item_mint(&permit, owner.character, owner.holder, &mut candidate)
+            .await;
+    }
+    let (ItemMintOutcome::Committed(item) | ItemMintOutcome::AlreadyCommitted(item)) =
+        minted.map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?
     else {
         return Err("mint".into());
     };

@@ -189,6 +189,42 @@ fn periodic_looks_are_answered_while_the_write_connection_is_busy() -> TestResul
     })
 }
 
+/// Two characters that log in together share one write connection. A login that finds it busy
+/// at its reservation waits there: it does not start its whole admission round again.
+#[test]
+fn a_login_reserves_its_place_while_another_login_holds_the_write_connection() -> TestResult {
+    with_player_and_reads("s02l_reserve_read", 2, async |h, owner, _| {
+        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+        let reserved = reserve(h, owner, 110).await;
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        owner.rollback_runtime_player(reserved?).await.map_err(debug)?;
+        Ok(())
+    })?;
+    with_player("s02l_reserve_wait", async |h, owner, _| {
+        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+        let (reserved, released) = tokio::join!(reserve(h, owner, 111), async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            held.run(|_, _| Box::pin(async { Ok(()) })).await
+        });
+        released?;
+        owner.rollback_runtime_player(reserved?).await.map_err(debug)?;
+        Ok(())
+    })
+}
+
+async fn reserve(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    seed: u8,
+) -> TestResult<oteryn_gameplay_entities::carrier::PlayerActorReservation> {
+    let session = crate::foundation::GameSessionId::decode(&super::fixture::id(seed)).map_err(debug)?;
+    let budget = crate::gameplay_transport::AdmissionRetryBudget::for_root(&session, &h.root);
+    Ok(owner
+        .reserve_runtime_player(session, [seed; 32], [seed; 16], &budget)
+        .await
+        .map_err(debug)?)
+}
+
 async fn install_policy(h: &Harness, world: crate::foundation::WorldId) -> TestResult {
     let policy = "policy-1";
     sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,$2) ON CONFLICT DO NOTHING")
