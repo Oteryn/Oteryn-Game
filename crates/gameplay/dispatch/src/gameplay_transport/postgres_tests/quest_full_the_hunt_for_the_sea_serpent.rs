@@ -325,8 +325,7 @@ async fn journey(h: &Harness) -> TestResult {
             .map_err(debug)?,
         ));
     }
-    let replies =
-        super::questl2_fixture::wire_sequence(&mut owner, &mut admitted, attempts).await?;
+    let replies = super::questl2_fixture::wire_sequence(&owner, &mut admitted, attempts).await?;
     for reply in &replies[..2] {
         assert_eq!(
             oteryn_protocol_oteryn::npc_service::decode_npc_intent_result(reply).map_err(debug)?,

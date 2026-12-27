@@ -232,15 +232,15 @@ async fn scenario(h: &Harness) -> TestResult {
         .ok_or("classic quest capabilities")?;
     let [npc] = super::classic_quests_fixtures::install_positions(
         &owner,
-        &mut admitted,
+        &admitted,
         [&handoff.npc],
         [lurik],
     )
     .await?;
-    super::classic_quests_fixtures::talk(&mut owner, &mut admitted, npc, 101, "hi").await?;
+    super::classic_quests_fixtures::talk(&mut owner, &admitted, npc, 101, "hi").await?;
     let request = handoff.keywords.first().ok_or("mission keyword")?;
     let lines =
-        super::classic_quests_fixtures::talk(&mut owner, &mut admitted, npc, 102, request).await?;
+        super::classic_quests_fixtures::talk(&mut owner, &admitted, npc, 102, request).await?;
     assert!(!lines.iter().any(|line| handoff.reply.contains(line)));
     let state = owner
         .root

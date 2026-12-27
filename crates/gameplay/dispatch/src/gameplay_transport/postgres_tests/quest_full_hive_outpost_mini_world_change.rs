@@ -173,7 +173,7 @@ fn outpost_defence_and_survey() -> TestResult {
                 {
                     let mut runtime = owner.runtime.lock().await;
                     native
-                        .install_companion_policies(&mut *runtime)
+                        .install_companion_policies(&mut runtime)
                         .map_err(debug)?;
                     let facts = crate::spell::cast::CharacterCastFacts {
                         vocation: crate::spell::Vocation::Monk,
