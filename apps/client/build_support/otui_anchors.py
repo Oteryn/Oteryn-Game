@@ -50,7 +50,7 @@ def declarations(props):
     return result
 
 
-def solve(nodes):
+def solve(nodes, root_widths=None):
     widgets = {}
     siblings = defaultdict(list)
     names = defaultdict(list)
@@ -64,6 +64,10 @@ def solve(nodes):
             continue
         widgets[i] = n
         props[i] = n.get("effective", n["props"])
+        if parent is None and root_widths and len(n["path"]) == 1:
+            width = root_widths.get(n["path"][0])
+            if width and not {"width", "size"}.intersection(props[i]):
+                props[i] = dict(props[i], width=str(width))
         anchors[i] = declarations(props[i])
         if set(anchors[i]).difference(*AXES):
             issues[i].add("unknown-anchor")
@@ -181,8 +185,28 @@ def solve(nodes):
     return rows
 
 
+def dock_widths(catalog):
+    """Fixed dock children acquire their logical width from the host at runtime."""
+    host = catalog.get("game_interface/gameinterface.otui", {})
+    panels = [n for n in host.get("nodes", []) if n["parent"] is None
+              and n["name"] == "GameSidePanel"]
+    if len(panels) != 1:
+        return {}
+    props = panels[0].get("effective", panels[0]["props"])
+    width = number(props.get("width", ""))
+    if width is None or not 1 <= width <= 4096:
+        return {}
+    return {
+        "game_inventory/inventory.otui": {"maininventorypanel": width},
+        "game_minimap/minimap.otui": {"mainmappanel": width},
+        "game_healthinfo/healthinfo.otui": {"mainhealthmanapanel": width},
+        "game_mainpanel/mainoptionspanel.otui": {"mainoptionspanel": width},
+    }
+
+
 def resolve_anchors(catalog):
-    result = {file: solve(module["nodes"]) for file, module in catalog.items()}
+    widths = dock_widths(catalog)
+    result = {file: solve(module["nodes"], widths.get(file)) for file, module in catalog.items()}
     totals = Counter(widgets=0, complete=0, partial=0, unknown=0, cycles=0)
     for rows in result.values():
         for row in rows:

@@ -568,10 +568,15 @@ fn combat_column_follows_the_reference_order() -> TestResult {
     let node = |id| app.world().get::<Node>(id).ok_or("combat node");
     assert_eq!(node(column)?.width, px(44.));
     assert_eq!(node(column)?.right, px(5.));
-    assert_eq!(node(column)?.height, px(158.));
+    assert_eq!(node(column)?.top, px(5.));
+    assert_eq!(node(column)?.height, px(157.));
+    assert_eq!(node(column)?.row_gap, px(3.));
+    assert_eq!(node(modes)?.row_gap, px(3.));
+    assert_eq!(node(modes)?.justify_content, JustifyContent::End);
+    assert_eq!(node(pvp)?.row_gap, px(1.));
+    assert_eq!(node(pvp)?.margin.top, px(1.));
     for grid in [modes, pvp] {
-        assert_eq!(node(grid)?.row_gap, px(4.));
-        assert_eq!(node(grid)?.column_gap, px(4.));
+        assert_eq!(node(grid)?.column_gap, px(3.));
     }
     assert_eq!(node(secure)?.height, px(21.));
     assert_eq!(node(stop)?.height, px(13.));

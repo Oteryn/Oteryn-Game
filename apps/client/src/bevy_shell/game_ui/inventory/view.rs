@@ -391,12 +391,16 @@ use crate::bevy_shell::game_ui::otui;
 const TOP: f32 = 5.;
 const CELL: f32 = 34.;
 const GAP: f32 = 3.;
+const EQUIPMENT_GAP: f32 = 2.;
 const TOGGLE: f32 = 12.;
-const EQUIPMENT: Vec2 = Vec2::new(3. * CELL + 2. * GAP, 4. * CELL + 3. * GAP);
+const EQUIPMENT: Vec2 = Vec2::new(
+    3. * CELL + 2. * EQUIPMENT_GAP,
+    4. * CELL + 3. * EQUIPMENT_GAP,
+);
 const COMPACT_STATS: Vec2 = Vec2::new(30., 2. * otui::COMBAT + otui::COMBAT_GAP);
 const MINIMISED: Vec2 = Vec2::new(TOGGLE + otui::COMBAT_GAP + COMPACT_STATS.x, COMPACT_STATS.y);
 // The side slots start below the toggle. Both boxes end flush with the boots.
-const STAT_BOX: Vec2 = Vec2::new(CELL, CELL - TOGGLE - GAP);
+const STAT_BOX: Vec2 = Vec2::new(CELL, CELL - TOGGLE - EQUIPMENT_GAP);
 const SMALL_BUTTON: Vec2 = Vec2::new(CELL, TOGGLE);
 /// The silhouette of each equipment slot, in the order of the equipment slot list.
 const SILHOUETTES: [&str; 10] = [

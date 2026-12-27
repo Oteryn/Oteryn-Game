@@ -9,6 +9,36 @@ BAR = (b"id: options\r\nlayout:\r\n  type: grid\r\n  cell-size: 20 20\r\n"
 
 
 class LivePreset(unittest.TestCase):
+    def test_imported_filter_geometry(self):
+        from battle_grid import imported_grid
+        from import_otui import parse
+        raw = (Path(__file__).resolve().parents[1] /
+               "src/bevy_shell/game_ui/sidebar.otui").read_text(encoding="utf8")
+        base, _ = parse(raw)
+        start = raw.index("id: filterPanel")
+        updated = raw[start:].replace("margin-top: 20", "margin-top: 27", 1)
+        updated = updated.replace("cell-size: 20 20", "cell-size: 18 18", 1)
+        nodes, _ = parse(raw[:start] + updated)
+        sheet = imported_grid(nodes, base)
+        self.assertEqual(sheet["battle.filters"]["padding"], [7, 0, 0, 0])
+        self.assertEqual(sheet["battle.filters.row"]["width"], 118)
+        self.assertEqual(sheet["battle.filters.button"]["height"], 18)
+        self.assertFalse(imported_grid(nodes + nodes, base))
+        for bad in ("18 19", "0 0", "18", "x y"):
+            invalid, _ = parse(raw[:start] + updated.replace("18 18", bad, 1))
+            self.assertFalse(imported_grid(invalid, base))
+
+    def test_battle_grid(self):
+        raw, bar = compile_preset({"battle_grid": [20, 2, 7]}, b'{}', BAR)
+        self.assertEqual(bar, BAR)
+        sheet = json.loads(raw)
+        self.assertEqual(sheet["battle.filters"], {"row_gap": 2, "padding": [7, 0, 0, 0]})
+        self.assertEqual(sheet["battle.filters.row"], {"width": 130, "column_gap": 2})
+        self.assertEqual(sheet["battle.filters.button"], {"width": 20, "height": 20})
+        for bad in ([22, 6, 0], [20, 2, -1], [20, True, 0], [20, 2], None):
+            with self.assertRaises(ValueError):
+                compile_preset({"battle_grid": bad}, b'{}', BAR)
+
     def test_dock_import_ignores_nested_or_ambiguous_names(self):
         from import_otui import native_layout
         rows = {"game_skills/skills.otui": [

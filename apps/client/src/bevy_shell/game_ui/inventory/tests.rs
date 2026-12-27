@@ -557,10 +557,29 @@ fn inventory_widget_has_silhouettes_soul_and_cap_and_minimises() -> TestResult {
             .map(|node| (node.width, node.height))
     };
     let equipment = *named(&mut app, "Equipment").first().ok_or("equipment")?;
-    assert_eq!(size(&app, equipment), Some((px(108.), px(145.))));
+    assert_eq!(size(&app, equipment), Some((px(106.), px(142.))));
+    let row = *named(&mut app, "equipment.row").first().ok_or("row")?;
+    assert_eq!(
+        app.world()
+            .get::<Node>(row)
+            .ok_or("missing node")?
+            .column_gap,
+        px(2.)
+    );
+    let columns = named(&mut app, "equipment.column");
+    assert_eq!(columns.len(), 3);
+    for column in columns {
+        assert_eq!(
+            app.world()
+                .get::<Node>(column)
+                .ok_or("missing node")?
+                .row_gap,
+            px(2.)
+        );
+    }
     for caption in ["Soul", "Cap"] {
         let stat = *named(&mut app, caption).first().ok_or("stat box")?;
-        assert_eq!(size(&app, stat), Some((px(34.), px(19.))));
+        assert_eq!(size(&app, stat), Some((px(34.), px(20.))));
     }
     let mut keys: Vec<String> = app
         .world_mut()
@@ -599,7 +618,7 @@ fn inventory_widget_has_silhouettes_soul_and_cap_and_minimises() -> TestResult {
     // Minimise and Blessings sit in the top left corner, the store inbox in the top right.
     for (wanted, left, right) in [
         (super::view::WidgetButton::Minimise, px(0.), Val::Auto),
-        (super::view::WidgetButton::Blessings, px(15.), Val::Auto),
+        (super::view::WidgetButton::Blessings, px(14.), Val::Auto),
         (super::view::WidgetButton::Purse, Val::Auto, px(0.)),
     ] {
         let entity = button(&mut app, wanted)?;

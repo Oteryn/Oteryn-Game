@@ -308,6 +308,15 @@ pub(super) fn selector_tools() -> Vec<oteryn_client_ui::analyser::Tool> {
         .collect()
 }
 
+// OTUI anchors touch the last pixel of the previous control, unlike CSS grid gaps.
+const POSTURE_GAP: f32 = if COMBAT_GAP >= 1. {
+    COMBAT_GAP - 1.
+} else {
+    0.
+};
+const POSTURE_TOP: f32 = 5.;
+const POSTURE_WIDTH: f32 = 2. * COMBAT_BUTTON + POSTURE_GAP;
+
 /// The combat column of the inventory widget, docked at the right of the equipment.
 pub(super) fn combat_column(commands: &mut Commands, skins: &Skins, equipment: Entity) {
     commands
@@ -332,11 +341,11 @@ pub(super) fn combat_column(commands: &mut Commands, skins: &Skins, equipment: E
             Node {
                 position_type: PositionType::Absolute,
                 right: px(7. - SIDE_INSET),
-                top: px(4.),
-                height: px(INVENTORY_HEIGHT - 4.),
+                top: px(POSTURE_TOP),
+                height: px(INVENTORY_HEIGHT - POSTURE_TOP),
                 width: px(COMBAT_COLUMN),
                 flex_direction: FlexDirection::Column,
-                row_gap: px(COMBAT_GAP),
+                row_gap: px(POSTURE_GAP),
                 ..default()
             },
         ))
@@ -349,8 +358,9 @@ pub(super) fn combat_column(commands: &mut Commands, skins: &Skins, equipment: E
                 grid_auto_flow: GridAutoFlow::Column,
                 grid_template_rows: RepeatedGridTrack::px(rows, COMBAT_BUTTON),
                 grid_auto_columns: vec![GridTrack::px(COMBAT_BUTTON)],
-                column_gap: px(COMBAT_GAP),
-                row_gap: px(COMBAT_GAP),
+                column_gap: px(POSTURE_GAP),
+                row_gap: px(if rows == 2 { 1. } else { POSTURE_GAP }),
+                margin: UiRect::top(px(if rows == 2 { 1. } else { 0. })),
                 ..default()
             })
             .id()
@@ -358,7 +368,9 @@ pub(super) fn combat_column(commands: &mut Commands, skins: &Skins, equipment: E
     // The reference client's order: the stance columns, the full width PvP secure mode
     // button, the expert PvP modes and Stop last.
     let modes = grid(commands, 3);
-    commands.entity(modes).try_insert(InventoryPart::Modes);
+    commands
+        .entity(modes)
+        .try_insert((InventoryPart::Modes, Name::new("combat.postures")));
     let secure = button(
         commands,
         skins,
@@ -619,7 +631,12 @@ pub(super) fn project_inventory(
             }
             InventoryPart::Column => {
                 node.width = px(if small { 110. } else { COMBAT_COLUMN });
-                node.height = px(if small { 58. } else { INVENTORY_HEIGHT - 4. });
+                node.top = px(if small { 4. } else { POSTURE_TOP });
+                node.height = px(if small {
+                    58.
+                } else {
+                    INVENTORY_HEIGHT - POSTURE_TOP
+                });
             }
             InventoryPart::Modes => {
                 node.grid_auto_flow = if small {
@@ -634,7 +651,12 @@ pub(super) fn project_inventory(
                 } else {
                     Vec::new()
                 };
-                node.column_gap = px(if small { 1. } else { COMBAT_GAP });
+                node.justify_content = if small {
+                    JustifyContent::Start
+                } else {
+                    JustifyContent::End
+                };
+                node.column_gap = px(if small { 1. } else { POSTURE_GAP });
                 node.width = if small { px(62.) } else { Val::Auto };
             }
             InventoryPart::Secure | InventoryPart::Stop => {
@@ -647,6 +669,8 @@ pub(super) fn project_inventory(
                 if matches!(part, InventoryPart::Secure) {
                     node.top = if small { px(0.) } else { Val::Auto };
                 } else {
+                    node.width = px(if small { COMBAT_COLUMN } else { POSTURE_WIDTH });
+                    node.align_self = AlignSelf::FlexEnd;
                     node.margin.top = if small { px(0.) } else { Val::Auto };
                     node.bottom = if small { px(0.) } else { Val::Auto };
                 }

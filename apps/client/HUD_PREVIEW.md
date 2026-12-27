@@ -119,3 +119,30 @@ The value includes the 15-unit header and 4-unit resize handle. At scale 1.22 an
 The offline toolbar starts with eight actions. Copy build_support/preview-toolbar.json next to the active sidebar and edit the ordered list to change the preview without rebuilding. Only unique native action IDs are accepted. Manage Buttons changes the current session until the file changes or the preview restarts. Authenticated profiles never read this file.
 
 Use only one writer at a time. Stop watch_otui.py before starting this tool. In watch mode F10 can save the options grid and typography. A grid change updates the grid pair in the preset, preserving all named rules. Let the watcher finish before editing the preset again. Other external sidebar edits still require restarting the watcher. Invalid presets retain the last good layout. External edits stop the writer. On exit the last layout stays on disk. Save the original two files before experimenting if you need to restore them after exiting. On named nine-slice frames the background rule replaces the centre tile only. For example, prey.details uses [73,73,73,255]. Remove the background rule to restore the previous centre even after restarting the watcher. The hidden .<sidebar filename>.live-state.json file records the prior baseline and output. A file edited while the watcher was stopped becomes its new baseline. Keep this scratch file out of Git. The preset does not reload image files, fonts, callbacks or Rust code. Validate changes by capturing the same restored window before and after the edit, then undo and compare the RGB buffers. Run python -B "$tools/test_live_preset.py" for the preset tests.
+
+### Docked Battle List
+
+With a live-ui binary containing the named filter nodes, add
+`"battle_grid": [20, 2, 0]` to hud-preset.json. Values are cell size, gap and
+extra top padding in logical pixels. The two rows keep six columns each.
+With --otui-root, the importer also reads the square cell size, spacing and
+nonnegative top margin delta against the template from game_battle/battle.otui.
+The manual battle_grid preset wins over these imported values.
+The preset writes battle.filters, battle.filters.row and battle.filters.button.
+Explicit rules take priority. Remove battle_grid to restore the baseline.
+The standalone menu is unaffected. Editing filterPanel margin-top in the
+sidebar file alone still affects only the compiled defaults.
+
+### Expanded equipment grid
+
+The importer checks all ten 34 by 34 slots under maininventorypanel/onPanel
+before deriving equipment.row width and column_gap and equipment.column row_gap.
+The 106 by 142 layout uses a two-unit gap. Backpack cells retain their own gap.
+To check that the renderer reads these values, use a temporary preset rule
+`{"names":["equipment.column"],"style":{"row_gap":3}}` at 100% scale.
+The helmet should stay fixed and the boots should move down three pixels.
+Remove the rule after the check. For the battle panel, try battle_grid [20, 2, 7]
+and verify both filter rows move down seven pixels. Use the same sidebar path,
+adjacent styles, toolbar file, language and viewport for each pair of captures.
+Changing the sidebar directory without copying its siblings can change other panels.
+Compare the full RGB frames to detect unintended changes elsewhere.
