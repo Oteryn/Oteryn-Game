@@ -715,6 +715,732 @@
       "attribute": "action",
       "value": 15998,
       "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:135-138:sha256:9e8f807264ec6ab85e263976136666ff38c195f1921cc30e73fd4431370fe87e"
+    },
+    {
+      "position": [
+        33094,
+        31626,
+        13
+      ],
+      "item": 355,
+      "attribute": "action",
+      "value": 101,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:11:sha256:b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
+    },
+    {
+      "position": [
+        32266,
+        31892,
+        12
+      ],
+      "item": 355,
+      "attribute": "action",
+      "value": 101,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:13:sha256:b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
+    },
+    {
+      "position": [
+        32266,
+        31916,
+        12
+      ],
+      "item": 355,
+      "attribute": "action",
+      "value": 101,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:14:sha256:b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
+    },
+    {
+      "position": [
+        32204,
+        31887,
+        14
+      ],
+      "item": 355,
+      "attribute": "action",
+      "value": 101,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:15:sha256:b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
+    },
+    {
+      "position": [
+        32165,
+        31890,
+        14
+      ],
+      "item": 355,
+      "attribute": "action",
+      "value": 101,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:16:sha256:b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
+    },
+    {
+      "position": [
+        32162,
+        31921,
+        13
+      ],
+      "item": 355,
+      "attribute": "action",
+      "value": 101,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:17:sha256:b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
+    },
+    {
+      "position": [
+        32437,
+        32239,
+        10
+      ],
+      "item": 355,
+      "attribute": "action",
+      "value": 101,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:20:sha256:b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
+    },
+    {
+      "position": [
+        32517,
+        32107,
+        14
+      ],
+      "item": 355,
+      "attribute": "action",
+      "value": 101,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:24:sha256:b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
+    },
+    {
+      "position": [
+        32295,
+        31441,
+        8
+      ],
+      "item": 355,
+      "attribute": "action",
+      "value": 101,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:26:sha256:b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
+    },
+    {
+      "position": [
+        31947,
+        32593,
+        9
+      ],
+      "item": 355,
+      "attribute": "action",
+      "value": 101,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:32:sha256:b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
+    },
+    {
+      "position": [
+        32323,
+        32418,
+        8
+      ],
+      "item": 355,
+      "attribute": "action",
+      "value": 101,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:33:sha256:b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
+    },
+    {
+      "position": [
+        32328,
+        32413,
+        7
+      ],
+      "item": 355,
+      "attribute": "action",
+      "value": 101,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:34:sha256:b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
+    },
+    {
+      "position": [
+        32346,
+        32360,
+        8
+      ],
+      "item": 355,
+      "attribute": "action",
+      "value": 101,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:35:sha256:b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
+    },
+    {
+      "position": [
+        32363,
+        31967,
+        12
+      ],
+      "item": 355,
+      "attribute": "action",
+      "value": 101,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:36:sha256:b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
+    },
+    {
+      "position": [
+        32371,
+        31990,
+        12
+      ],
+      "item": 355,
+      "attribute": "action",
+      "value": 101,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:37:sha256:b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
+    },
+    {
+      "position": [
+        32377,
+        32029,
+        12
+      ],
+      "item": 355,
+      "attribute": "action",
+      "value": 101,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:38:sha256:b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
+    },
+    {
+      "position": [
+        32377,
+        32056,
+        11
+      ],
+      "item": 355,
+      "attribute": "action",
+      "value": 101,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:39:sha256:b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
+    },
+    {
+      "position": [
+        32380,
+        32078,
+        10
+      ],
+      "item": 355,
+      "attribute": "action",
+      "value": 101,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:40:sha256:b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
+    },
+    {
+      "position": [
+        32385,
+        31970,
+        12
+      ],
+      "item": 355,
+      "attribute": "action",
+      "value": 101,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:41:sha256:b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
+    },
+    {
+      "position": [
+        32402,
+        32022,
+        11
+      ],
+      "item": 355,
+      "attribute": "action",
+      "value": 101,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:42:sha256:b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
+    },
+    {
+      "position": [
+        32418,
+        32056,
+        11
+      ],
+      "item": 355,
+      "attribute": "action",
+      "value": 101,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:43:sha256:b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
+    },
+    {
+      "position": [
+        32426,
+        32029,
+        11
+      ],
+      "item": 355,
+      "attribute": "action",
+      "value": 101,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:44:sha256:b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
+    },
+    {
+      "position": [
+        32794,
+        32334,
+        8
+      ],
+      "item": 355,
+      "attribute": "action",
+      "value": 101,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:45:sha256:b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
+    },
+    {
+      "position": [
+        32805,
+        31258,
+        8
+      ],
+      "item": 355,
+      "attribute": "action",
+      "value": 101,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:46:sha256:b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
+    },
+    {
+      "position": [
+        32851,
+        32285,
+        9
+      ],
+      "item": 355,
+      "attribute": "action",
+      "value": 101,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:47:sha256:b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
+    },
+    {
+      "position": [
+        32856,
+        32252,
+        8
+      ],
+      "item": 355,
+      "attribute": "action",
+      "value": 101,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:48:sha256:b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
+    },
+    {
+      "position": [
+        32325,
+        32389,
+        9
+      ],
+      "item": 5102,
+      "attribute": "action",
+      "value": 1025,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:24:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        33302,
+        31691,
+        11
+      ],
+      "item": 6262,
+      "attribute": "action",
+      "value": 1030,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:31:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        33302,
+        31692,
+        11
+      ],
+      "item": 6262,
+      "attribute": "action",
+      "value": 1030,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:32:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        32567,
+        31969,
+        3
+      ],
+      "item": 1646,
+      "attribute": "action",
+      "value": 1030,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:33:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        32795,
+        32327,
+        10
+      ],
+      "item": 5129,
+      "attribute": "action",
+      "value": 1030,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:51:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        32825,
+        31093,
+        7
+      ],
+      "item": 1680,
+      "attribute": "action",
+      "value": 1030,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:55:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        32911,
+        31082,
+        6
+      ],
+      "item": 1680,
+      "attribute": "action",
+      "value": 1030,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:56:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        32544,
+        32179,
+        14
+      ],
+      "item": 5102,
+      "attribute": "action",
+      "value": 1040,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:82:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        33050,
+        32622,
+        6
+      ],
+      "item": 1678,
+      "attribute": "action",
+      "value": 1040,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:84:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        33050,
+        32623,
+        6
+      ],
+      "item": 1678,
+      "attribute": "action",
+      "value": 1040,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:85:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        33102,
+        32537,
+        6
+      ],
+      "item": 1680,
+      "attribute": "action",
+      "value": 1040,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:86:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        33103,
+        32537,
+        6
+      ],
+      "item": 1680,
+      "attribute": "action",
+      "value": 1040,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:87:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        32819,
+        31084,
+        8
+      ],
+      "item": 8365,
+      "attribute": "action",
+      "value": 1040,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:93:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        32819,
+        31085,
+        8
+      ],
+      "item": 8365,
+      "attribute": "action",
+      "value": 1040,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:94:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        32612,
+        32253,
+        7
+      ],
+      "item": 1648,
+      "attribute": "action",
+      "value": 1045,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:111:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        32602,
+        32207,
+        10
+      ],
+      "item": 1648,
+      "attribute": "action",
+      "value": 1045,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:112:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        32223,
+        31869,
+        14
+      ],
+      "item": 5102,
+      "attribute": "action",
+      "value": 1060,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:137:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        32381,
+        32731,
+        4
+      ],
+      "item": 6264,
+      "attribute": "action",
+      "value": 1060,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:141:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        32911,
+        31079,
+        6
+      ],
+      "item": 1680,
+      "attribute": "action",
+      "value": 1060,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:142:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        31928,
+        32633,
+        10
+      ],
+      "item": 5120,
+      "attribute": "action",
+      "value": 1080,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:167:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        32784,
+        31187,
+        9
+      ],
+      "item": 1680,
+      "attribute": "action",
+      "value": 1080,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:168:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        32834,
+        32280,
+        10
+      ],
+      "item": 5102,
+      "attribute": "action",
+      "value": 1080,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:169:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        33077,
+        31180,
+        8
+      ],
+      "item": 11237,
+      "attribute": "action",
+      "value": 1080,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:170:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        33211,
+        31638,
+        13
+      ],
+      "item": 5102,
+      "attribute": "action",
+      "value": 1100,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:177:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        32808,
+        32631,
+        11
+      ],
+      "item": 1687,
+      "attribute": "action",
+      "value": 1100,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:181:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        33080,
+        31212,
+        5
+      ],
+      "item": 11237,
+      "attribute": "action",
+      "value": 1100,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:185:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        33081,
+        31212,
+        5
+      ],
+      "item": 11237,
+      "attribute": "action",
+      "value": 1100,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:186:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        32882,
+        32527,
+        11
+      ],
+      "item": 1696,
+      "attribute": "action",
+      "value": 1999,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_level.lua:197:sha256:d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc"
+    },
+    {
+      "position": [
+        32827,
+        32246,
+        10
+      ],
+      "item": 1628,
+      "attribute": "action",
+      "value": 3700,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_key.lua:117:sha256:e5368703030072fcb400980274408ee2cbcfa51a6bf7d435da3dc2c9fcd2438b"
+    },
+    {
+      "position": [
+        33211,
+        31634,
+        13
+      ],
+      "item": 5097,
+      "attribute": "action",
+      "value": 6010,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_key.lua:175:sha256:e5368703030072fcb400980274408ee2cbcfa51a6bf7d435da3dc2c9fcd2438b"
+    },
+    {
+      "position": [
+        33363,
+        31360,
+        3
+      ],
+      "item": 6251,
+      "attribute": "action",
+      "value": 808,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_key.lua:179:sha256:e5368703030072fcb400980274408ee2cbcfa51a6bf7d435da3dc2c9fcd2438b"
+    },
+    {
+      "position": [
+        33368,
+        31331,
+        7
+      ],
+      "item": 5115,
+      "attribute": "action",
+      "value": 909,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_key.lua:194:sha256:e5368703030072fcb400980274408ee2cbcfa51a6bf7d435da3dc2c9fcd2438b"
+    },
+    {
+      "position": [
+        33360,
+        31350,
+        7
+      ],
+      "item": 5124,
+      "attribute": "action",
+      "value": 909,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_key.lua:195:sha256:e5368703030072fcb400980274408ee2cbcfa51a6bf7d435da3dc2c9fcd2438b"
+    },
+    {
+      "position": [
+        32655,
+        31655,
+        9
+      ],
+      "item": 6194,
+      "attribute": "action",
+      "value": 3033,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_key.lua:230:sha256:e5368703030072fcb400980274408ee2cbcfa51a6bf7d435da3dc2c9fcd2438b"
+    },
+    {
+      "position": [
+        32658,
+        31645,
+        9
+      ],
+      "item": 6194,
+      "attribute": "action",
+      "value": 3033,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_key.lua:231:sha256:e5368703030072fcb400980274408ee2cbcfa51a6bf7d435da3dc2c9fcd2438b"
+    },
+    {
+      "position": [
+        32118,
+        32059,
+        12
+      ],
+      "item": 5106,
+      "attribute": "action",
+      "value": 4602,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_key.lua:238:sha256:e5368703030072fcb400980274408ee2cbcfa51a6bf7d435da3dc2c9fcd2438b"
+    },
+    {
+      "position": [
+        33908,
+        31107,
+        9
+      ],
+      "item": 6251,
+      "attribute": "action",
+      "value": 26001,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_key.lua:245:sha256:e5368703030072fcb400980274408ee2cbcfa51a6bf7d435da3dc2c9fcd2438b"
+    },
+    {
+      "position": [
+        33934,
+        31097,
+        9
+      ],
+      "item": 6251,
+      "attribute": "action",
+      "value": 26001,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_key.lua:246:sha256:e5368703030072fcb400980274408ee2cbcfa51a6bf7d435da3dc2c9fcd2438b"
+    },
+    {
+      "position": [
+        33936,
+        31055,
+        9
+      ],
+      "item": 6251,
+      "attribute": "action",
+      "value": 26001,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_key.lua:247:sha256:e5368703030072fcb400980274408ee2cbcfa51a6bf7d435da3dc2c9fcd2438b"
+    },
+    {
+      "position": [
+        33943,
+        31063,
+        9
+      ],
+      "item": 6251,
+      "attribute": "action",
+      "value": 26001,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_key.lua:248:sha256:e5368703030072fcb400980274408ee2cbcfa51a6bf7d435da3dc2c9fcd2438b"
     }
   ]
 }
