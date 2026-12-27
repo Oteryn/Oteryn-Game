@@ -320,13 +320,52 @@ async fn journey(
         return Err(format!("step=logout observed={detail} need=accepted").into());
     }
     drop(client);
-    let mut fresh = connect_world(clients, 0xd9).await?;
-    if fresh.world_spatial().actor_position != expected_position {
+    wait_character_released(clients, 1).await?;
+    let saved: (i32, i32, i16) = sqlx::query_as(
+        "SELECT tile_x::int4, tile_y::int4, tile_floor::int2 FROM game_character_last_positions
+         WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid",
+    )
+    .bind(clients.characters[1].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    if saved
+        != (
+            expected_position.x,
+            expected_position.y,
+            expected_position.floor,
+        )
+    {
         return Err(format!(
-            "step=fresh-admission observed={:?} need=durable-home-temple-{expected_position:?}",
-            fresh.world_spatial().actor_position
+            "step=saved-position observed={saved:?} need=durable-home-temple-{expected_position:?}"
         )
         .into());
+    }
+    let mut fresh = connect_world(clients, 0xd9).await?;
+    let entered = fresh.world_spatial().actor_position;
+    if entered != expected_position {
+        // The server places a login beside its saved tile only when somebody stands on that tile.
+        let occupant = fresh.world_entities().and_then(|entities| {
+            entities
+                .others()
+                .find(|entry| entry.position == expected_position)
+                .map(|entry| (entry.kind, entry.entity))
+        });
+        let beside = entered.floor == expected_position.floor
+            && entered
+                .x
+                .abs_diff(expected_position.x)
+                .max(entered.y.abs_diff(expected_position.y))
+                == 1;
+        if occupant.is_none() || !beside {
+            return Err(format!(
+                "step=fresh-admission observed={entered:?} occupant={occupant:?} need=durable-home-temple-{expected_position:?}"
+            )
+            .into());
+        }
+        evidence(&format!(
+            "W23_OBSERVATION home temple occupied by {occupant:?}, entered beside it at {entered:?}"
+        ));
     }
     let home = home_town(&mut database, &clients.characters[1]).await?;
     if home != Some(i32::try_from(selected.town)?) {
@@ -337,7 +376,7 @@ async fn journey(
         .into());
     }
     evidence(&format!(
-        "W23_CHECK persistence PASS town={} fresh={expected_position:?}",
+        "W23_CHECK persistence PASS town={} saved={expected_position:?} fresh={entered:?}",
         selected.town
     ));
 
