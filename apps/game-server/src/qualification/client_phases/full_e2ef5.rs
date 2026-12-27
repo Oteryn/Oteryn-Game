@@ -344,7 +344,15 @@ async fn require_premium_spell_access(
         if tokio::time::Instant::now() < deadline {
             client.service_liveness(Duration::from_millis(100)).await?;
         } else {
-            return Err(format!("spell {} requires Premium and an available native catalog entry; source:crates/protocol-oteryn/src/actor_spell_catalog.rs:24", spell.key).into());
+            let served = client.session_mut().spell_catalog()?.map(|catalog| {
+                catalog
+                    .entries
+                    .iter()
+                    .filter(|entry| matches!(&spell.carrier, crate::spell::Carrier::Instant { words, .. } if words == &entry.words))
+                    .map(|entry| (entry.level, entry.learned, entry.available))
+                    .collect::<Vec<_>>()
+            });
+            return Err(format!("spell {} requires Premium and an available native catalog entry; served(level,learned,available)={served:?}; source:crates/protocol-oteryn/src/actor_spell_catalog.rs:24", spell.key).into());
         }
     }
 }
@@ -4782,7 +4790,12 @@ async fn companion_behavior(
         }
         client.service_liveness(Duration::from_millis(25)).await?;
     }
-    let victim = wild_rat(client, world, excluded).await?;
+    // A summon walks slower than its owner and does not take stairs, so the enemy is one it can
+    // reach: a rat already in sight on this floor, and only without one the nearest live spawn.
+    let victim = match rat_in_sight(client, world, excluded)? {
+        Some(victim) => victim,
+        None => wild_rat(client, world, excluded).await?,
+    };
     // Stand beyond fist range; the damage must be from the companion.
     let target = tile(victim.position)?;
     let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
@@ -4875,6 +4888,38 @@ async fn walk_rat_site(
         client.take_events();
     }
     Ok(true)
+}
+
+fn rat_in_sight(
+    client: &DevClientSession,
+    world: &BundleWorld,
+    excluded: &[oteryn_dev_client::EntityRef],
+) -> TestResult<Option<oteryn_dev_client::WorldSpatialEntity>> {
+    let here = client.world_spatial().actor_position;
+    let from = tile(here)?;
+    let entities = client.world_entities().ok_or("rat visibility absent")?;
+    Ok(entities
+        .iter()
+        .filter(|entry| {
+            named(entry, "Rat")
+                && !excluded.contains(&entry.entity)
+                && entry.position.floor == here.floor
+                && tile(entry.position).is_ok_and(|at| {
+                    route(world, from, |next| {
+                        next.floor == at.floor
+                            && next.x.abs_diff(at.x).max(next.y.abs_diff(at.y)) == 3
+                    })
+                    .is_some_and(|path| path.len() <= 8)
+                })
+        })
+        .min_by_key(|entry| {
+            entry
+                .position
+                .x
+                .abs_diff(here.x)
+                .max(entry.position.y.abs_diff(here.y))
+        })
+        .copied())
 }
 
 pub(super) async fn wild_rat(
@@ -5099,6 +5144,8 @@ async fn summons(
     let input = native_input()?;
     let book = native_spell_book()?;
     let mana = companion_mana(input, "Rat")?;
+    // The summon starts where its enemies live: it does not follow its owner over stairs.
+    wild_rat(client, world, &[]).await?;
     let (rat, sequence) = summon_rat(client, world, book, mana, true).await?;
     row.pass("summon-payment-spawn", sequence);
     row.pass(

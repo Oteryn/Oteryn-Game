@@ -3985,6 +3985,19 @@ async fn logout_peer(
         }
         if let Some(path) = no_logout {
             walk(&mut peer, world, &path).await?;
+            // A tile that puts the character back can do so after the step itself was accepted.
+            let settled = tokio::time::Instant::now() + Duration::from_secs(1);
+            while tokio::time::Instant::now() < settled {
+                peer.service_liveness(Duration::from_millis(25)).await?;
+            }
+            let stood = tile(peer.world_spatial().actor_position)?;
+            evidence(&format!(
+                "E2EF4_OBSERVATION S09 logout-tile at={stood:?} no_logout={}",
+                is_no_logout(world, stood)
+            ));
+            if !is_no_logout(world, stood) {
+                return Err(format!("nologout: the character does not stand on a NOLOGOUT tile but on {stood:?}").into());
+            }
             use oteryn_protocol_oteryn::{
                 logout::LogoutResult,
                 zones_nologout::{CAPABILITY_ZONES_NOLOGOUT_V1, NO_LOGOUT_MESSAGE, ServerMessage},
