@@ -507,7 +507,7 @@ pub(super) async fn bewitched_exercise(
     }
     use super::fixture::debug;
     use super::m39_bone_journey_fixtures::stage;
-    use super::quest_world_callbacks_fixtures::native_journal_description;
+    use super::quest_world_callbacks_fixtures::native_journal_description_and_resume;
     use super::questpc8_authored_programmes_fixtures::{object_target, use_target};
     use super::questpc8_mystery_geometry_fixtures::arrive;
     use crate::gameplay_transport::connection::FreshAdmissionAuthority;
@@ -689,9 +689,9 @@ pub(super) async fn bewitched_exercise(
             &capabilities,
         )
         .ok_or("Bewitched Quest Log capability")?;
-    let description = native_journal_description(
+    let description = native_journal_description_and_resume(
         owner,
-        *admitted,
+        admitted,
         "Bewitched",
         "Finish the contribution",
         true,
