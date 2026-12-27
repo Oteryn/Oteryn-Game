@@ -484,8 +484,6 @@ pub trait QuestHost: ImbuementHost + Sync {
         now: u64,
     ) -> Result<Option<SourcePrefix>, ()>;
 
-    fn session_premium_gate(&self, session: GameSessionId) -> impl Future<Output = PremiumGate>;
-
     fn activity_connection(&self, session: GameSessionId) -> Option<AdmittedSession>;
 
     #[allow(clippy::result_unit_err)]

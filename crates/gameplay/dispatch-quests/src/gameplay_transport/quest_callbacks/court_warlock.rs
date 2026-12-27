@@ -26,7 +26,6 @@ use oteryn_gameplay_quests::quest::world_callbacks::{
     Callback, Encounter, EncounterPhase, court_warlock as source,
 };
 use oteryn_protocol_oteryn::world_object::UseDisposition;
-#[cfg(any(test, feature = "test-support"))]
 use std::sync::Arc;
 use std::sync::Weak;
 
