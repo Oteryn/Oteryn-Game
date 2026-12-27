@@ -1,6 +1,7 @@
 //! Observer-relative party icons, read under the existing Channel and World owners.
+use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::{DurabilityError, spell_item_transaction as item_tx, world_party};
-use crate::foundation::PartySnapshot;
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, PartySnapshot};
 use crate::gameplay_transport::host::{
     AdmissionRefusal, AdmissionRetryBudget, AdmittedSession, SocialHost, SocialOwner,
 };
@@ -31,12 +32,17 @@ fn shield(
     }
 }
 
-struct Member {
-    entity: EntityRef,
+/// What shared experience asks of one player.
+struct Sharing {
     level: u32,
     x: i32,
     y: i32,
     active: bool,
+}
+
+struct Member {
+    entity: EntityRef,
+    sharing: Sharing,
     pz: bool,
     skull: u8,
     aggression: bool,
@@ -48,21 +54,22 @@ struct Member {
 fn eligible(
     source: &PartySnapshot,
     character: &[u8; 16],
-    members: &BTreeMap<[u8; 16], Member>,
+    members: &BTreeMap<[u8; 16], impl std::borrow::Borrow<Sharing>>,
 ) -> bool {
+    let sharing = |id: &[u8; 16]| members.get(id).map(std::borrow::Borrow::borrow);
     if source.members.len() < 2 {
         return false;
     }
-    let Some(member) = members.get(character) else {
+    let Some(member) = sharing(character) else {
         return false;
     };
-    let Some(leader) = source.leader.and_then(|id| members.get(&id)) else {
+    let Some(leader) = source.leader.and_then(|id| sharing(&id)) else {
         return false;
     };
     let highest = source
         .members
         .iter()
-        .filter_map(|m| members.get(&m.character))
+        .filter_map(|m| sharing(&m.character))
         .map(|m| m.level)
         .max()
         .unwrap_or(0);
@@ -72,19 +79,64 @@ fn eligible(
         && member.y.abs_diff(leader.y) <= 30
 }
 
+impl std::borrow::Borrow<Sharing> for Member {
+    fn borrow(&self) -> &Sharing {
+        &self.sharing
+    }
+}
+
+fn current_fence(admitted: &AdmittedSession) -> Result<CurrentCharacterItemFence, DurabilityError> {
+    admitted
+        .item_fence
+        .filter(|fence| {
+            fence.game_session_id == admitted.game_session_id
+                && fence.connection_generation.get() == admitted.continuity.connection_generation
+        })
+        .ok_or(DurabilityError::Unavailable)
+}
+
+/// The observer's own actor still plays under the session's lease.
+fn assert_observer(
+    runtime: &ChannelRuntimeV1,
+    admitted: &AdmittedSession,
+    actor: ExactActorRef,
+    fence: &CurrentCharacterItemFence,
+) -> Result<(), DurabilityError> {
+    runtime
+        .assert_actor_spell_unreserved(actor)
+        .map_err(|_| DurabilityError::Unavailable)?;
+    let lease = runtime
+        .bound_attacker_lease(actor, admitted.game_session_id)
+        .map_err(|_| DurabilityError::Unavailable)?;
+    if lease.character_id().as_bytes() != fence.character_id.as_bytes()
+        || lease.generation() != fence.character_lease_generation
+    {
+        return Err(DurabilityError::Unavailable);
+    }
+    if runtime
+        .player_control_facts(actor, admitted.game_session_id)
+        .map_err(|_| DurabilityError::Unavailable)?
+        .control_loss
+        .is_some()
+    {
+        return Err(DurabilityError::Unavailable);
+    }
+    Ok(())
+}
+
 impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
     pub async fn observe_party_skull(
         &self,
         admitted: AdmittedSession,
     ) -> Result<Vec<PartyIcon>, DurabilityError> {
-        self.read_party_skull(admitted, false, None, true).await
+        self.read_party_skull(admitted, None, true).await
     }
 
     pub async fn observe_party_shields(
         &self,
         admitted: AdmittedSession,
     ) -> Result<Vec<PartyIcon>, DurabilityError> {
-        self.read_party_skull(admitted, false, None, false).await
+        self.read_party_skull(admitted, None, false).await
     }
 
     pub async fn query_party_skull(
@@ -92,21 +144,19 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
         admitted: AdmittedSession,
     ) -> Result<Vec<PartyIcon>, DurabilityError> {
         let budget = AdmissionRetryBudget::for_foreground_command(self.root)?;
-        self.read_party_skull(admitted, false, Some(&budget), true)
-            .await
+        self.read_party_skull(admitted, Some(&budget), true).await
     }
 
     pub async fn observe_party_skull_for_push(
         &self,
         admitted: AdmittedSession,
     ) -> Result<Vec<PartyIcon>, DurabilityError> {
-        self.read_party_skull(admitted, true, None, true).await
+        self.push_icons(admitted).await
     }
 
     async fn read_party_skull(
         &self,
         admitted: AdmittedSession,
-        push: bool,
         budget: Option<&AdmissionRetryBudget<'_>>,
         include_skulls: bool,
     ) -> Result<Vec<PartyIcon>, DurabilityError> {
@@ -127,66 +177,13 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
             return Err(DurabilityError::Unavailable);
         }
         let actor = admitted.runtime_actor.ok_or(DurabilityError::Unavailable)?;
-        let fence = admitted.item_fence.ok_or(DurabilityError::Unavailable)?;
-        if fence.game_session_id != admitted.game_session_id
-            || fence.connection_generation.get() != admitted.continuity.connection_generation
-        {
-            return Err(DurabilityError::Unavailable);
-        }
+        let fence = current_fence(&admitted)?;
         let (pass, permit, runtime, states, attack) = loop {
-            let (permit, runtime) = if push {
-                let permit = self
-                    .spell_lane
-                    .try_acquire_for_observation()
-                    .ok_or(DurabilityError::RootNotReady)?;
-                let runtime = self
-                    .runtime
-                    .try_lock()
-                    .map_err(|_| DurabilityError::RootNotReady)?;
-                (permit, runtime)
-            } else {
-                (
-                    self.host.queued_spell_lane().await?,
-                    self.runtime.lock().await,
-                )
-            };
-            runtime
-                .assert_actor_spell_unreserved(actor)
-                .map_err(|_| DurabilityError::Unavailable)?;
-            let lease = runtime
-                .bound_attacker_lease(actor, admitted.game_session_id)
-                .map_err(|_| DurabilityError::Unavailable)?;
-            if lease.character_id().as_bytes() != fence.character_id.as_bytes()
-                || lease.generation() != fence.character_lease_generation
-            {
-                return Err(DurabilityError::Unavailable);
-            }
-            if runtime
-                .player_control_facts(actor, admitted.game_session_id)
-                .map_err(|_| DurabilityError::Unavailable)?
-                .control_loss
-                .is_some()
-            {
-                return Err(DurabilityError::Unavailable);
-            }
-            let (states, attack) = if push {
-                let states = self
-                    .host
-                    .spell_states()
-                    .try_lock()
-                    .map_err(|_| DurabilityError::RootNotReady)?;
-                let attack = self
-                    .host
-                    .attack()
-                    .try_lock()
-                    .map_err(|_| DurabilityError::RootNotReady)?;
-                (states, attack)
-            } else {
-                (
-                    self.host.spell_states().lock().await,
-                    self.host.attack().lock().await,
-                )
-            };
+            let permit = self.host.queued_spell_lane().await?;
+            let runtime = self.runtime.lock().await;
+            assert_observer(&runtime, &admitted, actor, &fence)?;
+            let states = self.host.spell_states().lock().await;
+            let attack = self.host.attack().lock().await;
             let error = match self.root.checkout_semantic_pass().checkout_outcome() {
                 crate::durability::CheckoutOutcome::Acquired(pass) => {
                     break (pass, permit, runtime, states, attack);
@@ -249,7 +246,7 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
                         .bind(id.as_slice()).bind(observer.as_slice()).bind(binding.scope_generation().get().to_string()).bind(current.placement_identity().as_slice()).bind(i64::from(states.get(runtime,current,session).map_or(1,|s|s.character_facts().level))).bind(actor.placement_identity().as_slice()).bind(open).fetch_one(&mut *tx).await?;
                     let Some(entity) = visible.players.iter().find(|p|p.actor==current) else { continue };
                     let pos = position.position();
-                    members.insert(id,Member { entity:EntityRef { identity:current.placement_identity(),generation:entity.generation },level:u32::try_from(row.try_get::<i64,_>("level")?).map_err(|_|unavailable())?,x:pos.x,y:pos.y,active:attack.shared_experience_active(runtime,current,session,now),pz:row.try_get("pz")?,skull:u8::try_from(row.try_get::<i32,_>("skull")?).map_err(|_|unavailable())?,aggression:row.try_get("aggression")?,revenge:row.try_get("revenge")?,invited_by_observer:row.try_get("invited")?,invites_observer:row.try_get("inviting")? });
+                    members.insert(id,Member { entity:EntityRef { identity:current.placement_identity(),generation:entity.generation },sharing:Sharing { level:u32::try_from(row.try_get::<i64,_>("level")?).map_err(|_|unavailable())?,x:pos.x,y:pos.y,active:attack.shared_experience_active(runtime,current,session,now) },pz:row.try_get("pz")?,skull:u8::try_from(row.try_get::<i32,_>("skull")?).map_err(|_|unavailable())?,aggression:row.try_get("aggression")?,revenge:row.try_get("revenge")?,invited_by_observer:row.try_get("invited")?,invites_observer:row.try_get("inviting")? });
                 }
                 let mut icons = Vec::new();
                 for target in &sources {
@@ -305,5 +302,7 @@ mod tests {
     }
 }
 
+#[path = "party_skull/push.rs"]
+mod push;
 #[path = "party_skull/status.rs"]
 mod status;
