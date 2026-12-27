@@ -8,7 +8,7 @@ pub(super) async fn run(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
     model: &MapModel<'_>,
-    (samples, returnable): (Vec<Sample>, BTreeSet<TilePos>),
+    (mut samples, returnable): (Vec<Sample>, BTreeSet<TilePos>),
 ) -> TestResult {
     let start = tile(client.world_spatial().actor_position)?;
     if start != TOWN {
@@ -17,7 +17,18 @@ pub(super) async fn run(
     let mut totals: BTreeMap<&str, [usize; 3]> = BTreeMap::new();
     // Whether any sample of each selected actor kind saw its actor.
     let mut actors = BTreeMap::<&str, bool>::new();
-    for sample in samples {
+    // Always the nearest remaining sample: the walks between them are most of the journey.
+    loop {
+        let here = tile(client.world_spatial().actor_position)?;
+        let Some(nearest) = (0..samples.len()).min_by_key(|&index| {
+            let at = samples[index].position;
+            u32::from(at.x.abs_diff(here.x))
+                + u32::from(at.y.abs_diff(here.y))
+                + 40 * u32::from(at.floor.abs_diff(here.floor))
+        }) else {
+            break;
+        };
+        let sample = samples.remove(nearest);
         let result = check(client, model, &sample, start, &returnable).await;
         let (index, reason) = match result {
             Ok(None) => (0, "position_and_protocol_result_match_bundle".to_owned()),
