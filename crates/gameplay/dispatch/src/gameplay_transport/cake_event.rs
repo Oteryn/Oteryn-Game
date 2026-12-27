@@ -11,9 +11,7 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::cake_event::{
 };
 use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
 
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::cake_event::{
-    has_projected_bridge_floor, tick_house_regeneration,
-};
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::cake_event::tick_house_regeneration;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn cake_regeneration_deadline(&self) -> Option<std::time::Instant> {

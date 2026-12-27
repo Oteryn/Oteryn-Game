@@ -296,7 +296,9 @@ use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 use tokio_rustls::rustls;
+use world_spatial::ActorPosition;
 use world_spatial::StepDirection;
+use world_spatial::WorldSpatialObservation;
 
 #[cfg(any(test, feature = "test-support"))]
 thread_local! {
