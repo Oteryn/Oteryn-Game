@@ -100,7 +100,29 @@ async fn play(
         .and_then(|g| g.native_gameplay())
         .ok_or("native gameplay")?;
     let map = super::qc_pinned_world::crop(native, tarun_at, &sites)?;
-    let cells = map.movement_cells(owner.movement_cells()).map_err(debug)?;
+    // Field ingress reads the combat room, while travel and map USE read the
+    // movement index. Both must see the same sectors and live overlay.
+    let (_, activation) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+        owner.world_id,
+        "content-1",
+    )?;
+    let source = activation.qualified_room();
+    let cells = map.movement_cells(source.movement_cells()).map_err(debug)?;
+    let start = local(tarun_at);
+    let room = source
+        .bundle_view(
+            cells.clone(),
+            map.frame_binding_digest(owner.world_id),
+            map.map_revision_digest(),
+            crate::content::NativeEntryStart {
+                x: start.x,
+                y: start.y,
+                floor: start.floor,
+            },
+        )
+        .ok_or("Marapur bundle room")?;
+    owner.rooms = crate::gameplay_transport::SeamRooms::owned(Arc::new(room), true);
+    owner.test_step_wait_receipts = Some(true);
     owner.movement_cells =
         crate::gameplay_transport::activity_runtime::SharedOwner::Owned(Arc::new(cells));
     let loaded = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
@@ -158,7 +180,17 @@ async fn play(
     )
     .await?;
     travel(owner, admitted, tarun_at).await?;
-    speak_quest_wire(owner, admitted, tarun, &["hi", "mission", "asuri", "yes"]).await?;
+    speak_quest_wire(owner, admitted, tarun, &["hi", "mission"]).await?;
+    let lost = row("accept")?["requires"][0]["track"]
+        .as_str()
+        .ok_or("Lost Brother prerequisite")?;
+    let status: i64 =
+        sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE track_key=$1")
+            .bind(lost)
+            .fetch_one(&h.pool)
+            .await?;
+    assert_eq!(status, 3);
+    speak_quest_wire(owner, admitted, tarun, &["hi", "asuri", "yes"]).await?;
     assert_eq!(track(h, "story").await?, 1);
     carried_prerequisites(owner, admitted, tarun_at, &[38634, 38635, 38633]).await?;
     let case = site("ornate-case")?;
