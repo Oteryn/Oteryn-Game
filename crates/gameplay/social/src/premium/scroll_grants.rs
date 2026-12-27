@@ -9,7 +9,8 @@ use super::client::{
 use super::snapshot::canonical_uuid;
 use crate::durability::item_use::premium_scroll::{PREMIUM_SCROLL_ANSWER_MAX, PremiumScrollGrant};
 use crate::platform_streams::{
-    STREAMS_PLATFORM_CA_VAR, STREAMS_URL_VAR, check_identities, enabled, enabled_identity_paths,
+    self, STREAMS_PLATFORM_CA_VAR, STREAMS_URL_VAR, check_identities, enabled,
+    enabled_identity_paths,
 };
 use oteryn_gameplay_node_files::secure_file::FileClass;
 use rustls::pki_types::{CertificateDer, pem::PemObject};
@@ -95,12 +96,19 @@ pub struct Client {
     leaf: CertificateDer<'static>,
 }
 
+/// A test target mounts this module beside the library, where these are two types.
+fn named(
+    platform_streams::ClientConfigError::Invalid(var): platform_streams::ClientConfigError,
+) -> ClientConfigError {
+    ClientConfigError::Invalid(var)
+}
+
 impl Client {
     /// `None` while the switch is off. A partial configuration is an error, never silently off.
     pub fn from_lookup(
         lookup: impl Fn(&str) -> Option<OsString>,
     ) -> Result<Option<Self>, ClientConfigError> {
-        if !enabled(ENABLED_VAR, lookup(ENABLED_VAR))? {
+        if !enabled(ENABLED_VAR, lookup(ENABLED_VAR)).map_err(named)? {
             return Ok(None);
         }
         let mut identities = Vec::new();
@@ -121,7 +129,8 @@ impl Client {
                 .map(|(var, pem)| (*var, pem.as_slice()))
                 .collect::<Vec<_>>(),
             None,
-        )?;
+        )
+        .map_err(named)?;
         let leaf = CertificateDer::from_pem_slice(&identity_pem)
             .map_err(|_| ClientConfigError::Invalid(CLIENT_IDENTITY_VAR))?;
         let origin = lookup(STREAMS_URL_VAR)

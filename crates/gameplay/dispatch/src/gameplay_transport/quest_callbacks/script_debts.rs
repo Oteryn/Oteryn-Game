@@ -303,7 +303,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 of_items(Box::pin(self.exchange_worn(player, owed.command, (*from, *to))).await)
             }
             Debt::Drop(items) => {
-                of_items(Box::pin(self.drop_worn(player, owed.command, *items, (key, item))).await)
+                of_items(Box::pin(self.drop_worn(player, owed.command, items, (key, item))).await)
             }
         };
         // Nothing waits between the last script of a payment and this.

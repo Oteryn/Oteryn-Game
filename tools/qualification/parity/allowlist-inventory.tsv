@@ -78,7 +78,7 @@ sql_reads	sql-read-18 C1-STATIC crates/gameplay/durability/src/durability/platfo
 sql_reads	sql-read-29 C1-STATIC crates/gameplay/durability/src/durability/platform_streams/enforcement/jail.rs:179 game_platform_enforcement_jail_worlds
 sql_reads	sql-read-29 C1-STATIC crates/gameplay/durability/src/durability/platform_streams/enforcement/jail.rs:37 game_platform_enforcement_jail_worlds
 sql_reads	sql-read-18 C1-STATIC crates/gameplay/durability/src/durability/platform_streams/enforcement_transport.rs:73 game_platform_enforcement_configuration
-sql_reads	sql-read-18 C1-STATIC crates/gameplay/durability/src/durability/platform_streams/ip_ban.rs:90 game_platform_ip_ban_configuration
+sql_reads	sql-read-18 C1-STATIC crates/gameplay/durability/src/durability/platform_streams/ip_ban.rs:99 game_platform_ip_ban_configuration
 sql_reads	sql-read-19 C1-STATIC crates/gameplay/durability/src/durability/prey/command.rs:505 game_prey_decision_root
 sql_reads	sql-read-24 C1-STATIC crates/gameplay/durability/src/durability/quest_state/npc_program/postman_olrik.rs:61 game_type2_audit_activation
 sql_reads	sql-read-21 C1-STATIC crates/gameplay/durability/src/durability/quest_state/server_timer.rs:25 game_quest_timer_rules

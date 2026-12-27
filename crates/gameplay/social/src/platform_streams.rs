@@ -20,9 +20,10 @@ use crate::durability::platform_streams::{
     security_revocation_cursor_position,
 };
 use crate::durability::{DurabilityError, DurabilityRoot};
+pub use crate::premium::client::ClientConfigError;
 use crate::premium::client::{
-    ClientConfigError, IDENTITY_VAR, PLATFORM_CA_VAR, PULL_TIMEOUT, PremiumClientConfig,
-    PullFailure, URL_VAR, platform_http, post_json,
+    IDENTITY_VAR, PLATFORM_CA_VAR, PULL_TIMEOUT, PremiumClientConfig, PullFailure, URL_VAR,
+    platform_http, post_json,
 };
 use oteryn_protocol_oteryn::sanction_record as wire;
 use rustls::pki_types::{CertificateDer, pem::PemObject};

@@ -22,9 +22,11 @@ const SECOND: u8 = 172;
 const THIRD: u8 = 174;
 const FOURTH: u8 = 176;
 
+type Answer = Box<dyn Fn(&str) -> Result<Vec<u8>, PullFailure> + Send + Sync>;
+
 /// Platform's stand-in: one answer for every request, and the bodies it received.
 struct Platform {
-    answer: Box<dyn Fn(&str) -> Result<Vec<u8>, PullFailure> + Send + Sync>,
+    answer: Answer,
     received: Mutex<Vec<Vec<u8>>>,
 }
 

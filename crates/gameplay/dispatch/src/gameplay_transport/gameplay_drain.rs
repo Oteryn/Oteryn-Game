@@ -19,7 +19,10 @@ pub struct GameplayDrain {
 /// The way to the background save of the Channel, for the operator's save. Empty until the
 /// Channel is loaded; `None` inside while the background save is off.
 #[derive(Clone, Default)]
-pub struct ChannelSaves(Arc<OnceLock<Option<Arc<ChannelJournal>>>>);
+pub struct ChannelSaves(
+    Arc<OnceLock<Option<Arc<ChannelJournal>>>>,
+    #[cfg(any(test, feature = "test-support"))] Arc<std::sync::atomic::AtomicUsize>,
+);
 
 impl ChannelSaves {
     pub(super) fn opened(&self, journal: Option<Arc<ChannelJournal>>) {
@@ -35,8 +38,16 @@ impl ChannelSaves {
         saves
     }
 
+    /// How many saves of everything were asked for.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn asked_for_test(&self) -> usize {
+        self.1.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// See [`ChannelJournal::save_all`]. `None`: the Channel is not loaded yet.
     pub async fn save_all(&self, deadline: Instant) -> Option<SavedAll> {
+        #[cfg(any(test, feature = "test-support"))]
+        self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         match self.0.get()? {
             Some(journal) => Some(journal.save_all(deadline).await),
             None => Some(SavedAll::Off),

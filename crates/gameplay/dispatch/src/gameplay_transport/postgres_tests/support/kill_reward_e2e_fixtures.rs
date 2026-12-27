@@ -81,6 +81,12 @@ type KillScenarioSettings<'a> = (
     Option<&'a str>,
 );
 
+async fn connection_back(owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>) {
+    while owner.root.await_ready().await.is_err() {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+}
+
 pub(super) fn scenario_with_charms(
     reconcile: Option<bool>,
     charm: Option<(&str, &mut CharmSamples)>,
@@ -1590,8 +1596,13 @@ fn scenario_with_creature_observed(
                             .apply_fatal_hold(rat_actor, now.get() + 3_000_000)
                     );
                 }
+                // A swing gives way while the last pass still hands its connection back, which
+                // would shift every later draw of this arm.
+                connection_back(&owner).await;
                 owner.refresh_attack_weapon_at(actor, session, now).await;
+                connection_back(&owner).await;
                 owner.drain_auto_attacks_at(now).await;
+                connection_back(&owner).await;
                 owner.drain_monster_melee_at(now).await;
                 let runtime = owner.runtime.lock().await;
                 let outgoing =

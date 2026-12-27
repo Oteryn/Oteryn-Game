@@ -41,9 +41,11 @@ class RuntimeCatalogueTests(unittest.TestCase):
             [part["count"] for part in (offer["item"], *offer["more_items"])],
             [100, 100, 50],
         )
-        with patch.object(runtime, "PROFILES", (runtime.PROFILES[1],) * 2):
-            with self.assertRaisesRegex(ValueError, "two native item profiles"):
-                runtime.profile_records()
+        with (
+            patch.object(runtime, "PROFILES", (runtime.PROFILES[1],) * 2),
+            self.assertRaisesRegex(ValueError, "two native item profiles"),
+        ):
+            runtime.profile_records()
 
     def test_the_refresh_command_leaves_nothing_to_regenerate(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -14,7 +14,7 @@ use crate::premium::client::ClientConfigError;
 use std::{ffi::OsString, future::Future, time::Duration};
 use tokio::time::Instant;
 
-pub use crate::durability::platform_streams::ip_ban::{Action, Reply};
+pub use crate::durability::platform_streams::ip_ban::{Action, Page, Reply};
 
 pub const ENABLED_VAR: &str = "OTERYN_PLATFORM_IP_BAN_ENABLED";
 pub const READER_IDENTITY_VAR: &str = "OTERYN_PLATFORM_IP_BAN_READER_CLIENT_IDENTITY_PEM";
@@ -30,6 +30,9 @@ const POLL: Duration = Duration::from_secs(5);
 const RECONCILE: Duration = Duration::from_secs(60);
 /// Most results sent between two polls, so a long outbox never delays the next checkpoint.
 const RESULTS_PER_TURN: usize = 4;
+/// Longest work on one reconcile page between two polls, for the same reason. The operations it
+/// restored are stored, so the next turn on that page goes further.
+const RECONCILE_TURN: Duration = Duration::from_secs(5);
 
 pub fn clients(
     lookup: impl Fn(&str) -> Option<OsString>,
@@ -100,8 +103,8 @@ async fn cursor(owner: &impl Owner, reconcile: bool) -> Result<Option<String>, H
     }
 }
 
-/// Decide the accepted expiries that are due, then one page. The cursor and its checkpoint move
-/// only behind the last receipt of the page.
+/// Decide the accepted expiries that are due, then one page, if it extends the stored journal. The
+/// cursor and its checkpoint move only behind the last receipt of the page.
 pub async fn pull(owner: &impl Owner, peer: &impl Peer) -> Result<Step, Halt> {
     if let Reply::Commands(due) = act(owner, Action::Due).await? {
         for raw in due {
@@ -112,18 +115,23 @@ pub async fn pull(owner: &impl Owner, peer: &impl Peer) -> Result<Step, Halt> {
     let request = stream_request(after.clone()).ok_or(DEFECT)?;
     let raw = peer.request(Route::Stream, request).await?;
     let page = IpBanPage::parse(&raw).ok_or(DEFECT)?;
-    for command in &page.items {
-        let raw = command.encode().ok_or(DEFECT)?;
-        act(owner, Action::Decide(raw)).await?;
-    }
-    let more = page.next_cursor.is_some();
-    let advance = Action::Advance {
+    let facts = Page {
         after,
         items: page.items.len(),
         next: page.next_cursor,
         checkpoint: page.checkpoint,
     };
-    if let Reply::Unproven(reason) = act(owner, advance).await? {
+    match act(owner, Action::Examine(facts.clone())).await? {
+        Reply::Unproven(reason) => return Err(Halt::new(reason)),
+        Reply::Moved => return Ok(Step::More),
+        _ => {}
+    }
+    for command in &page.items {
+        let raw = command.encode().ok_or(DEFECT)?;
+        act(owner, Action::Decide(raw)).await?;
+    }
+    let more = facts.next.is_some();
+    if let Reply::Unproven(reason) = act(owner, Action::Advance(facts)).await? {
         return Err(Halt::new(reason));
     }
     Ok(if more { Step::More } else { Step::Idle })
@@ -150,8 +158,10 @@ pub async fn publish(owner: &impl Owner, peer: &impl Peer) -> Result<Step, Halt>
     Ok(Step::More)
 }
 
-/// Compare one page of Platform's view with the stored receipts.
+/// Compare one page of Platform's view with the stored receipts. A page that takes too long stops
+/// before its next operation and starts again after the poll that is due.
 pub async fn reconcile(owner: &impl Owner, peer: &impl Peer) -> Result<Step, Halt> {
+    let end = Instant::now() + RECONCILE_TURN;
     let after = cursor(owner, true).await?;
     let request = reconcile_request(after.clone()).ok_or(DEFECT)?;
     let raw = peer.request(Route::Reconcile, request).await?;
@@ -174,6 +184,9 @@ pub async fn reconcile(owner: &impl Owner, peer: &impl Peer) -> Result<Step, Hal
                 return Err(DEFECT);
             }
             act(owner, Action::Decide(raw)).await?;
+            if Instant::now() >= end {
+                return Ok(Step::More);
+            }
             continue;
         };
         let result = parse_result(&stored).ok_or(DEFECT)?;
@@ -271,11 +284,19 @@ pub async fn run(
             }
             publishing.settle(publish(&owner, peer).await);
         }
-        // Reconciliation compares settled state, so it waits for the journal and the outbox.
-        if reconciling.is_due() && !pulling.is_due() && !publishing.is_due() {
+        // Reconciliation compares settled state, so it waits for the journal and the outbox. While
+        // the journal is not proven, a read could bring a command of another epoch.
+        if reconciling.is_due()
+            && !pulling.is_due()
+            && !publishing.is_due()
+            && pulling.halted.is_none()
+        {
             reconciling.settle(reconcile(&owner, peer).await);
         }
-        let next = pulling.due.min(publishing.due).min(reconciling.due);
+        let mut next = pulling.due.min(publishing.due);
+        if pulling.halted.is_none() {
+            next = next.min(reconciling.due);
+        }
         tokio::time::sleep_until(next).await;
     }
 }

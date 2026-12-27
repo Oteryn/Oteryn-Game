@@ -271,7 +271,14 @@ pub(super) async fn with_refused_use_checkout<T: std::fmt::Debug>(
     holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
     eprintln!("USE_WITH_PG_WAITED {waits:?}");
     barrier.1.notify_one();
-    Ok(operation.await)
+    // A later attempt may give way at another checkout and come back here: let it through.
+    loop {
+        tokio::select! {
+            biased;
+            result = &mut operation => return Ok(result),
+            () = barrier.0.notified() => barrier.1.notify_one(),
+        }
+    }
 }
 
 async fn observe_destroy_writer<F: Future>(

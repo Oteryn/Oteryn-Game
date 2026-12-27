@@ -146,6 +146,7 @@ impl ChannelSpellStates {
             return false;
         };
         if let Some(removed) = result.committed_health_loss() {
+            runtime.record_tibiadrome_source_hit(target, source);
             self.analyser.impact_amount(
                 target,
                 session,

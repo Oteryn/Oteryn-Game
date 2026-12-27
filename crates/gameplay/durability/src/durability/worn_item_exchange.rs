@@ -16,6 +16,8 @@ pub struct WornItemExchange {
     pub command: CommandRef,
     pub from: String,
     pub to: String,
+    /// The places on the body that both items may take.
+    pub slots: Vec<i16>,
     pub content_digest: [u8; 32],
 }
 
@@ -69,7 +71,7 @@ impl DurabilityRoot {
                         "SELECT outcome,transaction_ref::text AS transaction_ref,\
                                 item::text AS item,occurred,game_character_uuid_v7()::text AS event \
                            FROM game_worn_item_exchange(encode($1,'hex')::uuid,$2::text::numeric,\
-                                $3::text::numeric,$4::text::numeric,$5,$6)",
+                                $3::text::numeric,$4::text::numeric,$5,$6,$7)",
                     )
                     .bind(fence.game_session_id.as_bytes().as_slice())
                     .bind(request.command.command_id().get().to_string())
@@ -77,6 +79,7 @@ impl DurabilityRoot {
                     .bind(fence.connection_generation.get().to_string())
                     .bind(&request.from)
                     .bind(&request.to)
+                    .bind(&request.slots)
                     .fetch_one(&mut **tx)
                     .await?;
                     match row.try_get::<i16, _>("outcome")? {

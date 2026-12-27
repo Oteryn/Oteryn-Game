@@ -136,6 +136,22 @@ class TaxonomyTests(unittest.TestCase):
         with self.assertRaisesRegex(CatalogValidationError, "must match emitted"):
             build_snapshot(source)
         source = self.town_source()
+        source["entities"] = []
+        for row in source["capability_manifest"]:
+            if row["capability_id"] == "town":
+                row["support"] = "unsupported"
+        for row in source["completeness_manifest"]:
+            if row["capability_id"] == "town":
+                row["state"] = "unknown"
+        with self.assertRaisesRegex(CatalogValidationError, "supported and complete"):
+            build_snapshot(source)
+        source = self.town_source()
+        for row in source["completeness_manifest"]:
+            if row["capability_id"] == "town":
+                row["state"] = "partial"
+        with self.assertRaisesRegex(CatalogValidationError, "supported and complete"):
+            build_snapshot(source)
+        source = self.town_source()
         source["authority_epoch"] = "native-epoch-1"
         source["content_profile_id"] = "oteryn:profile.reference_v1"
         with self.assertRaisesRegex(CatalogValidationError, "belongs to the public view"):

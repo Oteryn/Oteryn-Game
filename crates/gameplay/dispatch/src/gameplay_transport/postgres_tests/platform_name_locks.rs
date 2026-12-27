@@ -136,10 +136,10 @@ async fn page(h: &Harness, items: Vec<NameLock>, next: &str) -> TestResult<([u32
 }
 
 async fn cursor(h: &Harness) -> TestResult<Option<String>> {
-    Ok(h.root
+    h.root
         .platform_stream_cursor(PlatformStream::NameLocks)
         .await
-        .map_err(debug)?)
+        .map_err(debug)
 }
 
 async fn name_locked(h: &Harness) -> TestResult<bool> {

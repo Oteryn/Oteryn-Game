@@ -17,27 +17,24 @@ use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
 use oteryn_gameplay_quests::quest::quest_scripts;
 use oteryn_protocol_oteryn::item_view::{ItemMoveOutcome, WorldTilePosition};
 
-/// Both items are known and go to the same place on the body.
-fn exchangeable(native: &NativeGameplayState, from: &str, to: &str) -> bool {
-    let Some(index) = native.item_index() else {
-        return false;
-    };
-    let (Some(old), Some(new)) = (index.revision(from), index.revision(to)) else {
-        return false;
-    };
-    let (Some(worn), Some(next)) = (
-        native.worn_equipment_policy(from, old),
-        native.worn_equipment_policy(to, new),
-    ) else {
-        return false;
-    };
+/// The places on the body that both items may take. None: one never becomes the other.
+fn shared_slots(native: &NativeGameplayState, from: &str, to: &str) -> Option<Vec<i16>> {
+    let index = native.item_index()?;
+    let (old, new) = (index.revision(from)?, index.revision(to)?);
+    let worn = native.worn_equipment_policy(from, old)?;
+    let next = native.worn_equipment_policy(to, new)?;
     // The store changes the key only.
-    old == new
-        && worn
-            .claims()
-            .iter()
-            .zip(next.claims())
-            .any(|((_, before), (_, after))| before.is_ok() && after.is_ok())
+    if old != new {
+        return None;
+    }
+    let slots: Vec<i16> = worn
+        .claims()
+        .iter()
+        .zip(next.claims())
+        .filter(|((_, before), (_, after))| before.is_ok() && after.is_ok())
+        .map(|((slot, _), _)| i16::from(*slot))
+        .collect();
+    (!slots.is_empty()).then_some(slots)
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -48,10 +45,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: CommandRef,
         (from, to): (&'static str, &'static str),
     ) -> bool {
-        let Some(native) = self
+        let Some((native, slots)) = self
             .active_generation
             .and_then(crate::content::ActiveGeneration::native_gameplay)
-            .filter(|native| exchangeable(native, from, to))
+            .and_then(|native| Some((native, shared_slots(native, from, to)?)))
         else {
             super::super::operator_event(&format!(
                 "event=quest_script_exchange_refused reason=item from={from} to={to}"
@@ -83,6 +80,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     command,
                     from: from.to_owned(),
                     to: to.to_owned(),
+                    slots,
                     content_digest: native.source_digest(),
                 },
             )

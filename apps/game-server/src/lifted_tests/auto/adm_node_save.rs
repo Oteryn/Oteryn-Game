@@ -92,6 +92,9 @@ async fn exercise(h: &Harness) -> TestResult {
         code(dispatch_save_fixture(h, &off, delivery(&save, 70)?).await?),
         Some(E::AdmForbidden)
     );
+    // Neither does a registered attempt without that grant, and none of the two starts a save.
+    assert_eq!(code(send(&save, &off, 78).await?), Some(E::AdmForbidden));
+    assert_eq!(off.asked_for_test(), 0);
     let grant = |request: &Request, permission: &str| {
         json!({"admin_id":request.actor.admin_id,"operation":request.operation,"version":1,
                "permission":permission,"target":request.target})
@@ -117,6 +120,7 @@ async fn exercise(h: &Harness) -> TestResult {
         code(send(&dry, &off, 72).await?),
         Some(E::AdmPreconditionFailed)
     );
+    assert_eq!(off.asked_for_test(), 0);
     // Without the background save the position of a player in the game is not durable.
     assert_eq!(
         code(send(&save, &off, 73).await?),
@@ -143,6 +147,7 @@ async fn exercise(h: &Harness) -> TestResult {
     let command = delivery(&save, 76)?;
     register(h, &command).await?;
     let first = saved(dispatch_save_fixture(h, &off, command.clone()).await?)?;
+    let saves = off.asked_for_test();
     let digest = first.drain_receipt.clone().ok_or("drain receipt missing")?;
     let rows: Vec<(String, String, String)> = sqlx::query_as(
         "SELECT receipt_digest,saved_revision::text,save_operation_id::text
@@ -159,13 +164,23 @@ async fn exercise(h: &Harness) -> TestResult {
         )]
     );
 
-    // The same command gets its stored answer, and a later save tells the receipt of this closing.
+    // The same command gets its stored answer without another save, and a later save tells the receipt of this closing.
     let again = saved(dispatch_save_fixture(h, &off, command).await?)?;
     assert_eq!(again.save_receipt_id, first.save_receipt_id);
+    assert_eq!(off.asked_for_test(), saves);
     assert_eq!(again.drain_receipt, Some(digest.clone()));
     let later = saved(send(&save, &off, 77).await?)?;
     assert_ne!(later.save_receipt_id, first.save_receipt_id);
     assert_eq!(later.drain_receipt, Some(digest));
+    assert_eq!(h.count("admin_host_drain_receipts").await?, 1);
+
+    // The receipt belongs to an earlier assignment of the Channel. Its drain is used up, so a save
+    // still succeeds and has no receipt to give until the World is drained again.
+    sqlx::query("UPDATE admin_host_drain_receipts SET ownership_generation=ownership_generation+1")
+        .execute(&h.pool)
+        .await?;
+    let moved = saved(send(&save, &off, 78).await?)?;
+    assert_eq!(moved.drain_receipt, None);
     assert_eq!(h.count("admin_host_drain_receipts").await?, 1);
     Ok(())
 }

@@ -94,6 +94,9 @@ pub enum SavedAll {
     LostRight,
 }
 
+/// The wait of a save of everything before it looks again at those who were busy.
+const LOOK_AGAIN: Duration = Duration::from_millis(50);
+
 impl ChannelJournal {
     /// Save everything now: the present values of everybody and the whole list, through the saves
     /// that the saver makes anyway. No lock is held while this waits. Play goes on, and what
@@ -101,23 +104,23 @@ impl ChannelJournal {
     ///
     /// Bodies of monsters that lie in memory alone are never saved, so they are not part of it.
     pub async fn save_all(&self, deadline: Instant) -> SavedAll {
-        let Some((ask, refused)) = self.with(List::ask_for_all) else {
+        let Some((mut ask, refused)) = self.with(List::ask_for_all) else {
             return SavedAll::Off;
         };
         self.wake.notify_one();
         let all = async {
             loop {
-                let mut moved = std::pin::pin!(self.moved.notified());
-                // Registered before the look, so nothing between the two is missed.
-                moved.as_mut().enable();
-                if let Some(end) = self
-                    .with(|list| list.all_saved_since(ask, refused))
-                    .unwrap_or(Some(SavedAll::Off))
-                {
+                let end = self.saved_since(ask, refused).await;
+                if !matches!(end, SavedAll::Unsaved(_)) {
                     return end;
                 }
+                // Somebody was busy during the look, most often with a write of their own.
+                tokio::time::sleep(LOOK_AGAIN).await;
+                let Some((again, _)) = self.with(List::ask_for_all) else {
+                    return SavedAll::Off;
+                };
+                ask = again;
                 self.wake.notify_one();
-                moved.await;
             }
         };
         tokio::time::timeout_at(deadline, all)
@@ -125,22 +128,41 @@ impl ChannelJournal {
             .unwrap_or_else(|_| SavedAll::Unsaved(self.unsaved()))
     }
 
-    /// The owner could not read the values of everybody in the present look.
+    /// The end of one ask of [`Self::save_all`].
+    async fn saved_since(&self, ask: u64, refused: usize) -> SavedAll {
+        loop {
+            let mut moved = std::pin::pin!(self.moved.notified());
+            // Registered before the look, so nothing between the two is missed.
+            moved.as_mut().enable();
+            if let Some(end) = self
+                .with(|list| list.all_saved_since(ask, refused))
+                .unwrap_or(Some(SavedAll::Off))
+            {
+                return end;
+            }
+            self.wake.notify_one();
+            moved.await;
+        }
+    }
+
+    /// The present look did not put the values of everybody into the list.
     pub fn values_left_out(&self) {
         self.with(List::leave_out);
     }
 
     /// Ask the owner for the present values of everybody.
     async fn look<O: ChannelOwner>(&self, owner: &O) {
+        let began = Instant::now();
         let served = self.with(List::look_begins);
         owner.collect(self).await;
         if let Some(served) = served {
-            self.with(|list| list.look_ended(served, Instant::now()));
+            self.with(|list| list.look_ended(served, (began, Instant::now())));
             self.moved.notify_waiters();
         }
     }
 
-    fn wants_values(&self) -> bool {
+    /// Whether somebody waits for the save of everything, so that a look leaves nothing for later.
+    pub(in crate::gameplay_transport) fn wants_values(&self) -> bool {
         self.with(|list| list.wants_values()).unwrap_or(false)
     }
 

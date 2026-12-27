@@ -23,7 +23,8 @@ BEGIN
    AND EXISTS(SELECT 1 FROM game_npc_trade_lines l
      WHERE l.transaction_id=NEW.transaction_id AND l.line_kind IN (3,4)
        AND NOT (NEW.currency_key IS NOT NULL AND l.line_kind=CASE NEW.side WHEN 1 THEN 3 ELSE 4 END)
-       AND abs(l.quantity_after-l.quantity_before)<>1) THEN
+       AND (LEAST(l.quantity_before,l.quantity_after)<>0
+         OR GREATEST(l.quantity_before,l.quantity_after)<>1)) THEN
   RAISE EXCEPTION 'NPC fluid or charged items must be single instances' USING ERRCODE='23514';
  END IF;
 $guard$||anchor);

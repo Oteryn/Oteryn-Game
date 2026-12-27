@@ -342,6 +342,13 @@ impl WeaponCharges {
         }
     }
 
+    /// Whether a weapon of anybody lost charges that no list took yet.
+    pub(super) fn any_spent(&self) -> bool {
+        let sessions = self.lock();
+        let mut lanes = sessions.values().flatten();
+        lanes.any(|(_, lane)| lane.spent > 0)
+    }
+
     /// Put what the weapons of a session lost into the list, and only then let its command begin,
     /// because the list takes no such entry during a command. No swing comes between the two, and
     /// the swings of the weapon wait for the end of the command.
@@ -714,7 +721,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         if charges
             .failing_reads
-            .fetch_update(
+            .try_update(
                 std::sync::atomic::Ordering::Relaxed,
                 std::sync::atomic::Ordering::Relaxed,
                 |left| left.checked_sub(1),
