@@ -192,6 +192,15 @@ pub enum Check {
     },
     /// The player stands in a protection zone.
     ProtectionZone {},
+    /// The player attacked or killed another player shortly before and may not enter a
+    /// protection zone.
+    ZoneLocked {},
+    /// The player has current Premium.
+    Premium {},
+    /// The player has one of these vocations, promoted ones named on their own.
+    Vocation {
+        any_of: Vec<String>,
+    },
     /// The player may fight this boss again. Only in `require`.
     BossReady {
         boss: String,
@@ -605,6 +614,9 @@ pub struct ToolOnOther {
     pub targets: Vec<u16>,
     #[serde(default)]
     pub area: Option<Area>,
+    /// The item answers only while it holds this fluid. None means full or empty.
+    #[serde(default, deserialize_with = "written")]
+    pub fluid: Option<u8>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -683,6 +695,22 @@ pub struct Exchange {
     pub to: String,
 }
 
+/// Which way a bank visit moved the balance of the player.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum BalanceMove {
+    Raised,
+    Lowered,
+}
+
+/// This banker just changed the balance of a player.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BankVisit {
+    pub npc: String,
+    pub balance: BalanceMove,
+}
+
 /// Again and again while a player is in the area.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -706,6 +734,7 @@ pub enum On {
     /// trigger is the object's.
     Missed(String),
     Exchanged(Exchange),
+    Banked(BankVisit),
     /// A step that belongs to no callback row.
     Step(StepOn),
     CreatureStep(CreatureOn),
@@ -808,6 +837,21 @@ impl Area {
     }
 }
 
+/// The vocation keys that a condition may name.
+const VOCATIONS: [&str; 11] = [
+    "none",
+    "druid",
+    "elder_druid",
+    "sorcerer",
+    "master_sorcerer",
+    "knight",
+    "elite_knight",
+    "paladin",
+    "royal_paladin",
+    "monk",
+    "exalted_monk",
+];
+
 impl Check {
     fn valid(&self) -> bool {
         match self {
@@ -855,7 +899,15 @@ impl Check {
             Self::Roll { from, to, of, .. } => {
                 *from != 0 && from <= to && to <= of && !(*from == 1 && to == of)
             }
-            Self::Facing(_) | Self::ProtectionZone {} => true,
+            Self::Facing(_) | Self::ProtectionZone {} | Self::ZoneLocked {} | Self::Premium {} => {
+                true
+            }
+            Self::Vocation { any_of } => {
+                !any_of.is_empty()
+                    && any_of.iter().enumerate().all(|(at, key)| {
+                        VOCATIONS.contains(&key.as_str()) && !any_of[..at].contains(key)
+                    })
+            }
             Self::Outfit { looks } => (1..=MAX_NAMES).contains(&looks.len()) && !looks.contains(&0),
             Self::BossReady { boss, days } => {
                 name(boss, "oteryn:boss.")
@@ -893,6 +945,9 @@ impl Check {
             | Self::Carries { .. }
             | Self::Wears { .. }
             | Self::ProtectionZone {}
+            | Self::ZoneLocked {}
+            | Self::Premium {}
+            | Self::Vocation { .. }
             | Self::BossReady { .. } => true,
             Self::Unlocked { scope, .. } => *scope == LockScope::Player,
             Self::Any(checks) => checks.iter().any(Self::needs_player),
@@ -916,6 +971,10 @@ impl Check {
 
     fn asks_carried(&self) -> bool {
         self.has(|check| matches!(check, Self::Carries { .. }))
+    }
+
+    fn asks_premium(&self) -> bool {
+        self.has(|check| matches!(check, Self::Premium {}))
     }
 
     fn asks_target(&self) -> bool {
@@ -1186,6 +1245,7 @@ impl On {
                     && tool.targets.len() <= MAX_POSITIONS
                     && area_or_none(&tool.area)
                     && (tool.area.is_some() || !tool.targets.is_empty())
+                    && tool.fluid.is_none_or(|fluid| (1..=20).contains(&fluid))
             }
             Self::Step(step) => {
                 tiles_of(&step.positions, &step.area, step.appearance)
@@ -1198,6 +1258,7 @@ impl On {
             Self::Use(on) => !on.items.is_empty() && item_names(&on.items),
             Self::Credited(key) | Self::Missed(key) => name(key, "oteryn:quest-callback/"),
             Self::Exchanged(on) => exchange(&on.from, &on.to),
+            Self::Banked(on) => name(&on.npc, "oteryn:npc."),
             Self::CreatureStep(on) => {
                 creature_names(&on.creatures) && tiles_of(&on.positions, &on.area, on.appearance)
             }
@@ -1277,11 +1338,11 @@ impl Script {
         if asks_target && !knows_target {
             return false;
         }
-        // The bags are read before the trigger, which nobody waits for here.
-        if self.asks_carried()
+        // The bags and the Premium time are read before the trigger, which nobody waits for here.
+        if (self.asks_carried() || self.asks_premium())
             && matches!(
                 self.on,
-                On::Worn(_) | On::Credited(_) | On::Missed(_) | On::Exchanged(_)
+                On::Worn(_) | On::Credited(_) | On::Missed(_) | On::Exchanged(_) | On::Banked(_)
             )
         {
             return false;
@@ -1306,7 +1367,7 @@ impl Script {
                     && (!matches!(self.on, On::Every(_)) || !self.uses_trigger_tile())
             }
             // The retry times are read before the trigger, and nobody waits for them here.
-            On::Worn(_) | On::Credited(_) | On::Missed(_) | On::Exchanged(_) => {
+            On::Worn(_) | On::Credited(_) | On::Missed(_) | On::Exchanged(_) | On::Banked(_) => {
                 !behind && self.bosses().next().is_none()
             }
             _ => !behind,
@@ -1357,6 +1418,12 @@ impl Script {
     #[must_use]
     pub fn asks_carried(&self) -> bool {
         self.checks().any(Check::asks_carried)
+    }
+
+    /// Whether the Premium time of the player has to be read before the script starts.
+    #[must_use]
+    pub fn asks_premium(&self) -> bool {
+        self.checks().any(Check::asks_premium)
     }
 
     /// The bosses whose retry time the conditions of the trigger ask for, with their weekdays.
@@ -1449,6 +1516,12 @@ impl ToolOnOther {
         self.area.is_none_or(|area| area.contains(at))
             && (self.targets.is_empty() || self.targets.contains(&appearance))
     }
+
+    /// Whether an item that holds this fluid, or none, may answer.
+    #[must_use]
+    pub fn accepts_fluid(&self, held: Option<u8>) -> bool {
+        self.fluid.is_none() || self.fluid == held
+    }
 }
 
 /// The scripts by what starts them.
@@ -1468,6 +1541,7 @@ struct Index {
     paid: BTreeMap<&'static str, Vec<&'static Script>>,
     missed: BTreeMap<&'static str, Vec<&'static Script>>,
     exchanges: BTreeMap<(&'static str, &'static str), Vec<&'static Script>>,
+    banks: BTreeMap<&'static str, Vec<(BalanceMove, &'static Script)>>,
     credited: BTreeSet<String>,
 }
 
@@ -1486,6 +1560,10 @@ fn index_of(scripts: &'static [Script]) -> Index {
             On::Exchanged(on) => {
                 let scripts = index.exchanges.entry((&on.from, &on.to)).or_default();
                 scripts.push(script);
+            }
+            On::Banked(on) => {
+                let scripts = index.banks.entry(&on.npc).or_default();
+                scripts.push((on.balance, script));
             }
             On::Step(step) => {
                 if step.area.is_some() {
@@ -1632,6 +1710,18 @@ pub fn after_exchange(from: &'static str, to: &'static str) -> &'static [&'stati
         .get(&(from, to))
         .map(Vec::as_slice)
         .unwrap_or_default()
+}
+
+/// The scripts after this banker moved the balance of a player that way.
+#[must_use]
+pub fn after_bank(npc: &str, balance: BalanceMove) -> Vec<&'static Script> {
+    let scripts = index().banks.get(npc).map(Vec::as_slice);
+    scripts
+        .unwrap_or_default()
+        .iter()
+        .filter(|(moved, _)| *moved == balance)
+        .map(|(_, script)| *script)
+        .collect()
 }
 
 /// A row that a script names and that nothing provides.

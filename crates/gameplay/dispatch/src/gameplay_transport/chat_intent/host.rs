@@ -11,7 +11,7 @@ pub(in crate::gameplay_transport) use super::super::kill_reward::PendingKillSett
 pub(in crate::gameplay_transport) use super::super::npc_command::jimmy::{
     greet as greet_jimmy, remaining as jimmy_remaining,
 };
-pub(in crate::gameplay_transport) use super::super::npc_command::reward_callbacks::local_iriana_greeting;
+pub(in crate::gameplay_transport) use super::super::npc_command::local_greeting::local_quest_greeting;
 /// The quest track of the Beregar victory, the room it counts in and where its winner lands.
 pub(in crate::gameplay_transport) fn beregar_victory()
 -> oteryn_gameplay_dispatch_social::gameplay_transport::host::BeregarVictory {

@@ -25,6 +25,8 @@ pub struct Turn {
     pub target: Option<ExactActorRef>,
     /// The items that the player had when the script started, when it asks for them.
     pub carried: Option<Arc<BTreeSet<String>>>,
+    /// Whether the player had Premium when the script started, when it asks for that.
+    pub premium: Option<bool>,
 }
 
 impl Turn {
@@ -38,6 +40,7 @@ impl Turn {
             killers: Arc::default(),
             target: None,
             carried: None,
+            premium: None,
         }
     }
 
@@ -52,6 +55,7 @@ impl Turn {
             killers: Arc::default(),
             target: Some(actor),
             carried: None,
+            premium: None,
         }
     }
 
