@@ -307,6 +307,50 @@ pub(super) async fn grant_items_at(
     Ok(())
 }
 
+/// Give a disposable character a numbered key for a live USE-WITH check. The
+/// control grant mints the item, then the released-character fixture attaches
+/// its number. This setup exercises door use independently of key acquisition.
+pub(super) async fn seed_numbered_key(
+    clients: &SeamClients<'_>,
+    index: usize,
+    client: &mut oteryn_dev_client::DevClientSession,
+    item_id: u32,
+    number: u16,
+) -> TestResult {
+    grant_item(client, item_id, 1).await?;
+    harness_support::seed_logout(client).await?;
+    wait_character_released(clients, index).await?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = db.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let attached = sqlx::query(
+        "INSERT INTO game_item_keys (item_instance_id, key_number, minted_transaction_id)
+         SELECT i.item_instance_id, $4, i.minted_transaction_id
+           FROM game_item_container_slots s
+           JOIN game_item_container_entries e ON e.parent_item_instance_id=s.item_instance_id
+           JOIN game_item_instances i ON i.item_instance_id=e.item_instance_id
+          WHERE s.character_id=encode($1,'hex')::uuid AND s.world_id=encode($2,'hex')::uuid
+            AND i.definition_production_key=$3 AND i.lifecycle=1 AND i.quantity=1",
+    )
+    .bind(clients.characters[index].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(format!("oteryn:item.tibia.i{item_id}"))
+    .bind(i32::from(number))
+    .execute(&mut *tx)
+    .await?;
+    if attached.rows_affected() != 1 {
+        return Err(format!(
+            "numbered key fixture expected one backpack item, found {}",
+            attached.rows_affected()
+        )
+        .into());
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
 /// Give the named backpack Items of a logged-out character a forge tier. No control command
 /// grants one, and the ordinary forge route costs more than any row budget.
 pub(super) async fn seed_released_tier(
