@@ -1,16 +1,31 @@
+//! Movement part of `gameplay_transport::last_position::periodic`, moved unchanged from `oteryn-gameplay-dispatch`.
+
+use super::{Captured, RetainedPosition, WRITER_MAX_SLEEP, WRITER_MIN_PAUSE};
+#[cfg(any(test, feature = "test-support"))]
+use super::{RetainedCaptureBoundary, retained_capture_pause};
+use crate::durability::character_last_position::{
+    LAST_POSITION_WRITE_BATCH, LastPositionWrite, PeriodicLastPosition, ScopedPeriodicLastPosition,
+};
+use crate::durability::character_progression::CurrentCharacterGameplayFence;
+use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::foundation::GameSessionId;
+use crate::gameplay_transport::host::{MovementHost, MovementOwner, operator_event};
+use oteryn_gameplay_dispatch_core::gameplay_transport::first;
+use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::{
+    Capture, LAST_POSITION_WRITE_INTERVAL, Saved, Track,
+};
+use std::time::Instant;
+
 enum PeriodicCapture {
     Ready(Box<Capture>),
     Retained(RetainedPosition),
 }
 
-impl ComposedFreshAdmission<'_, '_, '_> {
+impl<'o, 'a, 'f, 's, H: MovementHost> MovementOwner<'o, 'a, 'f, 's, H> {
     /// §3.2 periodic writes (`CHARPOS0-RL-01`): sleep until the earliest deadline (at most
     /// [`WRITER_MAX_SLEEP`], at least [`WRITER_MIN_PAUSE`]), then write every due session. It
     /// never ends on its own and parks once `shutdown` is requested.
-    pub(super) async fn run_last_position_writes(
-        &self,
-        shutdown: &oteryn_foundation::CancellationToken,
-    ) {
+    pub async fn run_last_position_writes(&self, shutdown: &oteryn_foundation::CancellationToken) {
         loop {
             let now = Instant::now();
             let wake = self
@@ -21,7 +36,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     due.min(now + WRITER_MAX_SLEEP)
                 })
                 .max(now + WRITER_MIN_PAUSE);
-            if super::first(
+            if first(
                 tokio::time::sleep_until(tokio::time::Instant::from_std(wake)),
                 shutdown.cancelled(),
             )
@@ -37,7 +52,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// shutdown write of every tracked session, in batches of [`LAST_POSITION_WRITE_BATCH`]. A
     /// cell and vitals unchanged since their last write write nothing; a dead actor is skipped.
     /// Returns the number of failed writes, which stay due.
-    pub(super) async fn write_due_last_positions(&self, all: bool) -> usize {
+    pub async fn write_due_last_positions(&self, all: bool) -> usize {
         // Entry and return own the durable placement for an activity. Its Instance
         // track still supplies the actor to the other shutdown checkpoint writers.
         if matches!(
@@ -78,15 +93,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         for &(session, track) in batch {
             match self.capture_last_position(&track, session).await {
                 Captured::At(capture) => {
-                    if capture.at.saturating_duration_since(track.checked) > LAST_POSITION_WRITE_INTERVAL {
+                    if capture.at.saturating_duration_since(track.checked)
+                        > LAST_POSITION_WRITE_INTERVAL
+                    {
                         operator_event("last_position_interval_exceeded");
                     }
                     if capture.pending_vocation_refill.is_none()
-                        && self.states.last_positions.tracked(session).is_some_and(|current| {
-                            current.actor == track.actor && current.written == Some(Saved::of(&capture.record))
-                        })
+                        && self
+                            .states
+                            .last_positions
+                            .tracked(session)
+                            .is_some_and(|current| {
+                                current.actor == track.actor
+                                    && current.written == Some(Saved::of(&capture.record))
+                            })
                     {
-                        self.states.last_positions.settled(session, track.actor, None, capture.at);
+                        self.states
+                            .last_positions
+                            .settled(session, track.actor, None, capture.at);
                     } else {
                         changed.push((session, track, PeriodicCapture::Ready(capture)));
                     }
@@ -151,10 +175,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             continue;
                         }
                     };
-                    if capture.at.saturating_duration_since(track.checked) > LAST_POSITION_WRITE_INTERVAL {
+                    if capture.at.saturating_duration_since(track.checked)
+                        > LAST_POSITION_WRITE_INTERVAL
+                    {
                         operator_event("last_position_interval_exceeded");
                     }
-                    #[cfg(test)]
+                    #[cfg(any(test, feature = "test-support"))]
                     retained_capture_pause(RetainedCaptureBoundary::AfterCapture).await;
                     capture
                 }
@@ -200,8 +226,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     // A subsequent retry can still refill the durable pools.
                     let saved = (outcome == LastPositionWrite::Written
                         && capture.pending_vocation_refill.is_none())
-                        .then(|| Saved::of(&capture.record));
-                    self.states.last_positions.settled(session, track.actor, saved, capture.at);
+                    .then(|| Saved::of(&capture.record));
+                    self.states
+                        .last_positions
+                        .settled(session, track.actor, saved, capture.at);
                 }
                 Err(error) => {
                     failed += 1;

@@ -29,6 +29,8 @@ use std::time::Instant;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
+pub use oteryn_gameplay_housing::last_position::house_cell as house_cell_rule;
+
 /// The most sessions a Channel tracks at once: the 500 player slots its carrier reserves for
 /// player admission (`SPAWN_ACTIVATION_PLAYER_HEADROOM`, the D128 target of 500 concurrent
 /// players per Channel). Not the listener's connection limit: a track outlives its socket while
