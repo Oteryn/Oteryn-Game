@@ -385,8 +385,8 @@ const INVENTORY: &[Worker] = &[
     Worker {
         name: "drain elemental altar boss unit",
         owner: "drain_elemental_altar_boss_unit",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/loop_move/elemental_arrival.rs",
-        line: 12,
+        source: "crates/gameplay/dispatch-movement/src/gameplay_transport/loop_move/elemental_arrival.rs",
+        line: 19,
         case: None,
         finding: "",
     },

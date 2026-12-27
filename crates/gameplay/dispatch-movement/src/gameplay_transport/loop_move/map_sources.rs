@@ -9,7 +9,7 @@ pub(super) async fn observe(
     house_capacity_v2: bool,
 ) -> Option<ContainerObservation> {
     let fence = fence?;
-    let _permit = admission.host.optional_spell_lane_permit().await?;
+    let _permit = admission.host.queued_spell_lane_permit().await?;
     let sessions = super::super::FreshAdmissionStore::from_root(admission.root.clone());
     // A busy holder cannot establish that an immutable map handle has gone stale;
     // it flags the enclosing attempt for a retry outside the lane.

@@ -22,7 +22,7 @@ pub(super) async fn reconcile(
         return true;
     };
     // Publish only while holding the same lane as pickup and map views.
-    let Some(_permit) = admission.host.optional_spell_lane_permit().await else {
+    let Some(_permit) = admission.host.queued_spell_lane_permit().await else {
         return false;
     };
     let Some(capture) = map

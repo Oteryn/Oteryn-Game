@@ -87,7 +87,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             }
             resolved
         };
-        let Some(_permit) = self.host.optional_spell_lane_permit().await else {
+        let Some(_permit) = self.host.queued_spell_lane_permit().await else {
             return Some(result(UseDisposition::Rejected));
         };
         if !self

@@ -292,7 +292,7 @@ impl<H: crate::gameplay_transport::host::MovementHost>
     )> {
         let copies = &self.states.owner_copies;
         copies.optional_pvp(session)?;
-        let permit = self.host.optional_spell_lane_permit().await?;
+        let permit = self.host.queued_spell_lane_permit().await?;
         if refresh_locks && !self.host.refresh_pvp_locks_for_use(actor, session).await {
             return None;
         }

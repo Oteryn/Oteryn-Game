@@ -109,7 +109,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             flag_busy(HolderBusy::deadline());
             return Some(UseOutcome::rejected());
         }
-        let Some(_permit) = self.host.optional_spell_lane_permit().await else {
+        let Some(_permit) = self.host.queued_spell_lane_permit().await else {
             return Some(UseOutcome::rejected());
         };
         if !self

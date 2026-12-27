@@ -156,7 +156,7 @@ pub trait MovementHost: ImbuementHost + Sync {
     ) -> impl Future<Output = Result<LogoutReply, SwitchLock>>;
     fn logout_zones(&self, actor: ExactActorRef) -> impl Future<Output = Option<LogoutZones>>;
     fn newhaven_travel_held(&self, session: GameSessionId) -> bool;
-    fn optional_spell_lane_permit(&self) -> impl Future<Output = Option<SpellLanePermit>>;
+    fn queued_spell_lane_permit(&self) -> impl Future<Output = Option<SpellLanePermit>>;
     fn owner_now(&self) -> SemanticTimeMicros;
     fn player_trade_open(&self, session: GameSessionId) -> bool;
     fn player_trade_transitioning(&self, session: GameSessionId) -> bool;

@@ -182,8 +182,8 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
         self.states.newhaven_travel.held(session)
     }
 
-    async fn optional_spell_lane_permit(&self) -> Option<SpellLanePermit> {
-        ComposedFreshAdmission::optional_spell_lane_permit(self).await
+    async fn queued_spell_lane_permit(&self) -> Option<SpellLanePermit> {
+        ComposedFreshAdmission::queued_spell_lane_permit(self).await
     }
 
     fn owner_now(&self) -> SemanticTimeMicros {
@@ -768,7 +768,7 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     fn background_start(&self, lane: &'static str, len: usize) -> usize {
-        ComposedFreshAdmission::background_start(self, lane, len)
+        crate::gameplay_transport::AdmissionOwners::background_start(&self.owners, lane, len)
     }
 
     fn background_unit<F: Future>(
@@ -777,7 +777,12 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
         next: usize,
         future: F,
     ) -> impl Future<Output = F::Output> {
-        ComposedFreshAdmission::background_unit(self, lane, next, future)
+        crate::gameplay_transport::AdmissionOwners::background_unit(
+            &self.owners,
+            lane,
+            next,
+            future,
+        )
     }
 
     fn collect_probe(&self, command: &UseCommand) -> Option<Arc<CollectProbe>> {
