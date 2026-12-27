@@ -3,6 +3,8 @@
 use crate::durability::quest_state::kill_objectives::NativeObjectiveDeath;
 use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
+use crate::gameplay_transport::kill_reward::PendingKillSettlement;
+use oteryn_gameplay_quests::quest::death_objectives;
 use std::sync::Arc;
 
 #[derive(Debug, Clone)]
@@ -27,4 +29,12 @@ pub struct CapturedObjective {
 pub struct ObjectiveCaptureCache {
     pub sessions: Vec<Snapshot>,
     pub deaths: Vec<(ExactActorRef, [u8; 16], Arc<Vec<CapturedObjective>>)>,
+}
+
+pub fn has_grave_boss_credit(entry: &PendingKillSettlement) -> bool {
+    entry.objectives.as_ref().is_some_and(|items| {
+        items
+            .iter()
+            .any(|item| death_objectives::is_grave_boss(item.transition))
+    })
 }

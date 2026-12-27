@@ -102,7 +102,7 @@ mod furniture_catalog;
 mod game_reconnect_key;
 pub mod gameplay_drain;
 mod gameplay_idle_presence;
-use oteryn_gameplay_dispatch_progression::gameplay_transport::gem_atelier_drops;
+use oteryn_gameplay_dispatch_core::gameplay_transport::gem_atelier_drops;
 mod grizzly_boss;
 mod grizzly_kills;
 mod grizzly_rewards;
