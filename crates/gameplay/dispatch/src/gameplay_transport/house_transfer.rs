@@ -1,6 +1,5 @@
 //! Same-node House transfers on the composed owner and the existing native carrier.
 use super::house_query::host::ClockCheckpointError;
-use super::house_query::host::SelectedCapabilities;
 use super::house_query::host::{
     AdmittedSession, ConnectionIdentifiers, FirstEntryOutcome, SessionContinuity,
     retained_fresh_capability_selection,
@@ -33,69 +32,15 @@ mod movement;
 pub(super) use movement::HOUSE_STEP_PREPARED_LANE;
 #[cfg(test)]
 pub(super) use movement::{HOUSE_RESUME_COLLISION_BUSY, HOUSE_STEP_BUSY};
-
 #[cfg(test)]
-#[derive(Default)]
-pub(super) struct RecoveredHouseTestBarrier {
-    pub(super) lose_commit_ack: bool,
-    pub(super) deciding: tokio::sync::Notify,
-    pub(super) decide: tokio::sync::Notify,
-    pub(super) committed: tokio::sync::Notify,
-    pub(super) read_current: tokio::sync::Notify,
-    pub(super) installing: tokio::sync::Notify,
-    pub(super) install: tokio::sync::Notify,
-    pub(super) collision_busy: tokio::sync::Notify,
-}
-
-#[cfg(test)]
-tokio::task_local! {
-    pub(super) static RECOVERED_HOUSE_TEST_BARRIER: std::sync::Arc<RecoveredHouseTestBarrier>;
-}
-
-/// Transport-visible result of the handoff after the source checks.
-pub(super) type TransferResult =
-    super::house_query::host::ReceiptOutcome<(Option<AdmittedSession>, Vec<u8>)>;
-
-#[cfg(test)]
-#[derive(Default)]
-pub(super) struct HouseCheckoutBarrier {
-    pub(super) ready: tokio::sync::Notify,
-    pub(super) attempt: tokio::sync::Notify,
-    pub(super) busy: tokio::sync::Notify,
-    pub(super) publication: Option<(tokio::sync::Notify, tokio::sync::Notify)>,
-}
-
-#[cfg(test)]
-pub(super) struct HouseTransferLostResponses {
-    pub commit: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    pub source_read: std::sync::Arc<std::sync::atomic::AtomicBool>,
-}
-
-#[cfg(test)]
-tokio::task_local! {
-    pub(super) static HOUSE_TRANSFER_LOST_RESPONSES: HouseTransferLostResponses;
-    pub(super) static HOUSE_CHECKOUT_BARRIER: std::sync::Arc<HouseCheckoutBarrier>;
-    pub(super) static HOUSE_CLOCK_BARRIER: std::sync::Arc<HouseCheckoutBarrier>;
-    pub(super) static HOUSE_TRANSFER_COMMIT_UNKNOWN: std::cell::Cell<bool>;
-}
-
-/// A new command stream does not make the same physical player active again
-/// or replay its already delivered server messages.
-pub(super) fn handoff_continuity(
-    previous: SessionContinuity,
-    selected_capabilities: SelectedCapabilities,
-    connection_generation: u64,
-) -> SessionContinuity {
-    SessionContinuity {
-        gameplay_idle: previous.gameplay_idle,
-        server_message_revision: previous.server_message_revision,
-        server_motd_sent: previous.server_motd_sent,
-        selected_capabilities,
-        connection_generation,
-        house_input_pending: Some(true),
-        ..SessionContinuity::FRESH
-    }
-}
+pub(super) use oteryn_gameplay_dispatch_house::gameplay_transport::house_transfer::{
+    HOUSE_CHECKOUT_BARRIER, HOUSE_CLOCK_BARRIER, HOUSE_TRANSFER_COMMIT_UNKNOWN,
+    HOUSE_TRANSFER_LOST_RESPONSES, HouseCheckoutBarrier, HouseTransferLostResponses,
+    RECOVERED_HOUSE_TEST_BARRIER, RecoveredHouseTestBarrier,
+};
+pub(super) use oteryn_gameplay_dispatch_house::gameplay_transport::house_transfer::{
+    TransferResult, handoff_continuity,
+};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn transfer_house(
@@ -781,70 +726,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         house: &str,
         origin: crate::foundation::MovementLocalPosition,
     ) -> Option<(LocalPosition, HouseEntranceDoor)> {
-        if self.bundle_map().is_some() {
-            let entry = super::house_query::entrance(house)?;
-            if (origin.x, origin.y, origin.floor) != (entry.x, entry.y, entry.floor) {
-                return None;
-            }
-        }
-        for (dx, dy) in [(0, -1), (1, 0), (0, 1), (-1, 0)] {
-            let position = LocalPosition {
-                x: origin.x.checked_add(dx)?,
-                y: origin.y.checked_add(dy)?,
-                floor: origin.floor,
-            };
-            if let Some(map) = self.bundle_map() {
-                let (Ok(x), Ok(y), Ok(floor)) = (
-                    u16::try_from(position.x),
-                    u16::try_from(position.y),
-                    i8::try_from(position.floor),
-                ) else {
-                    continue;
-                };
-                let tile = crate::map::overlay::TilePos {
-                    x,
-                    y,
-                    floor: floor.checked_neg()?,
-                };
-                let house = super::house_query::source_house_id(house)?;
-                if map
-                    .facts
-                    .house_threshold_walkable(map.overlay.base(), tile, house)
-                {
-                    let entrance = if map.facts.house_door_is_authored_open(tile, house) {
-                        HouseEntranceDoor::AuthoredOpen
-                    } else {
-                        HouseEntranceDoor::RequiresAcl(tile.floor)
-                    };
-                    return Some((position, entrance));
-                }
-            } else {
-                let cell = crate::content::LogicalCell {
-                    x: position.x,
-                    y: position.y,
-                    z: i32::from(position.floor),
-                };
-                let Some(placement) = self
-                    .movement_cells()
-                    .house_tiles()
-                    .house_at(self.movement_cells().scope(), cell)
-                    .ok()?
-                else {
-                    continue;
-                };
-                let entry = placement.entry();
-                if placement.house().key == house
-                    && placement.door_at(cell).is_some()
-                    && (entry.x, entry.y, entry.z) == (origin.x, origin.y, i32::from(origin.floor))
-                {
-                    return Some((
-                        position,
-                        HouseEntranceDoor::RequiresAcl(i8::try_from(position.floor).ok()?),
-                    ));
-                }
-            }
-        }
-        None
+        self.house().house_door_destination(house, origin)
     }
 }
 
