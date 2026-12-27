@@ -1341,6 +1341,9 @@
               "give": null,
               "outfit": null,
               "achievement": null,
+              "requires_actor_conditions": [
+                "drunk"
+              ],
               "reply": [
                 "Ah, the joyous art of kissing is a sophisticated thing indeed. In my youth I enjoyed the delights of kissing with a few fine ladies. Would you like to learn more about kissing?"
               ],
@@ -1372,6 +1375,9 @@
                 "give": null,
                 "outfit": null,
                 "achievement": null,
+                "requires_actor_conditions": [
+                  "drunk"
+                ],
                 "reply": [
                   "I could tell you much about kissing but I rather show you how to kiss properly. Are you prepared?"
                 ],
@@ -1577,9 +1583,15 @@
                 "give": null,
                 "outfit": null,
                 "achievement": null,
+                "magic_effects": [
+                  {
+                    "effect": "CONST_ME_HEARTS"
+                  }
+                ],
                 "reply": [
                   "Uhh. Ahh. Mhm. By the gods, you are really and truly the best kisser in the whole land. But ... I'm afraid I have to confess something ...",
                   "There is no curse. I'm nothing than an ordinary pig that is able to speak by coincidence and loves to kiss. But your efforts shall not go unrewarded ...",
+                  "Of course I can't marry you - my mother would turn on her skewer. But I can tell you the hiding-place of some ancient sword ...",
                   "Look in the basement of this farm. You should find a chest there containing the mighty Firlefanz."
                 ],
                 "sources": [
