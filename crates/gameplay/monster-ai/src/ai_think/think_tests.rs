@@ -271,6 +271,13 @@ fn rat_targets_the_nearer_player_and_chases_until_adjacent() {
 #[test]
 fn ineligible_and_other_floor_players_are_never_targeted_and_targets_are_dropped() {
     let facts = Facts::new();
+    // Crystal 201189f8 `monster.cpp:1558-1592`: a player it may not attack keeps it
+    // awake, and an awake monster without a target steps at random.
+    let wander = MovementGoal::Wander {
+        anchor: at(100, 100),
+        radius: 50,
+        interval_ms: 1_000,
+    };
     let mut protected = player(10, at(101, 100));
     protected.eligible = false;
     let other_floor = TargetCandidate {
@@ -292,13 +299,6 @@ fn ineligible_and_other_floor_players_are_never_targeted_and_targets_are_dropped
                 sequence * 1_000_000,
             ),
         );
-        // Crystal 201189f8 `monster.cpp:1558-1592`: a player it may not attack keeps it
-        // awake, and an awake monster without a target steps at random.
-        let wander = MovementGoal::Wander {
-            anchor: at(100, 100),
-            radius: 50,
-            interval_ms: 1_000,
-        };
         assert_eq!((report.target, report.goal), (None, wander));
     }
     let mut eligible = player(12, at(102, 100));
@@ -314,7 +314,7 @@ fn ineligible_and_other_floor_players_are_never_targeted_and_targets_are_dropped
         5,
         &facts.at(at(100, 100), 20, &[eligible], 5_000_000),
     );
-    assert_eq!((report.target, report.goal), (None, MovementGoal::Stand));
+    assert_eq!((report.target, report.goal), (None, wander));
     assert_eq!(state.target(), None);
     // An unseen player is not perceived: the think is idle.
     let report = think(
