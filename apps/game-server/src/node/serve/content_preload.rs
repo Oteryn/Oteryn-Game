@@ -8,53 +8,56 @@ type Preload = (&'static str, fn());
 
 /// One entry per owner of an embedded document of at least [`tests::LARGE`] bytes.
 const PRELOADS: [Preload; 15] = [
-    ("map facts", crate::map::facts::preload_content),
-    ("rope spots", crate::map::floor::preload_content),
+    ("preload-map-facts", crate::map::facts::preload_content),
+    ("preload-rope-spots", crate::map::floor::preload_content),
     (
-        "primal pool",
+        "preload-primal-pool",
         oteryn_gameplay_content::content::bosses::primal_closure::preload_content,
     ),
     (
-        "callback areas",
+        "preload-callback-areas",
         oteryn_gameplay_content::content::native_monster_callbacks::preload_content,
     ),
     (
-        "daily layers",
+        "preload-daily-layers",
         oteryn_gameplay_world_change::daily::preload_content,
     ),
-    ("world changes", || {
+    ("preload-world-changes", || {
         oteryn_gameplay_world_change::owner::encounters::definitions();
     }),
     (
-        "ice seals",
+        "preload-ice-seals",
         oteryn_gameplay_quests::quest::ice_islands_seals::callbacks::preload_content,
     ),
     (
-        "area heals",
+        "preload-area-heals",
         oteryn_gameplay_combat::creature_area_heal::preload_content,
     ),
     (
-        "imbuements",
+        "preload-imbuements",
         oteryn_gameplay_items::imbuement::preload_content,
     ),
     (
-        "tentacle health",
+        "preload-tentacle-health",
         oteryn_gameplay_encounters::bosses::tentacles::native_death::preload_content,
     ),
     (
-        "taint zones",
+        "preload-taint-zones",
         oteryn_gameplay_encounters::soul_war_taint_teleport::preload_content,
     ),
     (
-        "creature source items",
+        "preload-creature-source-items",
         oteryn_gameplay_durability::durability::creature_source_items::preload_content,
     ),
     (
-        "dispatch",
+        "preload-dispatch",
         oteryn_gameplay_dispatch::gameplay_transport::preload_content,
     ),
-    ("timed NPCs", super::bundle_npcs::preload_content),
-    ("raids", super::super::raid_scheduler::preload_content),
+    ("preload-timed-npcs", super::bundle_npcs::preload_content),
+    (
+        "preload-raids",
+        super::super::raid_scheduler::preload_content,
+    ),
 ];
 
 /// The running parses. Boot continues meanwhile and joins them before the Channel starts.
@@ -64,11 +67,8 @@ pub(super) fn start() -> Running {
     Running(
         PRELOADS
             .iter()
-            .map(|(name, load)| {
-                std::thread::Builder::new()
-                    .name(format!("preload {name}"))
-                    .stack_size(8 * 1024 * 1024)
-                    .spawn(load)
+            .map(|&(name, load)| {
+                oteryn_task_supervisor::spawn_thread_supervised(name, 8 * 1024 * 1024, load)
             })
             .collect(),
     )
