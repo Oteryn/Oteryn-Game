@@ -111,3 +111,65 @@ fn a_click_after_a_minimap_drag_walks_to_the_tile_now_under_the_pointer() -> Tes
     );
     Ok(())
 }
+
+#[test]
+fn a_click_without_server_walking_says_so_and_sends_nothing() -> TestResult {
+    use bevy::picking::{
+        backend::HitData,
+        events::Pointer,
+        pointer::{Location, PointerButton, PointerId},
+    };
+    let (link, mut commands, _outbox) = play_channel();
+    let mut app = fixture_with_link(link)?;
+    enable_live_minimap(
+        &mut app
+            .world_mut()
+            .non_send_mut::<HostOwner>()
+            .play
+            .as_mut()
+            .ok_or("play")?
+            .view,
+    )?;
+    app.update();
+    let image = app
+        .world_mut()
+        .query_filtered::<Entity, With<MiniImage>>()
+        .single(app.world())?;
+    app.world_mut()
+        .entity_mut(image)
+        .insert(RelativeCursorPosition {
+            normalized: Some(Vec2::new(0.25, -0.25)),
+            ..default()
+        });
+    app.world_mut().trigger(PointerClick {
+        entity: image,
+        pointer: Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: bevy::camera::NormalizedRenderTarget::None {
+                    width: 100,
+                    height: 100,
+                },
+                position: Vec2::ZERO,
+            },
+        ),
+        button: PointerButton::Primary,
+        hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+        duration: std::time::Duration::ZERO,
+        count: 1,
+    });
+    // The tick after the refused walk projects its message.
+    for _ in 0..2 {
+        assert!(
+            !sent(&mut app, &mut commands)?
+                .iter()
+                .any(|command| matches!(command, PlayCommand::TargetWalk(_)))
+        );
+    }
+    let owner = app.world().non_send::<HostOwner>();
+    let view = &owner.play.as_ref().ok_or("play")?.view;
+    assert!(view.hud_status().contains("Server walking unavailable"));
+    let own = view.own_position();
+    assert_eq!((own.x, own.y, own.floor), (100, 200, 7));
+    Ok(())
+}

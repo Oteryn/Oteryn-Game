@@ -238,3 +238,67 @@ fn a_holdings_search_over_the_byte_limit_explains_itself() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn a_wheel_scrolled_tab_is_restored_when_the_player_returns() -> TestResult {
+    use bevy::{
+        input::{
+            mouse::{MouseScrollPixelsPerLine, MouseScrollUnit},
+            touch::TouchPhase,
+        },
+        picking::{
+            backend::HitData,
+            events::{Pointer, PointerScroll},
+            pointer::{Location, PointerId},
+        },
+    };
+    fn offset(app: &mut App) -> Result<f32, Box<dyn std::error::Error>> {
+        let rows = viewport(app, false)?;
+        Ok(app
+            .world()
+            .get::<ScrollPosition>(rows)
+            .ok_or("rows position")?
+            .y)
+    }
+    let (mut app, _commands, outbox) = fixture_with(|app| {
+        install_scroll_memory(app);
+        app.init_resource::<MouseScrollPixelsPerLine>()
+            .add_plugins(bevy::ui_widgets::ScrollAreaPlugin);
+    })?;
+    let rows = viewport(&mut app, false)?;
+    {
+        // No layout runs here: a 100 px window over 400 px of rows.
+        let mut node = app
+            .world_mut()
+            .get_mut::<ComputedNode>(rows)
+            .ok_or("rows layout")?;
+        node.size = Vec2::new(300., 100.);
+        node.content_size = Vec2::new(300., 400.);
+        node.inverse_scale_factor = 1.;
+    }
+    app.world_mut().trigger(PointerScroll {
+        entity: rows,
+        pointer: Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: bevy::camera::NormalizedRenderTarget::None {
+                    width: 100,
+                    height: 100,
+                },
+                position: Vec2::ZERO,
+            },
+        ),
+        unit: MouseScrollUnit::Pixel,
+        x: 0.,
+        y: -90.,
+        hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+        phase: TouchPhase::Moved,
+    });
+    app.world_mut().flush();
+    assert_eq!(offset(&mut app)?, 90.);
+    switch(&mut app, &outbox, Tab::Badges)?;
+    assert_eq!(offset(&mut app)?, 0.);
+    switch(&mut app, &outbox, Tab::General)?;
+    assert_eq!(offset(&mut app)?, 90.);
+    Ok(())
+}

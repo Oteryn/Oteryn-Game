@@ -598,3 +598,53 @@ fn a_line_separates_the_footer_from_the_page() -> Result<(), Box<dyn std::error:
     );
     Ok(())
 }
+
+#[test]
+fn cancel_keeps_the_saved_checkbox_and_drops_the_edit() -> Result<(), Box<dyn std::error::Error>> {
+    fn find(
+        app: &mut App,
+        wanted: fn(&Control) -> bool,
+    ) -> Result<(Entity, bool), Box<dyn std::error::Error>> {
+        app.world_mut()
+            .query::<(Entity, &Control, Has<bevy::ui::Checked>)>()
+            .iter(app.world())
+            .find_map(|(entity, control, checked)| wanted(control).then_some((entity, checked)))
+            .ok_or_else(|| "options control".into())
+    }
+    fn dialog(app: &mut App) -> Result<Display, Box<dyn std::error::Error>> {
+        Ok(app
+            .world_mut()
+            .query_filtered::<&Node, With<OptionsDialog>>()
+            .single(app.world())?
+            .display)
+    }
+    let local_speech = |control: &Control| matches!(control, Control::Check("console.local"));
+    let mut app = options_page(Page::Console)?;
+    app.update();
+    let (check, checked) = find(&mut app, local_speech)?;
+    assert!(checked);
+    app.world_mut().trigger(bevy::ui_widgets::ValueChange {
+        source: check,
+        value: false,
+        is_final: true,
+    });
+    app.update();
+    app.update();
+    assert!(!find(&mut app, local_speech)?.1, "the edit is shown");
+
+    let (cancel, _) = find(&mut app, |control| matches!(control, Control::Cancel))?;
+    app.world_mut().trigger(Activate { entity: cancel });
+    app.update();
+    assert_eq!(dialog(&mut app)?, Display::None);
+    let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+    assert!(owner.settings.preferences.console.visible[0]);
+    owner.open_graphics();
+    app.update();
+    app.update();
+    assert_eq!(dialog(&mut app)?, Display::Flex);
+    assert!(
+        find(&mut app, local_speech)?.1,
+        "the saved choice is shown again"
+    );
+    Ok(())
+}

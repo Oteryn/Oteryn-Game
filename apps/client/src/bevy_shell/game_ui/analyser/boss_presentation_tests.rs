@@ -294,3 +294,53 @@ fn follow_cooldown_link(cached_name: Option<&str>) -> TestResult {
     assert_eq!(target(&app)?, creature);
     Ok(())
 }
+
+#[test]
+fn a_boss_cooldown_counts_down_without_another_refresh() -> TestResult {
+    use oteryn_client_runtime::boss_encounter as wire;
+    fn remaining(app: &mut App) -> Result<u64, Box<dyn std::error::Error>> {
+        Ok(report(app)?
+            .lines()
+            .find_map(|line| {
+                line.strip_prefix("Catalogue Champion: ")?
+                    .strip_suffix(" ms remaining")
+            })
+            .ok_or("cooldown line")?
+            .parse()?)
+    }
+    let (mut app, outbox) = app()?;
+    load_boss_name(&mut app, &outbox)?;
+    select(&mut app, Tool::Bosses)?;
+    click_caption(&mut app, "Refresh cooldowns")?;
+    boss_command(&mut app, 133)?;
+    publish_boss_result(
+        &outbox,
+        3,
+        wire::encode_cooldown_list(
+            100,
+            &[wire::BossCooldownEntry {
+                boss_key: "oteryn:boss.known".into(),
+                available_at_unix_ms: 3_600_100,
+            }],
+            false,
+        )
+        .map_err(|error| format!("{error:?}"))?,
+    );
+    app.update();
+    let first = remaining(&mut app)?;
+    assert!(first <= 3_600_000);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while remaining(&mut app)? >= first {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the shown cooldown stands still at {first} ms"
+        );
+        std::thread::yield_now();
+        app.update();
+    }
+    assert!(
+        boss_command(&mut app, 133).is_err(),
+        "the countdown must not ask the server"
+    );
+    Ok(())
+}
