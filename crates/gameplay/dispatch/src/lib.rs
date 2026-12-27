@@ -3,7 +3,6 @@
 // The common CI archive uses the original Cargo selection, but its Dispatch
 // test harness is empty. Non-test builds still compile the library normally.
 #![cfg(not(all(test, oteryn_dispatch_test_archive = "common")))]
-
 // The PostgreSQL cases nest futures of several packages.
 #![recursion_limit = "256"]
 

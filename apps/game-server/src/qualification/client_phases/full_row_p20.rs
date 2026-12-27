@@ -436,7 +436,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
                     return Err("step=promotion-premium observed=NPC-premium-refusal-without-state-change need=current-Premium; source:crates/gameplay/durability/src/durability/npc_purchase.rs:128".into());
                 }
                 if earned_prerequisites || !matches!(confirmation.as_slice(), [reason] if reason == "You are not eligible for this service yet." || reason == "You do not have enough gold for this service.") {
-                    return Err(format!("step=promotion-confirmation observed={confirmation:?} level={}; source:crates/gameplay/dispatch/src/gameplay_transport/npc_command/premium_purchase.rs:238", current.1).into());
+                    return Err(format!("step=promotion-confirmation observed={confirmation:?} level={}; source:crates/gameplay/dispatch-npc/src/gameplay_transport/npc_command/premium_purchase.rs:238", current.1).into());
                 }
                 let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
                 while current.1 < 20 {
@@ -446,13 +446,13 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
                     };
                     match verdict::indexed_timeout(deadline.saturating_duration_since(tokio::time::Instant::now()), hunting).await {
                         Ok(Ok(())) => {}
-                        Ok(Err(error)) => return Err(format!("step=promotion-level need=20 observed={current:?} rat-hunt={error}; source:crates/gameplay/dispatch/src/gameplay_transport/npc_command/premium_purchase.rs:241").into()),
-                        Err(_) => return Err(format!("step=promotion-level need=20 observed={current:?} rat-hunt=deadline; source:crates/gameplay/dispatch/src/gameplay_transport/npc_command/premium_purchase.rs:241").into()),
+                        Ok(Err(error)) => return Err(format!("step=promotion-level need=20 observed={current:?} rat-hunt={error}; source:crates/gameplay/dispatch-npc/src/gameplay_transport/npc_command/premium_purchase.rs:241").into()),
+                        Err(_) => return Err(format!("step=promotion-level need=20 observed={current:?} rat-hunt=deadline; source:crates/gameplay/dispatch-npc/src/gameplay_transport/npc_command/premium_purchase.rs:241").into()),
                     }
                     current = progress(&mut client).await?;
                 }
                 super::full_e2ef7::earn_gold(&mut client, world, 20_000).await
-                    .map_err(|error| format!("step=promotion-payment required=20000 observed={error}; source:crates/gameplay/dispatch/src/gameplay_transport/npc_command/premium_purchase.rs:249"))?;
+                    .map_err(|error| format!("step=promotion-payment required=20000 observed={error}; source:crates/gameplay/dispatch-npc/src/gameplay_transport/npc_command/premium_purchase.rs:249"))?;
                 current = progress(&mut client).await?;
                 earned_prerequisites = true;
             };

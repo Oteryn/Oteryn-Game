@@ -5,7 +5,7 @@
 //! crates/gameplay/npc/src/quest_greetings.rs:142.
 //! Shop projection and charge: crates/gameplay/npc/src/npc_command.rs:117 and
 //! crates/gameplay/durability/src/durability/npc_trade.rs:843.
-//! Travel: crates/gameplay/dispatch/src/gameplay_transport/paid_travel.rs:150.
+//! Travel: crates/gameplay/dispatch-npc/src/gameplay_transport/paid_travel.rs:150.
 //! Blessings and promotion: crates/gameplay/content/src/content/blessing_catalogue.rs:26 and
 //! crates/gameplay/progression/src/promotion.rs:6.
 use super::*;
