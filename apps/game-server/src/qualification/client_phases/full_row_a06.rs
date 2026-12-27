@@ -110,7 +110,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     });
     record(&mut failures, "fury-gates-complete-and-seal", completion);
 
-    let released = logout(&mut client, clients).await;
+    let released = logout(&mut client, clients, world).await;
     let can_readmit = released.is_ok();
     record(&mut failures, "logout-before-journal-recheck", released);
     drop(client);
@@ -124,7 +124,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         } else {
             completed_journal(&mut fresh, quest_index).await
         };
-        let cleanup = logout(&mut fresh, clients).await;
+        let cleanup = logout(&mut fresh, clients, world).await;
         record(&mut failures, "logout-after-journal-recheck", cleanup);
         result
     }
@@ -137,12 +137,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
 }
 
-async fn logout(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
+async fn logout(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+) -> TestResult {
     if client
         .session_mut()
         .combat_state()
         .is_some_and(|state| state.in_fight)
     {
+        // Creatures beside the gate renew the in-fight lock for as long as they are near.
+        if let Err(error) = full_row_s15b::retreat_to_protection_zone(client, world).await {
+            evidence(&format!("A06_RETREAT error={error}"));
+        }
         return full_row_p01::logout_when_ready(client, clients).await;
     }
     let (result, detail, _, _) = fixture_logout_retrying_busy(client).await?;
