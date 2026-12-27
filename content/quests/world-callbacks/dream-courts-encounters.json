@@ -121,7 +121,7 @@
                 "y": 32523,
                 "floor": -15
               },
-              "limit_ms": 900000,
+              "limit_ms": 600000,
               "victory_grace_ms": 60000,
               "mechanic": {
                 "tile_window": {
