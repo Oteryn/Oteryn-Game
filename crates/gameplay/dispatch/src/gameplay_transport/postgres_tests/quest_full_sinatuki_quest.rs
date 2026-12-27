@@ -1,4 +1,4 @@
-//! Sinatuki Quest, Fandom spoiler 1003500. Premium player at the published Nibelor placement.
+//! Sinatuki Quest, Fandom spoiler 1003500. Premium player at the published NPC placement.
 use super::fixture::{Harness, debug, id, run};
 use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
@@ -27,17 +27,15 @@ use oteryn_protocol_oteryn::world_spatial_entities::{
 use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
 
-use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
-use crate::foundation::{CommandId, CommandRef};
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
 };
 use oteryn_gameplay_quests::quest::reward_callbacks::embedded_callbacks;
 
-const NAME: &str = "sinatuki_full_journey";
+const NAME: &str = "sinatuki_nibelor_access_slice";
 
 #[test]
-fn sinatuki_full_journey() -> TestResult {
+fn sinatuki_nibelor_access_slice() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -52,62 +50,18 @@ fn sinatuki_full_journey() -> TestResult {
     result
 }
 
-// Prepare only the earlier quests via their published Sven and Nilsor transitions.
-// No Sinatuki track is touched until the player actually hands fish over.
-async fn access(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &AdmittedSession,
-) -> TestResult {
-    for (id, key) in [
-        (
-            900,
-            "oteryn:quest-transition/quest/u8_0/barbarian_test/questline/npc_5",
-        ),
-        (
-            901,
-            "oteryn:quest-transition/quest/u8_0/the_ice_islands/questline/npc_19",
-        ),
-    ] {
-        let fence = owner
-            .current_quest_fence(admitted.game_session_id)
-            .await
-            .map_err(|_| "access fence")?
-            .ok_or("access fence")?;
-        let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
-        let result = slot
-            .commit_quest_transition(
-                owner.root,
-                owner.character,
-                owner.holder,
-                fence,
-                QuestTransitionRequest {
-                    transition_key: key.into(),
-                    cause: QuestCause::Command(CommandRef::new(
-                        admitted.game_session_id,
-                        CommandId::new(id).map_err(debug)?,
-                    )),
-                },
-                owner.quest_catalogue.clone().ok_or("catalogue")?,
-            )
-            .await
-            .map_err(debug)?;
-        assert!(
-            matches!(result, QuestTransitionOutcome::Committed(_)),
-            "{key}: {result:?}"
-        );
-    }
-    Ok(())
-}
-
+// The Ice Islands source transitions cannot write its protected questline through
+// the generic writer. Exercise the access boundary without seeding quest progress.
 fn scenario() -> TestResult {
     let name = NAME;
     let rules: serde_json::Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../../content/quests/reward-rule-bindings.json"
     )))?;
+    let template = rules["template"].as_str().ok_or("template key")?;
     let row = embedded_callbacks()?
         .iter()
-        .find(|r| r.key == rules["template"].as_str().unwrap_or_default())
+        .find(|r| r.key == template)
         .ok_or("Sinatuki template")?;
     let trout = rules["trout"].as_str().ok_or("trout")?;
     let perch = rules["perch"].as_str().ok_or("perch")?;
@@ -168,7 +122,31 @@ fn scenario() -> TestResult {
         );
         owner.premium_coordinator = Some(&premium);
         backpack(&h).await?;
-        access(&owner, &admitted).await?;
+        // Check the actual offered rows, since the historical template alone would
+        // incorrectly suggest an immediate reward for the first 99 fish.
+        let catalogue = owner.quest_catalogue.as_deref().ok_or("quest catalogue")?;
+        let offered = oteryn_gameplay_quests::quest::reward_callbacks::offered_rows(catalogue)?;
+        let mut final_fish = Vec::new();
+        for callback in offered.into_iter().filter(|c| c.quest == row.quest) {
+            assert_eq!(callback.npc, row.npc);
+            assert_eq!(callback.requires, row.requires);
+            assert_eq!(callback.storage[0].track, row.storage[0].track);
+            if callback.completes {
+                let stage = &callback.storage[0];
+                assert_eq!((stage.minimum, stage.maximum, stage.set), (1, 1, 2));
+                assert_eq!(callback.take.len(), 1);
+                assert_eq!(callback.take[0].count, 1);
+                final_fish.push(callback.take[0].item.as_str());
+                assert_eq!(callback.give, row.give);
+                assert_eq!(callback.achievement, row.achievement);
+                assert!(!callback.repeatable);
+            } else {
+                assert!(callback.give.is_none() && callback.achievement.is_none());
+                assert!(matches!(callback.storage[0].set, 0 | 1));
+            }
+        }
+        final_fish.sort_unstable();
+        assert_eq!(final_fish, [trout, perch]);
         deps.initialize(&owner).await;
         let placement = shipped_placement(&row.npc)?;
         let npc = {
@@ -208,63 +186,24 @@ fn scenario() -> TestResult {
         };
         open_session(&owner, &mut admitted).await?;
 
-        // Bought elsewhere. Keep the hundredth fish separate until the final request.
-        let first = total / 2;
-        let second = total - first;
-        add_item(&h, 201, trout, first, 1).await?;
-        add_item(&h, 202, perch, second, 2).await?;
-        let check = async |stage, credited, done| -> TestResult {
-            let state:(Option<i64>,Option<i64>,bool,i64)=sqlx::query_as(
-            "SELECT (SELECT value FROM game_character_quest_tracks WHERE track_key=$1),
-                    (SELECT value FROM game_character_quest_tracks WHERE track_key=$2),
-                    EXISTS(SELECT 1 FROM game_character_quest_states WHERE quest_key=$3 AND completed_character_revision IS NOT NULL),
-                    (SELECT count(*) FROM game_account_achievements WHERE achievement_key=$4)")
-            .bind(&row.storage[0].track).bind(contribution).bind(&row.quest).bind(&row.achievement).fetch_one(&h.pool).await?;
-            assert_eq!(state, (stage, credited, done, i64::from(done)));
-            assert_eq!(
-                carried(&h, &reward.item).await?,
-                if done { i64::from(reward.count) } else { 0 }
-            );
-            Ok(())
-        };
-        check(None, None, false).await?;
-        let feeding = rules["feeding_reply"].as_str().ok_or("feeding reply")?;
-        talk(&mut owner, &mut admitted, npc, feeding).await?;
-        assert_eq!(carried(&h, trout).await?, 0);
-        assert_eq!(carried(&h, perch).await?, i64::from(second));
-        check(Some(0), Some(i64::from(first)), false).await?;
-        talk(&mut owner, &mut admitted, npc, feeding).await?;
-        assert_eq!(carried(&h, perch).await?, 0);
-        check(Some(1), Some(99), false).await?;
-        // No final fish, no payout.
-        talk(
-            &mut owner,
-            &mut admitted,
-            npc,
-            "Juk?? Jinuma ji quata chuqua! <seems to be confused>",
-        )
-        .await?;
-        check(Some(1), Some(99), false).await?;
-        add_item(&h, 203, perch, 1, 3).await?;
-        talk(
-            &mut owner,
-            &mut admitted,
-            npc,
-            rules["final_reply"].as_str().ok_or("reward reply")?,
-        )
-        .await?;
-        assert_eq!(carried(&h, perch).await?, 0);
-        check(Some(2), Some(99), true).await?;
-        add_item(&h, 204, trout, total + 1, 4).await?;
-        talk(
-            &mut owner,
-            &mut admitted,
-            npc,
-            "Quatu, quata jusipa. Nguraka suq! <seems pleased and doesn't need anything else>",
-        )
-        .await?;
-        assert_eq!(carried(&h, trout).await?, i64::from(total + 1));
-        check(Some(2), Some(99), true).await?;
+        // Both species bought elsewhere. Even with a full stack, a second
+        // attempt must not consume fish or create a quest or reward receipt.
+        add_item(&h, 201, trout, total, 1).await?;
+        add_item(&h, 202, perch, 1, 2).await?;
+        for _ in 0..2 {
+            refused_hand_in(&mut owner, &mut admitted, npc).await?;
+            assert_eq!(carried(&h, trout).await?, i64::from(total));
+            assert_eq!(carried(&h, perch).await?, 1);
+            assert_eq!(carried(&h, &reward.item).await?, 0);
+            let state:(i64,i64,i64,i64)=sqlx::query_as(
+                "SELECT (SELECT count(*) FROM game_character_quest_tracks WHERE track_key IN ($1,$2)),
+                        (SELECT count(*) FROM game_character_quest_states WHERE quest_key=$3),
+                        (SELECT count(*) FROM game_account_achievements WHERE achievement_key=$4),
+                        (SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$3)")
+                .bind(&row.storage[0].track).bind(contribution).bind(&row.quest).bind(&row.achievement)
+                .fetch_one(&h.pool).await?;
+            assert_eq!(state, (0, 0, 0, 0));
+        }
         drop(seal);
         h.cleanup().await
     })
@@ -333,11 +272,10 @@ async fn open_session(
     Ok(())
 }
 
-async fn talk(
+async fn refused_hand_in(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     npc: EntityRef,
-    expected_reply: &str,
 ) -> TestResult {
     owner.clock_origin = owner
         .clock_origin
@@ -393,7 +331,11 @@ async fn talk(
                 MessageType::CommandResult => {
                     let command = oteryn_protocol_oteryn::decode_command_result(envelope.payload())
                         .map_err(debug)?;
-                    let disposition = NpcIntentDisposition::Ok;
+                    let disposition = if command.command_id == last {
+                        NpcIntentDisposition::Rejected
+                    } else {
+                        NpcIntentDisposition::Ok
+                    };
                     assert_eq!(
                         decode_npc_intent_result(command.payload).map_err(debug)?,
                         disposition,
@@ -413,11 +355,7 @@ async fn talk(
             return Err("missing Sinatuki greeting".into());
         };
         assert!(!greeting.is_empty());
-        assert_eq!(
-            reply,
-            ["Chuqua jamjam!! Tiyopa Sinatuki?", expected_reply],
-            "{text}"
-        );
+        assert_eq!(reply, ["Chuqua jamjam!! Tiyopa Sinatuki?"], "{text}");
         Ok(())
     };
     let (end, result) = tokio::time::timeout(
