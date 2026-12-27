@@ -3746,6 +3746,170 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/draconia-plate-29002-close",
+      "quest": "oteryn:quest.draconia_quest",
+      "trigger": "step_out",
+      "selector": {
+        "position": {
+          "x": 32810,
+          "y": 31595,
+          "floor": -5
+        },
+        "ordinal": 0
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [
+            {
+              "position": {
+                "x": 32796,
+                "y": 31594,
+                "floor": -5
+              },
+              "create": 1270,
+              "passable": false
+            }
+          ]
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2274-2279",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/others/remove-create_item.lua:42-66"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/draconia-plate-29002-open",
+      "quest": "oteryn:quest.draconia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32810,
+          "y": 31595,
+          "floor": -5
+        },
+        "ordinal": 0
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "open": [
+            {
+              "position": {
+                "x": 32796,
+                "y": 31594,
+                "floor": -5
+              },
+              "remove": 1270,
+              "allow_missing": true
+            }
+          ],
+          "close": []
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2274-2279",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/others/remove-create_item.lua:11-33"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/draconia-plate-29003-close",
+      "quest": "oteryn:quest.draconia_quest",
+      "trigger": "step_out",
+      "selector": {
+        "position": {
+          "x": 32794,
+          "y": 31595,
+          "floor": -5
+        },
+        "ordinal": 0
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [
+            {
+              "position": {
+                "x": 32796,
+                "y": 31576,
+                "floor": -5
+              },
+              "create": 1270,
+              "passable": false
+            }
+          ]
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2280-2285",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/others/remove-create_item.lua:42-66"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/draconia-plate-29003-open",
+      "quest": "oteryn:quest.draconia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32794,
+          "y": 31595,
+          "floor": -5
+        },
+        "ordinal": 0
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "open": [
+            {
+              "position": {
+                "x": 32796,
+                "y": 31576,
+                "floor": -5
+              },
+              "remove": 1270,
+              "allow_missing": true
+            }
+          ],
+          "close": []
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2280-2285",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/others/remove-create_item.lua:11-33"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/draconia-tower-lever-32802",
       "quest": "oteryn:quest.draconia_quest",
       "trigger": "use",
