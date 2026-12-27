@@ -21,14 +21,8 @@ pub(in crate::bevy_shell::game_ui) fn spawn(
     target: Entity,
 ) {
     // Report rails are inside the content wrapper, below the header and navigation.
-    let (top, right, bottom) = if widget == Some(Widget::BattleList) {
-        // The filters stay fixed. Their scrollbar spans the entire miniwindow body.
-        (
-            (otui::SCROLL_TOP - super::HEADER).max(0.),
-            otui::SCROLL_RIGHT - 1.,
-            otui::SCROLL_BOTTOM - 1.,
-        )
-    } else if widget.is_some() {
+    // Rails use window coordinates even when the target is a nested row viewport.
+    let (top, right, bottom) = if widget.is_some() {
         (otui::SCROLL_TOP, otui::SCROLL_RIGHT, otui::SCROLL_BOTTOM)
     } else {
         (0., otui::SCROLL_RIGHT - 1., otui::SCROLL_BOTTOM - 1.)
@@ -59,7 +53,12 @@ pub(in crate::bevy_shell::game_ui) fn spawn(
                 border: UiRect::all(px(1.)),
                 ..default()
             },
-            BackgroundColor(Color::srgb_u8(89, 89, 89)),
+            BackgroundGradient::from(LinearGradient::to_right(vec![
+                ColorStop::new(Color::srgb_u8(54, 54, 54), percent(0.)),
+                ColorStop::new(Color::srgb_u8(22, 22, 22), percent(15.)),
+                ColorStop::new(Color::srgb_u8(96, 96, 96), percent(82.)),
+                ColorStop::new(Color::srgb_u8(66, 66, 66), percent(100.)),
+            ])),
             BorderColor {
                 top: Color::srgb_u8(132, 132, 132),
                 left: Color::srgb_u8(132, 132, 132),
@@ -141,7 +140,7 @@ pub(super) fn shade(
         } else if hover.0 {
             116
         } else {
-            89
+            67
         });
         let (a, b) = if down {
             (gray(35), gray(135))

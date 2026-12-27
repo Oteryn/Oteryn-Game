@@ -674,15 +674,33 @@ pub(super) fn project(
         commands
             .entity(filters)
             .try_insert(Name::new("battle.filters"))
-            .try_insert(BorderColor::all(Color::srgb_u8(44, 44, 43)))
+            .try_insert(BorderColor {
+                bottom: Color::srgb_u8(99, 99, 99),
+                ..default()
+            })
             .entry::<Node>()
             .and_modify(|mut node| {
                 node.margin.top = px((otui::FILTER_TOP - super::super::hud_panes::HEADER).max(0.));
                 node.min_height = px(otui::FILTER_H + otui::FILTER_SEPARATOR);
-                node.height = px(otui::FILTER_H + otui::FILTER_SPACER + otui::FILTER_SEPARATOR);
-                node.border.bottom = px(otui::FILTER_SEPARATOR);
+                // Both OTUI bottom-to-top anchors share a pixel with the previous box.
+                node.height =
+                    px(otui::FILTER_H + otui::FILTER_SPACER + otui::FILTER_SEPARATOR - 2.);
+                node.border.bottom = px(1.);
                 node.flex_shrink = 1.;
             });
+    }
+    if docked {
+        commands.entity(filters).with_child((
+            Pickable::IGNORE,
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100.),
+                bottom: px(0.),
+                height: px((otui::FILTER_SEPARATOR - 1.).max(0.)),
+                ..default()
+            },
+            BackgroundColor(Color::srgb_u8(39, 39, 39)),
+        ));
     }
     if let Ok(host) = pinned.single() {
         commands.entity(host).despawn_children().add_child(filters);
