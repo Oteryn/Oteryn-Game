@@ -426,7 +426,7 @@ async fn salvage(
     .bind(&original)
     .fetch_all(&h.pool)
     .await?;
-    assert_eq!(bodies.len(), usize::try_from(part.count)?);
+    assert_eq!(bodies.len(), usize::from(part.count));
     for &(body, duration) in &bodies {
         super::corpse_decay_fixtures::set_corpse_age(h, *body.as_bytes(), duration).await?;
     }

@@ -359,7 +359,7 @@ async fn use_object(
     let cmd = a.continuity.next_command_id;
     let Some(input) = &c.item_on_target else {
         let reply = wire(owner, a, cmd, 2, encode_use_intent(&target).map_err(debug)?).await?;
-        return decode_use_result(&reply).map_err(|e| debug(e).into());
+        return decode_use_result(&reply).map_err(debug);
     };
     let index = owner
         .active_generation

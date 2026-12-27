@@ -52,7 +52,7 @@ fn camps(
     let group = oteryn_gameplay_world_change::variants::nomads(None)?.group;
     let mut crops = Vec::new();
     let mut tiles = BTreeMap::new();
-    for pair in route.chunks_exact(2) {
+    for pair in route.as_chunks::<2>().0 {
         let p = at(pair[0])?;
         let start = east(p);
         let key = pair[0]
@@ -261,7 +261,7 @@ async fn play(h: &Harness) -> TestResult {
     let mut epoch = 0;
     let mut stage = None;
     let mut done = false;
-    for pair in route.chunks_exact(2) {
+    for pair in route.as_chunks::<2>().0 {
         let (entry, cache) = (pair[0], pair[1]);
         let gate = entry.world_change.as_deref().ok_or("world gate")?;
         assert_eq!(cache.world_change.as_deref(), Some(gate));

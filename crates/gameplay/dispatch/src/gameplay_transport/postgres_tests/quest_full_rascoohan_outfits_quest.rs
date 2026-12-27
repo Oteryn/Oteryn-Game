@@ -38,6 +38,7 @@ fn campaign_entry_and_ratmiral_loot_to_honorary_rascoohan() -> TestResult {
             let encounter = callback("boss-fight-ratmiral-blackwhiskers")?
                 .effects
                 .encounter
+                .clone()
                 .ok_or("Ratmiral encounter")?;
             let boss = encounter
                 .monsters

@@ -208,7 +208,7 @@ async fn play(admin: String) -> TestResult {
     let reply = talk(&mut owner, &admitted, npc, 8002, &restart.keywords[0]).await?;
     assert_eq!(reply, restart.reply);
     let opening = (restart.key.clone(), false);
-    assert_eq!(progress().await?, [opening.clone()]);
+    assert_eq!(progress().await?, std::slice::from_ref(&opening));
     talk(&mut owner, &admitted, npc, 8003, "medicine").await?;
     talk_expecting(
         &mut owner,
@@ -252,7 +252,7 @@ async fn play(admin: String) -> TestResult {
         );
         if seed == 8010 {
             assert_eq!(carried(&h, &pouches.item).await?, i64::from(count));
-            assert_eq!(progress().await?, [opening.clone()]);
+            assert_eq!(progress().await?, std::slice::from_ref(&opening));
         }
     }
     let collected = [opening, (collection.key.clone(), false)];
