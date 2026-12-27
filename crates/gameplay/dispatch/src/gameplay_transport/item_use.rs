@@ -3,45 +3,9 @@
 //! the gate (one use in flight, `ITEMUSE0-RL-01`, the cooldowns) and `FULL` in the owner lane
 //! and starts the cooldown. Only a known commit of the one-item DUR-03 transaction applies the effect.
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::FLUIDS;
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct GroundFields {
-    #[serde(rename = "bare")]
-    _bare: serde::de::IgnoredAny,
-    #[serde(rename = "tool")]
-    _tool: serde::de::IgnoredAny,
-    pub splash_id: u32,
-    pub splash_ms: u64,
-    #[serde(rename = "transform")]
-    _transform: serde::de::IgnoredAny,
-    #[serde(rename = "transform_ms")]
-    _transform_ms: serde::de::IgnoredAny,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PromotionScrollText {
-    used: String,
-    success: String,
-}
-
-// A malformed embedded record is a build defect.
-#[allow(clippy::expect_used)]
-static PROMOTION_SCROLL: std::sync::LazyLock<PromotionScrollText> =
-    std::sync::LazyLock::new(|| {
-        serde_json::from_str(include_str!(
-            "../../../../../content/items/promotion-scroll.json"
-        ))
-        .expect("invalid embedded items/promotion-scroll.json")
-    });
-
-#[cfg(test)]
-#[test]
-fn loads_promotion_scroll() {
-    assert!(!PROMOTION_SCROLL.used.is_empty() && !PROMOTION_SCROLL.success.is_empty());
-}
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::facts::{
+    FLUIDS, FOODS, GROUND_FIELDS, PROMOTION_SCROLL,
+};
 
 mod arbaziloth_rod;
 #[path = "drome_cube_use.rs"]
@@ -129,50 +93,6 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::{
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::{
     ItemUseGate, RetainedStaminaExtension,
 };
-
-// A malformed embedded record is a build defect.
-#[allow(clippy::expect_used)]
-pub static GROUND_FIELDS: std::sync::LazyLock<GroundFields> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../content/items/ground-fields.json"
-    ))
-    .expect("invalid embedded items/ground-fields.json")
-});
-
-#[cfg(test)]
-#[test]
-fn loads_ground_fields() {
-    assert!(GROUND_FIELDS.splash_id > 0 && GROUND_FIELDS.splash_ms > 0);
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct FoodActions {
-    units: std::collections::HashMap<String, u16>,
-    empty_speech: String,
-    speech: String,
-}
-
-// A malformed embedded record is a build defect.
-#[allow(clippy::expect_used)]
-static FOODS: std::sync::LazyLock<FoodActions> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../content/items/food-actions.json"
-    ))
-    .expect("invalid embedded items/food-actions.json")
-});
-
-#[cfg(test)]
-#[test]
-fn loads_foods() {
-    assert!(
-        !FOODS.units.is_empty()
-            && FOODS
-                .units
-                .values()
-                .all(|units| units.checked_mul(12).is_some())
-    );
-}
 
 #[cfg(test)]
 thread_local! {

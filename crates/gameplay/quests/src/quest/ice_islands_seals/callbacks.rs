@@ -43,6 +43,11 @@ static SEALS: std::sync::LazyLock<Result<Vec<Callback>, String>> = std::sync::La
     Ok(source.callbacks)
 });
 
+/// Parses the large embedded content of this module before the node serves.
+pub fn preload_content() {
+    assert!(SEALS.is_ok(), "invalid embedded ice seals");
+}
+
 fn lookup(seal: u16) -> Result<&'static Callback, String> {
     SEALS
         .as_ref()

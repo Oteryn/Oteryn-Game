@@ -71,6 +71,11 @@ static TIMED_NPCS: std::sync::LazyLock<[TimedSpawn; TIMED_COUNT]> =
             .map(|(key, cell, period)| (key, cell.resolve(key), period))
     });
 
+/// Resolves the timed cells, which reads the placement shards, before the node serves.
+pub(super) fn preload_content() {
+    std::sync::LazyLock::force(&TIMED_NPCS);
+}
+
 /// A schedule either names a unique authored floor or supplies its own event cell.
 #[derive(serde::Deserialize, Clone, Copy)]
 pub(super) enum SpawnCell {

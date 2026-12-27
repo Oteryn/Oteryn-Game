@@ -103,8 +103,39 @@ impl QualifiedActivityRoomTemplate {
 }
 
 pub(super) mod source {
-
-    include!(concat!(env!("OUT_DIR"), "/herald_layout.rs"));
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../../../content/encounters/bosses/herald.json"),
+        interval_us: u64,
+        delay_us: u64,
+        effect: u16,
+        item: Key,
+        unstepped: u16,
+        stepped: u16,
+        herald_creature: Key,
+        herald_portal: u16,
+        plates: [(u16, u16); 3],
+        fire_items: [Key; 3],
+        field_x: [i32; 2],
+        field_y: [i32; 2],
+        floor: i32,
+        source_exit: [i32; 3],
+        forced_entry: [i32; 3],
+    );
+    pub const INTERVAL_US: u64 = PROFILE.interval_us;
+    pub const DELAY_US: u64 = PROFILE.delay_us;
+    pub const EFFECT: u16 = PROFILE.effect;
+    pub const ITEM: &str = PROFILE.item;
+    pub const UNSTEPPED: u16 = PROFILE.unstepped;
+    pub const STEPPED: u16 = PROFILE.stepped;
+    pub const HERALD_CREATURE: &str = PROFILE.herald_creature;
+    pub const HERALD_PORTAL: u16 = PROFILE.herald_portal;
+    pub const PLATES: [(u16, u16); 3] = PROFILE.plates;
+    pub const FIRE_ITEMS: [&str; 3] = PROFILE.fire_items;
+    pub const FIELD_X: [i32; 2] = PROFILE.field_x;
+    pub const FIELD_Y: [i32; 2] = PROFILE.field_y;
+    pub const FLOOR: i32 = PROFILE.floor;
+    pub const SOURCE_EXIT: [i32; 3] = PROFILE.source_exit;
+    pub const FORCED_ENTRY: [i32; 3] = PROFILE.forced_entry;
 }
 #[test]
 fn herald_layout_loads() {
@@ -135,3 +166,7 @@ pub static HERALD_AREA: std::sync::LazyLock<HeraldAreaContent> = std::sync::Lazy
     assert!(content.z > 0 && content.x[0] <= content.x[1] && content.y[0] <= content.y[1]);
     content
 });
+#[test]
+fn embedded_herald_area_loads() {
+    std::sync::LazyLock::force(&HERALD_AREA);
+}

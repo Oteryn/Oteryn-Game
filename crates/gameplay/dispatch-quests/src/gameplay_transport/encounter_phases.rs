@@ -34,8 +34,6 @@ use oteryn_gameplay_quests::quest::world_callbacks::{Encounter, EncounterPhase};
 use oteryn_gameplay_world::map::boot::BundleCollisionIndexExt;
 use oteryn_gameplay_world::map::view::MapFacts;
 
-pub const DOOR_CALL_US: u64 = 60_000_000;
-
 /// So many lost items wait for a database that does not answer; later ones never exist.
 pub const MAX_LOST_ITEMS: usize = 256;
 

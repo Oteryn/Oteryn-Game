@@ -312,3 +312,7 @@ pub static CAKE_BAKERS: std::sync::LazyLock<CakeBakers> = std::sync::LazyLock::n
     }
     data
 });
+#[test]
+fn embedded_cake_bakers_loads() {
+    std::sync::LazyLock::force(&CAKE_BAKERS);
+}

@@ -110,7 +110,7 @@ RELOCATIONS = {
         "86d294671104ff928bc6070e4fab19b68c2f1598fbddbf9e0496ee37eee33197",
     ): (
         "content/world/placements/index.json",
-        "7e08cd15341ad4d5bd51662a4a3742f44f0f06ad019dff8fea0dceb0e785c307",
+        "7d6a39d90a859530a62dc96f86d51d5c5cbb484ae916a5e02a617d0501e8041f",
     ),
     # Train 5 admits the exact appearance-only Cradle arena ground witness.
     (
@@ -228,14 +228,14 @@ RELOCATIONS = {
         "82cd7cc71421911cfb85f0fac5375bf9a225706793dd5debca91b147b91215ba",
     ): (
         "docs/agents/evidence/OTV2-20260930-item-stats-promotion-v2.json",
-        "1ac9e905907e5a9a60f9de7d7bbf25486435473568e310bad465b20a9e21cef9",
+        "f1acb4a7e5cca952cbe8c3ec8c453da8f3f310c2d6b7cedb3b89df54607a6b62",
     ),
     (
         "docs/agents/evidence/OTV2-20260930-item-stats-promotion-v2.json",
         "f7e73f663dcafae8d757300cd324d7b1f3f1691b0dbc2b11b068f7f861b92684",
     ): (
         "docs/agents/evidence/OTV2-20260930-item-stats-promotion-v2.json",
-        "1ac9e905907e5a9a60f9de7d7bbf25486435473568e310bad465b20a9e21cef9",
+        "f1acb4a7e5cca952cbe8c3ec8c453da8f3f310c2d6b7cedb3b89df54607a6b62",
     ),
     # Numeric17 reuses the Mantra/Bond compiler's source readers. Their behavior
     # is unchanged by the exact Global overlay check on live Mantra/Bond rows.
@@ -412,7 +412,7 @@ RELOCATIONS = {
         "24e3e57fddc6c14f00aa5c4976e91117d31bc2102bd3835b3d7891d9e41fbeae",
     ): (
         "imports/tibiawiki/facts/items-stats.json",
-        "4dd7557ba437421396835dafe7dde3eabfa64ae4d3d797fa3f0f05155f797705",
+        "04588211ffe26bff874479cdc51463d45afbdbe02f42b6068a3c6d8b038ea134",
     ),
     # q115 train 2 (Crystal 201189f8): the WorldObject index gains the COOK, Marapur
     # quest and Kusuma owner notes; the helper gains the exact quest-ground Terrain

@@ -57,6 +57,9 @@ use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
 use crate::foundation::MovementLocalPosition;
+/// How long a call to an open door waits for the player's own turn.
+pub const DOOR_CALL_US: u64 = 60_000_000;
+
 pub use boss_room::ChargeSource;
 pub use boss_room::DoorCall;
 pub use boss_room::KillCharge;
@@ -79,6 +82,7 @@ use oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase;
 use oteryn_gameplay_world::map::boot::BundleCollisionIndexExt;
 use oteryn_gameplay_world::map::view::MapFacts;
 use room_deaths::RoomDeaths;
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 use timed::TimedFight;
 pub use ward_waves::is_curse;

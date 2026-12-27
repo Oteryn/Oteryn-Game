@@ -54,10 +54,10 @@ const LOSE_ENERGY: Cue = ("canary.appearance:effect/loseenergy", 2);
 const POFF: Cue = ("canary.appearance:effect/poff", 3);
 const EXPLOSION_HIT: Cue = ("canary.appearance:effect/explosionhit", 6);
 const FIRE_AREA: Cue = ("canary.appearance:effect/firearea", 7);
-const MAGIC_BLUE: Cue = ("canary.appearance:effect/magic-blue", 13);
-const MAGIC_RED: Cue = ("canary.appearance:effect/magic-red", 14);
-const MAGIC_GREEN: Cue = ("canary.appearance:effect/magic-green", 15);
-const SOUND_YELLOW: Cue = ("canary.appearance:effect/sound-yellow", 22);
+const MAGIC_BLUE: Cue = ("canary.appearance:effect/magic_blue", 13);
+const MAGIC_RED: Cue = ("canary.appearance:effect/magic_red", 14);
+const MAGIC_GREEN: Cue = ("canary.appearance:effect/magic_green", 15);
+const SOUND_YELLOW: Cue = ("canary.appearance:effect/sound_yellow", 22);
 
 const DAY_MS: u64 = 86_400_000;
 

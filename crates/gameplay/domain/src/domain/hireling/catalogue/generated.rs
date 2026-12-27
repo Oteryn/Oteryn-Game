@@ -18,16 +18,13 @@ struct Table {
     packages: [Package; PACKAGE_COUNT],
 }
 
-static TABLE: Table = DOCUMENT;
-// Read at compile time only; the constants below take their values from it.
-#[allow(clippy::large_const_arrays)]
-const DOCUMENT: Table = read(include_str!(
+static TABLE: Table = read(include_str!(
     "../../../../../../../rulesets/economy/hireling-trade.json"
 ));
 
-pub const SOURCE_SHA256: &str = DOCUMENT.source_sha256;
-pub const CATEGORIES: [&str; CATEGORY_COUNT] = DOCUMENT.categories;
-pub const DISABLED_ROWS: [DisabledRow; DISABLED_COUNT] = DOCUMENT.disabled;
+pub const SOURCE_SHA256: &str = TABLE.source_sha256;
+pub const CATEGORIES: [&str; CATEGORY_COUNT] = TABLE.categories;
+pub const DISABLED_ROWS: [DisabledRow; DISABLED_COUNT] = TABLE.disabled;
 pub static ROWS: &[TradeRow] = &TABLE.rows;
 pub static PACKAGES: &[Package] = &TABLE.packages;
 

@@ -552,7 +552,7 @@ fn source_icons(
                     vec![NativeCreatureIcon {
                         category: ENCOUNTER_ICONS.cradle.0,
                         id: ENCOUNTER_ICONS.cradle.1,
-                        count: u16::from(percent / ENCOUNTER_ICONS.cradle.2.get()),
+                        count: u16::from(percent / ENCOUNTER_ICONS.cradle.2),
                     }]
                 }
                 _ => Vec::new(),

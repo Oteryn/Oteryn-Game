@@ -62,7 +62,7 @@ pub use quest_callback::{
 };
 pub use quest_callback_scene::{PreparedSceneRelocations, prepare_scene_relocations};
 pub use rope::{
-    LadderTarget, is_bundle_rope_spot, is_rope_spot_item, prepare_bundle_ladder,
+    LadderTarget, is_bundle_rope_spot, is_rope_spot_item, preload_content, prepare_bundle_ladder,
     prepare_bundle_rope,
 };
 pub use scripted_teleport::{
@@ -112,6 +112,10 @@ static OPEN_COFFIN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| {
     .expect("missing Koshei coffin appearance")
     .opened
 });
+#[test]
+fn embedded_open_coffin_loads() {
+    std::sync::LazyLock::force(&OPEN_COFFIN);
+}
 
 /// Known immovable ladders selected from the authoritative object catalogue.
 pub fn is_ladder_appearance(appearance: u16) -> bool {

@@ -1095,8 +1095,33 @@ fn hex_digest(text: &str) -> bool {
 }
 
 pub mod mimar {
-
-    include!(concat!(env!("OUT_DIR"), "/mimar.rs"));
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../../content/encounters/bosses/mimar.json"),
+        boss: Key,
+        fight_limit_ms: u64,
+        crystal: Key,
+        charge_per_crystal: u8,
+        full_charge: u8,
+        vulnerability_ms: u64,
+        cannons: [(i32, Key); 2],
+        cannon_y: i32,
+        floor: i16,
+        soul: Key,
+        max_souls: u8,
+        attack_per_soul: u16,
+    );
+    pub const BOSS: &str = PROFILE.boss;
+    pub const FIGHT_LIMIT_MS: u64 = PROFILE.fight_limit_ms;
+    pub const CRYSTAL: &str = PROFILE.crystal;
+    pub const CHARGE_PER_CRYSTAL: u8 = PROFILE.charge_per_crystal;
+    pub const FULL_CHARGE: u8 = PROFILE.full_charge;
+    pub const VULNERABILITY_MS: u64 = PROFILE.vulnerability_ms;
+    pub const CANNONS: [(i32, &str); 2] = PROFILE.cannons;
+    pub const CANNON_Y: i32 = PROFILE.cannon_y;
+    pub const FLOOR: i16 = PROFILE.floor;
+    pub const SOUL: &str = PROFILE.soul;
+    pub const MAX_SOULS: u8 = PROFILE.max_souls;
+    pub const ATTACK_PER_SOUL: u16 = PROFILE.attack_per_soul;
 }
 #[test]
 fn mimar_loads() {
@@ -1104,12 +1129,27 @@ fn mimar_loads() {
         mimar::CHARGE_PER_CRYSTAL > 0
             && mimar::FULL_CHARGE.is_multiple_of(mimar::CHARGE_PER_CRYSTAL)
     );
-    assert!(mimar::VULNERABILITY_MS < mimar::FIGHT_LIMIT_MS);
+    const { assert!(mimar::VULNERABILITY_MS < mimar::FIGHT_LIMIT_MS) };
 }
 
 pub mod arbaziloth {
-
-    include!(concat!(env!("OUT_DIR"), "/arbaziloth.rs"));
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../../content/encounters/bosses/arbaziloth.json"),
+        thresholds: [i64; 4],
+        fire_delay_ms: u64,
+        leave_delay_ms: u64,
+        boss: Key,
+        forgemaster: Key,
+        enraged: Key,
+        rod_min: u8,
+    );
+    pub const THRESHOLDS: [i64; 4] = PROFILE.thresholds;
+    pub const FIRE_DELAY_MS: u64 = PROFILE.fire_delay_ms;
+    pub const LEAVE_DELAY_MS: u64 = PROFILE.leave_delay_ms;
+    pub const BOSS: &str = PROFILE.boss;
+    pub const FORGEMASTER: &str = PROFILE.forgemaster;
+    pub const ENRAGED: &str = PROFILE.enraged;
+    pub const ROD_MIN: u8 = PROFILE.rod_min;
 }
 #[test]
 fn arbaziloth_loads() {
@@ -1121,17 +1161,47 @@ fn arbaziloth_loads() {
 }
 
 pub mod thalassara_fanatic {
-
-    include!(concat!(env!("OUT_DIR"), "/thalassara_fanatic.rs"));
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../../content/encounters/bosses/thalassara-fanatic.json"),
+        elite_fanatic: Key,
+        petrified_fanatic: Key,
+        elite_health: i64,
+        statue_health: i64,
+    );
+    pub const ELITE_FANATIC: &str = PROFILE.elite_fanatic;
+    pub const PETRIFIED_FANATIC: &str = PROFILE.petrified_fanatic;
+    pub const ELITE_HEALTH: i64 = PROFILE.elite_health;
+    pub const STATUE_HEALTH: i64 = PROFILE.statue_health;
 }
 #[test]
 fn thalassara_fanatic_loads() {
-    assert!(thalassara_fanatic::ELITE_HEALTH > thalassara_fanatic::STATUE_HEALTH);
+    const { assert!(thalassara_fanatic::ELITE_HEALTH > thalassara_fanatic::STATUE_HEALTH) };
 }
 
 pub mod drome_roles {
-
-    include!(concat!(env!("OUT_DIR"), "/drome_roles.rs"));
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../../content/encounters/arenas/drome-roles.json"),
+        domestikion: (Key, u64, u32),
+        hoodinion: (Key, u64, u32),
+        mearidion: (Key, u64, u32),
+        murmillion: (Key, u64, u32),
+        scissorion: (Key, u64, u32),
+        paralyze_ms: u32,
+        paralyze_interval_us: u64,
+        invisible_start_us: u64,
+        invisible_ms: u32,
+        invisible_interval_us: u64,
+    );
+    pub const DOMESTIKION: (&str, u64, u32) = PROFILE.domestikion;
+    pub const HOODINION: (&str, u64, u32) = PROFILE.hoodinion;
+    pub const MEARIDION: (&str, u64, u32) = PROFILE.mearidion;
+    pub const MURMILLION: (&str, u64, u32) = PROFILE.murmillion;
+    pub const SCISSORION: (&str, u64, u32) = PROFILE.scissorion;
+    pub const PARALYZE_MS: u32 = PROFILE.paralyze_ms;
+    pub const PARALYZE_INTERVAL_US: u64 = PROFILE.paralyze_interval_us;
+    pub const INVISIBLE_START_US: u64 = PROFILE.invisible_start_us;
+    pub const INVISIBLE_MS: u32 = PROFILE.invisible_ms;
+    pub const INVISIBLE_INTERVAL_US: u64 = PROFILE.invisible_interval_us;
 }
 #[test]
 fn drome_roles_loads() {
@@ -1139,7 +1209,23 @@ fn drome_roles_loads() {
 }
 
 pub mod endgame_policy {
-    include!(concat!(env!("OUT_DIR"), "/endgame_policy.rs"));
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../../content/encounters/endgame-policy.json"),
+        minimum_level: u32,
+        retry_seconds: u32,
+        final_retry_seconds: u32,
+        minimum_players: u32,
+        time_limit_seconds: u32,
+        after_kill_seconds: u32,
+        slots: usize,
+    );
+    pub const MINIMUM_LEVEL: u32 = PROFILE.minimum_level;
+    pub const RETRY_SECONDS: u32 = PROFILE.retry_seconds;
+    pub const FINAL_RETRY_SECONDS: u32 = PROFILE.final_retry_seconds;
+    pub const MINIMUM_PLAYERS: u32 = PROFILE.minimum_players;
+    pub const TIME_LIMIT_SECONDS: u32 = PROFILE.time_limit_seconds;
+    pub const AFTER_KILL_SECONDS: u32 = PROFILE.after_kill_seconds;
+    pub const SLOTS: usize = PROFILE.slots;
 }
 
 pub mod primal {
@@ -1148,7 +1234,29 @@ pub mod primal {
         SLOTS as PRIMAL_SLOTS, TIME_LIMIT_SECONDS,
     };
 
-    include!(concat!(env!("OUT_DIR"), "/primal.rs"));
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../../content/encounters/bosses/primal.json"),
+        primal_creature: Key,
+        primal_pod: Key,
+        primal_corpse: Key,
+        primal_loot: Key,
+        boss_key: Key,
+        template_key: Key,
+        minimum_level: u32,
+        fungus_floor: i16,
+        fungus_x: [i32; 2],
+        fungus_y: [i32; 2],
+    );
+    pub const PRIMAL_CREATURE: &str = PROFILE.primal_creature;
+    pub const PRIMAL_POD: &str = PROFILE.primal_pod;
+    pub const PRIMAL_CORPSE: &str = PROFILE.primal_corpse;
+    pub const PRIMAL_LOOT: &str = PROFILE.primal_loot;
+    pub const FUNGUS_FLOOR: i16 = PROFILE.fungus_floor;
+    pub const FUNGUS_X: [i32; 2] = PROFILE.fungus_x;
+    pub const FUNGUS_Y: [i32; 2] = PROFILE.fungus_y;
+    pub const BOSS_KEY: &str = PROFILE.boss_key;
+    pub const TEMPLATE_KEY: &str = PROFILE.template_key;
+    pub const MINIMUM_LEVEL: u32 = PROFILE.minimum_level;
 }
 #[test]
 fn primal_loads() {
@@ -1158,18 +1266,42 @@ fn primal_loads() {
 }
 
 pub mod galthen_activity {
-
-    include!(concat!(env!("OUT_DIR"), "/galthen_activity.rs"));
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../../content/encounters/bosses/galthen-activity.json"),
+        sapling: Key,
+        incantation: Key,
+        sapling_health: i64,
+        pressure: i64,
+        turn_us: u64,
+        ahau: Key,
+        mitmah: Key,
+        ahau_exit: [i32; 3],
+    );
+    pub const SAPLING: &str = PROFILE.sapling;
+    pub const INCANTATION: &str = PROFILE.incantation;
+    pub const SAPLING_HEALTH: i64 = PROFILE.sapling_health;
+    pub const PRESSURE: i64 = PROFILE.pressure;
+    pub const TURN_US: u64 = PROFILE.turn_us;
+    pub const AHAU: &str = PROFILE.ahau;
+    pub const MITMAH: &str = PROFILE.mitmah;
+    pub const AHAU_EXIT: [i32; 3] = PROFILE.ahau_exit;
 }
 #[test]
 fn galthen_activity_loads() {
-    assert!(galthen_activity::SAPLING_HEALTH > 0);
+    const { assert!(galthen_activity::SAPLING_HEALTH > 0) };
     assert_ne!(galthen_activity::AHAU, galthen_activity::MITMAH);
 }
 
 pub mod dragon_binding {
-
-    include!(concat!(env!("OUT_DIR"), "/dragon_binding.rs"));
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../../content/encounters/bosses/first-dragon-binding.json"),
+        quest: Key,
+        creature: Key,
+        stage: Key,
+    );
+    pub const QUEST: &str = PROFILE.quest;
+    pub const CREATURE: &str = PROFILE.creature;
+    pub const STAGE: &str = PROFILE.stage;
 }
 #[test]
 fn dragon_binding_loads() {

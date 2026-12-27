@@ -115,7 +115,19 @@ impl BlessingCatalogue {
 }
 
 mod prices {
-    include!(concat!(env!("OUT_DIR"), "/prices.rs"));
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../content/npcs/blessing-prices.json"),
+        regular: [(u64, u64, u64); 2],
+        enhanced: [(u64, u64, u64); 2],
+        twist: [(u64, u64, u64); 2],
+        henricus_multiplier: (u64, u64),
+        pvp_protection: Key,
+    );
+    pub const REGULAR: [(u64, u64, u64); 2] = PROFILE.regular;
+    pub const ENHANCED: [(u64, u64, u64); 2] = PROFILE.enhanced;
+    pub const TWIST: [(u64, u64, u64); 2] = PROFILE.twist;
+    pub const HENRICUS_MULTIPLIER: (u64, u64) = PROFILE.henricus_multiplier;
+    pub const PVP_PROTECTION: &str = PROFILE.pvp_protection;
 }
 #[test]
 fn prices_loads() {

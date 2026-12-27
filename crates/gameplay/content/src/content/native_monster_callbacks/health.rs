@@ -27,7 +27,7 @@ static HEALTH_EVENTS: std::sync::LazyLock<HealthEvents> = std::sync::LazyLock::n
 #[test]
 fn loads_health_events() {
     assert!(
-        !HEALTH_EVENTS.events.is_empty()
+        HEALTH_EVENTS.events.len() == 7
             && HEALTH_EVENTS
                 .events
                 .keys()

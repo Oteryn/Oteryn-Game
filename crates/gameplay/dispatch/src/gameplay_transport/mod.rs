@@ -420,6 +420,16 @@ pub use listener::serve_listener;
 #[cfg(test)]
 use listener::{LostControl, control_loss_lifecycle};
 
+/// Parses the engine's large embedded documents before the node serves.
+pub fn preload_content() {
+    use oteryn_gameplay_dispatch_core::gameplay_transport as core;
+    core::furniture_catalog::preload_content();
+    core::monster_ai_cycle::companion::welter::preload_content();
+    core::quest_callbacks::phosphorus::preload_content();
+    oteryn_gameplay_dispatch_store::gameplay_transport::store::preload_content();
+    core::world_respawns::secret_chamber_blooms::preload_content();
+}
+
 /// Owners already composed by the caller: the durability root, the reconciled
 /// #414 Character authority, and this GameNode's #415 incarnation holding the
 /// served Channel.

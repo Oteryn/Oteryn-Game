@@ -39,6 +39,12 @@ static SOLID_FLOOR_CHANGE: std::sync::LazyLock<Vec<u16>> = std::sync::LazyLock::
     )
 });
 
+/// Parses the large embedded content of this module before the node serves.
+pub fn preload_content() {
+    std::sync::LazyLock::force(&SOLID_FLOOR_CHANGE);
+    std::sync::LazyLock::force(&UNWALKABLE_BORDERS);
+}
+
 // The Faceless Bane return anchor has this walkable floor decoration over its ground
 // and no native Item solidity profile. Tibia Fandom archive: /wiki/Ornate_Carpet.
 // The WorldObject catalogue marks the Cursed Crystal stair decoration as non-solid.

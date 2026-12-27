@@ -1549,6 +1549,8 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         )
         // MAIL-E09: the parcels and the stamped letter carry no speed attribute.
         .chain([3503, 3504, 3506].map(|id| format!("oteryn:item.tibia.i{id}")))
+        // Pink fluid of the Cults of Tibia is a quest object without a speed attribute.
+        .chain([25304].map(|id| format!("oteryn:item.tibia.i{id}")))
         // The ordinary Crystal Item packet admits these 133 new non-equipment
         // identities with physical and use policies and no qualified speed.
         .chain(
@@ -1585,12 +1587,8 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
                 .iter()
                 .any(|id| *key == format!("oteryn:item.tibia.i{id}"))
         })
-        // The two Cults of Tibia fluids also have source profiles with a known speed.
-        .filter(|key| {
-            ![25304, 25305]
-                .iter()
-                .any(|id| *key == format!("oteryn:item.tibia.i{id}"))
-        })
+        // The second Cults of Tibia fluid has a source profile with a known speed.
+        .filter(|key| *key != "oteryn:item.tibia.i25305")
         // BEGIN GENERATED KNOWN SPEED EXCLUSIONS
         .filter(|key| ![
             "oteryn:item.tibia.i173",

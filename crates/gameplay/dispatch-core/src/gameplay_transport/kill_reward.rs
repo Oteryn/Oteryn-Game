@@ -74,6 +74,7 @@ fn loads_cradle() {
 }
 
 pub mod boss_reward_contribution;
+pub mod late_prey;
 pub mod list_experience;
 pub mod loot_notice;
 pub mod orc_sam_backpack;
@@ -186,7 +187,7 @@ pub struct PendingKillSettlement {
     /// re-evaluate a later Premium state or attribute this kill to a successor.
     pub prey_checkpoint: Option<crate::durability::prey::PreyCheckpoint>,
     /// The Prey of the principal was not loaded at the death. The reward waits for it.
-    late_prey: Option<late_prey::LatePrey>,
+    pub late_prey: Option<late_prey::LatePrey>,
     pub forge: Option<ForgeDeath>,
     /// Special drops frozen at death and added after ordinary loot modifiers.
     pub corpse_bonus_loot: Option<Arc<CorpseBonusLoot>>,

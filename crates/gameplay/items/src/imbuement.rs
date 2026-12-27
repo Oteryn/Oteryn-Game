@@ -101,6 +101,11 @@ pub struct ImbuementScroll {
     pub tier: u8,
 }
 
+/// Parses the large embedded content of this module before the node serves.
+pub fn preload_content() {
+    std::sync::LazyLock::force(&IMBUEMENT_SCROLLS);
+}
+
 /// All 24 Powerful and 24 Intricate scrolls available for shrine inscription.
 /// Basic scrolls exist as items from Soulpit and Echo and are not inscribed at the shrine.
 /// Crystal 201189f8: src/creatures/players/imbuements/imbuements.cpp:420.

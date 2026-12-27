@@ -172,7 +172,8 @@ def authored_grants(root):
             continue
         document = read_json(root, path)
         for callback in document.get("callbacks", []) if isinstance(document, dict) else []:
-            if callback.get("quest") == "oteryn:quest.dawnport_quest":
+            # carried-tool-routes.json lists callback keys, which grant nothing here.
+            if isinstance(callback, str) or callback.get("quest") == "oteryn:quest.dawnport_quest":
                 continue
             effects = callback.get("effects")
             world_reward = effects.get("item_reward") if isinstance(effects, dict) else None

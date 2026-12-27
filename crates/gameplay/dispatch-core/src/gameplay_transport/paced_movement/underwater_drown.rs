@@ -37,6 +37,10 @@ pub static DROWNING: std::sync::LazyLock<Drowning> = std::sync::LazyLock::new(||
     ))
     .expect("invalid drowning content")
 });
+#[test]
+fn embedded_drowning_loads() {
+    std::sync::LazyLock::force(&DROWNING);
+}
 
 /// The ground ids Crystal `drowning.lua` registers (5404-5409, 5743, 5764, 8755-8757, 9291).
 #[derive(serde::Deserialize)]

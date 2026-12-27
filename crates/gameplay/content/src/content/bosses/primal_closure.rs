@@ -46,6 +46,11 @@ static BEAST_KEYS: std::sync::LazyLock<[String; 11]> = std::sync::LazyLock::new(
 });
 pub static PRIMAL_BEAST_POOL: std::sync::LazyLock<[&'static str; 11]> =
     std::sync::LazyLock::new(|| BEAST_KEYS.each_ref().map(String::as_str));
+/// Parses the large embedded content of this module before the node serves.
+pub fn preload_content() {
+    std::sync::LazyLock::force(&BEAST_KEYS);
+    std::sync::LazyLock::force(&PRIMAL_BEAST_POOL);
+}
 #[test]
 fn primal_pool_is_sorted_and_unique() {
     assert!(PRIMAL_BEAST_POOL.windows(2).all(|w| w[0] < w[1]));

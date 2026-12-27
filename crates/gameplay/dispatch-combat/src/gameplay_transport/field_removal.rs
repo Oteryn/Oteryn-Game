@@ -100,6 +100,10 @@ static REMOVABLE: std::sync::LazyLock<RemovableFields> = std::sync::LazyLock::ne
     ))
     .expect("invalid items/ground-fields content")
 });
+#[test]
+fn embedded_removable_loads() {
+    std::sync::LazyLock::force(&REMOVABLE);
+}
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]

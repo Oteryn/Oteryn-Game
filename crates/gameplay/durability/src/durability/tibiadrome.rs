@@ -479,7 +479,7 @@ async fn next_potion_with_lock(
         Ok((
             rotation,
             claimed,
-            DROME_SHOP.cube_first + u16::from(hash[0] % DROME_SHOP.cube_count.get()),
+            DROME_SHOP.cube_first + u16::from(hash[0] % DROME_SHOP.cube_count),
         ))
     })
     .transpose()

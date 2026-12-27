@@ -24,6 +24,10 @@ pub static WATER_ROOM: std::sync::LazyLock<WaterRoom> = std::sync::LazyLock::new
     ))
     .expect("invalid timira-bonus water room")
 });
+#[test]
+fn embedded_water_room_loads() {
+    std::sync::LazyLock::force(&WATER_ROOM);
+}
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
