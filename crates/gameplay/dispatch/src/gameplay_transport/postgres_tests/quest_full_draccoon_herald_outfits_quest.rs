@@ -107,6 +107,11 @@ async fn journey(h: &Harness) -> TestResult {
         crate::spell::cast::v1_spell_book().map_err(debug)?,
         16,
     )?;
+    deps.runtime
+        .lock()
+        .await
+        .use_classic_creature_deaths()
+        .map_err(debug)?;
     let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
     h.root
         .latch_premium_activation(
@@ -212,6 +217,13 @@ async fn journey(h: &Harness) -> TestResult {
             assert_eq!(totals(h).await?, (0, 0));
         }
     }
+    // Slice boundary. Neither shared action writes the authored quest or achievement.
+    let after_addons = totals(h).await?;
+    assert_eq!(
+        after_addons,
+        (0, 0),
+        "revisit the Slice when completion is wired"
+    );
     // A fresh USE on an owned part acknowledges the command but refuses the reward.
     mint_at(&owner, &admitted, INSIGNIA, 1, &mut ordinal, start).await?;
     use_native(&owner, &mut admitted, INSIGNIA, UseDisposition::Committed).await?;
@@ -230,9 +242,7 @@ async fn journey(h: &Harness) -> TestResult {
             "oteryn:outfit.draccoon_herald/quest-grant/0",
         ]
     );
-    // The shared voucher rules currently stop at the cosmetics. Surface the two
-    // independent outcomes without making their absence a requirement of this slice.
-    let (completions, achievements) = totals(h).await?;
-    eprintln!("HERALD_POSTGRES mask=3 completions={completions} achievements={achievements}");
+    assert_eq!(totals(h).await?, after_addons);
+    eprintln!("HERALD_POSTGRES mask=3 (completions, achievements)={after_addons:?}");
     Ok(())
 }
