@@ -1411,43 +1411,6 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/blood-brothers-quest-castle-entrance",
-      "quest": "oteryn:quest.blood_brothers_quest",
-      "trigger": "step_in",
-      "selector": {
-        "position": {
-          "x": 32953,
-          "y": 31486,
-          "floor": -6
-        },
-        "unique": null,
-        "action": null,
-        "appearance": null
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": {
-        "x": 32953,
-        "y": 31483,
-        "floor": -6
-      },
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/castle_hidden_entrance",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1
-        }
-      ],
-      "offerings": [],
-      "return_on_failure": true,
-      "failure_message": "A strange force prevents you from entering.",
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/blood_brothers_quest/movements_castle_entrace.lua:1-19"
-      ]
-    },
-    {
       "key": "oteryn:quest-callback/blood-brothers-blood-goblet",
       "quest": "oteryn:quest.blood_brothers_quest",
       "trigger": "use",
@@ -1496,6 +1459,43 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/chest.lua:3470-3473"
       ],
       "success_message": "You have found a blood goblet."
+    },
+    {
+      "key": "oteryn:quest-callback/blood-brothers-quest-castle-entrance",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32953,
+          "y": 31486,
+          "floor": -6
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32953,
+        "y": 31483,
+        "floor": -6
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/castle_hidden_entrance",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "A strange force prevents you from entering.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/blood_brothers_quest/movements_castle_entrace.lua:1-19"
+      ]
     },
     {
       "key": "oteryn:quest-callback/children-of-the-revolution-battle-passage-1",
@@ -11447,7 +11447,6 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "https://tibia.fandom.com/wiki/The_Order_of_the_Lion_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/moveevent_castle.lua:1",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/moveevent_castle.lua:2",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/moveevent_castle.lua:29",
@@ -11491,7 +11490,6 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "https://tibia.fandom.com/wiki/The_Order_of_the_Lion_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/moveevent_castle.lua:1",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/moveevent_castle.lua:3",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/moveevent_castle.lua:29",
@@ -13926,6 +13924,88 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/ornamented-shield-switch-29001-close",
+      "quest": "oteryn:quest.ornamented_shield_quest",
+      "trigger": "step_out",
+      "selector": {
+        "position": {
+          "x": 32770,
+          "y": 32282,
+          "floor": -10
+        },
+        "ordinal": 0
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [
+            {
+              "position": {
+                "x": 32771,
+                "y": 32297,
+                "floor": -10
+              },
+              "create": 389,
+              "passable": false
+            }
+          ]
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2267-2272",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/others/remove-create_item.lua:42-66"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/ornamented-shield-switch-29001-open",
+      "quest": "oteryn:quest.ornamented_shield_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32770,
+          "y": 32282,
+          "floor": -10
+        },
+        "ordinal": 0
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "open": [
+            {
+              "position": {
+                "x": 32771,
+                "y": 32297,
+                "floor": -10
+              },
+              "remove": 389,
+              "allow_missing": true
+            }
+          ],
+          "close": []
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2267-2272",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/others/remove-create_item.lua:11-33"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/outlaw-camp-door",
       "quest": "oteryn:quest.the_travelling_trader_quest",
       "trigger": "use",
@@ -14754,6 +14834,45 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:18",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:24",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:30"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/schrodinger-island-exit",
+      "quest": "oteryn:quest.schrodingers_island_visit",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32833,
+          "y": 32436,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 9100
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32883,
+        "y": 32527,
+        "floor": -11
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/schrodingers_island/visited",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "minimum_level": 999,
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/schrodingers_island_teleport_lvl_999_exit.lua:3-20",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1832-1835"
       ]
     },
     {
@@ -15961,6 +16080,14 @@
       "item_on_target": null,
       "return_on_failure": false,
       "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_lost_brother/movement-find-remains.lua:9",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_lost_brother/movement-find-remains.lua:10",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_lost_brother/movement-find-remains.lua:11",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_lost_brother/movement-find-remains.lua:12",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_lost_brother/movement-find-remains.lua:18"
+      ],
+      "success_message": "You stumble over some old bones. Something is carved into the stone wall here: 'Tarun, my brother, you were right. She's evil.'",
       "effects": {
         "magic": {
           "position": {
@@ -15970,15 +16097,7 @@
           },
           "effect": 15
         }
-      },
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_lost_brother/movement-find-remains.lua:9",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_lost_brother/movement-find-remains.lua:10",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_lost_brother/movement-find-remains.lua:11",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_lost_brother/movement-find-remains.lua:12",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_lost_brother/movement-find-remains.lua:18"
-      ],
-      "success_message": "You stumble over some old bones. Something is carved into the stone wall here: 'Tarun, my brother, you were right. She's evil.'"
+      }
     },
     {
       "key": "oteryn:quest-callback/the-way-of-the-monk-shrine-reset",
@@ -16841,127 +16960,6 @@
         }
       },
       "success_message": "A ray of sunlight comes down from the heaven and hits the crystal. Wow. That probably means Fasuon is supporting."
-    },
-    {
-      "key": "oteryn:quest-callback/ornamented-shield-switch-29001-close",
-      "quest": "oteryn:quest.ornamented_shield_quest",
-      "trigger": "step_out",
-      "selector": {
-        "position": {
-          "x": 32770,
-          "y": 32282,
-          "floor": -10
-        },
-        "ordinal": 0
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": null,
-      "storage": [],
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "effects": {
-        "scene": {
-          "open": [],
-          "close": [
-            {
-              "position": {
-                "x": 32771,
-                "y": 32297,
-                "floor": -10
-              },
-              "create": 389,
-              "passable": false
-            }
-          ]
-        }
-      },
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2267-2272",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/others/remove-create_item.lua:42-66"
-      ]
-    },
-    {
-      "key": "oteryn:quest-callback/ornamented-shield-switch-29001-open",
-      "quest": "oteryn:quest.ornamented_shield_quest",
-      "trigger": "step_in",
-      "selector": {
-        "position": {
-          "x": 32770,
-          "y": 32282,
-          "floor": -10
-        },
-        "ordinal": 0
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": null,
-      "storage": [],
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "effects": {
-        "scene": {
-          "open": [
-            {
-              "position": {
-                "x": 32771,
-                "y": 32297,
-                "floor": -10
-              },
-              "remove": 389,
-              "allow_missing": true
-            }
-          ],
-          "close": []
-        }
-      },
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2267-2272",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/others/remove-create_item.lua:11-33"
-      ]
-    },
-    {
-      "key": "oteryn:quest-callback/schrodinger-island-exit",
-      "quest": "oteryn:quest.schrodingers_island_visit",
-      "trigger": "step_in",
-      "selector": {
-        "position": {
-          "x": 32833,
-          "y": 32436,
-          "floor": -7
-        },
-        "unique": null,
-        "action": null,
-        "appearance": 9100
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": {
-        "x": 32883,
-        "y": 32527,
-        "floor": -11
-      },
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/schrodingers_island/visited",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1
-        }
-      ],
-      "minimum_level": 999,
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/schrodingers_island_teleport_lvl_999_exit.lua:3-20",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1832-1835"
-      ]
     }
   ]
 }

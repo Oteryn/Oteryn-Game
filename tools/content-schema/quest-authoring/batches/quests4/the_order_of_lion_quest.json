@@ -669,7 +669,6 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "https://tibia.fandom.com/wiki/The_Order_of_the_Lion_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/moveevent_castle.lua:1",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/moveevent_castle.lua:2",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/moveevent_castle.lua:29",
@@ -713,7 +712,6 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "https://tibia.fandom.com/wiki/The_Order_of_the_Lion_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/moveevent_castle.lua:1",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/moveevent_castle.lua:3",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/moveevent_castle.lua:29",
