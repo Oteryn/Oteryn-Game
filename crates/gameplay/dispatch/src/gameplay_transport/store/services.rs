@@ -159,7 +159,11 @@ pub(super) fn platform_unit(
         return Some(("PREMIUM_TIME", "oteryn.premium_time", "premium_time"));
     }
     let Some(unit) = super::platform_unit(&binding.catalog_revision, &binding.offer_key) else {
-        return Some(("ITEM", "oteryn.store.item_grant", binding.offer_key.as_str()));
+        return Some((
+            "ITEM",
+            "oteryn.store.item_grant",
+            binding.offer_key.as_str(),
+        ));
     };
     let kind = match unit["unit_kind"].as_str()? {
         "ITEM" => "ITEM",
@@ -167,7 +171,11 @@ pub(super) fn platform_unit(
         "SERVICE" => "SERVICE",
         _ => return None,
     };
-    Some((kind, unit["product_id"].as_str()?, unit["grant_key"].as_str()?))
+    Some((
+        kind,
+        unit["product_id"].as_str()?,
+        unit["grant_key"].as_str()?,
+    ))
 }
 
 pub(super) async fn deliver(

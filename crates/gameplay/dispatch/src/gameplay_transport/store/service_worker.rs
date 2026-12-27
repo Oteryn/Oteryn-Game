@@ -107,33 +107,12 @@ pub(super) fn alarm(subject: &str, reason: &'static str) {
 pub(super) const DEATH_REDEMPTION: &str = "store:death-redemption";
 pub(super) const WEEKLY_TASK_EXPANSION: &str = "store:permanent-weekly-task-expansion";
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct UnsoldServices {
-    services: std::collections::BTreeMap<String, StoreService>,
-}
-
-// Malformed embedded content is a build defect.
-#[allow(clippy::expect_used)]
-static UNSOLD_SERVICES: std::sync::LazyLock<UnsoldServices> = std::sync::LazyLock::new(|| {
-    let catalogue: UnsoldServices = serde_json::from_str(include_str!(
-        "../../../../../../content/services/unsold-store-services.json"
-    ))
-    .expect("invalid embedded unsold-store-services");
-    assert!(catalogue.services.values().all(|service| matches!(
-        service,
-        StoreService::TempleTeleport
-            | StoreService::InstantRewardAccess { .. }
-            | StoreService::MainCharacterChange
-            | StoreService::Blessings { .. }
-    ) && service.matches_price(1)));
-    catalogue
-});
-
-#[test]
-fn loads_unsold_store_services() {
-    assert!(!UNSOLD_SERVICES.services.is_empty());
-}
+/// The authored services that Platform does not sell yet, from
+/// `content/services/unsold-store-services.json`. A service leaves that file when Platform
+/// starts to sell its key; its offer then comes from the Store catalogue.
+#[path = "unsold_services.rs"]
+mod unsold_services;
+use unsold_services::UNSOLD_SERVICES;
 
 /// Services whose keys Platform does not sell yet. Offer and grant have the same key.
 fn unsold(grant_key: &str) -> Option<StoreServiceEffect> {
