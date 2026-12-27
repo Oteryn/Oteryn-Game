@@ -41,24 +41,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         MutexGuard<'_, ChannelSpellStates>,
         Option<MutexGuard<'_, crate::world_runtime::LocalObjectRuntime>>,
     ) {
-        loop {
-            let runtime = self.runtime.lock().await;
-            let Ok(states) = self.states.spell_states.try_lock() else {
-                drop(runtime);
-                drop(self.states.spell_states.lock().await);
-                continue;
-            };
-            if !needs_objects {
-                return (runtime, states, None);
-            }
-            if let Ok(objects) = self.door.try_lock() {
-                return (runtime, states, Some(objects));
-            }
-            // Preserve the owner lock order while waiting outside the Channel turn.
-            drop(states);
-            drop(runtime);
-            drop(self.door.lock().await);
-        }
+        self.owners.lock_spell_cast_owners(needs_objects).await
     }
 
     pub(in crate::gameplay_transport) async fn reconcile_pending_parameters_for_control_loss<

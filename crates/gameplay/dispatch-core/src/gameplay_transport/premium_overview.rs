@@ -1,26 +1,34 @@
 //! T165: observe the authenticated actor's existing Premium fence and live gate.
+
+use super::AdmissionRefusal;
+use super::AdmissionRetryBudget;
+use super::character_info::CharacterInfoReply;
+use super::connection::AdmittedSession;
 use super::spell_premium_coordinator::RegisteredSpellAccessOwner;
-use super::{
-    AdmissionRefusal, AdmissionRetryBudget, ComposedFreshAdmission,
-    character_info::CharacterInfoReply, connection::AdmittedSession,
-};
-use crate::durability::{
-    DurabilityError,
-    character_authority::CharacterAuthorityError,
-    item_transfer::CurrentCharacterItemFence,
-    premium_fence::{EntitlementState, PremiumAccountRecord},
-};
-use oteryn_error_codes::{FieldValue, Level, Line, emit};
-use oteryn_protocol_oteryn::premium_overview::{Feature, Overview, State};
+use crate::durability::DurabilityError;
+use crate::durability::character_authority::CharacterAuthorityError;
+use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::premium_fence::EntitlementState;
+use crate::durability::premium_fence::PremiumAccountRecord;
+use crate::gameplay_transport::AdmissionOwners;
+use oteryn_error_codes::FieldValue;
+use oteryn_error_codes::Level;
+use oteryn_error_codes::Line;
+use oteryn_error_codes::emit;
+use oteryn_protocol_oteryn::premium_overview::Feature;
+use oteryn_protocol_oteryn::premium_overview::Overview;
+use oteryn_protocol_oteryn::premium_overview::State;
 use std::time::Duration;
 use tokio::time::Instant;
 
 const SNAPSHOT_WAIT: Duration = Duration::from_secs(2);
+
 const SNAPSHOT_POLL: Duration = Duration::from_millis(100);
+
 const ACCOUNT_WAIT: Duration = Duration::from_millis(250);
 
-pub(super) async fn query(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn query(
+    owner: &AdmissionOwners<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> CharacterInfoReply {
     match observe(owner, admitted).await.and_then(|v| v.encode()) {
@@ -28,8 +36,9 @@ pub(super) async fn query(
         None => CharacterInfoReply::Rejected,
     }
 }
-async fn observe(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+
+pub async fn observe(
+    owner: &AdmissionOwners<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> Option<Overview> {
     let fence = admitted.item_fence?;
@@ -110,10 +119,11 @@ async fn observe(
     }
     Some(result)
 }
+
 // The scheduled pull also uses the shared holder. Retrying only checkout
 // misses preserves the account/lease verification on both sides of the wait.
 async fn resolve_account(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &AdmissionOwners<'_, '_, '_>,
     fence: CurrentCharacterItemFence,
 ) -> Option<[u8; 16]> {
     let deadline = super::operation_deadline(ACCOUNT_WAIT).min(Instant::now() + ACCOUNT_WAIT);
@@ -158,7 +168,7 @@ fn log_wait(reason: &str, attempt: u64) {
 /// Serve existing accepted evidence immediately. A first snapshot can be in
 /// flight after admission, so allow a short wait for its durable result.
 async fn snapshot_record(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &AdmissionOwners<'_, '_, '_>,
     account: [u8; 16],
     deadline: Instant,
 ) -> Result<PremiumAccountRecord, DurabilityError> {
@@ -191,7 +201,7 @@ async fn snapshot_record(
     }
 }
 
-fn features(enabled: bool) -> Vec<Feature> {
+pub fn features(enabled: bool) -> Vec<Feature> {
     [
         (
             "Premium channels",

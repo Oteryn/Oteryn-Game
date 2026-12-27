@@ -199,7 +199,9 @@ mod plain_object;
 mod platform_jail;
 mod player_death_items;
 mod player_limit;
-mod premium_overview;
+#[cfg(test)]
+#[allow(unused_imports)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::premium_overview;
 mod primal_callbacks;
 mod primal_entry;
 mod primal_menace;

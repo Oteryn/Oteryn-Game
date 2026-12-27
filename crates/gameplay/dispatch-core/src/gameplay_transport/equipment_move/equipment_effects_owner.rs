@@ -25,6 +25,7 @@ use oteryn_gameplay_items::imbuement::{ImbuementBonus, imbuement_bonus};
 use std::sync::Arc;
 use std::sync::Mutex;
 pub mod combat_charges;
+pub mod field;
 
 use crate::content::ReferenceEquipmentSlot;
 use crate::content::ReferenceItemField;

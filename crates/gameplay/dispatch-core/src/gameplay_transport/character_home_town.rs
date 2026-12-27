@@ -371,3 +371,77 @@ impl AdmissionOwners<'_, '_, '_> {
         })
     }
 }
+
+impl AdmissionOwners<'_, '_, '_> {
+    /// The temple a waiting Store Temple Teleport enters at, with the unchanged home town.
+    /// Only a login that would return to its saved cell uses one; a respawn or an arrival
+    /// already decides the cell and leaves the purchase for the next login.
+    pub async fn store_teleport_temple(
+        &self,
+        session: GameSessionId,
+        decided: &last_position::AdmissionPosition,
+    ) -> Option<(u32, MovementLocalPosition)> {
+        if !matches!(decided, last_position::AdmissionPosition::Stored(row)
+            if row.record.world_id == self.world_id)
+        {
+            return None;
+        }
+        self.bundle_map()?.overlay.base().subareas.default_town?;
+        let town = self.home_town(session, None).await?;
+        let temple = self.home_temple_in_world(session, self).await?;
+        Some((town, temple))
+    }
+
+    pub async fn home_temple_in_world(
+        &self,
+        session: GameSessionId,
+        world: &Self,
+    ) -> Option<MovementLocalPosition> {
+        let Some(map) = world.bundle_map() else {
+            return Some(world.runtime.lock().await.respawn_position());
+        };
+        let table = &map.overlay.base().subareas;
+        // Synthetic fixture Worlds without a hometown catalogue keep their fixture start.
+        if table == &Default::default() {
+            return Some(world.runtime.lock().await.respawn_position());
+        }
+        let town = self.home_town_in_world(session, None, world).await?;
+        // TUTORIAL-1 retains its accepted islet exception. Read the durable step now;
+        // the death transaction resets that same step when it records the islet cell.
+        if self.tutorial_enabled().await {
+            let fence = self.current_quest_fence(session).await.ok()??;
+            if let Some(stored) = self.tutorial_progress(fence).await.ok()?
+                && stored.progress.step != oteryn_gameplay_quests::tutorial::TutorialStep::Departed
+            {
+                let build = self
+                    .root
+                    .read_character_build_state(self.character, fence.character_id)
+                    .await
+                    .ok()?;
+                let group = self
+                    .root
+                    .read_familiar_group(self.character, self.holder, fence)
+                    .await
+                    .ok()??;
+                if oteryn_gameplay_quests::tutorial::tutorial_transition(
+                    true,
+                    Some(stored.progress),
+                    oteryn_gameplay_quests::tutorial::TutorialEvent::Death,
+                    build.vocation(),
+                    group.access(),
+                )
+                .is_some_and(|next| next.place_islet)
+                {
+                    let (x, y, floor) = oteryn_gameplay_quests::tutorial::ISLET_TEMPLE;
+                    return Some(MovementLocalPosition { x, y, floor });
+                }
+            }
+        }
+        let temple = table.town(town)?.temple?;
+        Some(MovementLocalPosition {
+            x: i32::from(temple.x),
+            y: i32::from(temple.y),
+            floor: i16::from(-temple.floor),
+        })
+    }
+}
