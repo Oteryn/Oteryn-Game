@@ -1,0 +1,111 @@
+//! Dream Scar slice. Prepare Premium, level and the approach to the lower portal.
+//! Supply the champions to the production death queue, bypassing the parent
+//! quest's arena schedule. No ward stones, wins or reward claims are seeded.
+use super::{
+    TestResult,
+    creature_death_fixtures::death,
+    fixture::debug,
+    qengine_outfit_stories_fixtures::earn_level,
+    source_map_walk_fixtures::{Place, Walk, tile, walk_premium},
+};
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+use oteryn_gameplay_quests::quest::world_callbacks::{Callback, embedded_callbacks};
+use oteryn_protocol_oteryn::world_spatial::StepDirection;
+use std::time::Instant;
+
+fn portal() -> TestResult<&'static Callback> {
+    embedded_callbacks()?
+        .iter()
+        .find(|row| row.key == "oteryn:quest-callback/dream-courts/nightmare-portal")
+        .ok_or_else(|| "Nightmare portal".into())
+}
+
+#[test]
+fn five_arena_wins_unlock_the_nightmare_portal() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    let started = Instant::now();
+    let p = portal()?.selector.position.ok_or("portal position")?;
+    let place = Place {
+        from: tile(p.x - 9, p.y - 9, p.floor),
+        to: tile(p.x + 9, p.y + 9, p.floor),
+        start: tile(p.x, p.y + 1, p.floor),
+    };
+    let result = walk_premium("dream-scar", place, |walk| Box::pin(win_access(walk)));
+    eprintln!(
+        "POSTGRES_CASE_COMPLETED dream-scar duration={:?} success={}",
+        started.elapsed(),
+        result.is_ok()
+    );
+    result
+}
+
+async fn win_access(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
+    let gate = portal()?;
+    let p = gate.selector.position.ok_or("portal position")?;
+    let destination = gate.teleport.ok_or("portal destination")?;
+    let [wins] = gate.storage.as_slice() else {
+        return Err("expected one Dream Scar win counter".into());
+    };
+    let bindings: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/native-death-bindings/r4_dream_courts.json"
+    ))?;
+    assert_eq!(bindings["quest"], gate.quest);
+    let rules = bindings["rules"].as_array().ok_or("death rules")?;
+    earn_level(
+        walk.owner,
+        walk.admitted,
+        walk.owner.character,
+        gate.minimum_level.ok_or("level")?,
+    )
+    .await?;
+    walk.owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .ok_or("native gameplay")?
+        .install_companion_policies(&mut *walk.owner.runtime.lock().await)
+        .map_err(debug)?;
+    assert_eq!(walk.track(&wins.track).await?, None);
+
+    // Fandom, The Dream Courts Quest/Spoiler, The Dream Scar. A win counts
+    // even if the next arena cycle presents a previously defeated champion.
+    let order = [
+        "plagueroot",
+        "malofur_mangrinder",
+        "maxxenius",
+        "alptramun",
+        "izcandar_the_banished",
+    ];
+    assert_eq!(wins.minimum, i64::try_from(order.len())?);
+    for (i, name) in order.into_iter().enumerate() {
+        let before = i64::try_from(i)?;
+        if before + 1 == wins.minimum {
+            walk.step(StepDirection::North).await?;
+            assert!(
+                walk.is_at(tile(p.x, p.y + 1, p.floor)).await?,
+                "four wins must bounce"
+            );
+            assert_eq!(walk.track(&wins.track).await?, Some(before));
+        }
+        let key = format!("oteryn:creature.{name}");
+        let rule = rules
+            .iter()
+            .find(|rule| rule["creature"] == key)
+            .ok_or("champion binding")?;
+        assert_eq!(rule["effects"][0]["track"], wins.track);
+        death(walk.owner, walk.admitted, &key, 88001 + u64::try_from(i)?).await?;
+        assert_eq!(walk.track(&wins.track).await?, Some(before + 1), "{name}");
+    }
+    walk.owner
+        .refresh_quest_session(walk.admitted.game_session_id, false)
+        .await;
+    walk.step(StepDirection::North).await?;
+    assert!(
+        walk.is_at(tile(destination.x, destination.y, destination.floor))
+            .await?
+    );
+    assert_eq!(walk.track(&wins.track).await?, Some(wins.minimum));
+    Ok(())
+}
