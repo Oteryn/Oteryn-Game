@@ -240,7 +240,7 @@ pub(super) fn project(
         if disabled && enabled {
             commands.entity(entity).remove::<InteractionDisabled>();
         } else if !disabled && !enabled {
-            commands.entity(entity).insert(InteractionDisabled);
+            commands.entity(entity).try_insert(InteractionDisabled);
         }
     }
     for (parent, mut glyph) in &mut ui.arrow_glyphs {

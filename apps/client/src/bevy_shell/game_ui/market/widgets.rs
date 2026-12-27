@@ -140,7 +140,7 @@ pub(super) fn render(
             140.,
         );
         if selected.is_some_and(|item| item.definition == ware.definition) {
-            commands.entity(control).insert(bevy::ui::Checked);
+            commands.entity(control).try_insert(bevy::ui::Checked);
         }
         if let Some(icon) = artwork(commands, ware) {
             commands.entity(control).insert_children(0, &[icon]);
@@ -262,7 +262,7 @@ pub(super) fn render(
                 );
                 commands
                     .entity(headings)
-                    .insert(BackgroundColor(Color::srgb_u8(35, 35, 35)));
+                    .try_insert(BackgroundColor(Color::srgb_u8(35, 35, 35)));
                 let offers = scroll(commands, table, px(138.), 2 + u32::from(side));
                 let mut count = 0;
                 for (index, offer) in panel
@@ -291,7 +291,7 @@ pub(super) fn render(
                     } else {
                         Color::srgb_u8(57, 57, 57)
                     };
-                    commands.entity(line).insert(BackgroundColor(color));
+                    commands.entity(line).try_insert(BackgroundColor(color));
                     let actions = row(commands, offers);
                     offers::select_button(commands, skin, actions, key, index);
                     if offer.side == 2 {
@@ -417,7 +417,7 @@ pub(super) fn render(
         };
         let control = button(commands, skin, footer, key, kind, title, 75.);
         if selected {
-            commands.entity(control).insert(bevy::ui::Checked);
+            commands.entity(control).try_insert(bevy::ui::Checked);
         }
         if matches!(kind, Kind::Close) {
             commands

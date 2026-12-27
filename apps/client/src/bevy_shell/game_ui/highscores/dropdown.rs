@@ -159,7 +159,7 @@ pub(super) fn open(
             true,
         );
         if selected {
-            commands.entity(entity).insert(bevy::ui::Checked);
+            commands.entity(entity).try_insert(bevy::ui::Checked);
         }
     };
     match filter {

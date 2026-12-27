@@ -215,7 +215,7 @@ fn setup(
         let value = commands.spawn(source::text("12:00", font.clone())).id();
         commands.entity(line).add_children(&[caption, value]);
         let (track, fill) = progress(&mut commands);
-        commands.entity(fill).insert((
+        commands.entity(fill).try_insert((
             Node {
                 width: percent(100.),
                 height: percent(100.),

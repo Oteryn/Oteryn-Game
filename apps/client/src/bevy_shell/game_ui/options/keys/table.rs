@@ -189,7 +189,7 @@ fn cells(
                 },
                 ChildOf(parent),
             ))
-            .insert((TextLayout::default(), TextColor(color)));
+            .try_insert((TextLayout::default(), TextColor(color)));
     }
 }
 
@@ -254,7 +254,7 @@ pub(super) fn build(
         let label = caption(binding);
         commands
             .entity(button)
-            .insert((
+            .try_insert((
                 bevy::ui_widgets::Button,
                 bevy::input_focus::tab_navigation::TabIndex(0),
                 Name::new(format!("hotkeys.binding.{}", binding.id)),
@@ -263,7 +263,7 @@ pub(super) fn build(
             ))
             .observe(activate);
         if picked {
-            commands.entity(button).insert(bevy::ui::Checked);
+            commands.entity(button).try_insert(bevy::ui::Checked);
         }
         cells(
             commands,

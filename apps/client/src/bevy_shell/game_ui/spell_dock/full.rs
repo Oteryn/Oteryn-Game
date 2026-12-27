@@ -410,10 +410,10 @@ fn check(
         ))
         .id();
     if !enabled {
-        c.entity(id).insert(bevy::ui::InteractionDisabled);
+        c.entity(id).try_insert(bevy::ui::InteractionDisabled);
     }
     if active {
-        c.entity(id).insert(bevy::ui::Checked);
+        c.entity(id).try_insert(bevy::ui::Checked);
     }
     let indicator = c
         .spawn(source::checkbox_indicator(if active {
@@ -427,7 +427,7 @@ fn check(
     let text = label(c, s, id, caption);
     if !enabled {
         c.entity(text)
-            .insert(TextColor(Color::srgb_u8(132, 132, 132)));
+            .try_insert(TextColor(Color::srgb_u8(132, 132, 132)));
     }
 }
 fn spawn_frame(c: &mut Commands, s: &Skins) -> Entity {
@@ -484,7 +484,9 @@ fn spawn_frame(c: &mut Commands, s: &Skins) -> Entity {
         },
         66,
     );
-    c.entity(layer).insert(Overlay(content)).add_child(frame);
+    c.entity(layer)
+        .try_insert(Overlay(content))
+        .add_child(frame);
     content
 }
 fn scrollbar(c: &mut Commands, parent: Entity, target: Entity) {
@@ -558,7 +560,7 @@ fn render(
         36,
     );
     c.entity(list)
-        .insert((List, ScrollArea, ScrollPosition(Vec2::new(0., y))));
+        .try_insert((List, ScrollArea, ScrollPosition(Vec2::new(0., y))));
     scrollbar(c, left, list);
     if snap.entries.is_empty() {
         label(
@@ -590,9 +592,9 @@ fn render(
             if i % 2 == 0 { 47 } else { 54 },
         );
         c.entity(row)
-            .insert((Button, Action::Expanded(Choice::Select(*id))));
+            .try_insert((Button, Action::Expanded(Choice::Select(*id))));
         if selected {
-            c.entity(row).insert((
+            c.entity(row).try_insert((
                 bevy::ui::Checked,
                 BackgroundColor(Color::srgb_u8(76, 92, 111)),
             ));
@@ -625,11 +627,11 @@ fn render(
         c.entity(row).add_child(lines);
         let title = label(c, s, lines, name);
         if selected {
-            c.entity(title).insert(TextColor(Color::WHITE));
+            c.entity(title).try_insert(TextColor(Color::WHITE));
         }
         let formula = label(c, s, lines, words);
         c.entity(formula)
-            .insert(TextColor(Color::srgb_u8(217, 202, 161)));
+            .try_insert(TextColor(Color::srgb_u8(217, 202, 161)));
     }
     let right = container(
         c,
@@ -667,10 +669,10 @@ fn render(
         },
         66,
     );
-    c.entity(details).insert(ScrollArea);
+    c.entity(details).try_insert(ScrollArea);
     if let Some(id) = snap.selected {
         c.entity(details)
-            .insert(super::super::install::RememberScroll(
+            .try_insert(super::super::install::RememberScroll(
                 "spell-description",
                 id,
             ));
@@ -726,7 +728,7 @@ fn render(
                     }
                 ),
             );
-            c.entity(k).insert((
+            c.entity(k).try_insert((
                 TextLayout::justify(Justify::Right),
                 Node {
                     width: px(82.),
@@ -746,7 +748,7 @@ fn render(
                     val
                 },
             );
-            c.entity(v).insert((
+            c.entity(v).try_insert((
                 TextColor(Color::WHITE),
                 TextLayout::default(),
                 Node {
@@ -877,10 +879,10 @@ fn render(
     ] {
         let id = button(c, s, footer, title, Action::Expanded(choice), 64., 20.);
         if checked {
-            c.entity(id).insert(bevy::ui::Checked);
+            c.entity(id).try_insert(bevy::ui::Checked);
         }
         if !enabled {
-            c.entity(id).insert(bevy::ui::InteractionDisabled);
+            c.entity(id).try_insert(bevy::ui::InteractionDisabled);
         }
     }
     let space = container(
@@ -896,7 +898,7 @@ fn render(
     );
     label(c, s, space, &snap.entries.len().to_string());
     let status = label(c, s, filters, &format!("{} {}", snap.status, f.search));
-    c.entity(status).insert(Node {
+    c.entity(status).try_insert(Node {
         position_type: PositionType::Absolute,
         bottom: px(0.),
         left: px(10.),

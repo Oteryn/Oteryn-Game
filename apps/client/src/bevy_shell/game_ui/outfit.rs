@@ -339,7 +339,7 @@ fn button(
 fn mark_selected(commands: &mut Commands, entity: Entity) {
     commands
         .entity(entity)
-        .insert(BorderColor::all(Color::srgb_u8(234, 197, 122)))
+        .try_insert(BorderColor::all(Color::srgb_u8(234, 197, 122)))
         .entry::<Node>()
         .and_modify(|mut node| node.border = UiRect::all(px(1.)));
 }
@@ -519,11 +519,11 @@ fn heading(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) {
             caption(text),
             source::font(skin.font.clone(), false),
         ))
-        .insert(TextColor(Color::srgb_u8(177, 177, 177)))
+        .try_insert(TextColor(Color::srgb_u8(177, 177, 177)))
         .id();
     commands
         .entity(bar)
-        .insert(BackgroundColor(Color::srgba_u8(0, 0, 0, 55)))
+        .try_insert(BackgroundColor(Color::srgba_u8(0, 0, 0, 55)))
         .add_child(text);
 }
 
@@ -673,7 +673,7 @@ fn project(
     );
     commands
         .entity(title)
-        .insert((
+        .try_insert((
             source::DialogCaption,
             Pickable::IGNORE,
             BackgroundColor(Color::srgba_u8(0, 0, 0, 48)),
@@ -724,7 +724,7 @@ fn project(
             ..default()
         },
     );
-    commands.entity(scene).insert((
+    commands.entity(scene).try_insert((
         Name::new("outfit.preview"),
         BorderColor::all(Color::srgb_u8(34, 34, 34)),
         BackgroundColor(Color::srgb_u8(72, 72, 72)),
@@ -789,7 +789,7 @@ fn project(
             ..default()
         },
     );
-    commands.entity(list).insert((
+    commands.entity(list).try_insert((
         Name::new("outfit.catalogue"),
         BorderColor::all(Color::srgb_u8(34, 34, 34)),
         BackgroundColor(Color::srgb_u8(72, 72, 72)),
@@ -807,7 +807,7 @@ fn project(
             ..default()
         },
     );
-    commands.entity(catalogue_area).insert((
+    commands.entity(catalogue_area).try_insert((
         bevy::ui_widgets::ScrollArea,
         ScrollPosition::default(),
         super::install::RememberScroll(
@@ -837,7 +837,7 @@ fn project(
     );
     commands
         .entity(tabs)
-        .insert(BackgroundColor(Color::srgb_u8(72, 72, 72)));
+        .try_insert(BackgroundColor(Color::srgb_u8(72, 72, 72)));
     let current_outfit = labels
         .get(panel.fields[0].as_str())
         .cloned()
@@ -1177,7 +1177,7 @@ fn project(
             ..default()
         },
     );
-    commands.entity(separator).insert((
+    commands.entity(separator).try_insert((
         BorderColor::all(Color::srgb_u8(112, 112, 112)),
         BackgroundColor(Color::srgb_u8(31, 31, 31)),
     ));
@@ -1215,7 +1215,7 @@ fn project(
             skin.font.clone(),
         ))
         .id();
-    commands.entity(preview).insert(Node {
+    commands.entity(preview).try_insert(Node {
         flex_grow: 1.,
         min_width: px(0.),
         ..default()

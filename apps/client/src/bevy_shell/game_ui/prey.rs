@@ -436,7 +436,7 @@ fn local(en: &'static str, pl: &'static str) -> &'static str {
 fn label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) -> Entity {
     let child = commands
         .spawn(source::text(text, source::font(skin.font.clone(), false)))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 max_width: percent(100.),
@@ -473,7 +473,7 @@ fn button(
                 kind,
             },
         ))
-        .insert(Node {
+        .try_insert(Node {
             width: px(width),
             max_width: percent(100.),
             min_width: px(0.),
@@ -492,7 +492,7 @@ fn button(
         commands.entity(child).try_insert(InteractionDisabled);
     }
     let caption = label(commands, skin, child, text);
-    commands.entity(caption).insert((
+    commands.entity(caption).try_insert((
         source::ButtonCaption,
         TextLayout::justify(Justify::Center),
         Node {

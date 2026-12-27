@@ -90,7 +90,7 @@ pub(super) fn body(
         group,
         local("Highscores Filter", "Filtry rankingu"),
     );
-    commands.entity(heading).insert((
+    commands.entity(heading).try_insert((
         TextLayout::justify(Justify::Center),
         TextColor(Color::srgb_u8(191, 191, 191)),
         BackgroundColor(Color::srgba_u8(0, 0, 0, 64)),
@@ -205,7 +205,7 @@ pub(super) fn body(
         70.,
         request_action(panel, Kind::Refresh).is_some(),
     );
-    commands.entity(submit).insert(Node {
+    commands.entity(submit).try_insert(Node {
         width: px(70.),
         height: px(20.),
         margin: UiRect::top(px(21.)),
@@ -242,10 +242,10 @@ pub(super) fn body(
             );
             let selected = panel.world_type == kind;
             if selected {
-                commands.entity(choice).insert(bevy::ui::Checked);
+                commands.entity(choice).try_insert(bevy::ui::Checked);
             }
             // Keep the existing Activate binding: world types are exclusive.
-            commands.entity(choice).insert(Node {
+            commands.entity(choice).try_insert(Node {
                 width: px(150.),
                 height: px(20.),
                 padding: UiRect::left(px(21.)),
@@ -351,7 +351,7 @@ pub(super) fn body(
             let own = label(commands, skin, results, &summary);
             commands
                 .entity(own)
-                .insert(TextColor(Color::srgb_u8(145, 219, 145)));
+                .try_insert(TextColor(Color::srgb_u8(145, 219, 145)));
         } else if let Some(message) = oteryn_client_ui::highscores::missing_own_rank_text(panel) {
             label(commands, skin, results, term(message));
         }
@@ -417,7 +417,7 @@ pub(super) fn body(
         |reply| format!("{} {}", local("Page", "Strona"), reply.page),
     );
     let page = label(commands, skin, paging, &page);
-    commands.entity(page).insert((
+    commands.entity(page).try_insert((
         TextLayout::justify(Justify::Center),
         Node {
             width: px(90.),
@@ -687,7 +687,7 @@ fn filter_row(commands: &mut Commands, parent: Entity) -> Entity {
 
 fn field_label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str, width: f32) {
     let label = label(commands, skin, parent, text);
-    commands.entity(label).insert((
+    commands.entity(label).try_insert((
         TextColor(Color::srgb_u8(191, 191, 191)),
         Node {
             width: px(width),
@@ -753,7 +753,7 @@ pub(super) fn button(
     }
     let text = commands
         .spawn(source::button_caption(caption, skin.font.clone()))
-        .insert((
+        .try_insert((
             TextFont {
                 font_size: bevy::text::FontSize::Px(10.),
                 ..ranking_font(skin.font.clone())

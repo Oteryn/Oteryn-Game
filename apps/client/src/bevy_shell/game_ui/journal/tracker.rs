@@ -149,7 +149,7 @@ fn project(
                         crate::bevy_shell::window_drag::DraggableDialog,
                         GlobalZIndex,
                     )>()
-                    .insert((
+                    .try_insert((
                         super::super::hud_panes::PreviewTracker,
                         Name::new(format!("quest.tracker.{index}")),
                     ))

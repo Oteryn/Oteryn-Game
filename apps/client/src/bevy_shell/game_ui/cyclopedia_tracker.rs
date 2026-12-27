@@ -566,7 +566,7 @@ fn button(
         .spawn((source::button(skins.buttons.clone(), 100.), control))
         .observe(activate)
         .id();
-    commands.entity(button).insert(Node {
+    commands.entity(button).try_insert(Node {
         width,
         min_height: px(18.),
         align_items: AlignItems::Center,

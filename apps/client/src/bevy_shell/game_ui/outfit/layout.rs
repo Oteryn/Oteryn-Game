@@ -32,7 +32,7 @@ pub(super) fn panel(
             ..default()
         },
     );
-    commands.entity(outer).insert((Name::new(name), edge()));
+    commands.entity(outer).try_insert((Name::new(name), edge()));
     heading(commands, skin, outer, name);
     group(
         commands,
@@ -91,7 +91,7 @@ pub(super) fn checkbox(
     if !enabled {
         commands
             .entity(entity)
-            .insert(bevy::ui::InteractionDisabled);
+            .try_insert(bevy::ui::InteractionDisabled);
     }
     let check = commands
         .spawn((
@@ -143,7 +143,7 @@ pub(super) fn checkbox(
     if !enabled {
         commands
             .entity(text)
-            .insert(TextColor(Color::srgb_u8(135, 135, 135)));
+            .try_insert(TextColor(Color::srgb_u8(135, 135, 135)));
     }
     commands.entity(entity).add_children(&[check, text]);
     commands.entity(parent).add_child(entity);
@@ -181,7 +181,7 @@ pub(super) fn portrait_controls(
             Kind::Preview(action),
             label,
         );
-        commands.entity(control).insert((
+        commands.entity(control).try_insert((
             Name::new(match label {
                 "<" => "Turn left",
                 ">" => "Turn right",

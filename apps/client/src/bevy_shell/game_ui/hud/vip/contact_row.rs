@@ -97,7 +97,7 @@ pub(super) fn spawn(
         .id();
     commands
         .entity(name)
-        .insert(TextLayout::linebreak(bevy::text::LineBreak::NoWrap));
+        .try_insert(TextLayout::linebreak(bevy::text::LineBreak::NoWrap));
     let icon = commands
         .spawn((
             presentation::Icon(entry.entry),

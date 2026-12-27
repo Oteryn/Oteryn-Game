@@ -500,11 +500,11 @@ fn stat_box(
                 caption,
                 source::font(skins.font.clone(), true),
             ))
-            .insert(bevy::text::LineHeight::Px(line_height))
+            .try_insert(bevy::text::LineHeight::Px(line_height))
             .id();
         let value = commands
             .spawn(source::text(value, source::font(skins.font.clone(), true)))
-            .insert(bevy::text::LineHeight::Px(line_height))
+            .try_insert(bevy::text::LineHeight::Px(line_height))
             .id();
         commands.entity(entity).add_children(&[caption, value]);
     }

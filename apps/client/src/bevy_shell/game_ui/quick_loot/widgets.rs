@@ -204,7 +204,7 @@ pub(super) fn render(
     let footer = row_node(commands, content);
     commands
         .entity(footer)
-        .insert(Node {
+        .try_insert(Node {
             width: percent(100.),
             flex_shrink: 0.,
             border: UiRect::top(px(1.)),
@@ -213,7 +213,7 @@ pub(super) fn render(
             column_gap: px(4.),
             ..default()
         })
-        .insert(BorderColor::all(Color::srgb_u8(28, 28, 28)));
+        .try_insert(BorderColor::all(Color::srgb_u8(28, 28, 28)));
     if panel.destinations_selected {
         destinations::header(commands, skins, left, key, panel);
     }
@@ -814,15 +814,17 @@ fn filter_button(
         FilterAction::Add(_, item) => {
             commands
                 .entity(entity)
-                .insert(search::Item(item.item_definition_ref.to_string()));
+                .try_insert(search::Item(item.item_definition_ref.to_string()));
         }
         FilterAction::Remove(_, id) => {
-            commands.entity(entity).insert(search::Item(id.to_string()));
+            commands
+                .entity(entity)
+                .try_insert(search::Item(id.to_string()));
         }
         FilterAction::Choose(..) => {}
     }
     if !matches!(action, FilterAction::Choose(..)) {
-        commands.entity(entity).insert(Node {
+        commands.entity(entity).try_insert(Node {
             width: percent(100.),
             height: px(36.),
             margin: UiRect::bottom(px(2.)),

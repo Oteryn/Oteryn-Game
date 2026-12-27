@@ -70,7 +70,7 @@ impl PageView<'_, '_, '_> {
             if !row.enabled(self.draft) {
                 self.commands
                     .entity(item)
-                    .insert(bevy::ui::InteractionDisabled);
+                    .try_insert(bevy::ui::InteractionDisabled);
             }
             self.commands.entity(line).add_child(item);
         }

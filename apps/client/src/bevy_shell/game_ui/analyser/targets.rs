@@ -176,14 +176,14 @@ fn launch(
     title.justify_content = JustifyContent::Center;
     commands
         .spawn((source::text(goal.label(), font()), title, ChildOf(window)))
-        .insert(TextLayout::justify(Justify::Center));
+        .try_insert(TextLayout::justify(Justify::Center));
     let hint = commands
         .spawn((
             source::text(goal.hint(), font()),
             at(17., 31., w - 34., h - 110.),
             ChildOf(window),
         ))
-        .insert(TextLayout::linebreak(
+        .try_insert(TextLayout::linebreak(
             bevy::text::LineBreak::WordOrCharacter,
         ))
         .id();
@@ -240,7 +240,7 @@ fn launch(
             ChildOf(btn),
         ));
     }
-    commands.entity(layer).insert(Dialog {
+    commands.entity(layer).try_insert(Dialog {
         source,
         field,
         hint,

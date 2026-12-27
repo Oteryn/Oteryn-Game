@@ -134,7 +134,7 @@ pub(in crate::bevy_shell) fn spawn(
             "control-store" => Color::srgb_u8(40, 74, 91),
             _ => Color::srgb_u8(73, 73, 72),
         };
-        commands.entity(slot).insert(BackgroundColor(color));
+        commands.entity(slot).try_insert(BackgroundColor(color));
     }
     let caption = commands
         .spawn((

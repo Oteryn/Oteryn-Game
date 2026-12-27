@@ -79,7 +79,7 @@ pub(super) fn project(
             .id();
         #[cfg(feature = "live-ui")]
         if offline {
-            commands.entity(entity).insert((
+            commands.entity(entity).try_insert((
                 super::super::hud_panes::PreviewTracker,
                 TextLayout::default(),
                 Node {

@@ -196,7 +196,7 @@ pub(super) fn project_index(
 pub(super) fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) {
     commands
         .entity(parent)
-        .insert(BackgroundColor(Color::srgb_u8(55, 55, 55)))
+        .try_insert(BackgroundColor(Color::srgb_u8(55, 55, 55)))
         .entry::<Node>()
         .and_modify(|mut node| {
             node.row_gap = px(2.);

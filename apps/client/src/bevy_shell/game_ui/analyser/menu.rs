@@ -273,7 +273,7 @@ fn open(
                 bottom: px(4.),
             };
         });
-    commands.entity(layer).insert(Open {
+    commands.entity(layer).try_insert(Open {
         header: entity,
         closing: false,
     });
@@ -292,24 +292,24 @@ fn open(
         let mut row = commands.entity(entity);
         match action {
             Action::Target(goal) => {
-                row.insert(targets::Launch {
+                row.try_insert(targets::Launch {
                     generation,
                     tool,
                     goal,
                 });
             }
             Action::Expand => {
-                row.insert(header.resize).observe(widgets::resize);
+                row.try_insert(header.resize).observe(widgets::resize);
             }
             Action::Config(kind) => {
-                row.insert(ConfigControl {
+                row.try_insert(ConfigControl {
                     generation,
                     tool,
                     kind,
                 });
             }
             Action::Reset | Action::Close => {
-                row.insert(Control {
+                row.try_insert(Control {
                     generation,
                     tool,
                     reset: matches!(action, Action::Reset),

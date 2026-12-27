@@ -523,7 +523,7 @@ pub(super) use widgets::build;
 fn label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) {
     let entity = commands
         .spawn(source::text(text, source::font(skin.font.clone(), false)))
-        .insert((
+        .try_insert((
             TextLayout::linebreak(bevy::text::LineBreak::WordOrCharacter),
             Node {
                 width: percent(100.),

@@ -55,7 +55,7 @@ impl Meter {
         let minutes = if tool == Tool::Input { 4 } else { 60 };
         commands
             .entity(gauge)
-            .insert((
+            .try_insert((
                 BackgroundGradient::from(LinearGradient::to_right(vec![
                     ColorStop::new(Color::srgb_u8(219, 61, 54), percent(0.)),
                     ColorStop::new(Color::srgb_u8(255, 209, 94), percent(50.)),
@@ -75,7 +75,7 @@ impl Meter {
             });
         commands
             .entity(graph)
-            .insert((
+            .try_insert((
                 BackgroundColor(Color::srgba_u8(0, 0, 0, 65)),
                 BorderColor::all(Color::srgb_u8(22, 22, 22)),
             ))

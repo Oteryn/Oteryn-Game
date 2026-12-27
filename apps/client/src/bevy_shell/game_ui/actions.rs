@@ -394,7 +394,7 @@ fn button(
     caption: &str,
 ) -> Entity {
     let button = control_button(commands, skins, control, width);
-    commands.entity(button).insert(arrows::Arrow);
+    commands.entity(button).try_insert(arrows::Arrow);
     let label = commands
         .spawn((
             arrows::Glyph,

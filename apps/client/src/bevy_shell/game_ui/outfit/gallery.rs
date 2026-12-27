@@ -31,7 +31,7 @@ impl Gallery {
         {
             let label = commands
                 .spawn(source::button_caption(title, skin.font.clone()))
-                .insert(Node {
+                .try_insert(Node {
                     position_type: PositionType::Absolute,
                     top: px(70.),
                     left: px(98.),

@@ -561,7 +561,7 @@ pub(super) fn label(
                 ..default()
             },
         ))
-        .insert(TextLayout::default())
+        .try_insert(TextLayout::default())
         .id();
     commands.entity(parent).add_child(entity);
 }

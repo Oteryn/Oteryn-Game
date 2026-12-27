@@ -67,7 +67,7 @@ pub(in crate::bevy_shell) fn setup(
     let tile = Some(Rect::new(4., 19., 100., 111.));
     if let Some(texture) = &texture {
         for entity in &columns {
-            commands.entity(entity).insert(ImageNode {
+            commands.entity(entity).try_insert(ImageNode {
                 image: texture.clone(),
                 rect: tile,
                 image_mode: NodeImageMode::Tiled {

@@ -426,7 +426,7 @@ pub(super) fn strip_icon(
     );
     commands
         .entity(glyph)
-        .insert((ChildOf(cell), Pickable::IGNORE));
+        .try_insert((ChildOf(cell), Pickable::IGNORE));
     if selected {
         commands
             .spawn((
@@ -442,7 +442,7 @@ pub(super) fn strip_icon(
                     ..default()
                 },
             ))
-            .insert(TextColor(Color::srgb_u8(251, 218, 141)));
+            .try_insert(TextColor(Color::srgb_u8(251, 218, 141)));
     }
     cell
 }
@@ -481,7 +481,7 @@ pub(super) fn icon_bar(
                 } else {
                     commands
                         .entity(button)
-                        .insert((
+                        .try_insert((
                             BossRoute(tab),
                             SubjectButton {
                                 generation,
@@ -512,7 +512,7 @@ pub(super) fn icon_bar(
         } else {
             commands
                 .entity(button)
-                .insert(SubjectButton {
+                .try_insert(SubjectButton {
                     generation,
                     from,
                     to,

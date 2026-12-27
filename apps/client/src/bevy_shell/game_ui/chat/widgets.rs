@@ -194,12 +194,12 @@ pub(super) fn setup(
             });
         commands
             .entity(history)
-            .insert(BackgroundColor(Color::srgb_u8(67, 67, 66)));
+            .try_insert(BackgroundColor(Color::srgb_u8(67, 67, 66)));
         if let Some(texture) = assets
             .as_deref()
             .and_then(|assets| super::super::viewport::sidebar_texture(assets, catalog.as_deref()))
         {
-            commands.entity(history).insert(ImageNode {
+            commands.entity(history).try_insert(ImageNode {
                 image: texture,
                 rect: Some(Rect::new(4., 19., 100., 111.)),
                 image_mode: NodeImageMode::Tiled {
@@ -473,7 +473,7 @@ fn link_button(commands: &mut Commands, skins: &Skins, link: ChatLink) -> Entity
         caption,
         Vec2::splat(14.),
     );
-    commands.entity(icon).insert(Pickable::IGNORE);
+    commands.entity(icon).try_insert(Pickable::IGNORE);
     commands.entity(entity).add_child(icon);
     entity
 }
@@ -663,7 +663,7 @@ pub(super) fn button(
         }
         commands
             .entity(caption)
-            .insert((source::CustomCaption, TextLayout::no_wrap(), node));
+            .try_insert((source::CustomCaption, TextLayout::no_wrap(), node));
     }
     commands.entity(entity).add_child(caption);
     entity

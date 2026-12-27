@@ -276,7 +276,7 @@ pub(in crate::bevy_shell::game_ui::feature_dialogs) fn build<const N: usize>(
                 label_for(caption),
                 skin.font.clone(),
             ))
-            .insert((
+            .try_insert((
                 Node {
                     min_width: px(0.),
                     width: px(150.),

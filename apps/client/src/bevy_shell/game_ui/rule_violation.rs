@@ -221,7 +221,7 @@ fn project(
         ))
         .id();
     commands.entity(root).add_child(window);
-    commands.entity(window).insert((
+    commands.entity(window).try_insert((
         Name::new("ruleViolationWindow"),
         crate::bevy_shell::window_drag::DraggableDialog,
     ));
@@ -391,7 +391,7 @@ fn project(
                 ..default()
             },
         ))
-        .insert(TextLayout::default())
+        .try_insert(TextLayout::default())
         .id();
     commands.entity(feedback).add_child(status);
     let footer = row(&mut commands, window, 20., 0.);
