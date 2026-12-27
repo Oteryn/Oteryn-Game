@@ -295,6 +295,29 @@ impl NpcHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::spawn_quest_creatures(self, runtime, origin, keys)
     }
 
+    async fn admit_talk_scripts(
+        &self,
+        callback: &str,
+        actor: ExactActorRef,
+        command: CommandRef,
+    ) -> bool {
+        self.quests()
+            .admit_talk_scripts(callback, actor, command)
+            .await
+    }
+
+    async fn settle_talk_scripts(
+        &self,
+        callback: &str,
+        actor: ExactActorRef,
+        command: CommandRef,
+        result: UseDisposition,
+    ) {
+        self.quests()
+            .settle_talk_scripts(callback, actor, command, result)
+            .await;
+    }
+
     async fn deliver_grizzly_reward(
         &self,
         actor: ExactActorRef,

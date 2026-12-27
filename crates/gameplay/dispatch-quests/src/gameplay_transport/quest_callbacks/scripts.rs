@@ -39,6 +39,7 @@ use oteryn_gameplay_quests::quest::quest_scripts::{
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_gameplay_quests::quest::world_callbacks::boss_room::interned;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};
+use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -212,6 +213,14 @@ pub fn check(look: &Look<'_>, turn: &Turn, check: &Check) -> Option<bool> {
                     z: i32::from(at.floor),
                 },
             )?
+        }
+        Check::ZoneLocked {} => {
+            oteryn_gameplay_dispatch_core::gameplay_transport::pvp_live::locks::pz_blocked(
+                look.states,
+                turn.actor,
+                turn.session?,
+                SemanticTimeMicros::from_micros(look.now_us),
+            )
         }
         Check::Object {
             position,

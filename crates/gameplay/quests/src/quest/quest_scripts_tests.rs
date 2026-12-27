@@ -518,12 +518,16 @@ fn a_used_or_paid_row_starts_a_script_that_knows_its_player() {
     let carries = json!({"carries": {"items": [item]}});
     let wears = json!({"wears": {"items": [item]}});
     assert!(with(used.clone(), carries.clone()).is_ok());
-    assert!(with(used, json!({"protection_zone": {}})).is_ok());
+    assert!(with(used.clone(), json!({"protection_zone": {}})).is_ok());
+    assert!(with(used, json!({"zone_locked": {}})).is_ok());
+    let talk = json!({"reward": "oteryn:quest-reward/test"});
+    assert!(with(talk, json!({"zone_locked": {}})).is_ok());
     assert!(with(paid.clone(), wears.clone()).is_ok());
     // Nobody waits for the bags there.
     assert!(with(paid, carries).is_err());
     let death = json!({"death": {"creatures": ["oteryn:creature.snake"]}});
-    assert!(with(death, wears).is_err());
+    assert!(with(death.clone(), wears).is_err());
+    assert!(with(death, json!({"zone_locked": {}})).is_err());
 }
 
 #[test]

@@ -224,6 +224,18 @@ fn the_first_failing_condition_gives_the_refusal() -> TestResult {
         ..turn.clone()
     };
     assert_eq!(check(&look, &known, &carries), Some(true));
+    let locked = one(json!({"zone_locked": {}}))?;
+    assert_eq!(check(&look, &turn, &locked), Some(false));
+    let mut fighter = ChannelSpellStates::default();
+    fighter.pvp_locks.push((actor, session, Default::default()));
+    for (_, _, lock) in &mut fighter.pvp_locks {
+        lock.on_aggression(SemanticTimeMicros::from_micros(0));
+    }
+    let bloody = Look {
+        states: &fighter,
+        ..look
+    };
+    assert_eq!(check(&bloody, &turn, &locked), Some(true));
     // The creature is asked for, not the player: without one the check fails.
     let place =
         json!({"from": {"x": 1, "y": 1, "floor": -15}, "to": {"x": 200, "y": 200, "floor": 7}});

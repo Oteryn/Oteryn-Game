@@ -299,6 +299,21 @@ pub trait NpcHost: ImbuementHost + Sync {
         origin: MovementLocalPosition,
         keys: &[&str],
     ) -> Vec<ExactActorRef>;
+    /// Whether the scripts of a reward row let the player go on in the talk.
+    fn admit_talk_scripts(
+        &self,
+        callback: &str,
+        actor: ExactActorRef,
+        command: CommandRef,
+    ) -> impl Future<Output = bool>;
+    /// Runs the scripts of a reward row after its commit, or ends them when it was refused.
+    fn settle_talk_scripts(
+        &self,
+        callback: &str,
+        actor: ExactActorRef,
+        command: CommandRef,
+        result: UseDisposition,
+    ) -> impl Future<Output = ()>;
     fn deliver_grizzly_reward(
         &self,
         actor: ExactActorRef,

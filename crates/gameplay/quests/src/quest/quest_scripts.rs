@@ -192,6 +192,9 @@ pub enum Check {
     },
     /// The player stands in a protection zone.
     ProtectionZone {},
+    /// The player attacked or killed another player shortly before and may not enter a
+    /// protection zone.
+    ZoneLocked {},
     /// The player may fight this boss again. Only in `require`.
     BossReady {
         boss: String,
@@ -855,7 +858,7 @@ impl Check {
             Self::Roll { from, to, of, .. } => {
                 *from != 0 && from <= to && to <= of && !(*from == 1 && to == of)
             }
-            Self::Facing(_) | Self::ProtectionZone {} => true,
+            Self::Facing(_) | Self::ProtectionZone {} | Self::ZoneLocked {} => true,
             Self::Outfit { looks } => (1..=MAX_NAMES).contains(&looks.len()) && !looks.contains(&0),
             Self::BossReady { boss, days } => {
                 name(boss, "oteryn:boss.")
@@ -893,6 +896,7 @@ impl Check {
             | Self::Carries { .. }
             | Self::Wears { .. }
             | Self::ProtectionZone {}
+            | Self::ZoneLocked {}
             | Self::BossReady { .. } => true,
             Self::Unlocked { scope, .. } => *scope == LockScope::Player,
             Self::Any(checks) => checks.iter().any(Self::needs_player),
