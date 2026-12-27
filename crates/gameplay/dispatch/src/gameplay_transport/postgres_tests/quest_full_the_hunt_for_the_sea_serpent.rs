@@ -464,10 +464,11 @@ async fn journey(h: &Harness) -> TestResult {
         local(mast)
     );
     eprintln!("Haba lookout");
-    let telescope = object_target(owner, tile(TELESCOPE.position), TELESCOPE.ordinal)?;
     // Water preserves bait. Keep looking until Haba needs a report.
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
+        // A fresh USE must reference the current map object revision.
+        let telescope = object_target(owner, tile(TELESCOPE.position), TELESCOPE.ordinal)?;
         assert_eq!(
             use_target(
                 owner,
