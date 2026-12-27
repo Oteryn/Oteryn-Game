@@ -140,6 +140,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let direct = target.is_none() && added_key.is_none();
         let mut tools = Vec::new();
+        // A row without its own carried-tool route leaves the USE to the rows and
+        // scripts below first, and only then takes its tool.
+        let mut routed = false;
         if let Some(target) = target {
             let view = super::world_map::MapViewSource {
                 overlay: &map.overlay,
@@ -156,11 +159,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(None);
             };
             tools.extend(callbacks.iter().filter_map(|callback| {
-                (quest_objects::accepts(callback)
+                (quest_objects::takes_tool(callback)
                     && (intent.use_with_position.is_none()
                         || callback.effects.pour_fluid.is_some())
                     && matches(map, callback, resolved.placement_key))
-                .then_some((
+                .then(|| routed |= quest_objects::accepts(callback))?;
+                Some((
                     callback.item_on_target.as_ref()?,
                     resolved.placement_key,
                     callback.effects.pour_fluid,
@@ -220,7 +224,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map(u64::from_be_bytes),
             None => added_key,
         };
-        if tools.is_empty() {
+        let unrouted = target.is_some() && !routed;
+        if tools.is_empty() || unrouted {
             let Some(key) = shown_key else {
                 return Ok(None);
             };
@@ -228,9 +233,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if let Some(answer) = Box::pin(rest).await? {
                 return Ok(Some(answer));
             }
-            return Ok(self
+            let script = self
                 .use_tool_script(actor, command, intent, source, key)
-                .await);
+                .await;
+            if tools.is_empty() || script.is_some() {
+                return Ok(script);
+            }
         }
         let Some(fence) = command.item_fence else {
             return Ok(Some(outcome(UseDisposition::Rejected)));
@@ -287,6 +295,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .then_some((item, required, key, roll))
             });
         let Some((selected, required, key, roll)) = selected else {
+            if unrouted {
+                return Ok(None);
+            }
             if tools
                 .iter()
                 .all(|(tool, _, _, _)| super::world_respawns::timira_water::is_dump_tool(tool))
