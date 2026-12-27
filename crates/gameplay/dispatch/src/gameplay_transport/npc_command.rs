@@ -546,9 +546,9 @@ pub(super) mod reward_callbacks {
     use crate::gameplay_transport::ComposedFreshAdmission;
     pub use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::reward_callbacks::iriana_npc;
     #[cfg(test)]
-    pub use oteryn_gameplay_dispatch_npc::gameplay_transport::npc_command::reward_callbacks::{
-        dice, fixture_rafzan_resume,
-    };
+    pub use oteryn_gameplay_dispatch_npc::gameplay_transport::npc_command::reward_callbacks::dice;
+    #[cfg(any(test, feature = "test-support"))]
+    pub use oteryn_gameplay_dispatch_npc::gameplay_transport::npc_command::reward_callbacks::fixture_rafzan_resume;
     use oteryn_protocol_oteryn::npc_service::NpcTalkIntent;
 
     pub(in crate::gameplay_transport) async fn local_iriana_greeting(
