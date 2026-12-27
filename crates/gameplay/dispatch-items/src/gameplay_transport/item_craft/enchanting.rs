@@ -7,7 +7,7 @@ use crate::durability::item_use::ItemUseError;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef};
 use crate::gameplay_transport::host::{ItemsHost, ItemsOwner};
-use crate::map::view::{self, MapFacts as _};
+use crate::map::view;
 use oteryn_gameplay_dispatch_core::gameplay_transport::bundle_map_position::bundle_map_position;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{UseCommand, UseOutcome};
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::enchanting::{

@@ -11,7 +11,6 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::encounte
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::encounter::mimar::{
     Attempt, EXCAVATION,
 };
-use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::matches;
 use oteryn_gameplay_quests::quest::make_believe;
 use oteryn_protocol_oteryn::world_object::{
     UseDisposition, UseIntent, UseTarget, encode_item_use_intent,

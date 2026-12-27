@@ -7,7 +7,6 @@ use crate::durability::quest_state::source_deaths::SourceDeathContext;
 use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome};
 use crate::foundation::ChannelRuntimeV1;
 use crate::gameplay_transport::host::{MonsterHost, MonsterOwner};
-use crate::map::boot::BundleCollisionIndexExt;
 use crate::map::overlay::TilePos;
 use crate::map::view::{EntrySource, MapFacts};
 use oteryn_gameplay_dispatch_core::gameplay_transport::source_death::heart::{

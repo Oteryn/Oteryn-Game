@@ -9,7 +9,6 @@
 
 use crate::content::QualifiedNativeEntryRoom;
 use crate::content::native_gameplay::NativeGameplayState;
-use crate::durability::CheckoutOutcome;
 use crate::durability::monster_turn_facts::{FactArea, MonsterTurnFacts, MonsterTurnFactsRequest};
 use crate::durability::spell_item_transaction::{
     SpellItemError, assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,

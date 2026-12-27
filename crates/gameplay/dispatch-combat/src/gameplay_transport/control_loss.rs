@@ -9,7 +9,7 @@ use crate::foundation::{
 };
 use crate::gameplay_transport::host::{CombatHost, CombatOwner};
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
-    AdmittedSession, ConnectionIdentifiers, ControlLossResult, ControllerBinding,
+    AdmittedSession, ControlLossResult, ControllerBinding,
 };
 #[cfg(any(test, feature = "test-support"))]
 use oteryn_gameplay_dispatch_core::gameplay_transport::control_loss::{
