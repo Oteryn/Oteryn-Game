@@ -82,6 +82,11 @@ impl Step {
         self
     }
 
+    pub(super) fn with_reply(mut self, reply: Vec<String>) -> Self {
+        self.reply = reply;
+        self
+    }
+
     pub(super) fn with_quote_retirement(mut self, clear_on_refusal: bool) -> Self {
         self.clear_topic_on_refusal = clear_on_refusal;
         self

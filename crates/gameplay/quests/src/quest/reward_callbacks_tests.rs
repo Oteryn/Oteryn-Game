@@ -130,6 +130,21 @@ mod tests {
     }
 
     #[test]
+    fn a_greeting_calls_at_most_nine_guards() -> Result<(), String> {
+        let mut greeting = super::embedded_callbacks()?
+            .iter()
+            .find(|row| !row.greeting_encounter.is_empty())
+            .cloned()
+            .ok_or("greeting with guards")?;
+        let guard = greeting.greeting_encounter[0].clone();
+        greeting.greeting_encounter = vec![guard.clone(); super::MAX_GREETING_ENCOUNTER];
+        super::validate_callbacks(std::slice::from_ref(&greeting))?;
+        greeting.greeting_encounter.push(guard);
+        assert!(super::validate_callbacks(&[greeting]).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn rookie_guard_confirmation_limits_only_new_questlines() -> Result<(), String> {
         let callbacks = super::embedded_callbacks()?;
         for (key, topic, maximum) in [

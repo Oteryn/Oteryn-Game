@@ -813,6 +813,9 @@ pub fn spike_commission_wait(
     (reported > 0 && remaining >= 0).then_some(remaining)
 }
 
+/// Markwin's bodyguards stand on every cell around him (Crystal markwin.lua:55-63).
+const MAX_GREETING_ENCOUNTER: usize = 9;
+
 impl RewardCallback {
     // Ongulf's authored finale grants settlement access in the completing receipt.
     // Imported saves prove the same prerequisite through the mission-six track.
@@ -2430,7 +2433,7 @@ fn validate_document_with_capacity(
                     })
             })
             || (!c.greeting_encounter.is_empty()
-                && (c.greeting_encounter.len() > 8
+                && (c.greeting_encounter.len() > MAX_GREETING_ENCOUNTER
                     || c.greeting_encounter
                         .iter()
                         .any(|key| !slug(key, "oteryn:creature.", b"_", 160))
