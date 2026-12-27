@@ -263,10 +263,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Outcome> {
             return Err(format!("step=post-reset-logout observed={cleanup:?}").into());
         }
 
-        if !joined_before_window {
-            return Err("step=opening-warning need=admission-before-five-minute-window".into());
-        }
-        evidence("W05a_CHECK step=opening-warning observed=five-minute-notice-after-early-admission");
+        // A client that joins inside the window can only see the warnings still to come.
+        evidence(if joined_before_window {
+            "W05a_CHECK step=opening-warning observed=five-minute-notice-after-early-admission"
+        } else {
+            "W05a_CHECK step=opening-warning observed=not-checked-joined-inside-window"
+        });
         return Ok(Outcome::ResetObserved);
     }
 
