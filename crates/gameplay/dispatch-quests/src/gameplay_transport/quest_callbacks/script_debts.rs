@@ -213,22 +213,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         }
     }
 
-    /// The session no longer owns its character, so nothing can be written for it any more.
-    pub fn close_script_debts(&self, session: GameSessionId) {
-        let closed = self
-            .with_script_debts(|debts| {
-                let before = debts.len();
-                debts.open.retain(|(owner, _), _| *owner != session);
-                before - debts.len()
-            })
-            .unwrap_or_default();
-        if closed > 0 {
-            oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(&format!(
-                "event=quest_script_debt_lost reason=session count={closed}"
-            ));
-        }
-    }
-
     pub fn script_debtors(&self) -> BTreeSet<GameSessionId> {
         self.with_script_debts(|debts| debts.debtors())
             .unwrap_or_default()
