@@ -53,6 +53,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::{
     QualificationEchoPortal, TakeOutcome,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::operator_event;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::weapon_proficiency::daily_proficiency_points;
 use oteryn_gameplay_domain::domain::carrier_values::CarrierError;
 #[cfg(test)]
 use oteryn_gameplay_encounters::bosses::rotten_blood::bakragore_think::BAKRAGORE_KEY;
@@ -2387,16 +2388,6 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
                 .save_weapon_proficiency(actor, session, false)
                 .await;
         }
-    }
-}
-
-/// The death/session binding makes retrying a kill unable to reroll the bonus.
-pub fn daily_proficiency_points(points: Option<u32>, streak: u32, roll: u8) -> Option<u32> {
-    let points = points?;
-    if roll < oteryn_gameplay_progression::daily_reward::proficiency_bonus_chance(streak) {
-        points.checked_mul(2)
-    } else {
-        Some(points)
     }
 }
 

@@ -25,8 +25,8 @@ const INVENTORY: &[Worker] = &[
     Worker {
         name: "Soulpit room returns",
         owner: "drive_soulpit_locked",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/soulpit/handoff_owner.rs",
-        line: 197,
+        source: "crates/gameplay/dispatch-activities/src/gameplay_transport/soulpit/handoff_owner.rs",
+        line: 263,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/soulpit_worker_liveness.rs",
             "soulpit_worker_liveness_parks_unavailable_room_and_returns_successor",
@@ -170,7 +170,7 @@ const INVENTORY: &[Worker] = &[
         name: "kill and task rewards",
         owner: "task_board_lane_after_kills",
         source: "crates/gameplay/dispatch/src/gameplay_transport/kill_reward.rs",
-        line: 226,
+        line: 228,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/task_reward_worker_liveness.rs",
             "task_reward_worker_discards_stale_lease_and_settles_current_death",
@@ -286,16 +286,16 @@ const INVENTORY: &[Worker] = &[
     Worker {
         name: "activity room lifecycle pass",
         owner: "activity_room_lifecycle_pass",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/activity_lifecycle.rs",
-        line: 43,
+        source: "crates/gameplay/dispatch-activities/src/gameplay_transport/activity_lifecycle.rs",
+        line: 44,
         case: None,
         finding: "",
     },
     Worker {
         name: "retire registered activity units",
         owner: "retire_registered_activity_units",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/activity_lifecycle.rs",
-        line: 178,
+        source: "crates/gameplay/dispatch-activities/src/gameplay_transport/activity_lifecycle.rs",
+        line: 180,
         case: None,
         finding: "",
     },
@@ -417,8 +417,8 @@ const INVENTORY: &[Worker] = &[
     Worker {
         name: "return shared soulpit",
         owner: "return_shared_soulpit",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/soulpit/handoff_owner.rs",
-        line: 462,
+        source: "crates/gameplay/dispatch-activities/src/gameplay_transport/soulpit/handoff_owner.rs",
+        line: 511,
         case: None,
         finding: "",
     },

@@ -46,3 +46,20 @@ impl Quotes {
             })
     }
 }
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SoulpitStations<'a> {
+    pub leader: (i32, i32, i16),
+    pub refusal: &'a str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static SOULPIT_STATIONS: std::sync::LazyLock<SoulpitStations<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/encounters/soulpit-stations.json"
+        ))
+        .expect("invalid soulpit-stations content")
+    });

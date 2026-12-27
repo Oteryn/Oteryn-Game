@@ -23,6 +23,28 @@ impl<'a, 'f, 's, H> ActivitiesOwner<'_, 'a, 'f, 's, H>
 where
     H: ActivitiesHost<'a> + Deref<Target = AdmissionOwners<'a, 'f, 's>>,
 {
+    #[allow(clippy::result_unit_err)]
+    pub async fn register_current_runtime(&self) -> Result<(), ()> {
+        let runtime = self.runtime.lock().await;
+        let binding = runtime.binding();
+        runtime.owner_fence().map_err(|_| ())?;
+        self.activity_runtimes.insert(RegisteredRuntime {
+            scope: binding.runtime_scope(),
+            generation: binding.scope_generation().get(),
+            assignment_source_revision: binding.source_revision(),
+            template: None,
+            runtime: self.runtime.clone(),
+            door: self.door.clone(),
+            states: Arc::clone(&self.states),
+            lane: self.spell_lane.clone(),
+            required_capabilities: Arc::clone(&self.required_capabilities),
+            assets: ActivityRuntimeAssets {
+                movement_cells: self.movement_cells.clone(),
+                rooms: self.rooms.clone(),
+            },
+        })
+    }
+
     /// The lifecycle calls this only after its fresh durable retirement witness
     /// and Ground Complete. Minimal session lineage survives lost wire receipts;
     /// completed tokens must not retain the retired physical runtime forever.

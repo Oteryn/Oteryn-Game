@@ -1,5 +1,7 @@
 //! What the activity features use from the rest of the transport.
 
+use crate::content::QualifiedNativeEntryRoom;
+use crate::content::bosses::activity_template::PinnedActivitySourceRoom;
 use crate::durability::activity_handoff::boss_room::{BossRoomDefinition, QualifiedBossPadPrefix};
 use crate::durability::activity_handoff::{ActivityEnterRequest, ActivityRefusal};
 use crate::durability::character_death::{CommittedCharacterDeath, PlayerDeathOccurrence};
@@ -7,7 +9,7 @@ use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::quest_state::soul_war::CurrentSoulWarEntryClock;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{DurabilityError, HolderBusy};
-use crate::foundation::{ExactActorRef, GameSessionId};
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::{
     ActivityRuntimeRegistry, RegisteredRuntime,
 };
@@ -66,12 +68,24 @@ pub trait ActivitiesHost<'a>: ImbuementHost + Sync {
     /// The same admission over the runtime owners of `owner`.
     fn runtime_view(&self, owner: &RegisteredRuntime<'a>) -> Self;
 
-    fn drain_kill_rewards(&self, session: GameSessionId) -> impl Future<Output = DrainOutcome>;
+    fn drain_kill_rewards(
+        &self,
+        session: GameSessionId,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = DrainOutcome> + Send + '_>>;
 
     fn finish_activity_daily_kills(&self) -> impl Future<Output = bool>;
 
     /// The Herald of Fire's activity, whose party views are seeded before its first player.
     const HERALD_BOSS: &'static str;
+
+    /// The helper that a source room's boss is created with, if it has one.
+    fn initial_helper_key(source: PinnedActivitySourceRoom) -> Option<&'static str>;
+
+    /// Creates Ghulosh's first creatures in its private room.
+    fn spawn_ghulosh_creatures(
+        runtime: &mut ChannelRuntimeV1,
+        room: &QualifiedNativeEntryRoom,
+    ) -> Result<(), ()>;
 
     /// How long an in-fight actor of a closed client is still held; `None` when nothing holds it.
     fn held_step(
@@ -148,6 +162,16 @@ pub trait ActivitiesHost<'a>: ImbuementHost + Sync {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> impl Future<Output = Result<Option<bool>, HolderBusy>>;
+
+    fn optional_spell_lane_permit(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<SpellLanePermit>> + Send + '_>>;
+
+    fn queued_spell_lane(
+        &self,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<SpellLanePermit, DurabilityError>> + Send + '_>,
+    >;
 
     fn spell_lane_permit(
         &self,

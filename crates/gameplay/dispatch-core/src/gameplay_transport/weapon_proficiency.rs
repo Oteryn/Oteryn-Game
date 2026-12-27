@@ -689,3 +689,13 @@ impl WeaponProficiencyDispatch {
         (has_active_selection && track.effects.valid()).then_some(track.effects)
     }
 }
+
+/// The death/session binding makes retrying a kill unable to reroll the bonus.
+pub fn daily_proficiency_points(points: Option<u32>, streak: u32, roll: u8) -> Option<u32> {
+    let points = points?;
+    if roll < oteryn_gameplay_progression::daily_reward::proficiency_bonus_chance(streak) {
+        points.checked_mul(2)
+    } else {
+        Some(points)
+    }
+}
