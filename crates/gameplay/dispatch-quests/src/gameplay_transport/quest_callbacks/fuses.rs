@@ -9,7 +9,9 @@ use crate::map::overlay::TilePos;
 use crate::map::view::MapFacts;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::UseCommand;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::fuses::{Fuse, Stage};
-use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::script_debts::{Debt, Owed};
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::script_debts::{
+    Debt, Owed,
+};
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::tile;
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, FuseItem, Position};
 
@@ -129,7 +131,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         };
         match self.states.quest_callbacks.scripts.lock() {
             Ok(mut scripts) => scripts.debts.owe(owed),
-            Err(_) => oteryn_gameplay_dispatch_core::gameplay_transport::operator_event("event=quest_script_credit_lost reason=ledger"),
+            Err(_) => oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(
+                "event=quest_script_credit_lost reason=ledger",
+            ),
         }
     }
 }

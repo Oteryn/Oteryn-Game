@@ -35,8 +35,11 @@ impl AdmissionOwners<'_, '_, '_> {
         {
             return GuildReply::Rejected;
         }
-        let Some(position) = super::bundle_map_position::bundle_map_position(&mut runtime, self.movement_cells(), actor)
-        else {
+        let Some(position) = super::bundle_map_position::bundle_map_position(
+            &mut runtime,
+            self.movement_cells(),
+            actor,
+        ) else {
             return GuildReply::Rejected;
         };
         let base = position.map.overlay.base();

@@ -161,11 +161,7 @@ impl PaidUses {
     }
 
     /// The other open loads of this cannon. Each keeps its place until it is settled.
-    pub fn cannon_loads(
-        &self,
-        cannon: ExactActorRef,
-        except: CommandRef,
-    ) -> usize {
+    pub fn cannon_loads(&self, cannon: ExactActorRef, except: CommandRef) -> usize {
         self.0.lock().map_or(MAX_OPEN, |uses| {
             uses.iter()
                 .filter(|open| open.effect == PaidEffect::Cannon(cannon) && open.command != except)

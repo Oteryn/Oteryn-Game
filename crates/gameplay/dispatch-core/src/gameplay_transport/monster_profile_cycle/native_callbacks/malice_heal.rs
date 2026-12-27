@@ -22,7 +22,6 @@ fn loads_area_heals() {
     assert!(!AREA_HEALS.masterless.contains(&AREA_HEALS.named));
 }
 
-
 use super::Digest;
 use super::*;
 use crate::content::creature_attack_geometry as geometry;

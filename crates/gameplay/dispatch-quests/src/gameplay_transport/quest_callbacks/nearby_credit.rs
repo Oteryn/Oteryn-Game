@@ -3,9 +3,7 @@
 
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::character_revision_sequencer::RevisionSlot;
-use crate::durability::quest_state::{
-    QuestCause, QuestTransitionRequest, SourceStepOccurrence,
-};
+use crate::durability::quest_state::{QuestCause, QuestTransitionRequest, SourceStepOccurrence};
 use crate::foundation::{
     ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition,
 };

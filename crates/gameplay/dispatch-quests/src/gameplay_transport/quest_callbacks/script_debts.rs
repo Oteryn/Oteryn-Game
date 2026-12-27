@@ -95,7 +95,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .iter()
             .find(|callback| callback.key == row)
         else {
-            oteryn_gameplay_dispatch_core::gameplay_transport::operator_event("event=quest_script_credit_lost reason=row");
+            oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(
+                "event=quest_script_credit_lost reason=row",
+            );
             return Payment::Paid;
         };
         // What a lost answer wrote may be the very reason why the row says no now.
@@ -124,7 +126,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let fence = match read {
             Ok(Some(fence)) => fence,
             Ok(None) => {
-                oteryn_gameplay_dispatch_core::gameplay_transport::operator_event("event=quest_script_debt_lost reason=session");
+                oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(
+                    "event=quest_script_debt_lost reason=session",
+                );
                 return Payment::Paid;
             }
             Err(_) => return Payment::Later,

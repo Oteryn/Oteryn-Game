@@ -56,13 +56,12 @@ pub struct GroundFields {
 
 // A malformed embedded record is a build defect.
 #[allow(clippy::expect_used)]
-pub static GROUND_FIELDS: std::sync::LazyLock<GroundFields> =
-    std::sync::LazyLock::new(|| {
-        serde_json::from_str(include_str!(
-            "../../../../../../content/items/ground-fields.json"
-        ))
-        .expect("invalid embedded items/ground-fields.json")
-    });
+pub static GROUND_FIELDS: std::sync::LazyLock<GroundFields> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/items/ground-fields.json"
+    ))
+    .expect("invalid embedded items/ground-fields.json")
+});
 
 #[cfg(test)]
 #[test]
