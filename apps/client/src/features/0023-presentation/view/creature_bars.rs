@@ -1,7 +1,6 @@
 //! Exact-colour Bevy bars over the same confirmed actors as the retained scene.
 use crate::play::PlayView;
 use oteryn_renderer::TileCoord;
-use oteryn_session::EntityDetail;
 
 pub(crate) struct CreatureHealthBar {
     pub at: [f32; 2],
@@ -50,9 +49,7 @@ impl PlayView {
                         }),
                 )
         {
-            let (EntityDetail::Actor { health_percent, .. }
-            | EntityDetail::ActorWithIcons { health_percent, .. }) = entity.detail
-            else {
+            let Some(health_percent) = oteryn_client_ui::creature_health_hidden::health(entity) else {
                 continue;
             };
             let is_own = own_identity == Some(entity.entity.identity);

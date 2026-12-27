@@ -102,10 +102,7 @@ pub fn health(row: &WorldSpatialEntity) -> u8 {
 }
 
 pub fn name(row: &WorldSpatialEntity) -> &str {
-    row.display_name
-        .as_ref()
-        .and_then(|n| n.as_str().ok())
-        .unwrap_or("")
+    oteryn_client_ui::creature_health_hidden::name(row).unwrap_or("")
 }
 
 impl BattleListPreferences {
