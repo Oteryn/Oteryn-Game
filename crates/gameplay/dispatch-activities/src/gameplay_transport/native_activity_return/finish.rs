@@ -1,5 +1,9 @@
-impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
-    pub(super) async fn finish_native_activity_return(
+impl<'a, 'f, 's, H> ActivitiesOwner<'_, 'a, 'f, 's, H>
+where
+    H: ActivitiesHost<'a> + Deref<Target = AdmissionOwners<'a, 'f, 's>>,
+{
+    #[allow(clippy::result_unit_err)]
+    pub async fn finish_native_activity_return(
         &self,
         pending: Arc<tokio::sync::Mutex<NativeActivityReturnAttempt<'a>>>,
     ) -> Result<NativeActivityOutcome, ()> {
@@ -9,12 +13,15 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         }
         let source = attempt.source.clone();
         let destination = attempt.destination.clone();
-        let source_view = self.runtime_view(&source);
-        let destination_view = self.runtime_view(&destination);
+        let source_host = self.host.runtime_view(&source);
+        let source_view = self.view_of(&source_host);
+        let destination_host = self.host.runtime_view(&destination);
+        let destination_view = self.view_of(&destination_host);
         // The source loses its fence with the commit. A script may have come to owe something
         // since the preparation; it is paid first, before the lanes and the slot.
         if attempt.receipt.is_none() {
             source_view
+                .host
                 .settle_moving_sessions(&[attempt.admitted.game_session_id])
                 .await
                 .map_err(|_| ())?;
@@ -40,7 +47,7 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             .await;
         let budget = AdmissionRetryBudget::for_root(&attempt.admitted.game_session_id, self.root);
         if attempt.receipt.is_none() {
-            let account = super::canonical_uuid(&attempt.placement.account_id);
+            let account = canonical_uuid(&attempt.placement.account_id);
             let owner = ActivityHandoffOwner::new(self.root.clone());
             let result = budget
                 .retry_durability("activity_return", || async {
@@ -58,20 +65,39 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                             }
                         })?;
                     if matches!(attempt.request.reason, ActivityReturnReason::Death { .. })
-                        && matches!(attempt.trigger_reason,
-                            ActivityReturnReason::StaffKick { .. } | ActivityReturnReason::StaffKickLost { .. })
+                        && matches!(
+                            attempt.trigger_reason,
+                            ActivityReturnReason::StaffKick { .. }
+                                | ActivityReturnReason::StaffKickLost { .. }
+                        )
                     {
-                        owner.return_forced_death(
-                            self.character, self.holder, attempt.request.clone(), attempt.trigger_reason,
-                        ).await
+                        owner
+                            .return_forced_death(
+                                self.character,
+                                self.holder,
+                                attempt.request.clone(),
+                                attempt.trigger_reason,
+                            )
+                            .await
                     } else if let Some(proof) = attempt.source_exit.as_ref()
                         && matches!(attempt.request.reason, ActivityReturnReason::Exit)
                     {
-                        owner.return_participant_for_native_step(
-                            self.character, self.holder, attempt.request.clone(), proof.native_step(),
-                        ).await
+                        owner
+                            .return_participant_for_native_step(
+                                self.character,
+                                self.holder,
+                                attempt.request.clone(),
+                                proof.native_step(),
+                            )
+                            .await
                     } else {
-                        owner.return_participant(self.character, self.holder, attempt.request.clone()).await
+                        owner
+                            .return_participant(
+                                self.character,
+                                self.holder,
+                                attempt.request.clone(),
+                            )
+                            .await
                     }
                 })
                 .await
@@ -112,11 +138,14 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             }
         }
         let store = FreshAdmissionStore::from_root(self.root.clone());
-        let (current, _) = AdmissionRetryBudget::for_root(&attempt.request.destination_game_session_id, self.root)
-            .retry_durability("activity_return", || store.current_session_at(attempt.request.destination_game_session_id))
-            .await
-            .map_err(|_| ())?;
-        let fence = super::item_fence_of(current).ok_or(())?;
+        let (current, _) =
+            AdmissionRetryBudget::for_root(&attempt.request.destination_game_session_id, self.root)
+                .retry_durability("activity_return", || {
+                    store.current_session_at(attempt.request.destination_game_session_id)
+                })
+                .await
+                .map_err(|_| ())?;
+        let fence = item_fence_of(current).ok_or(())?;
         if current.current_transport() != attempt.request.destination_transport
             || fence.runtime_scope != destination.scope
             || fence.scope_ownership_generation.get() != destination.generation
@@ -211,9 +240,12 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             first_entry: FirstEntryOutcome::Positioned,
             controller,
             item_fence: Some(fence),
-            continuity: super::connection::SessionContinuity {
-                house_input_pending: matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. })
-                    .then_some(false),
+            continuity: SessionContinuity {
+                house_input_pending: matches!(
+                    fence.runtime_scope,
+                    RuntimeScopeRefV1::Channel { .. }
+                )
+                .then_some(false),
                 ..activity_continuity(old.continuity)
             },
             ..old
@@ -227,6 +259,7 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         // M18: rebuild the destination death consumer from its transferred quest
         // copy. Repeating this projection after cancellation never replays a move.
         destination_view
+            .host
             .refresh_grizzly_kill_snapshot(next.game_session_id)
             .await;
         // The destination's existing death owner takes its own lane and revision
@@ -238,9 +271,13 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             && matches!(attempt.request.reason, ActivityReturnReason::Exit)
             && attempt.exit_effect_start.is_none()
         {
-            match destination_view.emit_source_boss_exit_effect(next).await {
+            match destination_view
+                .host
+                .emit_source_boss_exit_effect(next)
+                .await
+            {
                 Ok(cursor) => attempt.exit_effect_start = Some(cursor),
-                Err(()) => super::operator_event("source_boss_exit_effect_unavailable"),
+                Err(()) => operator_event("source_boss_exit_effect_unavailable"),
             }
             // No await separates this best-effort child and outcome publication
             // below. A missing visual cannot strand committed session custody.
@@ -252,6 +289,7 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 crate::durability::character_death::PlayerDeathOccurrence::from_bytes(occurrence)
                     .map_err(|_| ())?;
             if !destination_view
+                .host
                 .complete_activity_death_return(next, occurrence)
                 .await
             {

@@ -25,18 +25,6 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runti
 };
 
 impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
-    pub(super) async fn retire_and_unregister_activity(
-        &self,
-        scope: RuntimeScopeRefV1,
-        generation: u64,
-    ) -> Result<(), ()> {
-        self.activities()
-            .retire_and_unregister_activity(scope, generation)
-            .await
-    }
-}
-
-impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
     pub(super) async fn register_current_runtime(&self) -> Result<(), ()> {
         let runtime = self.runtime.lock().await;
         let binding = runtime.binding();

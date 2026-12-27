@@ -707,9 +707,6 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
     }
 }
 
-#[path = "boss_activity/source_extra.rs"]
-mod source_extra;
-
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
