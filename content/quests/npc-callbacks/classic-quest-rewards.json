@@ -2189,7 +2189,13 @@
       },
       "achievement": "oteryn:achievement/battle_mage",
       "reply": [
-        "Thank you for your help."
+        "Marvellous! With this information combined we have all that's needed!",
+        "So let me see.",
+        "Hmm, interesting. And we shouldn't forget about the chant! Yes, excellent!",
+        "So listen: To enter the veiled library, travel to the white raven monastery on the Isle of Kings and enter its main altar room.",
+        "There, use an ordinary scythe on the right of the two monuments, while concentrating on this glyph here and chant the words: Chamek Athra Thull Zathroth",
+        "Oh, and one other thing. For your efforts I want to reward you with one of my old outfits, back from my adventuring days. May it suit you well!",
+        "Hurry now my friend. Time is of essence!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/dedoras.lua:sha256:75b3c6e0215ce23ab7f2f6812a77d71a80d3f4ff1565a33eb3308f3c21310fd1"
@@ -2227,7 +2233,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Very good! You gained the first addon to the battle mage outfit."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dedoras.lua:198-216:sha256:75b3c6e0215ce23ab7f2f6812a77d71a80d3f4ff1565a33eb3308f3c21310fd1"
@@ -2286,7 +2292,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Very good! You gained the second addon to the battle mage outfit."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dedoras.lua:198-216:sha256:75b3c6e0215ce23ab7f2f6812a77d71a80d3f4ff1565a33eb3308f3c21310fd1"
