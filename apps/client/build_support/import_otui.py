@@ -56,6 +56,7 @@ BINDINGS = {
     "mainhealthmanapanel":"game_healthinfo/healthinfo",
     "maininventorypanel":"game_inventory/inventory",
     "mainoptionspanel":"game_mainpanel/mainoptionspanel",
+    "ContainerWindow":"game_containers/container",
     "battleWindow":"game_battle/battle",
     "skillsWindow":"game_skills/skills",
     "vipWindow":"game_viplist/viplist",
@@ -341,6 +342,58 @@ def messagebox(root):
                   for key,width in [("cancel",80),("logout",90),("exit",100)])
     return prefix+body+"\n\n    // Native action bindings replace dynamic Lua callbacks.\n"+slots
 
+def compass_layout(source, catalog, anchors):
+    """Match complete, literal compass bindings to native minimap targets."""
+    file = "game_minimap/minimap.otui"
+    module = catalog.get(file, {})
+    if module.get("warnings"):
+        return {}
+    rows = {r["index"]: r["rect"] for r in anchors.get(file, [])}
+    names = dict(zip(("north","north-east","east","south-east","south","south-west","west","north-west"),
+                     ("N","NE","E","SE","S","SW","W","NW")))
+    lines = source.splitlines()
+    result = {}
+    for node in module.get("nodes", []):
+        path = node["path"]
+        if path[:2] != ["mainmappanel","rosePanel"]:
+            continue
+        rect = rows.get(node["index"])
+        if path == ["mainmappanel","rosePanel","ambients","Button"]:
+            if node["props"].get("@onClick") != "resetMap()":
+                return {}
+            name = "centre"
+            parent = rows.get(node["parent"])
+            if not parent or None in parent or not rect or None in rect:
+                return {}
+            rect = [parent[0]+rect[0], parent[1]+rect[1], *rect[2:]]
+        elif path == ["mainmappanel","rosePanel","Button"]:
+            if node["props"].get("@onClick") != "|":
+                return {}
+            start = node["lines"]["@onClick"]
+            depth = len(lines[start-1]) - len(lines[start-1].lstrip())
+            body = []
+            for line in lines[start:]:
+                if not line.strip():
+                    continue
+                if len(line) - len(line.lstrip()) <= depth:
+                    break
+                body.append(line.strip())
+            match = re.fullmatch(r"onClickRoseButton\('([a-z-]+)'\)", " ".join(body))
+            if not match or match[1] not in names:
+                return {}
+            name = names[match[1]]
+        else:
+            continue
+        key = "Rose " + name
+        if key in result or not rect or not all(type(v) is int for v in rect):
+            return {}
+        x,y,w,h = rect
+        if x < 0 or y < 0 or w <= 0 or h <= 0 or x+w > 43 or y+h > 43:
+            return {}
+        result[key] = dict(left=x, top=y, width=w, height=h)
+    return result if len(result) == 9 else {}
+
+
 def native_layout(anchors):
     """Match full OTUI paths. Unknown or ambiguous nodes retain native defaults."""
     sheet = {}
@@ -349,6 +402,13 @@ def native_layout(anchors):
         hits=[row["rect"][axis] for row in anchors.get(BINDINGS[group]+".otui", [])
               if row["path"]==([root, child] if child else [root])]
         return hits[0] if len(hits)==1 and isinstance(hits[0],int) and 1<=hits[0]<=4096 else default
+    # Import the outer height only. The sidebar owns width and handles zoom.
+    for group, target in (("skillsWindow","Skills"), ("vipWindow","VIP"),
+                          ("battleWindow","Battle List"), ("ContainerWindow","Containers"),
+                          ("analyserSelector","Analytics Selector")):
+        height = metric(group,None,3)
+        if height is not None:
+            sheet[target]={"height":height}
     widths=[metric("quickLoot", k, 2, d) for k,d in zip(("list","filters","search"),(255,140,265))]
     for key,width in zip(("left","middle","right"),widths):
         sheet["quick_loot."+key]={"width":width}
@@ -376,6 +436,7 @@ def main():
     p.add_argument("--out",type=Path,required=True)
     args=p.parse_args()
     catalog={}
+    compass_source=""
     actions=[]
     for base in ["modules","data/styles"]:
         for f in sorted((args.root/base).rglob("*.otui")):
@@ -389,6 +450,8 @@ def main():
                     b"\n" if line.lstrip().startswith(b"//") else line
                     for line in raw.splitlines(keepends=True)
                 ).decode("utf-8-sig")
+            if name == "game_minimap/minimap.otui":
+                compass_source=source
             nodes,warnings=parse(source)
             catalog[name]=dict(nodes=nodes,warnings=warnings)
             for node in nodes:
@@ -431,6 +494,9 @@ def main():
                              unbound=sum(a[0]==file for a in actions))
     (args.out/"otui-catalog.json").write_bytes(json.dumps(inspector,ensure_ascii=False,separators=(",",":")).encode())
     code,sheet=native_layout(anchors)
+    compass=compass_layout(compass_source,catalog,anchors)
+    sheet.update(compass)
+    report["compass_targets"]=len(compass)
     (args.out/"layout.rs").write_text(code,encoding="utf8")
     (args.out/"widget-styles.json").write_text(json.dumps(sheet,indent=2),encoding="utf8")
     (args.out/"anchors.json").write_text(json.dumps(anchors, ensure_ascii=False),encoding="utf8")

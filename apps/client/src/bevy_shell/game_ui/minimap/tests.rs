@@ -134,19 +134,35 @@ fn the_minimap_is_a_tibia_viewport_with_a_rose_and_icon_buttons() -> TestResult 
         .iter()
         .filter(|id| {
             app.world().get::<Node>(*id).is_some_and(|n| {
-                n.position_type == PositionType::Relative && n.display != Display::None
+                n.position_type == PositionType::Absolute && n.display != Display::None
             })
         })
         .collect();
     assert_eq!(flow.len(), 9);
     assert_eq!(
         app.world()
-            .get::<Name>(flow[4])
+            .get::<Name>(flow[0])
             .ok_or("centre cell")?
             .as_str(),
         "Rose centre"
     );
-    let centre_button = flow[4];
+    let centre_button = flow[0];
+    for (index, expected) in [
+        (0, (6., 6., 31., 31.)),
+        (1, (14., 0., 15., 8.)),
+        (3, (35., 14., 8., 15.)),
+    ] {
+        let n = app.world().get::<Node>(flow[index]).ok_or("rose button")?;
+        assert_eq!(
+            (n.left, n.top, n.width, n.height),
+            (
+                px(expected.0),
+                px(expected.1),
+                px(expected.2),
+                px(expected.3)
+            )
+        );
+    }
     use super::super::pointer_layout;
     app.add_systems(Update, crate::bevy_shell::ui::toolbar::project_toolbar);
     pointer_layout::install(&mut app, UVec2::new(1280, 720));

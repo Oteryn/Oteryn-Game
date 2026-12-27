@@ -391,7 +391,7 @@ pub(super) const PLACEHOLDER: &str = "Type here to chat";
 pub(super) const AUTO_PLACEHOLDER: &str = "Click here to chat";
 pub(super) const ACTIVE_TAB: Color = Color::WHITE;
 pub(super) const INACTIVE_TAB: Color = Color::srgb_u8(127, 127, 127);
-const UNREAD_ARROW: Color = Color::srgb_u8(255, 70, 70);
+pub(super) const UNREAD_ARROW: Color = Color::srgb_u8(255, 70, 70);
 
 /// Reveal after selection, tab rebuild, zoom or dock resize. Scrolling alone must
 /// not snap back to the selected channel while the user is browsing other tabs.

@@ -65,6 +65,7 @@ pub(in crate::bevy_shell) struct ScaledFont {
 
 /// Applies each module's scale to its tagged nodes and texts.
 pub(in crate::bevy_shell) fn apply(
+    typography: Option<Res<oteryn_client_ui_bevy::Typography>>,
     scale: Option<Res<ModuleScale>>,
     mut nodes: Query<(&Scaled, &mut Node, Option<&ScaledMinWidth>)>,
     mut fonts: Query<(&ScaledFont, &mut TextFont)>,
@@ -89,8 +90,12 @@ pub(in crate::bevy_shell) fn apply(
             }
         }
     }
+    let delta = typography
+        .as_deref()
+        .map_or(0., |look| f32::from(look.delta.clamp(-1, 2)));
     for (scaled, mut font) in &mut fonts {
-        let size = bevy::text::FontSize::Px(scaled.size * scale.get(scaled.module));
+        let size =
+            bevy::text::FontSize::Px((scaled.size + delta).max(1.) * scale.get(scaled.module));
         if font.font_size != size {
             font.font_size = size;
         }
@@ -140,6 +145,43 @@ pub(in crate::bevy_shell) fn zoom(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editor_font_changes_compose_with_zoom_and_survive_later_frames() {
+        use oteryn_client_ui_bevy as source;
+        let mut app = App::new();
+        let mut scale = ModuleScale::default();
+        scale.set(Module::Chat, 1.5);
+        scale.set(Module::ActionBars, 0.75);
+        app.add_plugins(source::GlobalUiPlugin)
+            .insert_resource(scale)
+            .add_systems(
+                PostUpdate,
+                apply
+                    .after(source::TypographyApplied)
+                    .before(bevy::ui::UiSystems::Prepare),
+            );
+        for module in [Module::Chat, Module::ActionBars] {
+            app.world_mut().spawn((
+                source::text("Test", source::font(default(), false)),
+                ScaledFont { module, size: 10. },
+            ));
+        }
+        let mut fonts = app.world_mut().query::<(&ScaledFont, &TextFont)>();
+        for delta in [0, 1, -1, 2, 0] {
+            app.insert_resource(source::Typography { delta, ..default() });
+            for _ in 0..3 {
+                app.update();
+                for (scaled, font) in fonts.iter(app.world()) {
+                    let zoom = app.world().resource::<ModuleScale>().get(scaled.module);
+                    assert_eq!(
+                        font.font_size,
+                        bevy::text::FontSize::Px((10. + f32::from(delta)) * zoom)
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn scale_is_per_module_and_bounded() {

@@ -1,5 +1,5 @@
 use super::*;
-use std::fmt::Write;
+use oteryn_client_ui::{localization::Language, prey::prey::Slot};
 
 #[derive(Resource, Default)]
 pub(in crate::bevy_shell) struct Tracker {
@@ -20,7 +20,9 @@ pub(super) fn project(
     skins: Res<Skins>,
     mut tracker: ResMut<Tracker>,
     sidebar: Option<Res<super::super::Sidebar>>,
-    mut contents: Query<(Entity, &mut Text), With<Contents>>,
+    contents: Query<Entity, With<Contents>>,
+    mut seen: Local<Option<(u64, Language, Vec<Slot>)>>,
+    mut body: Local<Option<Entity>>,
 ) {
     #[cfg(feature = "live-ui")]
     let offline = preview.is_some();
@@ -34,66 +36,200 @@ pub(super) fn project(
         .filter(|p| p.selected || offline)
     else {
         tracker.visible = None;
-        for (entity, _) in &mut contents {
-            commands.entity(entity).despawn();
+        *seen = None;
+        *body = None;
+        for entity in &contents {
+            commands.entity(entity).try_despawn();
         }
         return;
     };
-    let mut text = String::from(local("Prey tracker", "Panel zdobyczy"));
-    if offline && panel.confirmed.is_none() {
-        text.push_str(local("\nNo active prey", "\nBrak aktywnej zdobyczy"));
+    let rows = panel.confirmed.map(|reply| reply.slots).unwrap_or_default();
+    let next = (
+        owner.generation(),
+        oteryn_client_ui::localization::current(),
+        rows,
+    );
+    if seen.as_ref() == Some(&next) && contents.single().is_ok() {
+        return;
     }
-    for slot in panel.confirmed.iter().flat_map(|reply| &reply.slots) {
-        if slot.state == 2 {
-            let _ = write!(
-                text,
-                "\n{} · {} +{}% · {:02}:{:02}",
-                creature_label(&slot.selected),
-                super::bonus_name(slot.bonus),
-                slot.percent,
-                slot.hunting_seconds / 3600,
-                slot.hunting_seconds / 60 % 60
-            );
-        } else {
-            let _ = write!(
-                text,
-                "\n{} {} · {}",
-                local("Slot", "Miejsce"),
-                slot.slot,
-                slot_title(slot.state)
-            );
-        }
-    }
-    if let Ok((_, mut label)) = contents.single_mut() {
-        if label.0 != text {
-            label.0 = text;
-        }
+    let root = if let Ok(entity) = contents.single() {
+        entity
     } else {
         let entity = commands
             .spawn((
                 Contents,
                 Name::new("prey.tracker"),
-                source::text(text, source::font(skins.font.clone(), false)),
                 source::frame(skins.inset.clone(), [1.; 4]),
+                Node {
+                    width: percent(100.),
+                    min_height: px(68.),
+                    padding: px(2.).all(),
+                    flex_direction: FlexDirection::Column,
+                    flex_shrink: 0.,
+                    ..default()
+                },
             ))
             .id();
         #[cfg(feature = "live-ui")]
         if offline {
-            commands.entity(entity).try_insert((
-                super::super::hud_panes::PreviewTracker,
-                TextLayout::default(),
-                Node {
-                    width: percent(100.),
-                    min_height: px(68.),
-                    padding: px(5.).all(),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ));
-            return;
+            commands
+                .entity(entity)
+                .try_insert(super::super::hud_panes::PreviewTracker);
         }
-        if let Some(sidebar) = sidebar {
+        if !offline && let Some(sidebar) = sidebar {
             commands.entity(sidebar.right_widgets).add_child(entity);
         }
+        entity
+    };
+    // Only the content column is replaced. The nine frame pieces belong to the root.
+    if let Some(old) = body.take() {
+        commands.entity(old).try_despawn();
     }
+    let column = commands
+        .spawn((
+            ChildOf(root),
+            Node {
+                width: percent(100.),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(2.),
+                ..default()
+            },
+        ))
+        .id();
+    *body = Some(column);
+    let title = label(
+        &mut commands,
+        &skins,
+        column,
+        local("Prey tracker", "Panel zdobyczy"),
+    );
+    commands.entity(title).try_insert((
+        Name::new("prey.tracker.title"),
+        BackgroundColor(Color::srgb_u8(40, 40, 40)),
+        Node {
+            width: percent(100.),
+            padding: UiRect::axes(px(4.), px(2.)),
+            ..default()
+        },
+    ));
+    if next.2.is_empty() {
+        let empty = label(
+            &mut commands,
+            &skins,
+            column,
+            local("No active prey", "Brak aktywnej zdobyczy"),
+        );
+        commands
+            .entity(empty)
+            .try_insert(Name::new("prey.tracker.empty"));
+    }
+    for slot in &next.2 {
+        render_slot(&mut commands, &skins, column, slot);
+    }
+    *seen = Some(next);
+}
+
+fn render_slot(commands: &mut Commands, skins: &Skins, parent: Entity, slot: &Slot) {
+    let line = commands
+        .spawn((
+            ChildOf(parent),
+            Name::new(format!("prey.tracker.slot.{}", slot.slot)),
+            Node {
+                width: percent(100.),
+                min_height: px(30.),
+                column_gap: px(3.),
+                padding: px(2.).all(),
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            BackgroundColor(Color::srgb_u8(65, 65, 65)),
+        ))
+        .id();
+    let text = if slot.state == 2 {
+        portraits::attach_sized(commands, line, &slot.selected, 26.);
+        format!(
+            "{}\n{} +{}%\n{:02}:{:02}",
+            creature_label(&slot.selected),
+            bonus_name(slot.bonus),
+            slot.percent,
+            slot.hunting_seconds / 3600,
+            (slot.hunting_seconds / 60) % 60
+        )
+    } else {
+        format!(
+            "{} {}  {}",
+            local("Slot", "Miejsce"),
+            slot.slot,
+            slot_title(slot.state)
+        )
+    };
+    let value = label(commands, skins, line, &text);
+    commands.entity(value).try_insert((
+        Name::new(format!("prey.tracker.value.{}", slot.slot)),
+        Node {
+            min_width: px(0.),
+            flex_grow: 1.,
+            flex_basis: px(0.),
+            ..default()
+        },
+    ));
+}
+
+#[cfg(all(test, feature = "live-ui"))]
+#[test]
+fn offline_tracker_has_separate_text_and_survives_reopen() -> Result<(), Box<dyn std::error::Error>>
+{
+    use crate::bevy_shell::hud_preview::Preview;
+    let mut owner = HostOwner::new(None)?;
+    let (link, _commands, _events) = crate::play::play_channel();
+    owner.preview_hud(link)?;
+    let generation = owner.generation();
+    let mut app = App::new();
+    app.insert_non_send(owner)
+        .insert_resource(Preview)
+        .insert_resource(Skins {
+            buttons: source::ButtonImages {
+                up: Handle::default(),
+                down: Handle::default(),
+            },
+            checked: Handle::default(),
+            unchecked: Handle::default(),
+            frame: Handle::default(),
+            inset: Handle::default(),
+            font: Handle::default(),
+        })
+        .init_resource::<Tracker>()
+        .add_systems(Update, project);
+    for _ in 0..2 {
+        app.world_mut().resource_mut::<Tracker>().toggle(generation);
+        app.update();
+        let root = app
+            .world_mut()
+            .query_filtered::<Entity, With<Contents>>()
+            .single(app.world())?;
+        assert!(app.world().get::<source::Frame>(root).is_some());
+        assert!(app.world().get::<Text>(root).is_none());
+        let texts = app
+            .world_mut()
+            .query::<(Entity, &Text)>()
+            .iter(app.world())
+            .filter(|(_, t)| !t.0.is_empty())
+            .map(|(id, _)| id)
+            .collect::<Vec<_>>();
+        assert_eq!(texts.len(), 2);
+        app.update();
+        assert!(
+            texts
+                .iter()
+                .all(|id| app.world().get::<Text>(*id).is_some())
+        );
+        app.world_mut().resource_mut::<Tracker>().toggle(generation);
+        app.update();
+        assert!(
+            texts
+                .iter()
+                .all(|id| app.world().get::<Text>(*id).is_none())
+        );
+    }
+    Ok(())
 }

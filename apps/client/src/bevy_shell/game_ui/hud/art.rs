@@ -7,6 +7,11 @@ use bevy::prelude::*;
 mod cyclo_glyphs;
 #[path = "local_icons.rs"]
 mod local_icons;
+pub(in crate::bevy_shell) use local_icons::{Icons as LocalIcons, MapStrips};
+pub(in crate::bevy_shell) fn skill_icon(icons: &LocalIcons, family: u8) -> Option<&Handle<Image>> {
+    let name = oteryn_client_ui::skill_progress::SKILL_LABELS.get(usize::from(family))?;
+    icons.get(name).map(|(handle, _)| handle)
+}
 #[path = "pixel_controls.rs"]
 pub(super) mod pixel_controls;
 #[path = "sidebar_glyphs.rs"]

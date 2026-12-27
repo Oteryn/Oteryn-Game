@@ -4,6 +4,7 @@ pub(super) fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
     skin: Res<Skins>,
+    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
     mut state: ResMut<State>,
     clock: Res<RerollClock>,
 ) {
@@ -144,7 +145,11 @@ pub(super) fn project(
     commands
         .entity(hint)
         .try_insert((HoverHint, TextColor(Color::srgb_u8(229, 193, 118))));
-    if panel.selected {
+    #[cfg(feature = "live-ui")]
+    let offline = preview.is_some();
+    #[cfg(not(feature = "live-ui"))]
+    let offline = false;
+    if panel.selected || offline {
         let toggle = button(
             &mut commands,
             &skin,
@@ -789,6 +794,14 @@ pub(super) fn project(
                 "System zdobyczy jest niedostępny w tej sesji.",
             ),
         );
+    }
+    if !panel.selected {
+        commands
+            .entity(details)
+            .entry::<Node>()
+            .and_modify(|mut node| {
+                node.display = Display::None;
+            });
     }
     commands.entity(root).add_child(details);
     let spacer = commands

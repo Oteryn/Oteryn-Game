@@ -12,6 +12,8 @@ use std::{
 #[derive(serde::Deserialize, Debug, Clone, Default, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Style {
+    left: Option<u16>,
+    top: Option<u16>,
     width: Option<u16>,
     height: Option<u16>,
     padding: Option<[u16; 4]>,
@@ -27,6 +29,7 @@ fn parse(raw: &str) -> Option<Sheet> {
         && sheet.iter().all(|(name, s)| {
             !name.is_empty()
                 && name.len() <= 128
+                && [s.left, s.top].into_iter().flatten().all(|v| v <= 4096)
                 && [s.width, s.height]
                     .into_iter()
                     .flatten()
@@ -42,7 +45,17 @@ fn parse(raw: &str) -> Option<Sheet> {
 
 #[derive(Resource, Default)]
 pub(in crate::bevy_shell) struct Current(Sheet);
+/// Docked frames derive their height from the scroll body each update.
+#[derive(Component)]
+pub(in crate::bevy_shell) struct DockHeight;
 impl Current {
+    pub(in crate::bevy_shell) fn height(&self, name: &str) -> Option<f32> {
+        self.0.get(name)?.height.map(f32::from)
+    }
+    #[cfg(test)]
+    pub(in crate::bevy_shell) fn from_json(raw: &str) -> Option<Self> {
+        parse(raw).map(Self)
+    }
     pub(in crate::bevy_shell::ui) fn size(&self, id: &str) -> Option<Vec2> {
         if self.0.is_empty() {
             return None;
@@ -103,6 +116,8 @@ fn receive(inbox: Res<Inbox>, mut style: ResMut<Current>) {
 
 #[derive(Component, Clone)]
 struct Base {
+    left: Val,
+    top: Val,
     width: Val,
     height: Val,
     padding: UiRect,
@@ -124,12 +139,13 @@ fn apply(
         Option<&Base>,
         Has<Frame>,
         Option<&FrameFill>,
+        Has<DockHeight>,
     )>,
 ) {
     if sheet.0.is_empty() && !sheet.is_changed() {
         return;
     }
-    for (entity, name, mut node, text, background, saved, frame, fill) in &mut widgets {
+    for (entity, name, mut node, text, background, saved, frame, fill, dock) in &mut widgets {
         if !sheet.is_changed() && !name.is_changed() {
             continue;
         }
@@ -138,6 +154,8 @@ fn apply(
             continue;
         }
         let base = saved.cloned().unwrap_or_else(|| Base {
+            left: node.left,
+            top: node.top,
             width: node.width,
             height: node.height,
             padding: node.padding,
@@ -148,8 +166,14 @@ fn apply(
             fill: fill.copied(),
         });
         let style = rule.cloned().unwrap_or_default();
+        if node.position_type == PositionType::Absolute {
+            node.left = style.left.map_or(base.left, |v| px(v as f32));
+            node.top = style.top.map_or(base.top, |v| px(v as f32));
+        }
         node.width = style.width.map_or(base.width, |v| px(v as f32));
-        node.height = style.height.map_or(base.height, |v| px(v as f32));
+        if !dock {
+            node.height = style.height.map_or(base.height, |v| px(v as f32));
+        }
         node.padding = style.padding.map_or(base.padding, |[t, r, b, l]| UiRect {
             top: px(t as f32),
             right: px(r as f32),

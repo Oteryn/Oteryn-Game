@@ -524,7 +524,9 @@ pub(super) fn install(app: &mut App) {
         .add_systems(Update, (art::project, popup::layout, scale::zoom))
         .add_systems(
             PostUpdate,
-            scale::apply.before(bevy::ui::UiSystems::Prepare),
+            scale::apply
+                .after(oteryn_client_ui_bevy::TypographyApplied)
+                .before(bevy::ui::UiSystems::Prepare),
         );
 }
 fn setup(

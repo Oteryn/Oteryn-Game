@@ -756,7 +756,7 @@ fn prey_tracker_stays_visible_after_closing_prey() -> TestResult {
     app.world_mut().trigger(Activate { entity: button });
     click(&mut app, Kind::Close)?;
     app.update();
-    let tracker = named(&mut app, "prey.tracker")?;
+    let tracker = named(&mut app, "prey.tracker.value.1")?;
     let text = &app
         .world()
         .get::<Text>(tracker)

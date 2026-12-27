@@ -4,7 +4,10 @@ import json
 from pathlib import Path
 import re
 import time
-from watch_otui import publish
+from watch_otui import publish, snapshot
+import subprocess
+import sys
+import tempfile
 
 
 def valid(value, lo, hi):
@@ -58,6 +61,8 @@ def compile_preset(preset, base, sidebar):
         for key, value in style.items():
             if key in ("width", "height"):
                 ok = valid(value, 1, 4096)
+            elif key in ("left", "top"):
+                ok = valid(value, 0, 4096)
             elif key in ("row_gap", "column_gap"):
                 ok = valid(value, 0, 256)
             elif key in ("padding", "text_rgb", "background"):
@@ -124,19 +129,46 @@ def baseline(state, current):
 def remember(state, original, current):
     data = {key: {"base": base.decode(), "output": raw.decode()}
             for key, base, raw in zip(("styles", "sidebar"), original, current)}
-    import tempfile
     with tempfile.NamedTemporaryFile(dir=state.parent, delete=False) as temp:
         temp.write(json.dumps(data, ensure_ascii=False).encode())
     Path(temp.name).replace(state)
 
 
-def run(preset, sidebar, watch):
+def import_styles(root, base):
+    """Generate styles in isolation, leaving the active editor files alone."""
+    with tempfile.TemporaryDirectory() as folder:
+        subprocess.run([sys.executable, "-B", str(Path(__file__).with_name("import_otui.py")),
+                        str(root), "--out", folder], check=True)
+        generated = json.loads((Path(folder) / "widget-styles.json").read_bytes())
+    for name, props in json.loads(base).items():
+        generated.setdefault(name, {}).update(props)
+    return json.dumps(generated).encode()
+
+
+def run(preset, sidebar, watch, root=None):
     sheet = sidebar.with_name("widget-styles.json")
     state = sidebar.with_name("." + sidebar.name + ".live-state.json")
     current = (sheet.read_bytes(), sidebar.read_bytes())
     original = baseline(state, current)
     last = None
+    source = None
+    styles = original[0]
     while True:
+        imported = False
+        if root is not None:
+            try:
+                revision = snapshot(root)
+                if revision != source:
+                    candidate = import_styles(root, original[0])
+                    if revision != snapshot(root):
+                        raise ValueError("OTUI changed during import")
+                    styles, source, imported = candidate, revision, True
+            except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+                if not watch:
+                    raise
+                print("Keeping last good OTUI:", exc, flush=True)
+                time.sleep(1)
+                continue
         raw = preset.read_bytes()
         if watch and last == raw:
             observed = sidebar.read_bytes()
@@ -150,10 +182,10 @@ def run(preset, sidebar, watch):
                     raw = publish(preset, raw, (json.dumps(updated, indent=2, ensure_ascii=False) + "\n").encode())
                     current = (current[0], observed)
                     original = (original[0], observed)
-        if raw != last:
+        if imported or raw != last:
             last = raw
             try:
-                new = compile_preset(json.loads(raw), *original)
+                new = compile_preset(json.loads(raw), styles, original[1])
             except ValueError as exc:
                 if not watch:
                     raise
@@ -165,7 +197,7 @@ def run(preset, sidebar, watch):
                 if observed != current[1]:
                     original = (original[0], sync_typography(current[1], observed, original[1]))
                     current = (current[0], observed)
-                    new = compile_preset(json.loads(raw), *original)
+                    new = compile_preset(json.loads(raw), styles, original[1])
                 if new[0] != current[0]:
                     publish(sheet, current[0], new[0])
                 try:
@@ -188,8 +220,9 @@ if __name__ == "__main__":
     parser.add_argument("preset", type=Path)
     parser.add_argument("sidebar", type=Path)
     parser.add_argument("--watch", action="store_true")
+    parser.add_argument("--otui-root", type=Path, help="Layer imported window geometry below manual rules")
     args = parser.parse_args()
     try:
-        run(args.preset, args.sidebar, args.watch)
+        run(args.preset, args.sidebar, args.watch, args.otui_root)
     except KeyboardInterrupt:
         pass

@@ -118,6 +118,32 @@ fn one_fixed_right_sidebar_holds_the_panel_then_the_default_widgets() -> TestRes
     Ok(())
 }
 
+#[cfg(feature = "live-ui")]
+#[test]
+fn docked_style_tracks_changes_and_restores_saved_size() -> TestResult {
+    use crate::bevy_shell::ui::toolbar::widget_styles::Current;
+    let fixture = tempfile::tempdir()?;
+    let mut app = playing_app(fixture.path().join("live-dock.json"))?;
+    let body = entity_with::<Body>(&mut app, |body| body.0 == Widget::Skills)?;
+    for (raw, expected) in [
+        (r#"{"Skills":{"height":348}}"#, 329.),
+        (r#"{"Skills":{"height":10}}"#, MIN_CONTENT),
+        (r#"{"Skills":{"height":4096}}"#, MAX_CONTENT),
+        ("{}", 131.),
+    ] {
+        app.insert_resource(Current::from_json(raw).ok_or("sheet")?);
+        for _ in 0..3 {
+            app.update();
+            assert_eq!(
+                app.world().get::<Node>(body).ok_or("body")?.height,
+                px(expected)
+            );
+            assert_eq!(frame_node(&mut app, Widget::Skills)?.height, Val::Auto);
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn title_buttons_minimise_to_the_header_and_close_the_widget() -> TestResult {
     let fixture = tempfile::tempdir()?;

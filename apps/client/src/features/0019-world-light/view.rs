@@ -1,5 +1,8 @@
 use crate::play::PlayView;
 impl PlayView {
+    pub(crate) fn minimap_minute(&self) -> Option<u16> {
+        self.world_clock.map(|clock| clock.tibian_minute)
+    }
     pub fn world_clock_text(&self) -> Option<String> {
         self.world_clock
             .map(oteryn_client_ui::world_light::clock_text)

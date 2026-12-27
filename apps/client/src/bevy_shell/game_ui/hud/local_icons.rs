@@ -7,12 +7,41 @@ use bevy::{
 use std::{collections::HashMap, path::Path};
 
 #[derive(Resource, Default)]
-pub(super) struct Icons(HashMap<String, (Handle<Image>, u8)>);
+pub(in crate::bevy_shell) struct Icons(HashMap<String, (Handle<Image>, u8)>);
 impl Icons {
-    pub(super) fn get(&self, key: &str) -> Option<&(Handle<Image>, u8)> {
+    #[cfg(test)]
+    pub(in crate::bevy_shell) fn fixture(keys: &[&str]) -> Self {
+        Self(
+            keys.iter()
+                .map(|k| (k.to_string(), (Handle::default(), 0)))
+                .collect(),
+        )
+    }
+    pub(in crate::bevy_shell) fn get(&self, key: &str) -> Option<&(Handle<Image>, u8)> {
         self.0.get(key)
     }
 }
+const ARROWS: &[(&str, &str)] = &[
+    ("arrow-left", "arrow-left"),
+    ("arrow-right", "arrow-right"),
+    ("arrow-up", "arrow-up"),
+    ("arrow-down", "arrow-down"),
+    ("double-arrow-left", "double-arrow-left"),
+    ("double-arrow-right", "double-arrow-right"),
+    ("double-arrow-up", "double-arrow-up"),
+    ("double-arrow-down", "double-arrow-down"),
+];
+const LOCKS: &[(&str, &str)] = &[("locked", "locked"), ("unlocked", "unlocked")];
+const SKILLS: &[(&str, &str)] = &[
+    ("Magic", "magic"),
+    ("Fist", "fist"),
+    ("Club", "club"),
+    ("Sword", "sword"),
+    ("Axe", "axe"),
+    ("Distance", "distance"),
+    ("Shielding", "shielding"),
+    ("Fishing", "fishing"),
+];
 const BUTTONS: &[(&str, &str)] = &[
     ("skills", "button_skills"),
     ("battle", "button_battlelist"),
@@ -84,7 +113,15 @@ const EQUIPMENT_BUTTONS: &[(&str, &str)] = &[
     ("blessings", "button_blessings_grey"),
 ];
 
+#[derive(Resource, Default)]
+pub(in crate::bevy_shell) struct MapStrips {
+    pub time: Option<Handle<Image>>,
+    pub floors: Option<Handle<Image>>,
+}
 fn read(root: &Path, path: &str) -> Option<Image> {
+    read_bounded(root, path, 128)
+}
+fn read_bounded(root: &Path, path: &str, limit: u32) -> Option<Image> {
     let file = root.join(path).canonicalize().ok()?;
     if !file.starts_with(root) || file.metadata().ok()?.len() > 131072 {
         return None;
@@ -95,7 +132,7 @@ fn read(root: &Path, path: &str) -> Option<Image> {
             .as_chunks::<4>()
             .0
             .iter()
-            .any(|p| u32::from_be_bytes(*p) > 128)
+            .any(|p| u32::from_be_bytes(*p) > limit)
     {
         return None;
     }
@@ -120,6 +157,9 @@ pub(super) fn setup(mut commands: Commands, mut images: Option<ResMut<Assets<Ima
     };
     let mut map = Icons::default();
     for (keys, prefix, path, mode) in [
+        (ARROWS, "bar-", "game/actionbar/", 7),
+        (LOCKS, "bar-", "game/actionbar/", 8),
+        (SKILLS, "", "icons/icon_", 0),
         (BUTTONS, "control-", "options/", 1),
         (FILTERS, "battle-filter-", "game/battle/icon-battlelist-", 0),
         (COMBAT, "combat-", "game/combatmodes/", 2),
@@ -140,6 +180,8 @@ pub(super) fn setup(mut commands: Commands, mut images: Option<ResMut<Assets<Ima
                     4 => dim == UVec2::new(12, 11),
                     5 => dim == UVec2::splat(16),
                     6 => dim == UVec2::new(24, 12),
+                    7 => dim == UVec2::new(17, 51),
+                    8 => dim == UVec2::new(8, 12),
                     _ => dim.max_element() <= 20,
                 } {
                     return None;
@@ -153,6 +195,29 @@ pub(super) fn setup(mut commands: Commands, mut images: Option<ResMut<Assets<Ima
             }
         } else {
             warn!("Incomplete local icon group {prefix}, keeping built-in icons");
+        }
+    }
+    let mut strip = |path: &str, size| {
+        let image = read_bounded(&root, path, 224)?;
+        (image.size() == size).then(|| images.add(image))
+    };
+    commands.insert_resource(MapStrips {
+        time: strip("automap/timedisplay_scroll.png", UVec2::new(124, 31)),
+        floors: strip(
+            "automap/automap_indicator_maplayers.png",
+            UVec2::new(224, 67),
+        ),
+    });
+    for (key, w, h) in [
+        ("console_buttons", 48, 111),
+        ("console_flash_left", 54, 18),
+        ("console_flash_right", 54, 18),
+        ("console_say", 36, 18),
+        ("console_yell", 36, 18),
+        ("console_whisper", 36, 18),
+    ] {
+        if let Some(handle) = strip(&format!("ui/{key}.png"), UVec2::new(w, h)) {
+            map.0.insert(key.to_owned(), (handle, 0));
         }
     }
     info!("Local HUD icons: {}", map.0.len());

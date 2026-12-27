@@ -45,6 +45,7 @@ mod icon_tests;
 #[cfg(test)]
 mod item_drag_tests;
 mod menu;
+mod skin;
 #[cfg(test)]
 use menu::menu_items;
 use menu::{close_menu, edit_click};
@@ -109,6 +110,7 @@ struct CooldownLine;
 
 pub(super) fn install(app: &mut App) {
     editor::install(app);
+    skin::install(app);
     app.init_resource::<editor::EditorState>()
         .init_resource::<SlotMenu>()
         .init_resource::<BarCapacities>()

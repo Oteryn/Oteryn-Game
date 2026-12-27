@@ -50,6 +50,30 @@ F10 opens the live inspector. Select a widget and check its source file, line, g
 
 Repeat at 1280 x 720, 1920 x 1080 and 2560 x 1440. Check bottom chat, toolbar, unclipped glyphs and both states of a filter. Collapse and restore Battle List by clicking its scaled header control. Recheck after returning to the baseline. Record the commit, backend, resolution, zoom and reference revision with each result. Keep captures, local profiles, scratch files and credentials out of Git.
 
+## Checking typography and zoom
+
+Use the F10 text controls at fixed viewport size. Compare Skills, the chat input, channel names and action hotkeys after at least three frames. Module font size is the base size plus the F10 delta, then multiplied by the module zoom. The independent chat and action bar zoom levels remain unchanged. The Skills rows reserve a five-unit gap and reduce horizontal glyph width only when a column runs out of space.
+
+Try 100%, 122%, 150% and 200% UI scale. In Skills, check the gap between XP Gain Rate and 200.00% and verify that long Polish captions fit. Close F10 without saving and compare the same crops to the initial capture. Keep the pointer outside the regions under test to avoid hover differences.
+
+## Checking action bar controls
+
+The local game/actionbar folder under OTERYN_UI_ICON_ROOT is optional. The arrow-left, arrow-right, arrow-up and arrow-down PNG files and their double-arrow counterparts are one set. Each 17 by 51 sheet contains three stacked frames for normal, pressed and disabled states. If any direction is missing, the preview keeps the text arrows for all orientations. The 8 by 12 locked.png and unlocked.png files are a separate pair.
+
+Start at the first slot and check that the previous and first controls are disabled. Move one slot, jump to the end and return to the start. Check the same sequence on a vertical bar. Toggle the lock twice to preserve the original state. Empty slots are expected without assigned actions. The numbers are key bindings and do not supply item or spell artwork.
+
+## Checking console icons
+
+The optional local icon directory supplies ui/console_buttons.png for the channel list, close and ignore buttons. The tab arrows use ui/console_flash_left.png and ui/console_flash_right.png. The voice selector switches to local art only when console_say.png, console_yell.png and console_whisper.png are all present under ui/. The preview retains the existing controls and text when a sheet is missing or has unexpected dimensions.
+
+Check the pressed and released states, unread arrows and all three voice modes. The extra server-message and split buttons retain their own symbols. The offline channel picker can open and cancel without a session.
+
+## Checking the minimap offline
+
+The optional local icon directory is read at startup. The compass uses automap/timedisplay_scroll.png (124 by 31) and the floor control uses automap/automap_indicator_maplayers.png (224 by 67). These files stay outside the repository. If the floor strip is missing, the separate arrows and slider remain available. Click the upper and lower halves of the strip to change camera floor. Click the centre of the compass to follow the player again.
+
+The day strip follows the last world minute reported by the server. With no clock, only the offline preview uses a sample offset of 100 pixels. During normal play the strip stays hidden until the first clock update. The two visible portions must occupy exactly 31 logical pixels across midnight. Run the minimap library tests with live-ui to check both display paths.
+
 ## Live preset for an already running HUD
 
 Use the sidebar path from the running process, for example $env:OTERYN_LIVE_SIDEBAR. Keep the preset next to the development sidebar and use a scratch copy of the bundled example.
@@ -60,6 +84,26 @@ if (!(Test-Path $preset)) { Copy-Item "$tools/hud-preset.json" $preset }
 python -B "$tools/live_preset.py" $preset $env:OTERYN_LIVE_SIDEBAR --watch
 ```
 
-Edit hud-preset.json and save. This updates the five-column options grid and named Bevy widgets through the existing file watchers. Grid values are cell size and gap in logical pixels. Style names are exact Bevy Name strings. Padding order is top, right, bottom, left. Each rule can target several widgets. Width, height, padding, row_gap, column_gap, background RGBA and text_rgb are supported where the corresponding components exist. Layout-owned dimensions may be overwritten by their controlling system. The offline toolbar starts with eight actions. Copy build_support/preview-toolbar.json next to the active sidebar and edit the ordered list to change the preview without rebuilding. Only unique native action IDs are accepted. Manage Buttons changes the current session until the file changes or the preview restarts. Authenticated profiles never read this file.
+To import window sizes while editing a preset, run this single watcher instead of the command above. Stop any previous watcher writing to the same directory first.
+
+```powershell
+python -B "$tools/live_preset.py" $preset $env:OTERYN_LIVE_SIDEBAR --otui-root $env:OTERYN_OTUI_ROOT --watch
+```
+
+The optional root points to a local OTUI tree containing modules and data/styles. The watcher imports geometry in a temporary directory after changes. It never writes to the source tree. Use an empty JSON object for the initial widget-styles.json to follow all imported geometry. Existing manual properties override imported values and preset rules have highest priority. Removing a preset property reveals the underlying value. The watcher only publishes styles and the sidebar grid. For the F10 catalog use the separate import procedure in build_support/OTUI.md. Avoid concurrent writers.
+
+For builds with absolute widget offsets, the importer also writes nine minimap compass rectangles. The centre is behind the eight direction targets. Only a complete set of literal direction handlers with in-bounds geometry is accepted. A changed or ambiguous handler leaves the native defaults in place. The editor supports left and top offsets in logical units on absolutely positioned widgets. Older clients reject sheets with these two fields. Keep their watcher on the previous version until the binary is updated.
+
+The imported dock heights are template defaults. A resized reference screenshot can differ from these defaults. Use a preset rule to reproduce a particular saved layout. The dock owns the column width even when the input template includes a width.
+
+Edit hud-preset.json and save. This updates the five-column options grid and named Bevy widgets through the existing file watchers. Grid values are cell size and gap in logical pixels. Style names are exact Bevy Name strings. Padding order is top, right, bottom, left. Each rule can target several widgets. Width, height, padding, row_gap, column_gap, background RGBA and text_rgb are supported where the corresponding components exist. For docked Skills, VIP, Battle List, Containers and Analytics Selector, the dock reads height directly on each update. This requires a live-ui binary with dock height support. Add the following object to the rules array to match the shorter Skills view at 122% scale.
+
+```json
+{"names":["Skills"],"style":{"height":348}}
+```
+
+The value includes the 15-unit header and 4-unit resize handle. At scale 1.22 and normal zoom this gives about 425 physical pixels. Content is clamped to 38?600 logical units. Minimise and floating window sizes take precedence. Remove the height rule to return to the underlying layout or resize by dragging. The rule itself does not change saved preferences. Older builds reset the frame to automatic height every update, so use the lower resize handle there. Other layout-owned dimensions may still be overwritten by their controlling system.
+
+The offline toolbar starts with eight actions. Copy build_support/preview-toolbar.json next to the active sidebar and edit the ordered list to change the preview without rebuilding. Only unique native action IDs are accepted. Manage Buttons changes the current session until the file changes or the preview restarts. Authenticated profiles never read this file.
 
 Use only one writer at a time. Stop watch_otui.py before starting this tool. In watch mode F10 can save the options grid and typography. A grid change updates the grid pair in the preset, preserving all named rules. Let the watcher finish before editing the preset again. Other external sidebar edits still require restarting the watcher. Invalid presets retain the last good layout. External edits stop the writer. On exit the last layout stays on disk. Save the original two files before experimenting if you need to restore them after exiting. On named nine-slice frames the background rule replaces the centre tile only. For example, prey.details uses [73,73,73,255]. Remove the background rule to restore the previous centre even after restarting the watcher. The hidden .<sidebar filename>.live-state.json file records the prior baseline and output. A file edited while the watcher was stopped becomes its new baseline. Keep this scratch file out of Git. The preset does not reload image files, fonts, callbacks or Rust code. Validate changes by capturing the same restored window before and after the edit, then undo and compare the RGB buffers. Run python -B "$tools/test_live_preset.py" for the preset tests.

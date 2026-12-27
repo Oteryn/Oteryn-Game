@@ -20,6 +20,7 @@ mod console_clicks;
 mod layout_tests;
 #[cfg(test)]
 mod mirror_tests;
+mod skin;
 mod submission;
 #[cfg(test)]
 mod tests;
@@ -176,6 +177,8 @@ pub(super) fn install(app: &mut App) {
     app.init_resource::<ChatState>()
         .init_resource::<bevy::clipboard::Clipboard>()
         .add_systems(Startup, widgets::setup.after(super::setup))
+        .add_systems(PostStartup, skin::attach)
+        .add_systems(Last, skin::update.after(widgets::overflow_colors))
         .add_systems(
             Update,
             (
