@@ -6,6 +6,10 @@ use super::{
     cast::CastNode,
     tcp_tls::{FrameReader, write_frame},
 };
+pub(super) use oteryn_gameplay_dispatch_social::gameplay_transport::cast_observer::ingress;
+use oteryn_gameplay_dispatch_social::gameplay_transport::cast_observer::{
+    observer_input_result, write_immediate_frame,
+};
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::cast_observer::ingress;
 use oteryn_gameplay_dispatch_combat::gameplay_transport::cast_observer::{
     observer_input_result, write_immediate_frame,

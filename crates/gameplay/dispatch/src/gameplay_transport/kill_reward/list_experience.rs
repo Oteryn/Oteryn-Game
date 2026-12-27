@@ -15,7 +15,7 @@ use super::{
     DurabilityError, DurableKillSettle, PendingKillSettlement, TaskBoardKillRecipient,
     freeze_experience, prepare_experience, tracks_native_progression,
 };
-use crate::combat::{CombatDeathRewardXpError, bestiary_kill_is_credited};
+use crate::combat::bestiary_kill_is_credited;
 use crate::domain::CharacterId;
 use crate::durability::bestiary_progress::{
     BestiaryCredit, BestiaryKillOccurrence, CapturedBountyTalismanKill,
@@ -37,18 +37,6 @@ use std::sync::Arc;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::list_experience::{
     ExperienceRoute, ListedExperience,
 };
-
-impl From<&ListedExperience> for SettledPartyXp {
-    fn from(listed: &ListedExperience) -> Self {
-        Self {
-            // No award of this settle: the list has it, and nobody may wait for it here.
-            xp: Err(CombatDeathRewardXpError::NoExperienceAward),
-            slots: Vec::new(),
-            leveled: listed.leveled.clone(),
-            shared_loot: listed.shared_loot.clone(),
-        }
-    }
-}
 
 /// What happened to the experience of a kill before the settle takes the lane.
 pub(super) enum FromMemory {
