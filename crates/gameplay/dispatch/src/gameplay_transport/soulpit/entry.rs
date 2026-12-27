@@ -7,6 +7,7 @@ use super::handoff_owner::NativeSoulpitOwner as _;
 use super::{SoulpitCoreSelection, SoulpitEntryIntent, SoulpitSelection, outcome};
 use crate::foundation::ExactActorRef;
 use crate::map::view::{self, MapEntryKey};
+use oteryn_gameplay_dispatch_activities::gameplay_transport::soulpit::entry::OBELISK;
 use oteryn_gameplay_domain::domain::soulpit::{
     self, OBELISK_ACTIVE_SOURCE_ID, OBELISK_INACTIVE_SOURCE_ID, OBELISK_POSITION,
 };
@@ -238,25 +239,4 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map(Some)
             .ok_or(())
     }
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Obelisk<'a> {
-    inactive: &'a str,
-    active: &'a str,
-}
-
-// Invalid embedded content is a build defect.
-#[allow(clippy::expect_used)]
-static OBELISK: std::sync::LazyLock<Obelisk<'static>> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../../content/encounters/soulpit-obelisk.json"
-    ))
-    .expect("invalid soulpit-obelisk content")
-});
-
-#[test]
-fn loads_obelisk() {
-    assert!(OBELISK.inactive != OBELISK.active);
 }

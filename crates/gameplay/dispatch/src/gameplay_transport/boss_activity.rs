@@ -1,7 +1,9 @@
 //! Boss lever commands compose authored content, native participants and the
 //! shared scope handoff. A client key never supplies an actor, position or grant.
 use super::connection::{AdmittedSession, ConnectionIdentifiers};
-use super::native_activity::{NativeActivityError, NativeActivityOutcome, boss_room_native_ready};
+#[cfg(test)]
+use super::native_activity::NativeActivityError;
+use super::native_activity::{NativeActivityOutcome, boss_room_native_ready};
 use super::soul_war_entry::SoulWarCatalogueError;
 use super::{ComposedFreshAdmission, SecureIdentifiers};
 #[cfg(test)]
@@ -12,6 +14,7 @@ use crate::durability::activity_handoff::{
 };
 use crate::durability::character_progression::CharacterProgressionError;
 use crate::foundation::{CharacterId, CommandStatus, MovementLocalPosition, RuntimeScopeRefV1};
+use oteryn_gameplay_dispatch_activities::gameplay_transport::boss_activity::log_native_activity_error;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::boss_activity::{
     BOSS_ROOM_READ_DEADLINE, PRE_BOSS_PAD_QUALIFICATION, PRIMAL_ROOM_LOOKUP,
@@ -702,13 +705,6 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             }
         }
     }
-}
-
-fn log_native_activity_error(command_id: u64, error: NativeActivityError) {
-    let (stage, cause) = error.diagnostic();
-    super::operator_event(&format!(
-        "event=boss_activity_unavailable stage=native_handoff_{stage} phase=native_handoff_{stage} cause={cause} error={cause} command_id={command_id}"
-    ));
 }
 
 #[path = "boss_activity/source_extra.rs"]

@@ -6,7 +6,7 @@ use super::connection::{
     FreshAdmissionAuthority, GraceExpiryResult, ResumeAttempt,
 };
 use super::{AdmissionRetryBudget, ComposedFreshAdmission};
-use crate::durability::activity_handoff::{ActivityHandoffOwner, ActivityTransferRecovery};
+use crate::durability::activity_handoff::ActivityHandoffOwner;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::recovery_evidence_composition::RecoveryEvidenceSubject;
 use crate::foundation::fnd04_verifier::fresh_grant_signing_key_id;
@@ -15,82 +15,30 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::activity_recovery_admission::NativeActivityRecovery;
-use oteryn_gameplay_dispatch_core::gameplay_transport::activity_recovery_admission::{
-    ABANDONED_ATTEMPT, FINISHED_ATTEMPT, SERVING_ATTEMPT,
-};
-
+use oteryn_gameplay_dispatch_core::gameplay_transport::activity_recovery_admission::SERVING_ATTEMPT;
+use oteryn_gameplay_dispatch_activities::gameplay_transport::activity_recovery_admission::{RecoverySocketGuard, matches_candidate};
 #[cfg(test)]
-#[derive(Default)]
-pub(super) struct RecoveryCommittedTestBarrier {
-    pub(super) entered: tokio::sync::Notify,
-    pub(super) proceed: tokio::sync::Notify,
-}
-#[cfg(test)]
-tokio::task_local! {
-    pub(super) static RECOVERY_COMMITTED_TEST_BARRIER: Arc<RecoveryCommittedTestBarrier>;
-}
-
-#[cfg(test)]
-tokio::task_local! {
-    pub(super) static RECOVERY_LOCK_TEST_BARRIER: Arc<RecoveryCommittedTestBarrier>;
-}
-
-struct RecoverySocketGuard(Arc<NativeActivityRecovery>);
-impl Drop for RecoverySocketGuard {
-    fn drop(&mut self) {
-        let _ = self.0.phase.compare_exchange(
-            SERVING_ATTEMPT,
-            ABANDONED_ATTEMPT,
-            Ordering::AcqRel,
-            Ordering::Acquire,
-        );
-    }
-}
+pub(super) use oteryn_gameplay_dispatch_activities::gameplay_transport::activity_recovery_admission::{RECOVERY_COMMITTED_TEST_BARRIER, RECOVERY_LOCK_TEST_BARRIER, RecoveryCommittedTestBarrier};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn pending_activity_recovery(
         &self,
         session: crate::foundation::GameSessionId,
     ) -> bool {
-        self.activity_runtimes
-            .recoveries
-            .lock()
-            .map_or(true, |pending| {
-                pending.values().any(|entry| entry.blocks_transfer(session))
-            })
+        self.activities().pending_activity_recovery(session)
     }
 
     pub(super) fn abandoned_activity_recoveries(
         &self,
     ) -> Vec<(Vec<u8>, Arc<NativeActivityRecovery>)> {
-        self.activity_runtimes.recoveries.lock().map_or_else(
-            |_| Vec::new(),
-            |entries| {
-                entries
-                    .iter()
-                    .filter(|(_, entry)| entry.abandoned())
-                    .map(|(key, entry)| (key.clone(), Arc::clone(entry)))
-                    .collect()
-            },
-        )
+        self.activities().abandoned_activity_recoveries()
     }
 
     fn finish_activity_recovery_record(
         &self,
         pending: &Arc<NativeActivityRecovery>,
     ) -> Result<(), ()> {
-        pending.release_stream()?;
-        let mut entries = self.activity_runtimes.recoveries.lock().map_err(|_| ())?;
-        let key = pending.key();
-        if entries
-            .get(&key)
-            .is_some_and(|entry| !Arc::ptr_eq(entry, pending))
-        {
-            return Err(());
-        }
-        pending.phase.store(FINISHED_ATTEMPT, Ordering::Release);
-        entries.remove(&key);
-        Ok(())
+        self.activities().finish_activity_recovery_record(pending)
     }
 
     /// History selects a candidate only. Verification precedes capability
@@ -561,24 +509,4 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             _ => Err(()),
         }
     }
-}
-
-fn matches_candidate(admitted: AdmittedSession, candidate: &ActivityTransferRecovery) -> bool {
-    let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
-        return false;
-    };
-    admitted.game_session_id == candidate.current_session
-        && fence.game_session_id == candidate.current_session
-        && fence.character_id.as_bytes() == candidate.current.character_id.as_bytes()
-        && fence.runtime_scope == candidate.runtime_scope
-        && actor.runtime_scope() == candidate.runtime_scope
-        && fence.scope_ownership_generation == candidate.scope_generation
-        && actor.scope_generation() == candidate.scope_generation
-        && fence.connection_generation.get() == candidate.connection_generation
-        && admitted.continuity.connection_generation == candidate.connection_generation
-        && fence.character_lease_generation == candidate.lease_generation
-        && admitted
-            .continuity
-            .selected_capabilities
-            .is_exactly(&candidate.selected_capabilities)
 }

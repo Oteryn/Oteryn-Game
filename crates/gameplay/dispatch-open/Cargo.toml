@@ -58,6 +58,7 @@ oteryn-gameplay-dispatch-social = { version = "=0.1.0", path = "../dispatch-soci
 oteryn-gameplay-dispatch-movement = { version = "=0.1.0", path = "../dispatch-movement", features = ["test-support"] }
 oteryn-gameplay-dispatch-house = { version = "=0.1.0", path = "../dispatch-house", features = ["test-support"] }
 oteryn-gameplay-dispatch-items = { version = "=0.1.0", path = "../dispatch-items", features = ["test-support"] }
+oteryn-gameplay-dispatch-activities = { version = "=0.1.0", path = "../dispatch-activities", features = ["test-support"] }
 oteryn-gameplay-dispatch-combat = { version = "=0.1.0", path = "../dispatch-combat", features = ["test-support"] }
 oteryn-gameplay-domain = { version = "=0.1.0", path = "../domain" }
 oteryn-gameplay-durability = { version = "=0.1.0", path = "../durability", features = ["test-support"] }

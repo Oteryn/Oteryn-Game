@@ -1,7 +1,83 @@
-impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
-    pub(super) async fn prune_refused_activity_attempts(
+//! The native half of the shared activity handoff.
+//!
+//! Durable receipts decide whether identities changed. This owner freezes the
+//! actual source actors, reserves actual destination slots, and retains both the
+//! physical token and the moved live spell state while COMMIT is uncertain. No
+//! runtime lock is held across SQL. Cancellation cannot drop an extracted player.
+
+use crate::durability::DurabilityError;
+use crate::durability::activity_handoff::{
+    ActivityEnterReceipt, ActivityEnterRequest, ActivityRefusal,
+};
+use crate::foundation::{ActivityTransferMember, RuntimeScopeRefV1};
+use crate::gameplay_transport::host::{ActivitiesHost, ActivitiesOwner};
+use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
+    AdmittedSession, SessionContinuity,
+};
+use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::{
+    KillReleaseMark, ReleaseEnd, Seal,
+};
+use oteryn_gameplay_dispatch_core::gameplay_transport::native_activity::{
+    ActivityAttemptKey, NativeActivityCommit, NativeActivityOutcome,
+};
+use std::sync::Arc;
+
+#[allow(clippy::result_unit_err)]
+pub async fn refresh_activity_accounts(
+    source: &oteryn_gameplay_dispatch_core::gameplay_transport::fresh_evidence::FreshEvidenceSource,
+    root: &crate::durability::DurabilityRoot,
+    node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
+    accounts: &[[u8; 16]],
+) -> Result<(), ()> {
+    for account in accounts {
+        source
+            .refresh_account(
+                root,
+                node,
+                &oteryn_gameplay_dispatch_core::gameplay_transport::canonical_uuid(account),
+            )
+            .await
+            .map_err(|error| {
+                oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(&format!(
+                    "activity_account_evidence_unavailable {error}"
+                ))
+            })?;
+    }
+    Ok(())
+}
+
+#[derive(Debug)]
+pub enum NativeActivityError {
+    Stage(&'static str),
+    Durable(&'static str, DurabilityError),
+}
+
+impl NativeActivityError {
+    pub fn diagnostic(&self) -> (&'static str, &'static str) {
+        match self {
+            Self::Stage(stage) => (stage, "native"),
+            Self::Durable(stage, error) => (
+                stage,
+                match error {
+                    error if error.is_holder_unavailable() => "holder_unavailable",
+                    DurabilityError::RootPassDeadlineExceeded => "pass_deadline",
+                    DurabilityError::InvalidStoredState => "invalid_stored_state",
+                    DurabilityError::CommitRejected => "commit_rejected",
+                    DurabilityError::CommitTransactionTimeout => "commit_timeout",
+                    DurabilityError::CommitOutcomeUnknown => "commit_outcome_unknown",
+                    DurabilityError::Database(_) => "database",
+                    _ => "unavailable",
+                },
+            ),
+        }
+    }
+}
+
+impl<'a, 'f, 's, H: ActivitiesHost<'a>> ActivitiesOwner<'_, 'a, 'f, 's, H> {
+    #[allow(clippy::result_unit_err)]
+    pub async fn prune_refused_activity_attempts(
         &self,
-        policy: super::activity_runtime::ActivityRefusalPrune,
+        policy: oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::ActivityRefusalPrune,
     ) -> Result<(), ()> {
         let entries: Vec<_> = self
             .activity_runtimes
@@ -32,7 +108,8 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         self.prune_refused_activity_returns(policy).await
     }
 
-    pub(super) async fn prune_completed_activity_entries(
+    #[allow(clippy::result_unit_err)]
+    pub async fn prune_completed_activity_entries(
         &self,
         scope: RuntimeScopeRefV1,
         generation: u64,
@@ -65,7 +142,8 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
     /// An ended socket can be cancelled after SQL commits and before the wire
     /// barrier is published. Resolve its retained physical attempt before the
     /// ordinary control-loss owner decides which current session actually ended.
-    pub(super) async fn settle_native_activity_connection(
+    #[allow(clippy::result_unit_err)]
+    pub async fn settle_native_activity_connection(
         &self,
         admitted: AdmittedSession,
     ) -> Result<AdmittedSession, ()> {
@@ -88,8 +166,11 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             if !belongs {
                 continue;
             }
-            if let NativeActivityOutcome::Committed(commit) =
-                self.finish_native_activity(pending).await.map_err(|_| ())?
+            if let NativeActivityOutcome::Committed(commit) = self
+                .host
+                .finish_native_activity(pending)
+                .await
+                .map_err(|_| ())?
             {
                 self.publish_activity_commit(&commit)?;
                 return Ok(self.activity_runtimes.current_connection(admitted));
@@ -104,7 +185,8 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
     /// The existing autonomous owner calls this even when the initiating socket
     /// has gone. Only retained attempts are retried; no fresh identities or new
     /// semantic decisions are issued by the retry pass.
-    pub(super) async fn drain_native_activity_attempts(&self) -> Result<(), ()> {
+    #[allow(clippy::result_unit_err)]
+    pub async fn drain_native_activity_attempts(&self) -> Result<(), ()> {
         let mut attempts: Vec<_> = self
             .activity_runtimes
             .attempts
@@ -130,7 +212,7 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 .background_unit(
                     "activity-entries",
                     index + 1,
-                    self.finish_native_activity(pending),
+                    self.host.finish_native_activity(pending),
                 )
                 .await
             {
@@ -143,12 +225,14 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         }
         if available { Ok(()) } else { Err(()) }
     }
+
     /// Publish only a fully installed durable successor. The connection retains
     /// its source sequence until the generic snapshot barrier has been written.
-    pub(super) fn publish_activity_commit(&self, commit: &NativeActivityCommit) -> Result<(), ()> {
-        use oteryn_protocol_oteryn::activity_scope::{
-            ActivityScope, ActivityScopeSnapshot, encode_activity_scope,
-        };
+    #[allow(clippy::result_unit_err)]
+    pub fn publish_activity_commit(&self, commit: &NativeActivityCommit) -> Result<(), ()> {
+        use oteryn_protocol_oteryn::activity_scope::ActivityScope;
+        use oteryn_protocol_oteryn::activity_scope::ActivityScopeSnapshot;
+        use oteryn_protocol_oteryn::activity_scope::encode_activity_scope;
         let mut switches = Vec::new();
         switches
             .try_reserve_exact(commit.connections.len())
@@ -196,13 +280,10 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 scope_generation: fence.scope_ownership_generation.get(),
                 connection_generation: destination.continuity.connection_generation,
                 lease_generation: fence.character_lease_generation,
-                selection: destination
-                    .continuity
-                    .selected_capabilities
-                    .to_vec(),
+                selection: destination.continuity.selected_capabilities.to_vec(),
             })
             .map_err(|_| ())?;
-            switches.push(super::activity_runtime::ActivityConnectionSwitch {
+            switches.push(oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::ActivityConnectionSwitch {
                 source,
                 destination,
                 payload,
@@ -218,9 +299,10 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         }
         Ok(())
     }
+
     /// Retry an already retained command before issuing any new server identity.
     /// The command's source connection and content selector remain bound.
-    pub(super) async fn retry_native_activity(
+    pub async fn retry_native_activity(
         &self,
         admitted: AdmittedSession,
         command: u64,
@@ -255,10 +337,11 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             )));
         }
         drop(attempt);
-        self.finish_native_activity(pending).await.map(Some)
+        self.host.finish_native_activity(pending).await.map(Some)
     }
 
-    pub(super) async fn retry_native_soulpit_activity(
+    #[allow(clippy::result_unit_err)]
+    pub async fn retry_native_soulpit_activity(
         &self,
         admitted: AdmittedSession,
         command: u64,
@@ -297,27 +380,8 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         .map_err(|_| ())
     }
 
-    /// Boss wire payload remains bound to its original source command when
-    /// the two literal onUseExtra callbacks are evaluated under native owners.
-    pub(super) async fn enter_native_boss_activity(
-        &self,
-        request: ActivityEnterRequest,
-        wire: [u8; 32],
-    ) -> Result<NativeActivityOutcome, NativeActivityError> {
-        self.enter_native_activity_inner(request, true, None, Some(wire))
-            .await
-    }
-
-    pub(super) async fn enter_native_soulpit(
-        &self,
-        request: ActivityEnterRequest,
-        entry: crate::durability::soulpit::SoulpitEntryRequest,
-    ) -> Result<NativeActivityOutcome, ()> {
-        self.enter_native_activity_inner(request, false, Some(entry), None)
-            .await
-            .map_err(|_| ())
-    }
-    pub(super) async fn retry_native_soulpit(
+    #[allow(clippy::result_unit_err)]
+    pub async fn retry_native_soulpit(
         &self,
         admitted: AdmittedSession,
         command: u64,
@@ -325,5 +389,103 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
     ) -> Result<Option<NativeActivityOutcome>, ()> {
         self.retry_native_soulpit_activity(admitted, command, intent)
             .await
+    }
+}
+
+/// Called with runtime, live state and attack guards held, after pre-draining all
+/// principals. A queued or in-flight shared reward makes preparation retryable.
+#[allow(clippy::result_unit_err)]
+pub fn seal_activity_kills(
+    queue: &oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::KillSettlementQueue,
+    members: &[ActivityTransferMember],
+) -> Result<Vec<KillReleaseMark>, ()> {
+    if members.iter().any(|member| {
+        !queue
+            .proficiency_principals(member.source_session)
+            .is_empty()
+    }) {
+        return Err(());
+    }
+    let mut marks = Vec::new();
+    marks.try_reserve_exact(members.len()).map_err(|_| ())?;
+    for member in members {
+        match queue.seal((member.source_session, member.source_lease.generation())) {
+            Seal::Sealed(mark) if queue.commit_point(mark) => marks.push(mark),
+            _ => {
+                finish_activity_kills(queue, &mut marks, ReleaseEnd::Retryable);
+                return Err(());
+            }
+        }
+    }
+    Ok(marks)
+}
+
+pub fn finish_activity_kills(
+    queue: &oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::KillSettlementQueue,
+    marks: &mut Vec<KillReleaseMark>,
+    end: ReleaseEnd,
+) {
+    for mark in marks.drain(..) {
+        mark.settle(queue, end);
+        if end == ReleaseEnd::Committed {
+            mark.forget(queue);
+        }
+    }
+}
+
+pub fn boss_room_native_ready(
+    runtime: &crate::foundation::ChannelRuntimeV1,
+    definition: &crate::durability::activity_handoff::boss_room::BossRoomDefinition,
+) -> bool {
+    let Ok(census) = runtime.positioned_actor_census() else {
+        return false;
+    };
+    if census.iter().any(|(_, _, session)| session.is_some()) {
+        return false;
+    }
+    census.iter().any(|(actor, position, session)| {
+        let cell = position.position();
+        session.is_none()
+            && (cell.x, cell.y, cell.floor)
+                == (
+                    definition.boss_position.x,
+                    definition.boss_position.y,
+                    definition.boss_position.floor,
+                )
+            && runtime.companion_snapshot(*actor).is_ok_and(|snapshot| {
+                runtime.activity_boss_ready(&snapshot, &definition.boss_creature_key)
+            })
+    })
+}
+
+pub fn receipt_matches(request: &ActivityEnterRequest, receipt: &ActivityEnterReceipt) -> bool {
+    receipt.handoff_id == request.handoff_id
+        && receipt.destination_scope == request.destination_scope
+        && receipt.destination_generation == request.destination_generation
+        && receipt.participants.len() == request.participants.len()
+        && request.participants.iter().all(|participant| {
+            receipt.participants.iter().any(|row| {
+                row.character_id.as_bytes() == participant.source.character_id.as_bytes()
+                    && row.source_game_session_id == participant.source.game_session_id
+                    && row.destination_game_session_id == participant.destination_game_session_id
+                    && row.destination_transport == participant.destination_transport
+                    && Some(row.destination_lease_generation)
+                        == participant.source.character_lease_generation.checked_add(1)
+                    && row.destination_cell == participant.destination_cell
+                    && row.exit_cell == participant.exit_position.cell
+            })
+        })
+}
+
+pub fn activity_continuity(source: SessionContinuity) -> SessionContinuity {
+    SessionContinuity {
+        selected_capabilities: source.selected_capabilities,
+        achievement_notice_revision: source.achievement_notice_revision.map(|_| 0),
+        gameplay_idle: source.gameplay_idle,
+        server_message_revision: source.server_message_revision,
+        server_motd_sent: source.server_motd_sent,
+        server_save_revision: source.server_save_revision,
+        server_save_sent: source.server_save_sent,
+        ..SessionContinuity::FRESH
     }
 }

@@ -6,6 +6,7 @@ include!(concat!(env!("OUT_DIR"), "/mechanic_modules.rs"));
 
 // Test mounts, including #[path] mounts, share this block.
 // Keep sorted by module name; insert in order, never append.
+mod activities_host;
 mod activity_content;
 mod activity_cycles;
 mod activity_departed;
