@@ -91,17 +91,7 @@ struct NpcCase {
 
 #[allow(dead_code, reason = "the caller tests are mounted in only their PostgreSQL shard")]
 pub(crate) fn npc_scenario(trigger: Position, case: CustomCase) -> TestResult {
-    quest_npc_scenario(trigger, None, false, 16, case)
-}
-
-pub(crate) fn quest_npc_scenario(
-    trigger: Position,
-    level: Option<u32>,
-    premium: bool,
-    capacity: usize,
-    play: CustomCase,
-) -> TestResult {
-    let case = NpcCase { play, level, premium, capacity };
+    let case = NpcCase { play: case, level: None, premium: false, capacity: 16 };
     scenario_case("conditional-quest-greetings", trigger, false, None, Some(case))
 }
 
