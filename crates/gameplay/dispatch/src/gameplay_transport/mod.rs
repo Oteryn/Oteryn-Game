@@ -675,6 +675,8 @@ pub use monster_ai_cycle::drive_owner_spawns;
 pub use monster_plan::{MonsterPlanning, set_monster_planning};
 
 #[cfg(test)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::owns_fresh_session;
+#[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::respawn_cell;
 use oteryn_gameplay_dispatch_core::gameplay_transport::{
     ACCEPT_ERROR_PAUSE, AdmissionRetryBudget, AuthorizedRespawn, COMMAND_HOLDER_WINDOW,
@@ -688,15 +690,14 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::{
     familiar_login_first_entry, first, first_entry_authority_is_current, flag_checkout_ref,
     flag_lane_checkout, format_connection_trace, fresh_grant_refusal, holder_attempt,
     holder_wait_guarded, item_command_retry_deadline, log_monster_target_protection_start,
-    observe_parking, operation_deadline, operator_event, operator_event_with_trace,
-    owns_fresh_session, park_command, pending_holder_busy, place_authorized_respawn_at,
-    player_death_request, progression_pass_refused, record_entry_decision,
-    record_entry_decision_with_holder, record_join_progress, record_join_progress_with_cause,
-    refuse_arrival, report_checkout_failure, respawn_cell_admissible, respawn_in_order,
-    respawned_first_entry, retries_release, retries_training_after, settle_session_death,
-    settled_respawn_disposition, source_callback_ended, transient_preparation, unix_seconds,
-    with_fresh_command_window, within_operation, without_command_parking, without_holder_wait,
-    writes_after_progression,
+    observe_parking, operation_deadline, operator_event, operator_event_with_trace, park_command,
+    pending_holder_busy, place_authorized_respawn_at, player_death_request,
+    progression_pass_refused, record_entry_decision, record_entry_decision_with_holder,
+    record_join_progress, record_join_progress_with_cause, refuse_arrival, report_checkout_failure,
+    respawn_cell_admissible, respawn_in_order, respawned_first_entry, retries_release,
+    retries_training_after, settle_session_death, settled_respawn_disposition,
+    source_callback_ended, transient_preparation, unix_seconds, with_fresh_command_window,
+    within_operation, without_command_parking, without_holder_wait, writes_after_progression,
 };
 #[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::{

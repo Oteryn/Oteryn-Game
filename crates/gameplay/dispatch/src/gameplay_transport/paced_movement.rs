@@ -8,10 +8,7 @@ pub(super) mod drunk;
 pub(super) mod special_movement;
 pub(super) mod underwater_drown;
 pub use autowalk::{AutoWalkRoute, AutoWalkTarget};
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::{
-    MovementWitness, PendingStepPublication, PlayerDoorAccess, StepDrainError, movement_failure,
-    unmoved_step_at_deadline,
-};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::{MovementWitness, PendingStepPublication, PlayerDoorAccess, StepDrainError, unmoved_step_at_deadline};
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::{StepCallback, player_bundle_doors};
 #[cfg(test)]

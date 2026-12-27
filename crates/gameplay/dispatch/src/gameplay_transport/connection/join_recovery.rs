@@ -5,7 +5,7 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::connection::join_reco
 
 pub(in  crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::join_recovery::JOIN_RECOVERY;
 
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::join_recovery::{HouseJoinStage, JoinAction, JoinRecovery, PendingHouseJoin, clear_join, fresh_selection, join_name, require_join_recovery, retain_channel_entry_started, retain_committed_session, retain_entry_refusal, retain_holder_preference, retain_house_join, retain_house_stage, retain_join, retain_join_name, retain_primary_entry_refusal, retain_resume_operation};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::join_recovery::{HouseJoinStage, JoinAction, JoinRecovery, PendingHouseJoin, clear_join, fresh_selection, join_name, require_join_recovery, retain_channel_entry_started, retain_committed_session, retain_entry_refusal, retain_holder_preference, retain_join, retain_join_name, retain_primary_entry_refusal, retain_resume_operation};
 
 pub(super) fn take_entry_refusal() -> Option<(&'static str, String)> {
     JOIN_RECOVERY

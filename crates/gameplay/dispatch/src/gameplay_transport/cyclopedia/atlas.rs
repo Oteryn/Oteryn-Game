@@ -1,5 +1,4 @@
 //! Static atlas facts from the actual admitted bundle; exploration POIs stay on the legacy query.
-use super::*;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::cyclopedia::atlas::page;

@@ -1,5 +1,6 @@
 //! Carried terrain tools use the existing USE_WITH map route and durable item owner.
 use super::*;
+#[cfg(test)]
 use crate::durability::terrain_tool::TerrainScope;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_items::gameplay_transport::item_craft::terrain::{AGENT_JAM_BARRIER, TERRAIN_CHECKOUT_BARRIER};

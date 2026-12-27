@@ -68,8 +68,6 @@ pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::se
     CommandFailure, ServeEnd,
 };
 
-pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::serve::reject_unavailable_use;
-
 mod use_effects;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

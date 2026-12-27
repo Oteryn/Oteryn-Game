@@ -5,7 +5,6 @@ pub(super) mod quest_targets;
 use super::ComposedFreshAdmission;
 use super::connection::{UseCommand, UseOutcome};
 use super::item_view::ItemKey;
-use crate::durability::consume_transform::ConsumeTransformRequest;
 use crate::foundation::ExactActorRef;
 pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::cosmetic_item_use::QuestItemCommand;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};

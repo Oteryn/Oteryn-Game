@@ -42,7 +42,6 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::{equipment_effects_inner, equipped_offence_inner};
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::speed_term_with_imbuements;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::equipped_offence;
 #[cfg(test)]

@@ -12,7 +12,6 @@
 use super::*;
 use crate::durability::item_queue::QueuedItem;
 use crate::gameplay_transport::channel_journal::{ChannelJournal, NotRecorded};
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::SAVED_BEFORE_COMMAND;
 use oteryn_protocol_oteryn::world_object::PotionUtterance;
 use tokio::time::Instant;
 

@@ -11,7 +11,6 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::taint
 #[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::soul_war_callbacks::taints::source_player_census;
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::soul_war_callbacks::taints::{refresh, taint_readers};
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::taints::third_policy;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "taints_retained_tests.rs"]

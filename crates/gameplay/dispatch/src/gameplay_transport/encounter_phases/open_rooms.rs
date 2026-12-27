@@ -12,7 +12,6 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::open_ro
 use oteryn_gameplay_dispatch_quests::gameplay_transport::encounter_phases::open_rooms::{
     place_key, wounded,
 };
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_quests::gameplay_transport::encounter_phases::open_rooms::{OpenStart, open_room};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) fn wake_open_rooms(

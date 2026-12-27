@@ -1,7 +1,11 @@
 //! Field incoming effects use current equipment and the ordinary timed Item writer.
+#[cfg(test)]
 use crate::durability::DurabilityError;
+#[cfg(test)]
 use crate::durability::item_mint_audit::Type2Transaction;
+#[cfg(test)]
 use crate::durability::spell_item_transaction::StandingTileWrite;
+#[cfg(test)]
 use oteryn_gameplay_domain::domain::condition::DotElement;
 
 impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {

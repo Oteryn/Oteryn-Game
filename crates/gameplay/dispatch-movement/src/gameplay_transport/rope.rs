@@ -4,6 +4,7 @@ pub mod pull;
 
 use crate::content::{LogicalCell, NativeEntryMovementCells};
 use crate::durability::CheckoutOutcome;
+use crate::durability::item_loop_move::LoopMoveRefusal;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::foundation::{
     ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, MovementLocalPosition,
@@ -17,7 +18,6 @@ use crate::gameplay_transport::loop_move::{
 };
 use crate::gameplay_transport::paced_movement::special_movement::DoorClose;
 use crate::map::view;
-use crate::durability::item_loop_move::LoopMoveRefusal;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{UseCommand, UseOutcome};
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::rope::{

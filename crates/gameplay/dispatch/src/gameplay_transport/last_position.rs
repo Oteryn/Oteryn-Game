@@ -93,6 +93,7 @@ use {
 };
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::AdmissionPosition;
+#[cfg(test)]
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::LastPositions;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::MAX_TRACKED_SESSIONS;
 #[cfg(test)]

@@ -1,7 +1,10 @@
 //! The parts of a quest script that move players, change creatures or start without a player:
 //! refusals with a landing, forms, steps and deaths of creatures, and scripts that repeat.
-use super::scripts::{BossWaits, Guards, Turn};
+#[cfg(test)]
+use super::scripts::{BossWaits, Turn};
+#[cfg(test)]
 use super::*;
+#[cfg(test)]
 use oteryn_gameplay_quests::quest::quest_scripts::Condition;
 
 #[cfg(test)]

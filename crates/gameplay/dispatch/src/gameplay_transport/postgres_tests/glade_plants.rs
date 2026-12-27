@@ -1,7 +1,7 @@
 //! The birch pots of Forgotten Knowledge, from the carried tool to the grown tree.
 use super::TestResult;
 use super::qengine_voucher_stories_fixtures::quantity;
-use super::source_map_walk_fixtures::{Place, Walk, tile, walk};
+use super::source_map_walk_fixtures::{Place, Walk, tile, walk_premium};
 use crate::map::overlay::TilePos;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
@@ -13,7 +13,8 @@ const PLANTED: &str = "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/pl
 // Crystal forgotten_knowledge/actions_plant.lua:414-437.
 #[test]
 fn seeds_and_water_grow_one_birch_and_count_it_once() -> TestResult {
-    walk(
+    // authored-bindings/forgotten_knowledge_old_silver_key.json requires Premium.
+    walk_premium(
         "glade-plants",
         Place {
             from: tile(POT.x - 3, POT.y - 3, POT.floor),

@@ -5,11 +5,10 @@ use super::*;
 use crate::foundation::RuntimeScopeRefV1;
 #[cfg(test)]
 use crate::spell::actor_conditions::stage_gourmet_food;
-#[path = "item_use_gourmet/recovery.rs"]
-pub(in crate::gameplay_transport) mod recovery;
-pub(in crate::gameplay_transport) use recovery::restore_house;
 #[path = "item_use_gourmet/pending.rs"]
 pub(in crate::gameplay_transport) mod pending;
+#[path = "item_use_gourmet/recovery.rs"]
+pub(in crate::gameplay_transport) mod recovery;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use pending::PendingUse;
 pub(in crate::gameplay_transport) use pending::resolve;

@@ -1,5 +1,7 @@
 //! One outstanding reservation can name its durable receipt owner.
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::{ItemMutationReceipt, MapPickupReply, RotationReply, TerrainQuestController, TimedReply, UseReceipt};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::{ItemMutationReceipt, RotationReply, TerrainQuestController, TimedReply, UseReceipt};
+#[cfg(test)]
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::MapPickupReply;
 #[cfg(test)]
 #[allow(unused_imports)]
 use super::{CommandId, SessionCommands};
