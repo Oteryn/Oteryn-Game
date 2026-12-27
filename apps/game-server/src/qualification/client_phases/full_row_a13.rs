@@ -358,8 +358,10 @@ fn weather_pixels(view: &PlayView, rain: WorldWeather, outdoors: bool) -> TestRe
         || drawn.height() != normal.height()
         || !drawn
             .rgba()
-            .chunks_exact(4)
-            .zip(normal.rgba().chunks_exact(4))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(normal.rgba().as_chunks::<4>().0.iter())
             .all(|(actual, base)| {
                 actual[3] == base[3]
                     && [65, 105, 155]
