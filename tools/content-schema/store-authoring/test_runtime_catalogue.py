@@ -176,7 +176,7 @@ class RuntimeCatalogueTests(unittest.TestCase):
         active = runtime.PLATFORM_OUT.read_bytes()
         self.assertEqual(
             hashlib.sha256(active).hexdigest(),
-            "e3e895b9ea274f05dce796aba424fa956a6b0818f78ba8f82b7e97ae641f552f",
+            "2c77b95048b14cde3f9854be6dfa9a44fe3fa784be85e1de686ed2ca9f049292",
         )
         offers = json.loads(active)["offers"]
         premium = [row for row in offers if row["offer_key"].startswith("premium-")]

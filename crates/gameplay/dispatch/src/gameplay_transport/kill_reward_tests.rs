@@ -163,6 +163,7 @@ fn pending(channel: u8, session_seed: u8, lease: u64, drops: usize) -> PendingKi
         boss_achievements: None,
         death_outfit: None,
         prey_checkpoint: None,
+        late_prey: None,
         activity_observed_at: None,
         activity_at_death: Some(Vec::new()),
         facts,
@@ -196,6 +197,68 @@ fn pending(channel: u8, session_seed: u8, lease: u64, drops: usize) -> PendingKi
         source_completion: None,
         no_progression_logged: false,
     }
+}
+
+/// A kill whose Prey is only late waits for it, and then has its slot and its loot roll. A read
+/// that stays broken holds the kills of a session once, and no longer than the bound.
+#[test]
+fn a_reward_waits_for_a_late_prey_and_not_for_ever() {
+    use crate::durability::prey::PreyCheckpoint;
+    use late_prey::{LatePrey, PreyAtDeath};
+    use std::time::{Duration, Instant};
+    let late = |channel| {
+        let mut entry = pending(channel, 50, 3, 2);
+        entry.late_prey = Some(LatePrey::new("fixture:rat", entry.row.as_deref()));
+        (entry.facts.death, entry)
+    };
+    let queue = KillSettlementQueue::default();
+    let (first, entry) = late(2);
+    assert_eq!(queue.append(entry), AppendOutcome::Queued);
+    let start = Instant::now();
+    let at = |seconds| start + Duration::from_secs(seconds);
+    assert!(!queue.settle_late_prey(first, at(0), |_| PreyAtDeath::Late));
+    assert!(!queue.settle_late_prey(first, at(9), |_| PreyAtDeath::Late));
+    let checkpoint = PreyCheckpoint {
+        slot: 1,
+        creature: "fixture:rat".into(),
+        selection_epoch: 1,
+        seconds: 0,
+        kills: 1,
+        loot_gold: 0,
+    };
+    assert!(
+        queue.settle_late_prey(first, at(9), |_| PreyAtDeath::Known {
+            checkpoint: Some(checkpoint),
+            loot_percent: 100,
+        })
+    );
+    {
+        let state = queue.state();
+        let entry = &state.queued[0];
+        assert!(entry.late_prey.is_none() && entry.prey_checkpoint.is_some());
+        let row = entry.row.as_ref().expect("reward row");
+        assert_eq!(row.loot_table.entries.len(), 4, "two entries, rolled twice");
+        assert!(state.prey_waits.is_empty());
+    }
+    entry_words_name_the_prey(&queue);
+
+    let queue = KillSettlementQueue::default();
+    let ((first, entry), (second, next)) = (late(2), late(3));
+    assert_eq!(queue.append(entry), AppendOutcome::Queued);
+    assert_eq!(queue.append(next), AppendOutcome::Queued);
+    assert!(!queue.settle_late_prey(first, at(0), |_| PreyAtDeath::Late));
+    assert!(queue.settle_late_prey(first, at(10), |_| PreyAtDeath::Late));
+    assert!(
+        queue.settle_late_prey(second, at(11), |_| PreyAtDeath::Late),
+        "the next kill does not wait again"
+    );
+}
+
+fn entry_words_name_the_prey(queue: &KillSettlementQueue) {
+    let state = queue.state();
+    let words = &state.queued[0].loot_words;
+    words.settle(true, false);
+    assert_eq!(words.text(), "active prey bonus");
 }
 
 fn pending_with_ordinary_surprise_bag() -> PendingKillSettlement {

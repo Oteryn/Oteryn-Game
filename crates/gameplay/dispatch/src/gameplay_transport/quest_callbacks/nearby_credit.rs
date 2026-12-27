@@ -1,5 +1,6 @@
 //! The storage credit of every other player near a committed Use, such as the lava pumps
 //! of the Dangerous Depths, which open the way for the whole team at once.
+use super::script_debts::Payment;
 use super::*;
 use crate::durability::character_revision_sequencer::RevisionSlot;
 use crate::durability::quest_state::SourceStepOccurrence;
@@ -92,11 +93,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         callback: &Callback,
         fence: CurrentCharacterGameplayFence,
-        mut slot: RevisionSlot,
+        slot: RevisionSlot,
         occurrence: SourceStepOccurrence,
     ) -> bool {
+        self.pay_credit(callback, fence, slot, occurrence).await == Payment::Paid
+    }
+
+    /// As [`Self::credit_player`], and tells a refusal from a try without an answer.
+    pub(super) async fn pay_credit(
+        &self,
+        callback: &Callback,
+        fence: CurrentCharacterGameplayFence,
+        mut slot: RevisionSlot,
+        occurrence: SourceStepOccurrence,
+    ) -> Payment {
         let Some(catalogue) = self.quest_catalogue.as_ref() else {
-            return false;
+            return Payment::Refused;
         };
         let session = fence.game_session_id;
         let outcome = slot
@@ -114,18 +126,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         drop(slot);
         self.schedule_quest_refresh(session);
-        match outcome {
-            Ok(
-                QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_),
-            ) => true,
-            Ok(_) => false,
-            Err(error) => {
-                super::super::operator_event(&format!(
-                    "event=nearby_quest_credit_skipped reason={error:?}"
-                ));
-                false
-            }
+        if let Err(error) = &outcome {
+            super::super::operator_event(&format!(
+                "event=nearby_quest_credit_skipped reason={error:?}"
+            ));
         }
+        Payment::of_transition(&outcome)
     }
 }
 

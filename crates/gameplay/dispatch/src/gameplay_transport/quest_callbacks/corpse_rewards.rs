@@ -75,8 +75,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(reward) = corpse_reward(&definition.production_key) else {
             return Ok(None);
         };
-        // The reward is proven by the rows of the corpse.
+        // The reward is proven by the rows of the corpse. While their save is slow the use is tried
+        // again inside its command time.
         if !self.states.corpse_is_stored(item_id).await {
+            crate::gameplay_transport::command_write::park_unsaved_corpse();
             return Ok(Some(outcome(UseDisposition::Rejected)));
         }
         let Some(permit) = self.optional_spell_lane_permit().await else {

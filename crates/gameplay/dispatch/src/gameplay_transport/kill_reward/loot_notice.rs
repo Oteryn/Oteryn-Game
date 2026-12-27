@@ -52,6 +52,14 @@ impl LootWords {
         }
     }
 
+    /// The words of a death whose prey slot gave its roll before the first settle.
+    pub(in crate::gameplay_transport) fn with_prey(&self) -> Self {
+        Self::new(LootReasons {
+            prey: true,
+            ..self.reasons
+        })
+    }
+
     /// A repeated settle keeps the loot of the first one, and so its words.
     pub(in crate::gameplay_transport) fn settle(&self, receives_loot: bool, wealth_duplex: bool) {
         self.words

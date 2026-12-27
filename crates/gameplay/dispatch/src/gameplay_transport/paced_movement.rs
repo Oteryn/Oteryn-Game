@@ -681,6 +681,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         expected: Option<crate::foundation::MovementPositionSnapshot>,
         witness: Option<MovementWitness>,
     ) -> (StepOutcome, Option<Duration>) {
+        // A node parses this content while it boots. A test process has no boot, and its first
+        // step would parse it while the step holds the database connection.
+        #[cfg(test)]
+        let _ = super::load_step_content();
         let deadline = operation_deadline(COMMAND_HOLDER_WINDOW);
         let mut moved = None;
         let result = within_operation(deadline, async {

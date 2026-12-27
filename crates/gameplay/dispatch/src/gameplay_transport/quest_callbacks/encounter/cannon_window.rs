@@ -18,7 +18,8 @@ pub(super) struct Battery {
     cannons: [ExactActorRef; 2],
     charge: [u16; 2],
     exposed_through: Option<u64>,
-    last_commands: [Option<CommandRef>; 2],
+    /// Every command that loaded a cannon of this fight.
+    loaded: Vec<CommandRef>,
 }
 
 impl Battery {
@@ -27,7 +28,7 @@ impl Battery {
             cannons,
             charge: [0; 2],
             exposed_through: None,
-            last_commands: [None; 2],
+            loaded: Vec::new(),
         }
     }
 
@@ -35,11 +36,17 @@ impl Battery {
         self.cannons.iter().position(|actor| *actor == cannon)
     }
 
-    pub(super) fn can_load(&self, cannon: ExactActorRef) -> bool {
+    /// Whether the cannon still takes a Crystal after the loads that wait for their answer.
+    pub(super) fn can_load(&self, cannon: ExactActorRef, waiting: usize) -> bool {
         self.exposed_through.is_none()
-            && self
-                .index(cannon)
-                .is_some_and(|index| self.charge[index] < FULL_CHARGE)
+            && self.index(cannon).is_some_and(|index| {
+                usize::from(self.charge[index]) + waiting * usize::from(CHARGE_PER_CRYSTAL)
+                    < usize::from(FULL_CHARGE)
+            })
+    }
+
+    pub(super) fn has_loaded(&self, command: CommandRef) -> bool {
+        self.loaded.contains(&command)
     }
 
     /// The active encounter calls this only after a selected unexpired Crystal
@@ -51,10 +58,10 @@ impl Battery {
         now: u64,
     ) -> Option<Charge> {
         let index = self.index(cannon)?;
-        if self.last_commands[index] == Some(command) || !self.can_load(cannon) {
+        if self.has_loaded(command) || !self.can_load(cannon, 0) {
             return None;
         }
-        self.last_commands[index] = Some(command);
+        self.loaded.push(command);
         self.charge[index] = (self.charge[index] + CHARGE_PER_CRYSTAL).min(FULL_CHARGE);
         if self.charge == [FULL_CHARGE; 2] {
             self.exposed_through = Some(now.saturating_add(EXPOSURE.as_micros() as u64));

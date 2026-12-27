@@ -9,7 +9,7 @@ policy, not open questions. The remaining candidate and executor gates below
 still apply.
 Owner, 2026-12-07 ("tak, akceptuje 1 2 3"): this contract is accepted for test/staging
 only; production stays refused until a separate owner decision.
-Amendment 2026-12 (owner decision relayed by Platform; it replaces the four-eyes
+Amendment, confirmed by the owner on 2026-12-26 (it replaces the four-eyes
 rule of 2026-12-06 for `stop` and `restart` only): one admin stops or restarts a
 node, without an approval by another admin. Step-up, node-id confirmation, the
 current preview digest and `drain_receipt` stay required. Deploy, provisioning,

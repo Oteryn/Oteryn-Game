@@ -435,10 +435,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // A click on one body reads and writes that one alone. Else the transaction finds the
         // corpses itself, so none may be looted from memory meanwhile.
-        let written = body.as_ref().map_or(Corpses::Any, |body| {
-            Corpses::These(std::slice::from_ref(body))
-        });
-        let Some(_corpse_write) = self.states.corpse_write_when_saved(written).await else {
+        let written = match &body {
+            Some(body) => {
+                let these = std::slice::from_ref(body);
+                self.states
+                    .corpse_write_when_saved(Corpses::These(these))
+                    .await
+            }
+            None => self.states.corpse_write_when_saved(Corpses::Any).await,
+        };
+        let Some(_corpse_write) = written else {
             return unavailable(&crate::durability::DurabilityError::RootNotReady);
         };
         let permit = match self.spell_lane_permit().await {

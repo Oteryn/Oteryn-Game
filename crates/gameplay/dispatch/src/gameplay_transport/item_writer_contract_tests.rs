@@ -96,6 +96,7 @@ const WRITERS: &[(&str, usize, usize, Unsaved)] = &[
     ("item_use.rs", 7, 0, Listed),
     ("item_use/carried_inventory.rs", 0, 1, Command),
     ("item_use/hireling_lamp.rs", 1, 1, Command),
+    ("item_use/premium_scroll.rs", 0, 1, Elsewhere),
     ("mail.rs", 0, 1, Command),
     ("map_item_mint.rs", 2, 0, Elsewhere),
     ("market/settlement.rs", 0, 3, Elsewhere),

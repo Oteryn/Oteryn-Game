@@ -182,6 +182,17 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 return Err(Stage("drain_kill_rewards"));
             }
         }
+        // The same for what the players owe: their sessions end with this move. While one debt
+        // cannot be settled, nobody moves and every debt stays.
+        let moving: Vec<_> = request
+            .participants
+            .iter()
+            .map(|participant| participant.source.game_session_id)
+            .collect();
+        source_view
+            .settle_moving_sessions(&moving)
+            .await
+            .map_err(Stage)?;
         // Read the exact fenced pad roster before acquiring either scope
         // lane. The owner turn below rechecks the actors and their content.
         let boss_pad_prefix =
