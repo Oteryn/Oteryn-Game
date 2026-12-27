@@ -109,11 +109,6 @@ async fn exercise(h: &Harness) -> TestResult {
     let placement = super::npc_placement_fixtures::published(&offer.npc)?.ok_or("Arkulius")?;
     let mut npc_pos: Position = serde_json::from_value(placement["cell"].clone())?;
     npc_pos.floor = -npc_pos.floor;
-    let approach = Position {
-        y: npc_pos.y - 1,
-        ..npc_pos
-    };
-    let start = tile(approach);
     let route = |suffix: &str| {
         callbacks
             .iter()
@@ -142,7 +137,35 @@ async fn exercise(h: &Harness) -> TestResult {
         .ok_or("Earth altar")?;
     let mut places = vec![npc_pos, pos, beside, destination, altar.summon];
     places.extend(altar.positions);
-    let world = super::qc_pinned_world::crop(native, approach, &places)?;
+    // The tower contains furniture. Use the first adjacent tile admitted by
+    // the published bundle, and propagate unrelated boot failures.
+    let mut landing = None;
+    for (dx, dy) in [
+        (0, 1),
+        (-1, 0),
+        (1, 0),
+        (0, -1),
+        (-1, 1),
+        (1, 1),
+        (-1, -1),
+        (1, -1),
+    ] {
+        let approach = Position {
+            x: npc_pos.x.checked_add_signed(dx).ok_or("tower x")?,
+            y: npc_pos.y.checked_add_signed(dy).ok_or("tower y")?,
+            ..npc_pos
+        };
+        match super::qc_pinned_world::crop(native, approach, &places) {
+            Ok(world) => {
+                landing = Some((world, approach));
+                break;
+            }
+            Err(error) if error.to_string() == "StartNotEnterable" => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    let (world, approach) = landing.ok_or("no enterable tile beside Arkulius")?;
+    let start = tile(approach);
     let cells = world
         .movement_cells(activated.qualified_room().movement_cells())
         .map_err(debug)?;
@@ -259,6 +282,7 @@ async fn exercise(h: &Harness) -> TestResult {
         ],
     )
     .ok_or("item capabilities")?;
+    eprintln!("Elemental Spheres: admitted Druid at {approach:?}");
     let [npc] = install_positions(&owner, &admitted, [&offer.npc], [npc_pos]).await?;
     // Purchased enchanted emeralds plus one to exercise the overcharge refusal.
     let bought = counter.minimum + 1;
@@ -278,6 +302,7 @@ async fn exercise(h: &Harness) -> TestResult {
     for (command, word) in (1..).zip([
         "hi", "alverus", "shrines", "sphere", "mission", "yes", "mission",
     ]) {
+        eprintln!("Arkulius: {word}");
         let lines = talk(&mut owner, &admitted, npc, command, word).await?;
         if word != "hi" {
             assert!(!lines.is_empty(), "no reply to {word}");
@@ -347,6 +372,7 @@ async fn exercise(h: &Harness) -> TestResult {
         local(destination)
     );
     assert_eq!(stage(h, track).await?, Some(1));
+    eprintln!("Earth sphere reached at {destination:?}");
     let &(soil, inactive, _) = oteryn_gameplay_items::elemental_soil::CHARGES
         .iter()
         .find(|(_, _, charged)| *charged == altar.charged)
