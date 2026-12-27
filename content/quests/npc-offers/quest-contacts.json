@@ -1303,6 +1303,549 @@
         "Good bye!"
       ],
       "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.evrard_the_miller",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/evrard",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Alright, look. You already know that camp to the east, with the bad guys roaming around, right? Great. ...",
+        "They have a ledger and a map there, and I want that. Both these items. The ledger is in a warehouse at the harbour. ...",
+        "I don't know where that map is, though but I am sure they have one where they've marked all the locations they've been at. ...",
+        "And most importantly: BE QUIET! Try not to be seen. Be a shadow. Got that?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.evrard_the_miller",
+      "keywords": [
+        "news"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/evrard",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "What about the small errand I mentioned? Did you get the stuff?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.evrard_the_miller",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/evrard",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/parchment",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You haven't brought both items yet. I need the ledger AND the map from that camp."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.evrard_the_miller",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/evrard",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/parchment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/map_storage",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You haven't brought both items yet. I need the ledger AND the map from that camp."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.wes_the_blacksmith_day",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/wes_task",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Alright then, let's see if you are really trustworthy. You have about 20 broken longbows there, this is exactly what I need to fulfill my next order from the king. ...",
+        "Are you willing to hand them over to me?"
+      ],
+      "any_topic": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i34161",
+          "minimum": 20,
+          "maximum": 4294967295
+        }
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.wes_the_blacksmith_night",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/wes_task",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Alright then, let's see if you are really trustworthy. You have about 20 broken longbows there, this is exactly what I need to fulfill my next order from the king. ...",
+        "Are you willing to hand them over to me?"
+      ],
+      "any_topic": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i34161",
+          "minimum": 20,
+          "maximum": 4294967295
+        }
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.wes_the_blacksmith_day",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/wes_task",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Alright then, let's see if you are really trustworthy. I need more material to forge better equipment for our men. ...",
+        "Bring me about 20 broken longbows from fallen usurpers and we will see."
+      ],
+      "any_topic": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i34161",
+          "minimum": 0,
+          "maximum": 19
+        }
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.wes_the_blacksmith_night",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/wes_task",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Alright then, let's see if you are really trustworthy. I need more material to forge better equipment for our men. ...",
+        "Bring me about 20 broken longbows from fallen usurpers and we will see."
+      ],
+      "any_topic": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i34161",
+          "minimum": 0,
+          "maximum": 19
+        }
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.jehan_the_baker_day",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/jehan_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Ten loafs of bread! Colour me impressed. Will you hand those over to me?"
+      ],
+      "any_topic": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i3600",
+          "minimum": 10,
+          "maximum": 4294967295
+        }
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.jehan_the_baker_night",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/jehan_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Ten loafs of bread! Colour me impressed. Will you hand those over to me?"
+      ],
+      "any_topic": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i3600",
+          "minimum": 10,
+          "maximum": 4294967295
+        }
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.jehan_the_baker_day",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/jehan_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "To prove trustworthy to me... hm, well, you could... oh, yes! Of course, we have a severe shortage of bread! If I knew someone who could organise about ten loafs of bread, I'd be saved for today!"
+      ],
+      "any_topic": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i3600",
+          "minimum": 0,
+          "maximum": 9
+        }
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.jehan_the_baker_night",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/jehan_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "To prove trustworthy to me... hm, well, you could... oh, yes! Of course, we have a severe shortage of bread! If I knew someone who could organise about ten loafs of bread, I'd be saved for today!"
+      ],
+      "any_topic": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i3600",
+          "minimum": 0,
+          "maximum": 9
+        }
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.fral_the_butcher_day",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/fral_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Good, I can smell about 20 pieces of raw ham there in your pockets. ...",
+        "Will you hand those over to me?"
+      ],
+      "any_topic": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i3582",
+          "minimum": 20,
+          "maximum": 4294967295
+        }
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.fral_the_butcher_night",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/fral_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Good, I can smell about 20 pieces of raw ham there in your pockets. ...",
+        "Will you hand those over to me?"
+      ],
+      "any_topic": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i3582",
+          "minimum": 20,
+          "maximum": 4294967295
+        }
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.fral_the_butcher_day",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/fral_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "If you want to prove trustworthy to me, I need you to bring me some raw ham, about 20 chunks if you can. Then we'll see."
+      ],
+      "any_topic": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i3582",
+          "minimum": 0,
+          "maximum": 19
+        }
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.fral_the_butcher_night",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/fral_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "If you want to prove trustworthy to me, I need you to bring me some raw ham, about 20 chunks if you can. Then we'll see."
+      ],
+      "any_topic": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i3582",
+          "minimum": 0,
+          "maximum": 19
+        }
+      ],
+      "msg_contains": true
     }
   ]
 }

@@ -11,6 +11,28 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1871-1876"
       ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/dal_task",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dal_the_huntress_day.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/onfroi_task",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/onfroi_day.lua"
+      ]
     }
   ],
   "callbacks": [
@@ -1374,6 +1396,392 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/henricus.lua:225-232:sha256:1b98530e7f7ae4bef44e9d55373254e6590a160c7c8f5d8d9dd41b578bf7977d"
       ]
+    },
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/onfroi-task-day",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.onfroi_day",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/onfroi_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/onfroi_kills",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You mean it, right? Where did you got that from, actually?. ...",
+        "Now, I have indeed a favour to ask. If you can accomplish that, you've earned my trust surely. ...",
+        "There is a crypt down below the town. It is old and seismic activity has stirred up some bad energies down there. ...",
+        "I want you to venture exactly to that crypt and see if there are any powerful creatures down there. ...",
+        "And if there are... please... remove them. Rest assured that I have nothing to do with the rise of any mortally-depleted entities down there ...",
+        "At least not this time. You see, the locals are starting to suspect me. But I'm not much of a fighter or warlock. ...",
+        "So if there is indeed something below us and you can destroy let's say 20 of it, I'd be in your debt."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/onfroi_day.lua:72-78"
+      ],
+      "msg_contains": true
+    },
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/onfroi-task-night",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.onfroi_night",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/onfroi_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/onfroi_kills",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You mean it, right? Where did you got that from, actually?. ...",
+        "Now, I have indeed a favour to ask. If you can accomplish that, you've earned my trust surely. ...",
+        "There is a crypt down below the town. It is old and seismic activity has stirred up some bad energies down there. ...",
+        "I want you to venture exactly to that crypt and see if there are any powerful creatures down there. ...",
+        "And if there are... please... remove them. Rest assured that I have nothing to do with the rise of any mortally-depleted entities down there ...",
+        "At least not this time. You see, the locals are starting to suspect me. But I'm not much of a fighter or warlock. ...",
+        "So if there is indeed something below us and you can destroy let's say 20 of it, I'd be in your debt."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/onfroi_night.lua:72-78"
+      ],
+      "msg_contains": true
+    },
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/onfroi-trust-day",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.onfroi_day",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/onfroi_task",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/onfroi_kills",
+          "minimum": 20,
+          "maximum": 2147483647,
+          "set": 20,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/bounac_trust",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You did it, excellent! Most respectable, you did great! That took a load of my mind. And you've earned my trust!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/onfroi_day.lua:67-67"
+      ],
+      "msg_contains": true
+    },
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/onfroi-trust-night",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.onfroi_night",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/onfroi_task",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/onfroi_kills",
+          "minimum": 20,
+          "maximum": 2147483647,
+          "set": 20,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/bounac_trust",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You did it, excellent! Most respectable, you did great! That took a load of my mind. And you've earned my trust!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/onfroi_night.lua:67-67"
+      ],
+      "msg_contains": true
+    },
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/dal-task-day",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.dal_the_huntress_day",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/dal_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/dal_kills",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "So, you truly want to prove your worth to us... well, I'd like to ask for a favour then. ...",
+        "There are plenty of deer in the woods of Bounac. However, with the siege going on and the strict regulations, I can't hunt. ...",
+        "Hunt 20 deer for me to protect our forest and keep our hunting grounds in good order."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dal_the_huntress_day.lua:75-77"
+      ],
+      "msg_contains": true
+    },
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/dal-task-night",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.dal_the_huntress_night",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/dal_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/dal_kills",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "So, you truly want to prove your worth to us... well, I'd like to ask for a favour then. ...",
+        "There are plenty of deer in the woods of Bounac. However, with the siege going on and the strict regulations, I can't hunt. ...",
+        "Hunt 20 deer for me to protect our forest and keep our hunting grounds in good order."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dal_the_huntress_night.lua:75-77"
+      ],
+      "msg_contains": true
+    },
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/dal-trust-day",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.dal_the_huntress_day",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/dal_task",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/dal_kills",
+          "minimum": 20,
+          "maximum": 2147483647,
+          "set": 20,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/bounac_trust",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Twenty deer! You have done our forest a great service, traveller. ...",
+        "The hunting grounds will be in much better shape now. You have earned my trust and my respect. Well done!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dal_the_huntress_day.lua:68-69"
+      ],
+      "msg_contains": true
+    },
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/dal-trust-night",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.dal_the_huntress_night",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/dal_task",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/dal_kills",
+          "minimum": 20,
+          "maximum": 2147483647,
+          "set": 20,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/bounac_trust",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Twenty deer! You have done our forest a great service, traveller. ...",
+        "The hunting grounds will be in much better shape now. You have earned my trust and my respect. Well done!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dal_the_huntress_night.lua:68-69"
+      ],
+      "msg_contains": true
     }
   ]
 }
