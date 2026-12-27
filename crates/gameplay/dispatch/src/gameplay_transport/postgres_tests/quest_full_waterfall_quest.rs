@@ -1,7 +1,6 @@
 //! Fandom Waterfall Quest/Spoiler, Crystal 201189f8 movements_waterfall.lua and chest.lua:2591.
 use super::TestResult;
-use super::classic_quest_native_fixtures::expect_step;
-use super::desert_earned_route_fixtures::{walk_to, walk_to_adjacent};
+use super::classic_quest_native_fixtures::{expect_step, walk_to};
 use super::fixture::id;
 use super::mintwallin_cyclops_quest_journey_fixtures::{Journey, Route, cell, run_journey};
 use super::quest_world_callbacks_fixtures::callback;
@@ -101,7 +100,7 @@ async fn approach_cliff(j: &mut Journey<'_, '_, '_>) -> TestResult {
         );
     }
     // Find a legal walk through the actual opening, including the floor change.
-    super::classic_quest_native_fixtures::walk_to(
+    walk_to(
         &mut j.owner,
         &mut j.admitted,
         Position {
@@ -121,8 +120,7 @@ async fn approach_cliff(j: &mut Journey<'_, '_, '_>) -> TestResult {
         (32969, 32619, -5),
     ] {
         let spot = Position { x, y, floor };
-        super::classic_quest_native_fixtures::walk_to(&mut j.owner, &mut j.admitted, spot, 0)
-            .await?;
+        walk_to(&mut j.owner, &mut j.admitted, spot, 0).await?;
         j.assert_at(tile(spot)).await?;
         assert_eq!(
             super::classic_quest_native_fixtures::use_tool(
@@ -147,7 +145,7 @@ async fn approach_cliff(j: &mut Journey<'_, '_, '_>) -> TestResult {
         floor: lip.floor + 1,
         ..lip
     };
-    walk_to(&mut j.owner, &mut j.admitted, approach).await?;
+    walk_to(&mut j.owner, &mut j.admitted, approach, 0).await?;
     j.assert_at(tile(approach)).await?;
     // Terrain 469 drops onto the blocked cliff. paced_movement checks for
     // a blocked portal only on the starting floor, before floor::follow.
@@ -188,12 +186,7 @@ async fn water_side(j: &mut Journey<'_, '_, '_>) -> TestResult {
     let beach = cell(x, y, floor);
     j.use_at(beach, 1, TooFar).await?;
     j.checkpoint(false).await?;
-    walk_to_adjacent(
-        &mut j.owner,
-        &mut j.admitted,
-        super::quest_world_callbacks_fixtures::local(Position { x, y, floor }),
-    )
-    .await?;
+    walk_to(&mut j.owner, &mut j.admitted, Position { x, y, floor }, 1).await?;
     for expected in [Committed, NothingToUse] {
         j.use_at(beach, 1, expected).await?;
         j.checkpoint(true).await?;
@@ -218,7 +211,13 @@ async fn water_side(j: &mut Journey<'_, '_, '_>) -> TestResult {
     }
     let exit = callback("waterfall-cave-exit")?;
     let p = exit.selector.position.ok_or("exit")?;
-    walk_to(&mut j.owner, &mut j.admitted, Position { y: p.y + 1, ..p }).await?;
+    walk_to(
+        &mut j.owner,
+        &mut j.admitted,
+        Position { y: p.y + 1, ..p },
+        0,
+    )
+    .await?;
     expect_step(&mut j.owner, &mut j.admitted, North, StepDisposition::Moved).await?;
     j.assert_at(tile(exit.teleport.ok_or("return")?)).await?;
     j.checkpoint(true).await
