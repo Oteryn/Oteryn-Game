@@ -199,6 +199,17 @@ include!("full_row_w15a_mount.rs");
 include!("full_row_w10_mount.rs");
 include!("full_row_w08_mount.rs");
 include!("full_row_w24_mount.rs");
+include!("full_row_w25_mount.rs");
+include!("full_row_a01_mount.rs");
+include!("full_row_a13_mount.rs");
+include!("full_row_a12_mount.rs");
+include!("full_row_a10_mount.rs");
+include!("full_row_a03_mount.rs");
+include!("full_row_a07_mount.rs");
+include!("full_row_a05_mount.rs");
+include!("full_row_a06_mount.rs");
+include!("full_row_a09_mount.rs");
+include!("full_row_a04_mount.rs");
 include!("full_row_w22a_mount.rs");
 include!("full_row_w15b_mount.rs");
 include!("full_row_w11_mount.rs");
@@ -3696,6 +3707,83 @@ pub(super) async fn journeys(
                 // Requires current Premium.
                 verdict::indexed("E04.client", async {
                     client_row_e04::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(307) {
+                verdict::indexed("W25.full", async {
+                    full_row_w25::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(308) {
+                verdict::indexed("A04.full", async {
+                    full_row_a04::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(313) {
+                verdict::indexed("A09.full", async {
+                    full_row_a09::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(310) {
+                verdict::indexed("A06.full", async {
+                    full_row_a06::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(309) {
+                verdict::indexed("A05.full", async {
+                    full_row_a05::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(311) {
+                verdict::indexed("A07.full", async {
+                    full_row_a07::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(318) {
+                verdict::indexed("A03.full", async {
+                    full_row_a03::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(314) {
+                verdict::indexed("A10.full", async {
+                    full_row_a10::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(316) {
+                verdict::indexed("A12.full", async {
+                    full_row_a12::run_packet(clients, world, &metadata.npcs).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(317) {
+                verdict::indexed("A13.full", async {
+                    full_row_a13::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(319) {
+                verdict::indexed("A01.full", async {
+                    full_row_a01::run_packet(clients).await;
                     release_row_characters(clients).await
                 })
                 .await;

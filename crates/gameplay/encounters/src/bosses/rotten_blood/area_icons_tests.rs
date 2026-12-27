@@ -144,6 +144,7 @@ fn rotten_area_boxes_are_inclusive_on_floors_14_and_15() {
 
 #[test]
 fn hazard_icon_uses_party_minimum_every_eight_seconds_with_ten_second_leader_cache() {
+    assert_eq!((HAZARD_REFRESH_SECONDS, PARTY_CACHE_SECONDS), (8, 10));
     let mut owner = CanonicalFixture::default();
     let minion = position(33_850, 31_700, 14);
     let initial_levels = [3, 1];
@@ -204,6 +205,7 @@ fn hazard_icon_uses_party_minimum_every_eight_seconds_with_ten_second_leader_cac
 // Rotten Blood Quest/Spoiler, curid 102953, oldid 1107075, Rotten Charges.
 #[test]
 fn upper_left_arrow_counts_every_twenty_seconds_and_caps_at_one_hundred() {
+    assert_eq!(AREA_MAX_COUNT, 100);
     let mut owner = CanonicalFixture::default();
     let minion = position(33_850, 31_700, 14);
     let spectator = player(minion);
@@ -228,6 +230,15 @@ fn upper_left_arrow_counts_every_twenty_seconds_and_caps_at_one_hundred() {
 
 #[test]
 fn lower_left_white_cross_hits_living_players_at_one_hundred_eleven_for_crystal_energy_damage() {
+    assert_eq!(
+        (
+            CROSS_STEP_SECONDS,
+            CROSS_TRIGGER_COUNT,
+            CROSS_DAMAGE_MIN,
+            CROSS_DAMAGE_MAX
+        ),
+        (1, 111, 1_300, 1_500)
+    );
     let minion = position(33_850, 31_850, 14);
     for alive in [true, false] {
         let mut owner = CanonicalFixture::default();
@@ -291,6 +302,7 @@ fn a_player_is_processed_once_per_second_across_minions() {
 
 #[test]
 fn spectators_beyond_fifteen_tiles_or_on_another_floor_are_ignored() {
+    assert_eq!(SPECTATOR_RANGE_TILES, 15);
     let minion = position(33_850, 31_700, 14);
     for outside in [
         position(33_866, 31_700, 14),

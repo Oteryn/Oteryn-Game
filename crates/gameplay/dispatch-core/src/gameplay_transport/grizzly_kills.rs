@@ -435,7 +435,7 @@ pub(super) fn capture_sequence_native_credit(
     frozen.native.extend(recipients);
 }
 
-pub(super) fn replace_encounter_native_credit(
+pub fn replace_encounter_native_credit(
     entry: &mut PendingKillSettlement,
     recipients: Vec<super::quest_kills::Recipient>,
 ) {

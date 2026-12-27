@@ -9,7 +9,16 @@ use super::{
 };
 use sha2::{Digest, Sha256};
 use std::sync::{Arc, OnceLock};
-include!("native_w01_death_events_pin.rs");
+// Only the witness digest comes from the generator. Coverage is independently authored.
+#[rustfmt::skip]
+#[path = "native_w01_death_events_pin.rs"]
+mod pin;
+use pin::WITNESS_SHA256;
+
+const COVERED_KEYS: &[&str] = &super::native_creature_keys::read::<71>(include_str!(
+    "../../../../../content/creatures/w01-death-keys.json"
+));
+const _: () = assert!(COVERED_KEYS.len() == pin::COVERED_KEYS.len());
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Witness {
@@ -225,6 +234,8 @@ mod tests {
     #[test]
     fn srx3_w01_ordered_death_metadata_qualifies_actual_native_body_and_empty_registration()
     -> Result<(), Box<dyn std::error::Error>> {
+        assert_eq!(COVERED_KEYS.len(), 71);
+        assert_eq!(COVERED_KEYS, pin::COVERED_KEYS);
         std::thread::Builder::new()
             .stack_size(64 << 20)
             .spawn(|| -> Result<(), String> {

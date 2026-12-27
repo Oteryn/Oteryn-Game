@@ -1579,6 +1579,96 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/support/two_player_world_fixtures.rs",
         1,
     ),
+    // Quest audit journeys and their shared route fixture bind their test room; they never build a
+    // bundle World.
+    (
+        "gameplay_transport/postgres_tests/quest_full_beggar_outfits_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_children_of_the_revolution_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_dark_trails_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_draccoon_herald_outfits_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_dream_warrior_outfits_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_feaster_of_souls_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_glooth_engineer_outfits_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_hand_of_the_inquisition_outfits_quest.rs",
+        2,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_krailos_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_opticording_sphere_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_poltergeist_outfits_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_revenant_outfits_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_rootwalker_outfits_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_rottin_wood_and_the_married_men_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_soul_war_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_the_ancient_tombs_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_the_isle_of_evil_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_tibia_tales.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_unnatural_selection_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_waterskin_of_mead_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_yalaharian_outfits_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/support/quest_routes_fixtures.rs",
+        1,
+    ),
 ];
 
 #[test]

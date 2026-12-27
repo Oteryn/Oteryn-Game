@@ -16,7 +16,9 @@ mod r4a3_offer_entries;
 // Gunther adds two Podzilla offers; q115 train 6 adds the Dream Master offer.
 // q115 train 4 adds 3 Rookie Guard offers (m09-rookie).
 // JQ adds two Dream Master offers for the post-report pledge.
-const MAX_OFFERS: usize = 921;
+// The full-journey train adds 74, mostly quest contacts: 984 rows, the Rafzan offer
+// and the 10 Shaman overlay offers.
+const MAX_OFFERS: usize = 995;
 // Each Phase B key may publish a shard. Bound their combined rows separately
 // from the existing sources, which already use nearly all of MAX_OFFERS.
 const MAX_ENTRY_OFFERS: usize = oteryn_gameplay_quests::quest::authored_bindings::MAX_BOUND_QUESTS;
