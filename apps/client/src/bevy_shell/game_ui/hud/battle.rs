@@ -658,6 +658,7 @@ pub(super) fn project(
     if docked {
         commands
             .entity(filters)
+            .try_insert(Name::new("battle.filters"))
             .try_insert(BorderColor::all(Color::srgb_u8(44, 44, 43)))
             .entry::<Node>()
             .and_modify(|mut node| {
@@ -689,6 +690,13 @@ pub(super) fn project(
         commands.entity(filters).add_child(row);
         row
     });
+    if docked {
+        for row in [first_row, second_row] {
+            commands
+                .entity(row)
+                .try_insert(Name::new("battle.filters.row"));
+        }
+    }
     let buttons = battle_filters(otui::BATTLE_CLICKS).into_iter().map(|spec| {
         (
             Command::BattleFilter(spec.filter),
@@ -742,6 +750,11 @@ pub(super) fn project(
                     node.margin = UiRect::left(Val::Auto);
                 }
             });
+        if docked && !menu_button {
+            commands
+                .entity(slot)
+                .try_insert(Name::new("battle.filters.button"));
+        }
         let second = !menu_button && position >= 6;
         commands
             .entity(if second { second_row } else { first_row })

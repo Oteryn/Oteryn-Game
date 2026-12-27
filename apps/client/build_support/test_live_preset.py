@@ -9,6 +9,17 @@ BAR = (b"id: options\r\nlayout:\r\n  type: grid\r\n  cell-size: 20 20\r\n"
 
 
 class LivePreset(unittest.TestCase):
+    def test_battle_grid(self):
+        raw, bar = compile_preset({"battle_grid": [20, 2, 7]}, b'{}', BAR)
+        self.assertEqual(bar, BAR)
+        sheet = json.loads(raw)
+        self.assertEqual(sheet["battle.filters"], {"row_gap": 2, "padding": [7, 0, 0, 0]})
+        self.assertEqual(sheet["battle.filters.row"], {"width": 130, "column_gap": 2})
+        self.assertEqual(sheet["battle.filters.button"], {"width": 20, "height": 20})
+        for bad in ([22, 6, 0], [20, 2, -1], [20, True, 0], [20, 2], None):
+            with self.assertRaises(ValueError):
+                compile_preset({"battle_grid": bad}, b'{}', BAR)
+
     def test_dock_import_ignores_nested_or_ambiguous_names(self):
         from import_otui import native_layout
         rows = {"game_skills/skills.otui": [

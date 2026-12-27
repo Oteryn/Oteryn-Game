@@ -41,14 +41,26 @@ def grid(raw, cell, gap):
 
 
 def compile_preset(preset, base, sidebar):
-    if not isinstance(preset, dict) or set(preset) - {"grid", "rules"}:
-        raise ValueError("Expected grid and/or rules")
+    if not isinstance(preset, dict) or set(preset) - {"grid", "rules", "battle_grid"}:
+        raise ValueError("Expected grid, battle_grid or rules")
     if "grid" in preset:
         pair = preset["grid"]
         if not isinstance(pair, list) or len(pair) != 2:
             raise ValueError("Expected [cell, gap]")
         sidebar = grid(sidebar, *pair)
     sheet = json.loads(base)
+    if "battle_grid" in preset:
+        values = preset["battle_grid"]
+        if not isinstance(values, list) or len(values) != 3:
+            raise ValueError("Expected battle_grid [cell, gap, vertical_offset]")
+        cell, gap, offset = values
+        if not (valid(cell, 14, 22) and valid(gap, 0, 6) and valid(offset, 0, 12)
+                and 6 * cell + 5 * gap <= 156):
+            raise ValueError("Invalid six-column battle grid")
+        sheet.setdefault("battle.filters", {}).update(row_gap=gap, padding=[offset, 0, 0, 0])
+        sheet.setdefault("battle.filters.row", {}).update(
+            width=6 * cell + 5 * gap, column_gap=gap)
+        sheet.setdefault("battle.filters.button", {}).update(width=cell, height=cell)
     rules = preset.get("rules", [])
     if not isinstance(rules, list):
         raise ValueError("Expected a list of rules")
