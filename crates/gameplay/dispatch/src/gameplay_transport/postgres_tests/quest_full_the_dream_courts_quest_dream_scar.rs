@@ -69,8 +69,9 @@ async fn win_access(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         .map_err(debug)?;
     assert_eq!(walk.track(&wins.track).await?, None);
 
-    // Fandom, The Dream Courts Quest/Spoiler, The Dream Scar. A win counts
-    // even if the next arena cycle presents a previously defeated champion.
+    // Fandom, The Dream Courts Quest/Spoiler, The Dream Scar. The death
+    // fixture records each kill twice and drains twice. Each pair must
+    // produce exactly one durable win, including the portal-unlocking win.
     let order = [
         "plagueroot",
         "malofur_mangrinder",
@@ -79,7 +80,11 @@ async fn win_access(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         "izcandar_the_banished",
     ];
     assert_eq!(wins.minimum, i64::try_from(order.len())?);
-    for (i, name) in order.into_iter().enumerate() {
+    // Crystal creaturescripts_dream_courts_death.lua:88-99 includes a
+    // pre-kill count of five. A subsequent victory cannot exceed six.
+    let variants = ["izcandar_champion_of_summer", "izcandar_champion_of_winter"];
+    assert_eq!(wins.maximum, wins.minimum + 1);
+    for (i, name) in order.into_iter().chain(variants).enumerate() {
         let before = i64::try_from(i)?;
         if before + 1 == wins.minimum {
             walk.step(StepDirection::North).await?;
@@ -95,17 +100,34 @@ async fn win_access(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
             .find(|rule| rule["creature"] == key)
             .ok_or("champion binding")?;
         assert_eq!(rule["effects"][0]["track"], wins.track);
-        death(walk.owner, walk.admitted, &key, 88001 + u64::try_from(i)?).await?;
-        assert_eq!(walk.track(&wins.track).await?, Some(before + 1), "{name}");
+        let creature = rule["creature"].as_str().ok_or("creature key")?;
+        death(
+            walk.owner,
+            walk.admitted,
+            creature,
+            88001 + u64::try_from(i)?,
+        )
+        .await?;
+        let expected = (before + 1).min(wins.maximum);
+        assert_eq!(walk.track(&wins.track).await?, Some(expected), "{name}");
+        if expected >= wins.minimum {
+            walk.owner
+                .refresh_quest_session(walk.admitted.game_session_id, false)
+                .await;
+            walk.step(StepDirection::North).await?;
+            assert!(
+                walk.is_at(tile(destination.x, destination.y, destination.floor))
+                    .await?
+            );
+            assert_eq!(
+                walk.track(&wins.track).await?,
+                Some(expected),
+                "passage preserves wins"
+            );
+            if i + 1 < order.len() + variants.len() {
+                walk.stand(tile(p.x, p.y + 1, p.floor)).await?;
+            }
+        }
     }
-    walk.owner
-        .refresh_quest_session(walk.admitted.game_session_id, false)
-        .await;
-    walk.step(StepDirection::North).await?;
-    assert!(
-        walk.is_at(tile(destination.x, destination.y, destination.floor))
-            .await?
-    );
-    assert_eq!(walk.track(&wins.track).await?, Some(wins.minimum));
     Ok(())
 }
