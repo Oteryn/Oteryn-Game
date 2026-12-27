@@ -214,7 +214,7 @@ pub fn tick(
     );
     // The pod owner independently proves its pin and must also forget old
     // generation occurrences when this generation no longer qualifies Primal.
-    owner.host.tick(runtime, now_ms);
+    owner.host.tick_primal_pods(runtime, now_ms);
     if !qualified {
         return;
     }

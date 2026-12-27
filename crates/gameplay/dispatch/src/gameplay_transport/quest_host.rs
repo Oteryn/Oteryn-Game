@@ -163,7 +163,7 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         source: PinnedActivitySourceRoom,
         initial_boss: Option<(&str, MovementLocalPosition)>,
         capacity: usize,
-    ) -> Result<RegisteredRuntime<'a>, ActivityRefusal> {
+    ) -> Result<RegisteredRuntime<'_>, ActivityRefusal> {
         ComposedFreshAdmission::ensure_pinned_source_runtime(self, source, initial_boss, capacity)
             .await
     }
@@ -406,6 +406,10 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
 
     fn tick(&self, runtime: &mut ChannelRuntimeV1) {
         super::tibiadrome::tick(self, runtime);
+    }
+
+    fn tick_primal_pods(&self, runtime: &mut ChannelRuntimeV1, now_ms: u64) {
+        super::primal_pods::tick(self, runtime, now_ms);
     }
 
     fn try_spell_lane_permit(
