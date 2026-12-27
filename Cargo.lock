@@ -5285,12 +5285,15 @@ dependencies = [
  "oteryn-gameplay-domain",
  "oteryn-gameplay-durability",
  "oteryn-gameplay-entities",
+ "oteryn-gameplay-monster-ai",
+ "oteryn-gameplay-quests",
  "oteryn-gameplay-world",
  "oteryn-protocol-oteryn",
  "oteryn-simulation-determinism",
  "serde",
  "serde_json",
  "sha2",
+ "sqlx",
  "tokio",
 ]
 

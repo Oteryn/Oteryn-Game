@@ -10,7 +10,6 @@ use crate::durability::runtime_scope_assignment::RuntimeScopeAssignment;
 #[allow(unused_imports)]
 use crate::foundation::GameSessionId;
 use crate::foundation::{ChannelRuntimeV1, RuntimeScopeRefV1};
-use std::sync::Arc;
 
 pub(super) mod source_bundle;
 
@@ -26,24 +25,7 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runti
 
 impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
     pub(super) async fn register_current_runtime(&self) -> Result<(), ()> {
-        let runtime = self.runtime.lock().await;
-        let binding = runtime.binding();
-        runtime.owner_fence().map_err(|_| ())?;
-        self.activity_runtimes.insert(RegisteredRuntime {
-            scope: binding.runtime_scope(),
-            generation: binding.scope_generation().get(),
-            assignment_source_revision: binding.source_revision(),
-            template: None,
-            runtime: self.runtime.clone(),
-            door: self.door.clone(),
-            states: Arc::clone(&self.states),
-            lane: self.spell_lane.clone(),
-            required_capabilities: Arc::clone(&self.required_capabilities),
-            assets: ActivityRuntimeAssets {
-                movement_cells: self.movement_cells.clone(),
-                rooms: self.rooms.clone(),
-            },
-        })
+        self.activities().register_current_runtime().await
     }
 
     pub async fn register_activity_runtime(
@@ -56,51 +38,6 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
     ) -> Result<(), ActivityRuntimeRegistrationError> {
         self.activities()
             .register_activity_runtime(template, assignment, runtime, door, assets)
-            .await
-    }
-
-    pub(super) async fn register_activity_runtime_with_callbacks(
-        &self,
-        template: ActivityTemplateKey,
-        assignment: &RuntimeScopeAssignment,
-        runtime: ChannelRuntimeV1,
-        door: crate::world_runtime::LocalObjectRuntime,
-        assets: ActivityRuntimeAssets<'a>,
-        source_callbacks: Option<super::soul_war_callbacks::SoulWarCallbacks>,
-    ) -> Result<(), ActivityRuntimeRegistrationError> {
-        self.activities()
-            .register_activity_runtime_with_callbacks(
-                template,
-                assignment,
-                runtime,
-                door,
-                assets,
-                source_callbacks,
-            )
-            .await
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(super) async fn register_source_activity_runtime(
-        &self,
-        template: ActivityTemplateKey,
-        assignment: &RuntimeScopeAssignment,
-        runtime: ChannelRuntimeV1,
-        door: crate::world_runtime::LocalObjectRuntime,
-        assets: ActivityRuntimeAssets<'a>,
-        source_callbacks: Option<super::soul_war_callbacks::SoulWarCallbacks>,
-        room: Arc<crate::content::QualifiedNativeEntryRoom>,
-    ) -> Result<(), ActivityRuntimeRegistrationError> {
-        self.activities()
-            .register_source_activity_runtime(
-                template,
-                assignment,
-                runtime,
-                door,
-                assets,
-                source_callbacks,
-                room,
-            )
             .await
     }
 }
