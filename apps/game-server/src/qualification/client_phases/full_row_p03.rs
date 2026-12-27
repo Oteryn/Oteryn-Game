@@ -176,7 +176,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         if receipt.status != 0
             || receipt.wildcard_balance.checked_add(1) != Some(active.wildcard_balance)
             || rerolled.selected != selected.selected
-            || rerolled.selection_epoch != selected.selection_epoch
+            // The bonus reroll starts a new two-hour selection for the same creature.
+            || selected.selection_epoch.checked_add(1) != Some(rerolled.selection_epoch)
+            || rerolled.state != 2
+            || rerolled.hunting_seconds != 7_200
+            || current.wildcard_balance != receipt.wildcard_balance
             || (rerolled.bonus, rerolled.grade, rerolled.percent)
                 == (selected.bonus, selected.grade, selected.percent)
         {
@@ -188,7 +192,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         rerolled
     } else if bonus_reroll.status == CommandStatus::Rejected {
         let after = query(&mut client, "bonus-reroll-refusal-check").await?;
-        if !same_checkpoint(&selected, slot(&after, number)?) {
+        if !same_checkpoint(&selected, slot(&after, number)?)
+            || after.wildcard_balance != active.wildcard_balance
+        {
             return Err("P03 step=bonus-reroll-refusal observed=active-state-mutated".into());
         }
         // Only a character without a wildcard may be refused here.

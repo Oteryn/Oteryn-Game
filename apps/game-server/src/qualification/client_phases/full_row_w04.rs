@@ -17,7 +17,7 @@
 //!    expect exactly the completed durable projection observed before logout.
 use super::client_row_w04::matches_malformed_query_refusal;
 use super::*;
-use oteryn_dev_client::DevClientSession;
+use oteryn_dev_client::{DevClientSession, EntityRef, SessionEvent, WorldSpatialEntity};
 use oteryn_protocol_oteryn::raid_schedule::{
     CAPABILITY_RAID_SCHEDULE_V1, COMMAND_TYPE_RAID_SCHEDULE_QUERY, RaidScheduleState,
     decode_raid_schedule_state,
@@ -30,6 +30,7 @@ const ACTIONS: &[&str] = &[
     "schedule-fired",
     "announcement",
     "wave-spawn",
+    "wave-visible",
     "completion",
     "fresh-admission",
 ];
@@ -79,7 +80,7 @@ impl Row {
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut row = Row::new();
-    let result = verdict::indexed_timeout(Duration::from_secs(190), verdict::observe(journey(&mut row, clients))).await;
+    let result = verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(&mut row, clients))).await;
     row.finish(match result {
         Ok(result) => result,
         Err(_) => Err(
@@ -129,6 +130,18 @@ fn take_raid_notice(client: &mut DevClientSession) -> Option<ServerMessage> {
         })
 }
 
+// The Badger wave in content/encounters/raids/catalogue.json is a random area
+// spawn on source floor 7 (protocol floor -7). Only part of it fits in one view.
+fn badger_wave_area(at: TilePos) -> bool {
+    at.floor == -7 && (32633..=32715).contains(&at.x) && (31645..=31708).contains(&at.y)
+}
+
+fn new_wave_badger(entity: &WorldSpatialEntity, before: &std::collections::BTreeSet<EntityRef>) -> bool {
+    creature_sweep::creature_named(entity, "Badger")
+        && !before.contains(&entity.entity)
+        && tile(entity.position).is_ok_and(badger_wave_area)
+}
+
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_world(clients, 0xb4).await?;
     if !client
@@ -159,14 +172,47 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     row.pass("malformed-refusal", "status=Rejected state=unchanged");
 
-    client.take_events();
+    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+    let world = load_world(
+        bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?,
+    )?;
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = route(world, from, |at| {
+        badger_wave_area(at)
+            && world.base().tile(at.x, at.y, at.floor)
+                .is_some_and(|tile| tile.protection_zone())
+    }).or_else(|| route(world, from, badger_wave_area))
+        .ok_or("step=wave-spawn need=walkable-route-to-authored-badger-wave-area")?;
+    walk(&mut client, world, &path).await?;
+    let baseline = client.world_entities().ok_or("missing pre-wave spatial view")?
+        .iter().map(|entry| entry.entity).collect();
+    // Keep queued announcement frames from the walk. Spatial frames from the walk
+    // may show existing wildlife, so only observe wave entries from here onward.
+    let mut notice = take_raid_notice(&mut client);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(175);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
     let mut noticed = false;
     let mut running = None;
     let mut spawned = None;
+    let mut visible_wave = None;
     let completed = loop {
-        if let Some(notice) = take_raid_notice(&mut client) {
+        for event in client.take_events() {
+            match event {
+                SessionEvent::ServerMessage(delta)
+                    if matches!(&delta.value, ServerMessage::Warning(_) | ServerMessage::Advance(_)) =>
+                {
+                    notice = Some(delta.value);
+                }
+                SessionEvent::WorldSpatialEntities(delta) if visible_wave.is_none() => {
+                    visible_wave = delta.value.enter.iter()
+                        .find(|entry| new_wave_badger(entry, &baseline))
+                        .map(|entry| (entry.entity, entry.position));
+                }
+                _ => {}
+            }
+        }
+        if let Some(notice) = notice.take() {
             noticed = true;
             if !row.passed.contains("announcement") {
                 row.pass("announcement", &format!("delta={notice:?}"));
@@ -195,6 +241,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             spawned = Some(state.clone());
         }
         if running.is_some() && !state.running {
+            let Some((entity, at)) = visible_wave else {
+                return Err("step=wave-visible observed=no-new-badger-in-authored-area-and-floor".into());
+            };
+            row.pass("wave-visible", &format!("entity={entity:?} position={at:?}"));
             let Some(spawned) = &spawned else {
                 return Err(format!(
                     "step=wave-spawn observed=raid-completed-without-observed-step-advance:{state:?} server-needed=committed-steps-advance-and-active-creatures"
