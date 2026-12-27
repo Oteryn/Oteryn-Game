@@ -960,31 +960,33 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 Some((key, u32::from(after)))
             })
             .collect();
+        // Every changed map object stands alone: one that cannot be shown (its tile was hidden
+        // or replaced today) must not keep the later ones, such as a freshly dug hole, closed.
         for row in rows {
             if row.placement.len() != 40 || row.placement[..32] != map.overlay.base().digest()[..] {
-                return;
+                continue;
             }
             let Ok(bytes) = row.placement[32..].try_into() else {
-                return;
+                continue;
             };
             let key = u64::from_be_bytes(bytes);
             if oteryn_gameplay_items::event_planting::world_change_item_source(key).is_some() {
                 let (Ok(revision), Ok(appearance)) =
                     (u64::try_from(row.revision), u16::try_from(row.item))
                 else {
-                    return;
+                    continue;
                 };
                 if map
                     .facts
                     .install_world_change_harvest_state(key, revision, appearance)
                     != Some(true)
                 {
-                    return;
+                    continue;
                 }
                 continue;
             }
             let Some((pos, _)) = view::placement_of(key) else {
-                return;
+                continue;
             };
             if let (Ok(appearance), Ok(revision), Some(data)) = (
                 u16::try_from(row.item),
@@ -997,13 +999,13 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     .facts
                     .install_gathering_state(key, revision, after, Some(after))
                 {
-                    return;
+                    continue;
                 }
                 continue;
             }
             let facts = map.facts.pinned();
             let Some(tile) = view::compose_tile(&map.overlay, &facts, pos).ok().flatten() else {
-                return;
+                continue;
             };
             if row.item == 0 && facts.base_hidden(key) {
                 continue;
@@ -1013,7 +1015,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 .iter()
                 .find(|e| e.source.key() == MapEntryKey::Base(key))
             else {
-                return;
+                continue;
             };
             // Map-authored plants may be Terrain; the pinned palette owns each successor.
             // A quest's authored replacement is projected the same way, on a fresh USE
@@ -1029,28 +1031,28 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     .ok()
                     .and_then(|appearance| map.facts.quest_callback_replacement(key, appearance))
                 else {
-                    return;
+                    continue;
                 };
                 let Ok(revision) = u64::try_from(row.revision) else {
-                    return;
+                    continue;
                 };
                 if !map
                     .facts
                     .install_gathering_state(key, revision, entry.facts, Some(after))
                 {
-                    return;
+                    continue;
                 }
                 continue;
             }
             let MapDefinition::Item(reference) = entry.facts.definition else {
-                return;
+                continue;
             };
             let Some(definition) =
                 oteryn_gameplay_dispatch_core::gameplay_transport::item_look::typed_definition(
                     index, reference,
                 )
             else {
-                return;
+                continue;
             };
             if row.item == 0 {
                 if !map.facts.install_gathering_state(
@@ -1059,7 +1061,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     entry.facts,
                     None,
                 ) {
-                    return;
+                    continue;
                 }
                 continue;
             }
@@ -1068,10 +1070,10 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 &format!("oteryn:item.tibia.i{}", row.item),
                 &definition.revision_ref,
             ) else {
-                return;
+                continue;
             };
             let Ok(revision) = u64::try_from(row.revision) else {
-                return;
+                continue;
             };
             let after = view::EntryFacts {
                 definition: MapDefinition::Item(reference),
@@ -1088,19 +1090,19 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     .item_policy_for_source_id(row.item)
                     .map(|p| p.record())
                 else {
-                    return;
+                    continue;
                 };
                 let crate::content::ReferenceItemField::Known(physical) =
                     &policy.semantics.physical
                 else {
-                    return;
+                    continue;
                 };
                 let crate::content::ReferenceItemField::Known(pickupable) = physical.pickupable
                 else {
-                    return;
+                    continue;
                 };
                 let Some(blocks_projectile) = policy.attributes.blocks_projectile else {
-                    return;
+                    continue;
                 };
                 let after = view::EntryFacts {
                     pickupable,
@@ -1111,10 +1113,10 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     .facts
                     .install_gathering_state(key, revision, entry.facts, Some(after))
                 {
-                    return;
+                    continue;
                 }
             } else if !map.facts.install_terrain_state(key, revision, after) {
-                return;
+                continue;
             }
         }
     }
