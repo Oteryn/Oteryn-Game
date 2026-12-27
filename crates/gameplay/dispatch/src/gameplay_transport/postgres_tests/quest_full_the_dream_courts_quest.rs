@@ -304,6 +304,11 @@ async fn play(h: &Harness) -> TestResult {
     for (i, ward) in wards.iter().enumerate() {
         let target = ward.selector.native.as_ref().ok_or("ward")?;
         beside(owner, a, target.position).await?;
+        // Allow for travel between islands and the normal item-use cooldown.
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(std::time::Duration::from_secs(2))
+            .ok_or("travel clock")?;
         assert_eq!(
             use_tool(owner, a, 30132, target.position, target.ordinal, 0).await?,
             UseDisposition::Committed,
