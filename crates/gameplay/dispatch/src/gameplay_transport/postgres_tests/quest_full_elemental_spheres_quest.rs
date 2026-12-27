@@ -11,7 +11,10 @@ use super::{
 use crate::{
     content::channel_content_pin::ChannelContentPin,
     foundation::ChannelRuntimeV1,
-    gameplay_transport::{capabilities::SelectedCapabilities, connection::FirstEntryOutcome},
+    gameplay_transport::{
+        capabilities::SelectedCapabilities,
+        connection::{FirstEntryOutcome, FreshAdmissionAuthority},
+    },
     map::overlay::TilePos,
 };
 use oteryn_gameplay_quests::quest::{
