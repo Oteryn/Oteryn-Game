@@ -168,7 +168,7 @@ impl PlayLink {
         true
     }
 
-    pub(in crate::play) fn request_target_walk(&self, position: ActorPosition) -> bool {
+    pub(crate) fn request_target_walk(&self, position: ActorPosition) -> bool {
         let mut mailbox = lock(&self.mailbox);
         if mailbox.world_input_blocked() {
             return true;

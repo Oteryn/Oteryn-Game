@@ -1,5 +1,5 @@
-//! The `survey` step: opens and closes every toolbar window, attacks the nearest monster and
-//! watches the actors around, then says for each check whether it works. Buttons are activated
+//! The `survey` step: opens and closes every toolbar window, attacks the nearest monster, speaks,
+//! casts, moves an item, trades with an NPC and watches the actors around, then says for each check whether it works. Buttons are activated
 //! like in the other steps, so a check does not prove that the mouse reaches the button.
 use super::{Controls, HostOwner};
 use crate::{
@@ -17,6 +17,7 @@ use bevy::{
 use oteryn_session::EntityRef;
 use std::time::{Duration, Instant};
 
+mod deeds;
 mod screen;
 pub(super) use screen::Screen;
 use screen::{Shown, id};
@@ -29,7 +30,7 @@ const TARGET: Duration = Duration::from_secs(5);
 const HURT: Duration = Duration::from_secs(15);
 /// How long the character may take to get next to the attacked monster.
 const REACH: Duration = Duration::from_secs(30);
-/// How long the actors around are watched after the last check, and how long the survey waits
+/// How long the actors around are deeds_over after the last check, and how long the survey waits
 /// for a monster when there was none.
 const WATCH: Duration = Duration::from_secs(20);
 
@@ -56,6 +57,7 @@ enum Stage {
         adjacent: Option<Instant>,
         health: Option<u8>,
     },
+    Deeds,
     Watch {
         since: Instant,
     },
@@ -71,7 +73,10 @@ pub(super) struct Survey {
     stage: Stage,
     /// The attack was tried, so the survey looks for no other monster.
     fought: bool,
+    /// The deeds are over; only the watching is left.
+    deeds_over: bool,
     motion: Motion,
+    deeds: deeds::Deeds,
     findings: Vec<Finding>,
 }
 
@@ -107,7 +112,9 @@ impl Survey {
             opened: None,
             stage: Stage::Press,
             fought: false,
+            deeds_over: false,
             motion: Motion::default(),
+            deeds: deeds::Deeds::default(),
             findings: Vec::new(),
         }
     }
@@ -157,7 +164,17 @@ impl Survey {
         }
         match self.stage {
             Stage::Press if self.next >= self.windows.len() => {
-                self.stage = Stage::Watch { since: now };
+                self.stage = if self.deeds_over {
+                    Stage::Watch { since: now }
+                } else {
+                    Stage::Deeds
+                };
+            }
+            Stage::Deeds => {
+                if self.deeds.advance(now, play) {
+                    self.deeds_over = true;
+                    self.stage = Stage::Watch { since: now };
+                }
             }
             Stage::Press => {
                 if let Some(entity) = self.button(controls) {
@@ -332,6 +349,7 @@ impl Survey {
                 ));
             }
         }
+        self.findings.extend(self.deeds.finish());
         self.findings.extend(self.motion.findings());
         self.findings
     }

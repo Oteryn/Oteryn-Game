@@ -1,6 +1,8 @@
 //! Qualification scenario format and state machine. This module requires no renderer.
 use serde::{Deserialize, Serialize};
 
+#[cfg(any(test, bevy_shell))]
+pub(crate) mod deeds;
 mod driver;
 #[cfg(any(test, bevy_shell))]
 pub(crate) mod survey;

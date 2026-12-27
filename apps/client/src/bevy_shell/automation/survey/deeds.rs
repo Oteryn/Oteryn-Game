@@ -1,0 +1,431 @@
+//! What a player does besides fighting: speaks, casts a spell, moves an item, talks to an NPC and
+//! buys from it. Every deed asks the server and waits for the state that the server sends back.
+use crate::{
+    automation::{
+        deeds::{TALK_RANGE, cheapest, npcs, own_spell, talk_tiles},
+        survey::{Finding, Verdict, distance},
+    },
+    bevy_shell::owner::ActivePlay,
+    combat_input::CombatCommand,
+};
+use oteryn_client_ui::{
+    chat::{ConsoleTab, Mode},
+    equipment::Slot,
+    inventory::movement::DragItem,
+    npc_shop::Quote,
+};
+use oteryn_session::{ActorPosition, ChatLine, EntityRef, ItemEntry, ItemMoveDestination};
+use std::{
+    num::NonZeroU32,
+    time::{Duration, Instant},
+};
+
+/// How long the server gets to answer one deed.
+const ANSWER: Duration = Duration::from_secs(6);
+/// How long the character may stand still on its way to an NPC before it tries another tile.
+const STUCK: Duration = Duration::from_secs(4);
+const TILES_PER_NPC: usize = 4;
+const SPEECH: &str = "Live check";
+/// Every check of this module, in the order of the deeds.
+const CHECKS: [&str; 7] = [
+    "chat_say",
+    "spell_cast",
+    "item_take_off",
+    "item_put_on",
+    "npc_answers",
+    "npc_trade_opens",
+    "npc_sells",
+];
+
+enum Stage {
+    Say,
+    Cast,
+    TakeOff,
+    NextNpc,
+    Said,
+    Casting {
+        name: String,
+        mana: u32,
+    },
+    TakingOff {
+        slot: Slot,
+        item: ItemEntry,
+    },
+    PuttingOn {
+        slot: Slot,
+        item: ItemEntry,
+    },
+    Walking {
+        npc: EntityRef,
+        tried: usize,
+        from: ActorPosition,
+    },
+    Greeting {
+        npc: EntityRef,
+    },
+    Trading {
+        npc: EntityRef,
+    },
+    Buying {
+        npc: EntityRef,
+        quote: Quote,
+        owned: u64,
+    },
+    Done,
+}
+
+pub(super) struct Deeds {
+    stage: Stage,
+    since: Option<Instant>,
+    met: Vec<EntityRef>,
+    findings: Vec<Finding>,
+}
+
+impl Default for Deeds {
+    fn default() -> Self {
+        Self {
+            stage: Stage::Say,
+            since: None,
+            met: Vec::new(),
+            findings: Vec::new(),
+        }
+    }
+}
+
+fn worn(play: &ActivePlay, destination: ItemMoveDestination) -> Option<ItemEntry> {
+    play.link
+        .equipment_slots()
+        .into_iter()
+        .find(|slot| slot.destination == destination)?
+        .item
+}
+
+/// The item in the main backpack. A move may give it a new handle.
+fn packed(play: &ActivePlay, item: ItemEntry) -> Option<ItemEntry> {
+    play.link
+        .inventory_panel()
+        .inventory?
+        .entries
+        .into_iter()
+        .find(|entry| entry.item_definition_ref == item.item_definition_ref)
+}
+
+fn move_item(
+    play: &ActivePlay,
+    item: ItemEntry,
+    equipped: bool,
+    destination: ItemMoveDestination,
+) -> bool {
+    let begun = play.link.item_drag_begin(DragItem {
+        equipped,
+        handle: item.handle,
+        count: item.count.get(),
+    });
+    if begun {
+        play.link.drop_stack(Some(destination), true, false);
+    }
+    begun
+}
+
+impl Deeds {
+    fn found(&mut self, check: &str, result: Verdict, detail: impl Into<String>) {
+        self.findings.push(Finding::new(check, result, detail));
+    }
+
+    fn enter(&mut self, now: Instant, stage: Stage) {
+        self.stage = stage;
+        self.since = Some(now);
+    }
+
+    fn position(play: &ActivePlay, npc: EntityRef) -> Option<ActorPosition> {
+        let rows = play.view.visible_entities();
+        Some(rows.iter().find(|row| row.entity == npc)?.position)
+    }
+
+    /// Goes on with the current deed; `true` when all of them are over.
+    pub fn advance(&mut self, now: Instant, play: &ActivePlay) -> bool {
+        let late = self
+            .since
+            .is_some_and(|since| now.duration_since(since) >= ANSWER);
+        match &self.stage {
+            Stage::Say => {
+                play.link.chat_console_tab(ConsoleTab::All);
+                play.link.open_chat();
+                play.link.chat_text(SPEECH.into());
+                play.link.chat_request(Mode::Say, "");
+                self.enter(now, Stage::Said);
+            }
+            Stage::Said => {
+                let chat = play.link.chat_panel();
+                let heard = chat
+                    .lines
+                    .iter()
+                    .any(|line| matches!(line, ChatLine::Local { text, .. } if text == SPEECH));
+                if heard {
+                    self.found("chat_say", Verdict::Works, "the own line came back");
+                    self.stage = Stage::Cast;
+                } else if late {
+                    let why = chat.feedback.unwrap_or_else(|| "no line came back".into());
+                    self.found("chat_say", Verdict::Broken, why);
+                    self.stage = Stage::Cast;
+                }
+            }
+            Stage::Cast => self.cast(now, play),
+            Stage::Casting { name, mana } => {
+                let left = play.link.actor_vitals().map(|vitals| vitals.mana);
+                let detail = format!("{name}: mana {mana} -> {left:?}");
+                if left.is_some_and(|left| left < *mana) {
+                    self.found("spell_cast", Verdict::Works, detail);
+                    self.stage = Stage::TakeOff;
+                } else if late {
+                    self.found("spell_cast", Verdict::Broken, detail);
+                    self.stage = Stage::TakeOff;
+                }
+            }
+            Stage::TakeOff => self.take_off(now, play),
+            &Stage::TakingOff { slot, item } => {
+                if worn(play, slot.destination).is_none()
+                    && let Some(entry) = packed(play, item)
+                {
+                    self.found("item_take_off", Verdict::Works, slot.label);
+                    if move_item(play, entry, false, slot.destination) {
+                        self.enter(now, Stage::PuttingOn { slot, item });
+                    } else {
+                        self.found("item_put_on", Verdict::Broken, "the client did not move it");
+                        self.stage = Stage::NextNpc;
+                    }
+                } else if late {
+                    let why = play.link.item_movement_status();
+                    self.found(
+                        "item_take_off",
+                        Verdict::Broken,
+                        format!("{}: {why}", slot.label),
+                    );
+                    self.stage = Stage::NextNpc;
+                }
+            }
+            &Stage::PuttingOn { slot, item } => {
+                let back = worn(play, slot.destination)
+                    .is_some_and(|worn| worn.item_definition_ref == item.item_definition_ref);
+                if back || late {
+                    let why = play.link.item_movement_status();
+                    self.found(
+                        "item_put_on",
+                        if back {
+                            Verdict::Works
+                        } else {
+                            Verdict::Broken
+                        },
+                        format!("{}: {why}", slot.label),
+                    );
+                    self.stage = Stage::NextNpc;
+                }
+            }
+            Stage::NextNpc => self.next_npc(now, play),
+            &Stage::Walking { npc, tried, from } => self.walk(now, play, npc, tried, from),
+            &Stage::Greeting { npc } => {
+                let panel = play.link.npc_dialogue_panel();
+                if panel.target == Some(npc) && panel.open && !panel.lines.is_empty() {
+                    if !self.has("npc_answers") {
+                        self.found("npc_answers", Verdict::Works, panel.lines.join(" "));
+                    }
+                    play.link.talk_to_npc(npc, "trade");
+                    self.enter(now, Stage::Trading { npc });
+                } else if late {
+                    let why = panel.feedback.unwrap_or_else(|| "no answer".into());
+                    if !self.has("npc_answers") {
+                        self.found("npc_answers", Verdict::Broken, why);
+                    }
+                    self.stage = Stage::NextNpc;
+                }
+            }
+            &Stage::Trading { npc } => {
+                if play.link.npc_shop_is_open() {
+                    let shop = play.link.npc_shop_panel().live;
+                    let quotes = shop.quotes();
+                    self.found(
+                        "npc_trade_opens",
+                        Verdict::Works,
+                        format!("{} offers", quotes.len()),
+                    );
+                    let Some(quote) = cheapest(&quotes) else {
+                        self.found("npc_sells", Verdict::NotTested, "the NPC only buys");
+                        self.leave(play, npc);
+                        return false;
+                    };
+                    let owned = shop.owned(quote.item);
+                    play.link.npc_trade_request(quote, 1);
+                    self.enter(now, Stage::Buying { npc, quote, owned });
+                } else if late {
+                    // Most NPCs have no shop, so the next one is asked.
+                    play.link.talk_to_npc(npc, "bye");
+                    self.stage = Stage::NextNpc;
+                }
+            }
+            &Stage::Buying { npc, quote, owned } => {
+                let shop = play.link.npc_shop_panel();
+                let has = shop.live.owned(quote.item);
+                if has > owned || late {
+                    let poor = shop.live.balances.is_some_and(|gold| {
+                        gold.bank_gold.saturating_add(gold.carried_gold) < u64::from(quote.price)
+                    });
+                    let result = match (has > owned, poor) {
+                        (true, _) => Verdict::Works,
+                        (false, true) => Verdict::NotTested,
+                        (false, false) => Verdict::Broken,
+                    };
+                    let detail = format!(
+                        "item {} for {} gold: {owned} -> {has}; {}",
+                        quote.item, quote.price, shop.live.feedback
+                    );
+                    self.found("npc_sells", result, detail);
+                    self.leave(play, npc);
+                }
+            }
+            Stage::Done => {}
+        }
+        matches!(self.stage, Stage::Done)
+    }
+
+    fn has(&self, check: &str) -> bool {
+        self.findings.iter().any(|row| row.check == check)
+    }
+
+    fn cast(&mut self, now: Instant, play: &ActivePlay) {
+        self.stage = Stage::TakeOff;
+        let Some(mana) = play.link.actor_vitals().map(|vitals| vitals.mana) else {
+            self.found("spell_cast", Verdict::Broken, "the server sent no mana");
+            return;
+        };
+        let panel = play.link.spell_catalog_panel();
+        let entries = panel.catalog.entries();
+        if let Some(spell) = own_spell(entries, mana)
+            && let Some(index) = NonZeroU32::new(spell.cast_index)
+        {
+            play.link.request_combat(CombatCommand::Cast(index));
+            let name = spell.name.clone();
+            self.enter(now, Stage::Casting { name, mana });
+        } else {
+            let detail = format!(
+                "no light or healing in {} spells, mana {mana}",
+                entries.len()
+            );
+            self.found("spell_cast", Verdict::NotTested, detail);
+        }
+    }
+
+    fn take_off(&mut self, now: Instant, play: &ActivePlay) {
+        self.stage = Stage::NextNpc;
+        let slot = play.link.equipment_slots().into_iter().find(|slot| {
+            slot.available
+                && slot.item.is_some()
+                && matches!(slot.destination, ItemMoveDestination::Equipment(_))
+        });
+        let Some((slot, item)) = slot.and_then(|slot| Some((slot, slot.item?))) else {
+            self.found(
+                "item_take_off",
+                Verdict::NotTested,
+                "the character wears nothing",
+            );
+            return;
+        };
+        if move_item(play, item, true, ItemMoveDestination::MainBackpack) {
+            self.enter(now, Stage::TakingOff { slot, item });
+        } else {
+            self.found(
+                "item_take_off",
+                Verdict::Broken,
+                "the client did not move it",
+            );
+        }
+    }
+
+    fn next_npc(&mut self, now: Instant, play: &ActivePlay) {
+        let own = play.view.own_position();
+        let next = npcs(play.view.visible_entities(), own)
+            .into_iter()
+            .find(|npc| !self.met.contains(npc));
+        let Some(npc) = next else {
+            self.stage = Stage::Done;
+            return;
+        };
+        self.met.push(npc);
+        self.enter(
+            now,
+            Stage::Walking {
+                npc,
+                tried: 0,
+                from: own,
+            },
+        );
+    }
+
+    fn walk(
+        &mut self,
+        now: Instant,
+        play: &ActivePlay,
+        npc: EntityRef,
+        tried: usize,
+        from: ActorPosition,
+    ) {
+        let own = play.view.own_position();
+        let Some(position) = Self::position(play, npc).filter(|at| at.floor == own.floor) else {
+            self.stage = Stage::NextNpc;
+            return;
+        };
+        if distance(position, own) <= TALK_RANGE {
+            play.view.greet_npc(&play.link, npc);
+            self.enter(now, Stage::Greeting { npc });
+            return;
+        }
+        let moving = own != from;
+        let stuck = self
+            .since
+            .is_none_or(|since| now.duration_since(since) >= STUCK);
+        if tried > 0 && moving {
+            self.enter(
+                now,
+                Stage::Walking {
+                    npc,
+                    tried,
+                    from: own,
+                },
+            );
+        } else if tried == 0 || stuck {
+            // Neighbouring tiles tend to be blocked together, so the next try is farther along.
+            let tiles = talk_tiles(position, own);
+            match tiles.get(tried * 3).filter(|_| tried < TILES_PER_NPC) {
+                Some(&tile) => {
+                    play.link.request_target_walk(tile);
+                    self.enter(
+                        now,
+                        Stage::Walking {
+                            npc,
+                            tried: tried + 1,
+                            from: own,
+                        },
+                    );
+                }
+                None => self.stage = Stage::NextNpc,
+            }
+        }
+    }
+
+    fn leave(&mut self, play: &ActivePlay, npc: EntityRef) {
+        play.link.npc_shop_close();
+        play.link.talk_to_npc(npc, "bye");
+        play.link.npc_dialogue_close();
+        self.stage = Stage::Done;
+    }
+
+    /// Every check with its result; one that the run never reached is `not_tested`.
+    pub fn finish(mut self) -> Vec<Finding> {
+        for check in CHECKS {
+            if !self.has(check) {
+                let detail = format!("not reached; {} NPCs approached", self.met.len());
+                self.found(check, Verdict::NotTested, detail);
+            }
+        }
+        self.findings
+    }
+}
