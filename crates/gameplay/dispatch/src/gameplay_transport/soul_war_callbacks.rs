@@ -11,7 +11,7 @@ mod entry_state;
 pub(super) mod megalomania;
 pub(super) mod player_source;
 mod taint_five;
-mod taints;
+pub(super) mod taints;
 pub(super) use player_source::{plan_command_source, publish_command_source};
 #[cfg(test)]
 pub(super) use taints::source_player_census;
