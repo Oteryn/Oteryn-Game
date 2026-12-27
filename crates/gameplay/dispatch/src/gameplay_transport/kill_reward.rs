@@ -6371,6 +6371,8 @@ impl KillSettlementQueue {
         for entry in &mut self.state().queued {
             entry.soulpit_experience = None;
             entry.row = None;
+            // An ordinary death always carries its quest capture; a Soulpit death has none.
+            entry.grizzly.get_or_insert_with(Arc::default);
         }
     }
 }
