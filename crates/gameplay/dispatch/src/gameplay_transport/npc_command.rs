@@ -1,4 +1,8 @@
 //! Registers the NPC dialogues of `oteryn-gameplay-dispatch-npc` and gives them the owners they need.
+#![allow(
+    hidden_glob_reexports,
+    reason = "the wrappers below take the composed admission and hide the package functions"
+)]
 use super::actor_spell::ChannelSpellStates;
 use super::attack::ChannelAttackStates;
 use super::chat_intent::ChatRuntime;
@@ -40,7 +44,6 @@ use std::ops::DerefMut;
 use std::sync::{Arc, Mutex};
 
 // The wrappers below take the composed admission and hide the package functions on purpose.
-#[allow(hidden_glob_reexports)]
 pub use oteryn_gameplay_dispatch_npc::gameplay_transport::npc_command::*;
 
 impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {

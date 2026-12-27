@@ -71,6 +71,7 @@ mod ordinary_field_items;
 #[path = "rune_item_cast.rs"]
 pub(super) mod rune_item_cast;
 #[cfg(test)]
+#[cfg(test)]
 pub(in crate::gameplay_transport) use cast_reads::CastReads;
 #[path = "native_combat_cast/from_memory.rs"]
 mod from_memory;

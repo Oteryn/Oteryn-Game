@@ -24,7 +24,6 @@ use oteryn_gameplay_encounters::bosses::rotten_blood::area_icons::{
 };
 use oteryn_gameplay_encounters::bosses::rotten_blood::{RoomPosition, area_icons};
 use oteryn_gameplay_entities::carrier::rotten_blood::RottenBloodIconKey;
-use oteryn_gameplay_entities::carrier::runtime_actor_source_reservation::SourceActorReservationProof;
 use oteryn_simulation_determinism::GameplayDecisionRoot;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;

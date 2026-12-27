@@ -36,9 +36,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts:
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::Scripts;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::lock_key;
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::{
-    BossWaits, Guards,
-};
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::BossWaits;
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::{
     Look, failing,
 };

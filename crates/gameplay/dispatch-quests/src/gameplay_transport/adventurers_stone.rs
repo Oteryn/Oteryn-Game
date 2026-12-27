@@ -8,12 +8,10 @@ use crate::foundation::{
     CommandId, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
-use crate::map::boot::BundleCollisionIndexExt;
 use crate::map::overlay::TilePos;
 use crate::map::view::MapFacts;
 use oteryn_gameplay_dispatch_core::gameplay_transport::adventurers_stone::PendingStone;
 use oteryn_gameplay_dispatch_core::gameplay_transport::adventurers_stone::{StoneMove, TRAVEL};
-use oteryn_gameplay_dispatch_core::gameplay_transport::connection::ConnectionIdentifiers;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
 // Crystal 201189f8 data-global/scripts/actions/adventurers_guild/adventurers_stone.lua:5-22,96.

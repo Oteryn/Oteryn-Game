@@ -3,7 +3,6 @@ use super::ComposedFreshAdmission;
 use super::connection::{UseCommand, UseOutcome};
 use super::session_ingress::RotationReply;
 use super::world_map::HouseBaseMapEntry;
-use crate::durability::DurabilityError;
 use crate::durability::consume_transform::HouseActionContext;
 use crate::foundation::ExactActorRef;
 use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
@@ -17,16 +16,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<Vec<HouseBaseMapEntry>> {
         self.house()
             .house_base_decoration_facts(context, bundle)
-            .await
-    }
-
-    pub(super) async fn house_base_decoration_facts_checked(
-        &self,
-        context: &HouseActionContext,
-        bundle: [u8; 32],
-    ) -> Result<Option<Vec<HouseBaseMapEntry>>, DurabilityError> {
-        self.house()
-            .house_base_decoration_facts_checked(context, bundle)
             .await
     }
 
