@@ -1076,6 +1076,238 @@
         }
       ]
     },
+    "content/quests/questpc7-world-callbacks.json": {
+      "callbacks": [
+        {
+          "key": "oteryn:quest-callback/questpc7-goblin-sign-1",
+          "quest": "oteryn:quest.goblin_merchant_quest",
+          "trigger": "use",
+          "selector": {
+            "position": {
+              "x": 33055,
+              "y": 32091,
+              "floor": -7
+            },
+            "appearance": 17679,
+            "unique": null,
+            "action": null
+          },
+          "lever": null,
+          "reversible": false,
+          "passages": [],
+          "teleport": null,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/goblin/programme",
+              "minimum": 0,
+              "maximum": 6,
+              "set": 0,
+              "preserve": true
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/goblin/signs",
+              "minimum": 0,
+              "maximum": 2,
+              "set": 3,
+              "add": 1
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/goblin/sign-site-1",
+              "minimum": -1,
+              "maximum": -1,
+              "set": 1
+            }
+          ],
+          "activation": {
+            "track": "oteryn:quest-progress/questpc7/goblin/signs",
+            "minimum": 0,
+            "maximum": 2
+          },
+          "minimum_level": null,
+          "experience": null,
+          "monk_reward": null,
+          "offerings": [],
+          "requires_world_admission": true,
+          "item_on_target": {
+            "item": "oteryn:item.tibia.i17668",
+            "count": 1,
+            "replacement": null,
+            "target_replacement": null,
+            "selected_instance": true
+          },
+          "effects": {
+            "transform": 17680,
+            "reset_after_ms": 240000
+          },
+          "return_on_failure": false,
+          "failure_message": null,
+          "requirements": {
+            "min_level": 0,
+            "premium": false,
+            "completed_quests": []
+          },
+          "success_message": "You put up one advertisement sign for Rafzan at this marked site.",
+          "sources": [
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+            "content/world/placements/region-z07-x129-y125.b3:1:sha256:d1d87901c566bf7fa28034bc3364f123da93f51241b2a08e63c960ca7529597f",
+            "content/world/placements/index.json:1:sha256:bbe9efba6fb9aef07ddc2ea0085cab34ab809379bf379cbfe32e6ab9c61152d4",
+            "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277:sha256:f3e823bef7d74e3ee33fa1fd0e40886cabc776b570a90e91770da3c0c494166a"
+          ]
+        },
+        {
+          "key": "oteryn:quest-callback/questpc7-goblin-sign-2",
+          "quest": "oteryn:quest.goblin_merchant_quest",
+          "trigger": "use",
+          "selector": {
+            "position": {
+              "x": 33026,
+              "y": 32091,
+              "floor": -7
+            },
+            "appearance": 17679,
+            "unique": null,
+            "action": null
+          },
+          "lever": null,
+          "reversible": false,
+          "passages": [],
+          "teleport": null,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/goblin/programme",
+              "minimum": 0,
+              "maximum": 6,
+              "set": 0,
+              "preserve": true
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/goblin/signs",
+              "minimum": 0,
+              "maximum": 2,
+              "set": 3,
+              "add": 1
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/goblin/sign-site-2",
+              "minimum": -1,
+              "maximum": -1,
+              "set": 1
+            }
+          ],
+          "activation": {
+            "track": "oteryn:quest-progress/questpc7/goblin/signs",
+            "minimum": 0,
+            "maximum": 2
+          },
+          "minimum_level": null,
+          "experience": null,
+          "monk_reward": null,
+          "offerings": [],
+          "requires_world_admission": true,
+          "item_on_target": {
+            "item": "oteryn:item.tibia.i17668",
+            "count": 1,
+            "replacement": null,
+            "target_replacement": null,
+            "selected_instance": true
+          },
+          "effects": {
+            "transform": 17680,
+            "reset_after_ms": 240000
+          },
+          "return_on_failure": false,
+          "failure_message": null,
+          "requirements": {
+            "min_level": 0,
+            "premium": false,
+            "completed_quests": []
+          },
+          "success_message": "You put up one advertisement sign for Rafzan at this marked site.",
+          "sources": [
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+            "content/world/placements/region-z07-x129-y125.b3:1:sha256:d1d87901c566bf7fa28034bc3364f123da93f51241b2a08e63c960ca7529597f",
+            "content/world/placements/index.json:1:sha256:bbe9efba6fb9aef07ddc2ea0085cab34ab809379bf379cbfe32e6ab9c61152d4",
+            "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277:sha256:f3e823bef7d74e3ee33fa1fd0e40886cabc776b570a90e91770da3c0c494166a"
+          ]
+        },
+        {
+          "key": "oteryn:quest-callback/questpc7-goblin-sign-3",
+          "quest": "oteryn:quest.goblin_merchant_quest",
+          "trigger": "use",
+          "selector": {
+            "position": {
+              "x": 33032,
+              "y": 32083,
+              "floor": -7
+            },
+            "appearance": 17679,
+            "unique": null,
+            "action": null
+          },
+          "lever": null,
+          "reversible": false,
+          "passages": [],
+          "teleport": null,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/questpc7/goblin/programme",
+              "minimum": 0,
+              "maximum": 6,
+              "set": 0,
+              "preserve": true
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/goblin/signs",
+              "minimum": 0,
+              "maximum": 2,
+              "set": 3,
+              "add": 1
+            },
+            {
+              "track": "oteryn:quest-progress/questpc7/goblin/sign-site-3",
+              "minimum": -1,
+              "maximum": -1,
+              "set": 1
+            }
+          ],
+          "activation": {
+            "track": "oteryn:quest-progress/questpc7/goblin/signs",
+            "minimum": 0,
+            "maximum": 2
+          },
+          "minimum_level": null,
+          "experience": null,
+          "monk_reward": null,
+          "offerings": [],
+          "requires_world_admission": true,
+          "item_on_target": {
+            "item": "oteryn:item.tibia.i17668",
+            "count": 1,
+            "replacement": null,
+            "target_replacement": null,
+            "selected_instance": true
+          },
+          "effects": {
+            "transform": 17680,
+            "reset_after_ms": 240000
+          },
+          "return_on_failure": false,
+          "failure_message": null,
+          "requirements": {
+            "min_level": 0,
+            "premium": false,
+            "completed_quests": []
+          },
+          "success_message": "You put up one advertisement sign for Rafzan at this marked site.",
+          "sources": [
+            "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+            "content/world/placements/region-z07-x129-y125.b3:1:sha256:d1d87901c566bf7fa28034bc3364f123da93f51241b2a08e63c960ca7529597f",
+            "content/world/placements/index.json:1:sha256:bbe9efba6fb9aef07ddc2ea0085cab34ab809379bf379cbfe32e6ab9c61152d4",
+            "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277:sha256:f3e823bef7d74e3ee33fa1fd0e40886cabc776b570a90e91770da3c0c494166a"
+          ]
+        }
+      ]
+    },
     "content/quests/shared-reward-callbacks.json": {
       "callbacks": [
         {
