@@ -2019,7 +2019,8 @@
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
       "current": "8544871368bdde7dc78b66c6a5e97cd3b326949bcffc044272a6358adf0d0c86",
       "previous": [
-        "843046f2213171891a909857b018c211063547dbf871b25852838260e13ca934"
+        "843046f2213171891a909857b018c211063547dbf871b25852838260e13ca934",
+        "df8620ae335fac321af2ba24877b93a4dd7ba4b410285246f243446e96d1baaf"
       ],
       "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
     },
