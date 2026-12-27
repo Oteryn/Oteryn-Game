@@ -658,12 +658,13 @@ pub(super) async fn exercise(
             .find(|o| o.key == format!("oteryn:quest-death/questpc7-forgotten-{name}"))
             .ok_or("objective")?;
         if i != 0 {
-            let target = guardian(
+            // The boss rooms own these fights.
+            let target = super::questpc7_ferumbras_fixtures::admit_room_boss(
                 owner,
+                &objective.creature,
                 objective.guardian.as_ref().ok_or("guardian")?.position,
             )
-            .await?
-            .ok_or("native boss")?;
+            .await?;
             super::questpc7_native_deaths_fixtures::lethal_creature(
                 owner,
                 a,

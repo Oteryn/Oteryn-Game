@@ -183,6 +183,14 @@
       "oteryn:quest-callback/dangerous-depths-daily/"
     ],
     [
+      "oteryn:quest.forgotten_knowledge_quest",
+      "oteryn:quest-callback/authored-forgotten-knowledge/"
+    ],
+    [
+      "oteryn:quest.forgotten_knowledge_quest",
+      "oteryn:quest-callback/forgotten-knowledge/"
+    ],
+    [
       "oteryn:quest.spike_task",
       "oteryn:quest-callback/spike-daily/"
     ]

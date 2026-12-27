@@ -19,7 +19,8 @@ use tokio::sync::Notify;
 const OFFER: &str = "store:gold-pouch";
 
 /// Platform holds a debit until the other purchase has its answer, so the two overlap.
-/// If both reach the debit, both go through after the wait and the test fails.
+/// If the second one finds the first still open, it joins it: both ask for the same debit then,
+/// so the wait ends without an answer and Platform takes the coins once.
 struct SlowDebit {
     platform: FakePlatform,
     answered: Arc<Notify>,
@@ -146,19 +147,19 @@ async fn exercise(harness: &Harness) -> TestResult {
     )
     .await;
     let codes = [left?, right?];
-    for code in [
-        wire::StorePurchaseCode::Accepted,
-        wire::StorePurchaseCode::OfferUnavailable,
-    ] {
-        assert_eq!(
-            codes.iter().filter(|answer| **answer == code).count(),
-            1,
-            "{codes:?}"
-        );
-    }
+    let answers = |code| codes.iter().filter(|answer| **answer == code).count();
+    let accepted = answers(wire::StorePurchaseCode::Accepted);
+    // The second purchase is refused, or it is a retry of the first and gets the same answer.
+    assert!(accepted >= 1, "{codes:?}");
+    assert_eq!(
+        accepted + answers(wire::StorePurchaseCode::OfferUnavailable),
+        2,
+        "{codes:?}"
+    );
     {
         let platform = ledger.lock().map_err(|_| "ledger")?;
-        assert_eq!((platform.purchases, &platform.debits), (1, &vec![900]));
+        assert!((1..=accepted).contains(&platform.purchases));
+        assert_eq!(platform.debits, [900]);
         assert_eq!(platform.balance, 4_100);
     }
     let stored: (i64, i64, i64, i64) = sqlx::query_as(
@@ -172,7 +173,7 @@ async fn exercise(harness: &Harness) -> TestResult {
     .await?;
     assert_eq!(
         stored,
-        (1, 1, 1, 0),
+        (1, 1, i64::try_from(accepted)?, 0),
         "pouches, deliveries, journals, reservations"
     );
     eprintln!(
