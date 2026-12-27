@@ -109,11 +109,17 @@ async fn play(
     let source = activation.qualified_room();
     let cells = map.movement_cells(source.movement_cells()).map_err(debug)?;
     let start = local(tarun_at);
+    // Keep the frame and revision used for this session’s database activation.
+    let (frame, revision) = {
+        let runtime = owner.runtime.lock().await;
+        let pin = runtime.content_pin();
+        (pin.frame_binding_digest(), pin.map_revision_digest())
+    };
     let room = source
         .bundle_view(
             cells.clone(),
-            map.frame_binding_digest(owner.world_id),
-            map.map_revision_digest(),
+            frame,
+            revision,
             crate::content::NativeEntryStart {
                 x: start.x,
                 y: start.y,
