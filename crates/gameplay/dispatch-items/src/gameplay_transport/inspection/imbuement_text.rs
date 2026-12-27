@@ -8,7 +8,7 @@ pub const DESCRIPTION_COUNT: usize = 75;
 
 /// `(family, tier, name, description)`, ascending by `(family, tier)`.
 pub const DESCRIPTIONS: &[(u8, u8, &str, &str)] = &read(include_str!(
-    "../../../../../rulesets/items/imbuements/descriptions.json"
+    "../../../../../../rulesets/items/imbuements/descriptions.json"
 ));
 
 pub const fn read(
