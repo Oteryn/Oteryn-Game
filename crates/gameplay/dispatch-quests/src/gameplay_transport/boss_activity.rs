@@ -1,6 +1,9 @@
 //! Boss lever commands compose authored content, native participants and the
 //! shared scope handoff. A client key never supplies an actor, position or grant.
 
+pub mod source_extra;
+pub mod staged_room_admission;
+
 use crate::durability::DurabilityError;
 use crate::durability::activity_handoff::ActivityRefusal;
 use crate::foundation::{CommandStatus, MovementLocalPosition};

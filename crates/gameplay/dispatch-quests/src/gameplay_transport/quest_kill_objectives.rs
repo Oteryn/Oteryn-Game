@@ -1,5 +1,6 @@
 //! Freeze personal objective eligibility on the lethal turn; drain on the existing kill queue.
 
+use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::quest_state::kill_objectives::NativeObjectiveDeath;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
@@ -298,4 +299,112 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             cache.sessions.push(snapshot);
         }
     }
+}
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    pub async fn refresh_native_objective_snapshot(&self, session: GameSessionId) {
+        let (runtime, attack) = self.host.quest_turn_with(&self.states.attack).await;
+        self.refresh_native_objective_snapshot_in_runtime(&runtime, session, attack.kills());
+    }
+
+    pub async fn refresh_native_objective_recipients(&self, entry: &PendingKillSettlement) {
+        if let Some(session) =
+            crate::gameplay_transport::grizzly_kills::native_goals::session(entry)
+        {
+            self.host.refresh_quest_session(session, false).await;
+        }
+        if let Some(captured) = &entry.objectives {
+            for objective in captured.iter() {
+                self.host
+                    .refresh_quest_session(objective.snapshot.session, false)
+                    .await;
+            }
+        }
+    }
+}
+
+/// The XP owner holds all captured Character slots and the native Channel turn.
+/// Ordinary objectives require the original principal. Boss objectives prove physical damage.
+pub async fn apply_in_transaction(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
+    entry: &PendingKillSettlement,
+    participants: &[(
+        crate::durability::character_progression::CurrentCharacterGameplayFence,
+        bool,
+    )],
+    quest_fences: &[crate::durability::character_progression::CurrentCharacterGameplayFence],
+    catalogue: Option<&oteryn_gameplay_quests::quest::QuestStateCatalogue>,
+) -> Result<Vec<crate::durability::quest_state::CommittedQuestTransition>, CharacterProgressionError>
+{
+    if oteryn_gameplay_quests::quest::source_deaths::overlord(&entry.creature).is_some()
+        || has_grave_boss_credit(entry)
+    {
+        let captured = entry
+            .objectives
+            .as_ref()
+            .ok_or(CharacterProgressionError::AuthorityRejected)?;
+        let catalogue = catalogue.ok_or(CharacterProgressionError::InvalidInput)?;
+        let mut committed = Vec::new();
+        for objective in captured
+            .iter()
+            .filter(|item| is_boss_objective(entry, item))
+        {
+            let snapshot = &objective.snapshot;
+            let Some(fence) = quest_fences.iter().find(|fence| {
+                fence.character_id.as_bytes() == &snapshot.character
+                    && fence.game_session_id == snapshot.session
+                    && fence.character_lease_generation == snapshot.lease
+            }) else {
+                continue;
+            };
+            if let Some(receipt) =
+                crate::durability::quest_state::kill_objectives::apply_batch_in_transaction(
+                    tx,
+                    node,
+                    *fence,
+                    &[(objective.transition, &objective.source)],
+                    catalogue,
+                )
+                .await?
+            {
+                committed.push(receipt);
+            }
+        }
+        return Ok(committed);
+    }
+    let principal = entry.facts.principal;
+    let mut requests = crate::gameplay_transport::grizzly_kills::native_goals::requests(entry)?;
+    if let Some(captured) = &entry.objectives {
+        for objective in captured.iter() {
+            let snapshot = &objective.snapshot;
+            if snapshot.actor != principal.actor
+                || snapshot.session != principal.session
+                || snapshot.character != *principal.character.as_bytes()
+                || snapshot.lease != principal.lease_generation
+            {
+                return Err(CharacterProgressionError::AuthorityRejected);
+            }
+            requests.push((objective.transition, &objective.source));
+        }
+    }
+    if requests.is_empty() {
+        return Ok(Vec::new());
+    }
+    let fence = participants
+        .iter()
+        .find_map(|(fence, damaged)| {
+            (*damaged
+                && fence.character_id.as_bytes() == principal.character.as_bytes()
+                && fence.game_session_id == principal.session
+                && fence.character_lease_generation == principal.lease_generation)
+                .then_some(*fence)
+        })
+        .ok_or(CharacterProgressionError::AuthorityRejected)?;
+    let catalogue = catalogue.ok_or(CharacterProgressionError::InvalidInput)?;
+    let receipt = crate::durability::quest_state::kill_objectives::apply_batch_in_transaction(
+        tx, node, fence, &requests, catalogue,
+    )
+    .await?;
+    Ok(receipt.into_iter().collect())
 }

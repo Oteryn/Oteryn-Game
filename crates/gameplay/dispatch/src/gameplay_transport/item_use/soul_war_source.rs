@@ -1,7 +1,7 @@
 //! Resolve source USE facts through the existing custody and composed map owners.
 use super::*;
 use crate::durability::item_use::soul_war_source::{
-    QualifiedSoulWarUseTarget, SelectedSoulWarUseTarget, SoulWarUseTargetRead, source_use,
+    QualifiedSoulWarUseTarget, SelectedSoulWarUseTarget, source_use,
 };
 use crate::foundation::{CommandId, CommandRef, SourceActorReservationProof};
 use crate::map::view::{self, MapEntryKey};
@@ -12,29 +12,12 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::soul
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::soul_war_source::{
     PreparedSorrowUse, SourceUsePhase,
 };
+use oteryn_gameplay_dispatch_quests::gameplay_transport::item_use::soul_war_source::CurrentSelection;
 
 #[cfg(test)]
 #[path = "soul_war_source/test_pause.rs"]
 mod test_pause;
 
-struct CurrentSelection<'a> {
-    command: UseCommand,
-    actor: ExactActorRef,
-    source: &'a TypedDefinitionRef,
-    selected: SelectedSoulWarUseTarget,
-}
-
-impl SoulWarUseTargetRead for CurrentSelection<'_> {
-    fn source_definition(&self, _: &UseIntent) -> Option<TypedDefinitionRef> {
-        Some(self.source.clone())
-    }
-    fn current(&self, runtime: &ChannelRuntimeV1) -> bool {
-        rotten_essence::current(runtime, self.actor, self.command)
-    }
-    fn resolve(&self, _: &UseIntent) -> Option<SelectedSoulWarUseTarget> {
-        Some(self.selected.clone())
-    }
-}
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// The returned entry is read from the actual fenced backpack tree. The
     /// caller must pass that same entry and proof to the paired Item/Quest owner.

@@ -76,7 +76,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     | QuestTransitionOutcome::AlreadyCommitted(_),
                 ) => {
                     self.states.loop_ground.invalidate();
-                    self.host.schedule_quest_refresh(session);
+                    self.schedule_quest_refresh(session);
                 }
                 Ok(_) => {}
                 Err(error) => {

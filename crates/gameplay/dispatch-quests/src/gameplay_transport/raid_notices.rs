@@ -160,7 +160,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             return Err(());
         };
         let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
-            self.host.movement_cells().index()
+            self.movement_cells().index()
         else {
             return Err(());
         };

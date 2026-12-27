@@ -1,7 +1,9 @@
 //! A reward door reads the actual once-claim and commits through the native door book.
 use super::*;
-use crate::foundation::SourceStepCommitProof;
 use crate::map::door::DoorUse;
+use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::reward_door::{
+    commit_reward_door_step, destination_of,
+};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     #[allow(
@@ -150,30 +152,4 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
         UseDisposition::Committed
     }
-}
-
-fn commit_reward_door_step(
-    runtime: &mut ChannelRuntimeV1,
-    proof: impl SourceStepCommitProof,
-    open: bool,
-    toggle: impl FnOnce() -> Option<DoorUse>,
-) -> Result<MovementPositionSnapshot, UseDisposition> {
-    let mut toggle_result = None;
-    runtime
-        .commit_source_step_and_project(proof, || {
-            toggle_result = toggle();
-            matches!(toggle_result, Some(DoorUse::Toggled { open: actual, .. }) if actual == open)
-        })
-        .map_err(|_| match toggle_result {
-            Some(DoorUse::Stale) => UseDisposition::StaleState,
-            _ => UseDisposition::Rejected,
-        })
-}
-
-fn destination_of(target: TilePos) -> MovementLocalPosition {
-    local(Position {
-        x: target.x,
-        y: target.y,
-        floor: target.floor,
-    })
 }

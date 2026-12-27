@@ -289,9 +289,15 @@ const FIFO_CONSUMERS: &[(&str, &str)] = &[
     ),
     (
         "quest_callbacks/rafzane_elevator.rs",
-        include_str!("quest_callbacks/rafzane_elevator.rs"),
+        include_str!(
+            "../../../dispatch-quests/src/gameplay_transport/quest_callbacks/rafzane_elevator.rs"
+        ),
     ),
     ("quest_callbacks.rs", include_str!("quest_callbacks.rs")),
+    (
+        "quest_callbacks.rs",
+        include_str!("../../../dispatch-quests/src/gameplay_transport/quest_callbacks.rs"),
+    ),
     (
         "paced_movement.rs",
         include_str!("../../../dispatch-movement/src/gameplay_transport/paced_movement.rs"),

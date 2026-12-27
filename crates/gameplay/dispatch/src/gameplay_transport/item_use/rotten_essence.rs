@@ -5,6 +5,7 @@ use crate::durability::quest_state::{QuestTransitionOutcome, rotten_essence::Rot
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::rotten_essence::{
     PendingEssenceUse, current,
 };
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::item_use::rotten_essence::gate;
 
 fn binding(source: &UseSource) -> Option<[u8; 32]> {
     let mut hash = Sha256::new();
@@ -21,32 +22,6 @@ fn binding(source: &UseSource) -> Option<[u8; 32]> {
         _ => return None,
     }
     Some(hash.finalize().into())
-}
-
-pub(super) fn gate<'a>(
-    states: &'a mut ChannelSpellStates,
-    runtime: &ChannelRuntimeV1,
-    actor: ExactActorRef,
-    session: GameSessionId,
-) -> &'a mut ItemUseGate {
-    states.item_uses.0.retain(|(actor, session, _)| {
-        runtime.player_control_facts(*actor, *session).is_ok()
-            || runtime.house_player_control_facts(*actor, *session).is_ok()
-    });
-    if let Some(index) = states
-        .item_uses
-        .0
-        .iter()
-        .position(|(a, s, _)| *a == actor && *s == session)
-    {
-        return &mut states.item_uses.0[index].2;
-    }
-    let index = states.item_uses.0.len();
-    states
-        .item_uses
-        .0
-        .push((actor, session, ItemUseGate::default()));
-    &mut states.item_uses.0[index].2
 }
 
 /// Resolve retained PREPARE before selecting another stack. A cancellation or

@@ -1,6 +1,9 @@
 //! Shared boss cooldown query, composed with the admitted Character and native durability.
 use super::connection::FreshAdmissionAuthority;
 use super::{ComposedFreshAdmission, connection::AdmittedSession};
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::boss_encounter::{
+    apply_slot_loot_bonus, slot_bonus_rolls,
+};
 use oteryn_protocol_oteryn::boss_encounter as wire;
 #[path = "boss_encounter/catalogue.rs"]
 mod catalogue;
@@ -153,46 +156,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .bosstiary_slots_wire(admitted, id, payload)
             .await
     }
-}
-
-/// Crystal data/libs/functions/monster.lua:219-221 equipment bonus rerolls; the existing partition
-/// excludes unique entries, currency, consumables and creature products (W13/W22a).
-pub(super) fn apply_slot_loot_bonus(
-    table: &mut oteryn_gameplay_items::loot_plan::LootTableDefinition,
-    percent: u16,
-    death: [u8; 16],
-    equipment: impl Fn(&str) -> bool,
-) {
-    if percent == 0
-        || table.algorithm != crate::combat::LootSelectionAlgorithm::IndependentBernoulliPpm
-    {
-        return;
-    }
-    let extra = slot_bonus_rolls(percent, death, &[]);
-    if extra == 0 {
-        return;
-    }
-    let boosted_entries = oteryn_gameplay_items::loot_plan::partition_daily_boss_bonus_entries(
-        &mut table.entries,
-        equipment,
-    );
-    table.algorithm = crate::combat::LootSelectionAlgorithm::DailyBoosted {
-        extra_rolls: extra,
-        boosted_entries,
-    };
-}
-
-pub(super) fn slot_bonus_rolls(percent: u16, death: [u8; 16], recipient: &[u8]) -> u8 {
-    use sha2::{Digest, Sha256};
-    // Crystal src/io/io_bosstiary.cpp:225-232 supplies the percentage and
-    // src/lua/functions/creatures/player/player_functions.cpp getBossBonus applies it per player.
-    let hash = Sha256::new()
-        .chain_update(b"oteryn:boss-slot-roll:v1")
-        .chain_update(death)
-        .chain_update(recipient)
-        .finalize();
-    let draw = u16::from_be_bytes([hash[0], hash[1]]) % 100;
-    (percent / 100 + u16::from(draw < percent % 100)).min(3) as u8
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

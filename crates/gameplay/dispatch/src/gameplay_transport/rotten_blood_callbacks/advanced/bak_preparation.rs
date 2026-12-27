@@ -124,25 +124,8 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
         proof: PreparedBakEssences,
         prefix: Option<&super::super::SourcePrefix>,
     ) {
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
-        if !claim.current(&runtime)
-            || proof.current_mask(&runtime).is_none()
-            || prefix.is_some_and(|prefix| !prefix.current(&runtime, &states))
-        {
-            return;
-        }
-        let Some(pending) = states
-            .rotten_blood_callbacks
-            .advanced
-            .first_think
-            .as_mut()
-            .filter(|p| Arc::ptr_eq(&p.claim, claim))
-        else {
-            return;
-        };
-        pending.resolved = true;
-        states.rotten_blood_callbacks.prepared_bak = Some(proof);
-        states.owner_wake.notify_one();
+        self.quests()
+            .acknowledge_bak_first_think(claim, proof, prefix)
+            .await;
     }
 }
