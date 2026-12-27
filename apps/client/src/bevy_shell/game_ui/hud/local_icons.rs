@@ -7,12 +7,22 @@ use bevy::{
 use std::{collections::HashMap, path::Path};
 
 #[derive(Resource, Default)]
-pub(super) struct Icons(HashMap<String, (Handle<Image>, u8)>);
+pub(in crate::bevy_shell) struct Icons(HashMap<String, (Handle<Image>, u8)>);
 impl Icons {
     pub(super) fn get(&self, key: &str) -> Option<&(Handle<Image>, u8)> {
         self.0.get(key)
     }
 }
+const SKILLS: &[(&str, &str)] = &[
+    ("Magic", "magic"),
+    ("Fist", "fist"),
+    ("Club", "club"),
+    ("Sword", "sword"),
+    ("Axe", "axe"),
+    ("Distance", "distance"),
+    ("Shielding", "shielding"),
+    ("Fishing", "fishing"),
+];
 const BUTTONS: &[(&str, &str)] = &[
     ("skills", "button_skills"),
     ("battle", "button_battlelist"),
@@ -118,6 +128,7 @@ pub(super) fn setup(mut commands: Commands, mut images: Option<ResMut<Assets<Ima
     };
     let mut map = Icons::default();
     for (keys, prefix, path, mode) in [
+        (SKILLS, "", "icons/icon_", 0),
         (BUTTONS, "control-", "options/", 1),
         (FILTERS, "battle-filter-", "game/battle/icon-battlelist-", 0),
         (COMBAT, "combat-", "game/combatmodes/", 2),

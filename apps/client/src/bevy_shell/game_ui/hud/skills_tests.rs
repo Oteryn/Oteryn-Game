@@ -454,6 +454,21 @@ fn offline_skills_use_the_regular_projection_and_resource_units() {
     let widget = SkillsLayout::default().project(&panel, &default());
     assert_eq!(widget.rows.len(), 8);
     assert_eq!(widget.level_progress, Some(0));
+    for row in &widget.rows {
+        let i = usize::from(row.family);
+        assert_eq!(
+            row.progress,
+            Some([2500, 7500, 3300, 9000, 1000, 6000, 4500, 8000][i])
+        );
+        assert_eq!(
+            skill_color(row.family),
+            if i == 0 {
+                Color::srgb_u8(255, 0, 0)
+            } else {
+                Color::srgb_u8(0, 255, 0)
+            }
+        );
+    }
     assert_eq!(panel.complete.unwrap().level, 1);
     let values = preview_resources();
     for (index, caption) in [

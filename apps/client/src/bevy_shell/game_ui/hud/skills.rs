@@ -18,11 +18,14 @@ fn preview_panel() -> oteryn_client_ui::skill_progress::SkillProgressPanel {
     };
     let levels: [u16; 8] = [0, 10, 10, 10, 10, 10, 10, 10];
     let trained = SkillProgressSnapshot {
-        skills: levels.map(|level| SkillProgress {
-            level,
-            progress: 0,
-            required: 100,
-            percent: 0,
+        skills: std::array::from_fn(|i| {
+            let progress: u16 = [25, 75, 33, 90, 10, 60, 45, 80][i];
+            SkillProgress {
+                level: levels[i],
+                progress: u64::from(progress),
+                required: 100,
+                percent: progress * 100,
+            }
         }),
     };
     oteryn_client_ui::skill_progress::SkillProgressPanel {
@@ -63,6 +66,16 @@ struct Slot(usize);
 struct Track(usize);
 #[derive(Component)]
 struct Fill(usize);
+#[derive(Component)]
+struct SkillIcon(usize);
+use crate::bevy_shell::game_ui::art::{LocalIcons, skill_icon};
+fn skill_color(family: u8) -> Color {
+    if family == 0 {
+        Color::srgb_u8(255, 0, 0)
+    } else {
+        Color::srgb_u8(0, 255, 0)
+    }
+}
 pub(super) fn install(app: &mut App) {
     interaction::install(app);
     app.add_systems(Update, resources.after(project))
@@ -247,7 +260,25 @@ fn setup(
             .spawn((Value(index), source::text("", font.clone())))
             .id();
         let (track, fill) = progress(&mut commands);
-        commands.entity(track).try_insert(Track(index));
+        let icon = commands
+            .spawn((
+                SkillIcon(index),
+                ImageNode::default(),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(-15.),
+                    top: px(-3.),
+                    width: px(9.),
+                    height: px(9.),
+                    ..default()
+                },
+                Pickable::IGNORE,
+            ))
+            .id();
+        commands
+            .entity(track)
+            .try_insert(Track(index))
+            .add_child(icon);
         commands.entity(fill).try_insert(Fill(index));
         commands.entity(line).add_children(&[label, value]);
         commands.entity(slot).add_children(&[line, track]);
@@ -326,6 +357,8 @@ fn project(
         ),
         Or<(With<Base>, With<Label>, With<Value>)>,
     >,
+    icons: Option<Res<LocalIcons>>,
+    mut pictures: Query<(&SkillIcon, &mut ImageNode)>,
     mut nodes: Query<
         (
             &mut Node,
@@ -333,6 +366,7 @@ fn project(
             Option<&Track>,
             Option<&Fill>,
             Has<LevelFill>,
+            Option<&mut BackgroundColor>,
         ),
         Or<(With<Slot>, With<Track>, With<Fill>, With<LevelFill>)>,
     >,
@@ -425,7 +459,23 @@ fn project(
             text.0 = next;
         }
     }
-    for (mut node, slot, track, fill, level) in &mut nodes {
+    let picture = |index: usize| {
+        let row = widget.rows.get(index)?;
+        skill_icon(icons.as_deref()?, row.family)
+    };
+    for (index, mut image) in &mut pictures {
+        let handle = picture(index.0).cloned().unwrap_or_default();
+        let tint = if picture(index.0).is_some() {
+            Color::WHITE
+        } else {
+            Color::NONE
+        };
+        if image.image != handle || image.color != tint {
+            image.image = handle;
+            image.color = tint;
+        }
+    }
+    for (mut node, slot, track, fill, level, background) in &mut nodes {
         if level {
             let width = percent(
                 widget
@@ -445,6 +495,15 @@ fn project(
                 node.display = display;
             }
         } else if let Some(track) = track {
+            let (margin, width) = if picture(track.0).is_some() {
+                (px(15.), Val::Auto)
+            } else {
+                (px(0.), percent(100.))
+            };
+            if node.margin.left != margin || node.width != width {
+                node.margin.left = margin;
+                node.width = width;
+            }
             let display = if layout.progress
                 && widget.rows.get(track.0).is_some_and(|row| {
                     row.progress.is_some() && layout.hidden_bars & (1 << row.family) == 0
@@ -457,6 +516,9 @@ fn project(
                 node.display = display;
             }
         } else if let Some(fill) = fill {
+            if let (Some(mut color), Some(row)) = (background, widget.rows.get(fill.0)) {
+                color.set_if_neq(BackgroundColor(skill_color(row.family)));
+            }
             let width = percent(
                 widget
                     .rows
