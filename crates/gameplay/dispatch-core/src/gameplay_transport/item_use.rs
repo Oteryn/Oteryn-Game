@@ -1,63 +1,13 @@
 //! What a consumable command retains until its receipt settles.
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FluidActions {
-    pub sources: Vec<(u32, u32, u8)>,
-    pub dawnport_town: u32,
-    pub drunk: Vec<u8>,
-    pub drunk_ms: u32,
-    pub poison: u8,
-    pub poison_interval_ms: u32,
-    pub poison_max: u32,
-    pub poison_min: u32,
-    pub poison_initial: u32,
-    pub poison_threshold: u32,
-    pub dawnport_reserve: u32,
-    pub restores: Vec<(u8, ReferencePotionRestore)>,
-}
-
-// A malformed embedded record is a build defect.
-#[allow(clippy::expect_used)]
-pub static FLUIDS: std::sync::LazyLock<FluidActions> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../content/items/fluid-actions.json"
-    ))
-    .expect("invalid embedded items/fluid-actions.json")
-});
-
-#[cfg(test)]
-#[test]
-fn loads_fluids() {
-    assert!(
-        !FLUIDS.sources.is_empty()
-            && FLUIDS.sources.iter().all(|(lo, hi, _)| lo <= hi)
-            && FLUIDS
-                .restores
-                .iter()
-                .all(|(_, r)| r.min > 0 && r.min <= r.max)
-    );
-}
-
-oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/items/use-cooldowns.json"),
-    potion_cooldown_ms: u64,
-    food_cooldown_ms: u64,
-    world_action_ms: u64,
-    world_use_with_seconds: u64,
-    wheel_action_ms: u64,
-);
-
-pub const WORLD_ACTION_MS: u64 = PROFILE.world_action_ms;
-
-pub const WORLD_USE_WITH_SECONDS: u64 = PROFILE.world_use_with_seconds;
-
-pub const WHEEL_ACTION_MS: u64 = PROFILE.wheel_action_ms;
-
 pub mod condition_potions;
 pub mod drome_cube;
+pub mod facts;
 pub mod from_memory;
 pub mod gourmet;
 pub mod rotten_essence;
 pub mod soul_war_source;
+
+pub use facts::{FLUIDS, WHEEL_ACTION_MS, WORLD_ACTION_MS, WORLD_USE_WITH_SECONDS};
 
 use super::actor_spell::ChannelSpellStates;
 use super::connection::UseCommand;
@@ -185,10 +135,10 @@ pub const ITEMUSE0_RL_01_USES_PER_SECOND: usize = 5;
 pub const ITEMUSE0_RL_04_AMBIGUOUS_MS: u64 = 2_000;
 
 /// Crystal 201189f config.lua.dist:455 / src/lua/creature/actions.cpp:624-627: shared potion delay.
-const POTION_COOLDOWN_MS: u64 = PROFILE.potion_cooldown_ms;
+const POTION_COOLDOWN_MS: u64 = facts::POTION_COOLDOWN_MS;
 
 /// The `food` cooldown. `PARITY_PENDING`: no official value.
-const FOOD_COOLDOWN_MS: u64 = PROFILE.food_cooldown_ms;
+const FOOD_COOLDOWN_MS: u64 = facts::FOOD_COOLDOWN_MS;
 
 /// The item-use state of one present actor; runtime state only (ITEM-USE-0 §9 item 3).
 #[derive(Debug, Default)]

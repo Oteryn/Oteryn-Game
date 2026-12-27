@@ -75,16 +75,22 @@ pub static TRIAL: std::sync::LazyLock<PhosphorusContent> = std::sync::LazyLock::
     ))
     .expect("invalid phosphorus content")
 });
-// The authored journey owns each portal's callback identity and native position.
 #[allow(clippy::expect_used)]
-pub fn journey_portal(stage_key: &str) -> (&'static str, TilePos) {
-    use oteryn_gameplay_quests::quest::authored_bindings::{Bindings, Trigger};
-    static JOURNEY: std::sync::LazyLock<Bindings> = std::sync::LazyLock::new(|| {
+static JOURNEY: std::sync::LazyLock<oteryn_gameplay_quests::quest::authored_bindings::Bindings> =
+    std::sync::LazyLock::new(|| {
         serde_json::from_str(include_str!(
             "../../../../../../content/quests/authored-bindings/make_believe_journey.json"
         ))
         .expect("invalid Make Believe journey")
     });
+/// Parses the large embedded content of this module before the node serves.
+pub fn preload_content() {
+    std::sync::LazyLock::force(&PASSAGES);
+}
+// The authored journey owns each portal's callback identity and native position.
+#[allow(clippy::expect_used)]
+pub fn journey_portal(stage_key: &str) -> (&'static str, TilePos) {
+    use oteryn_gameplay_quests::quest::authored_bindings::Trigger;
     JOURNEY
         .quests
         .iter()

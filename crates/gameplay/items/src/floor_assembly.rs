@@ -31,6 +31,10 @@ static CATALOGUE: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock:
     ))
     .expect("invalid embedded floor-assembly catalogue")
 });
+#[test]
+fn embedded_catalogue_loads() {
+    std::sync::LazyLock::force(&CATALOGUE);
+}
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]

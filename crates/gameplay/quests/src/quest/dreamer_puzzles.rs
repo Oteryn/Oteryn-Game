@@ -61,6 +61,10 @@ static BOARD: std::sync::LazyLock<[(u16, u16, u16); 9]> = std::sync::LazyLock::n
         (position.x, position.y, id)
     })
 });
+#[test]
+fn embedded_board_loads() {
+    std::sync::LazyLock::force(&BOARD);
+}
 pub const TOKENS: &std::sync::LazyLock<[(u16, u16, u16); 9]> = &BOARD;
 
 pub(crate) fn token_requirements(callback: &Callback) -> bool {

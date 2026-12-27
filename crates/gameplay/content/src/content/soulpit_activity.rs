@@ -13,8 +13,19 @@ pub const SOULPIT_TEMPLATE_REVISION: &str = "crystal-201189f-soulpit-r1";
 // MovementLocalPosition and Bundle collision retain source-z=8; map TilePos
 // projects this once to -8 (bundle_spell_tiles::tile_pos / bundle_map_position).
 pub mod layout {
-
-    include!(concat!(env!("OUT_DIR"), "/soulpit_layout.rs"));
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../content/encounters/soulpit/layout.json"),
+        soulpit_bounds: [i32; 6],
+        staging: [i32; 2],
+        entry: [i32; 2],
+        exit: [i32; 2],
+        boss: [i32; 2],
+    );
+    pub const SOULPIT_BOUNDS: [i32; 6] = PROFILE.soulpit_bounds;
+    pub const STAGING: [i32; 2] = PROFILE.staging;
+    pub const ENTRY: [i32; 2] = PROFILE.entry;
+    pub const EXIT: [i32; 2] = PROFILE.exit;
+    pub const BOSS: [i32; 2] = PROFILE.boss;
 }
 pub use layout::SOULPIT_BOUNDS;
 #[test]
@@ -34,8 +45,25 @@ pub enum SoulpitTemplateRefusal {
 }
 
 pub mod oppressor {
-
-    include!(concat!(env!("OUT_DIR"), "/oppressor.rs"));
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../content/encounters/soulpit/oppressor.json"),
+        root: [[u8; 15]; 15],
+        fear: [[u8; 5]; 5],
+        rooted_key: Key,
+        feared_key: Key,
+        powerless_key: Key,
+        intense_hex_key: Key,
+        duration_ms: u32,
+        hex_percent: u8,
+    );
+    pub const ROOT: [[u8; 15]; 15] = PROFILE.root;
+    pub const FEAR: [[u8; 5]; 5] = PROFILE.fear;
+    pub const ROOTED_KEY: &str = PROFILE.rooted_key;
+    pub const FEARED_KEY: &str = PROFILE.feared_key;
+    pub const POWERLESS_KEY: &str = PROFILE.powerless_key;
+    pub const INTENSE_HEX_KEY: &str = PROFILE.intense_hex_key;
+    pub const DURATION_MS: u32 = PROFILE.duration_ms;
+    pub const HEX_PERCENT: u8 = PROFILE.hex_percent;
 }
 #[test]
 fn oppressor_loads() {

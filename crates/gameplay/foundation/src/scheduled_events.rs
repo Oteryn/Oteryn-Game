@@ -24,6 +24,7 @@
 //! Crystal reads the host's local clock once at startup. Oteryn reads UTC at each use, as the
 //! Rashid rotation fixes its calendar to UTC (`rashid_schedule.rs`).
 
+use oteryn_gameplay_domain::domain::const_json::ConstJson;
 use serde::Deserialize;
 use std::sync::OnceLock;
 
@@ -31,8 +32,14 @@ const SCHEDULE: &str = include_str!("../../../../content/encounters/event-schedu
 /// `data/global.lua:69-73`: the neutral rate of every schedule.
 pub const NEUTRAL_RATE: u32 = 100;
 /// Rapid Respawn multiplier for eligible home spawns.
-pub const RAPID_RESPAWN_RATE: u32 =
-    include!("../../../../content/encounters/event-schedule/rapid-respawn-rate.json");
+pub const RAPID_RESPAWN_RATE: u32 = {
+    let mut json = ConstJson::new(include_str!(
+        "../../../../content/encounters/event-schedule/rapid-respawn-rate.json"
+    ));
+    let rate = json.u32();
+    json.finish();
+    rate
+};
 
 #[test]
 fn rapid_respawn_rate_loads() -> Result<(), serde_json::Error> {
@@ -951,8 +958,29 @@ pub enum ExaltationOverload {
 
 // Keep these getters usable in const contexts. Rows follow the announcement order,
 // with onslaught, ruse and transcendence chances in each row.
-const OVERLOAD_PERMYRIAD: [[u16; 3]; 2] =
-    include!("../../../../content/encounters/event-schedule/overload-permyriad.json");
+const OVERLOAD_PERMYRIAD: [[u16; 3]; 2] = {
+    let mut json = ConstJson::new(include_str!(
+        "../../../../content/encounters/event-schedule/overload-permyriad.json"
+    ));
+    let mut rows = [[0; 3]; 2];
+    json.token(b'[');
+    let mut row = 0;
+    while row < rows.len() {
+        json.element(row);
+        json.token(b'[');
+        let mut column = 0;
+        while column < rows[row].len() {
+            json.element(column);
+            rows[row][column] = json.u16();
+            column += 1;
+        }
+        json.token(b']');
+        row += 1;
+    }
+    json.token(b']');
+    json.finish();
+    rows
+};
 
 #[test]
 fn overload_permyriad_loads() -> Result<(), serde_json::Error> {

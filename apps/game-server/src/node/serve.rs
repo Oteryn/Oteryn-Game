@@ -17,6 +17,7 @@ use super::{
 
 mod audit_collector;
 mod channel_boot;
+mod content_preload;
 mod house_auctions;
 mod journal_worker;
 mod public_house_catalogue;
@@ -3937,6 +3938,7 @@ async fn run_node(config_path: &Path, npc_data: Option<(&Path, &str)>) -> Result
     // D3 step 1: everything is read and checked before a socket is bound.
     boot_report::start(Step::Configuration);
     let material = boot_report::complete(Step::Configuration, load(config_path))?;
+    let preload = content_preload::start();
     if material.store.is_none() {
         use oteryn_error_codes::{FieldValue, Level, Line};
         emit(
@@ -3994,6 +3996,7 @@ async fn run_node(config_path: &Path, npc_data: Option<(&Path, &str)>) -> Result
             .is_some_and(|bundle| bundle.production),
     );
     let npc_boot = boot_report::complete_detailed(Step::NpcBinding, npc_boot)?;
+    preload.finish()?;
     let signalled = CancellationToken::new();
     let watcher = {
         let signalled = signalled.clone();

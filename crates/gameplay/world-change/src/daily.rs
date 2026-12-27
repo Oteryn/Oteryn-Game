@@ -231,6 +231,12 @@ pub(crate) static NIGHTMARE_LAYERS: std::sync::LazyLock<[&str; 3]> =
 static TRADER_LAYERS: std::sync::LazyLock<[&str; 3]> =
     std::sync::LazyLock::new(|| layer_keys("oriental_trader/"));
 
+/// Parses the large embedded content of this module before the node serves.
+pub fn preload_content() {
+    std::sync::LazyLock::force(&FURY_LAYERS);
+    std::sync::LazyLock::force(&NIGHTMARE_LAYERS);
+    std::sync::LazyLock::force(&TRADER_LAYERS);
+}
 // Persist only admitted layer identities; deserialization must not borrow JSON storage.
 fn default_fury_exit() -> &'static str {
     FURY_LAYERS[0]

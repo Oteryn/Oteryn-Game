@@ -31,6 +31,9 @@ oteryn_gameplay_world_change::content_constants! {
     silver_key: u16,
 }
 const SILVER_KEY: u16 = FACTS.silver_key;
+const CASK_ACTION: u16 = FACTS.cask_action;
+const OPENED_CASK: u16 = FACTS.opened_cask;
+const CASK: u16 = FACTS.cask;
 
 mod journal;
 
@@ -916,9 +919,3 @@ mod source_static_tests;
 mod terrain_collision_tests;
 
 include!("facts/bundle_facts_tests.rs");
-
-const CASK_ACTION: u16 = FACTS.cask_action;
-
-const OPENED_CASK: u16 = FACTS.opened_cask;
-
-const CASK: u16 = FACTS.cask;

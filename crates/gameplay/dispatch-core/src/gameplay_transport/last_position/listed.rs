@@ -1,5 +1,6 @@
 //! Core part of `gameplay_transport::last_position::listed`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+use super::super::channel_journal::NotRecorded;
 use super::Capture;
 use super::LastPositions;
 use super::Saved;

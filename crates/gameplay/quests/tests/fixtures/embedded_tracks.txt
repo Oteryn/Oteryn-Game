@@ -1000,6 +1000,7 @@ oteryn:quest-progress/quest/u10_80/the_great_dragon_hunt/achievement
 oteryn:quest-progress/quest/u10_80/the_great_dragon_hunt/dragon_counter
 oteryn:quest-progress/quest/u10_80/the_great_dragon_hunt/warrior_skeleton
 oteryn:quest-progress/quest/u10_80/the_lost_brother_quest
+oteryn:quest-progress/quest/u10_90/ferumbras_ascension/monster_door
 oteryn:quest-progress/quest/u11_02/festive_outfits/addon1
 oteryn:quest-progress/quest/u11_02/festive_outfits/addon2
 oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_death

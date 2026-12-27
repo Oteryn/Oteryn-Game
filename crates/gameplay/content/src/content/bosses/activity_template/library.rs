@@ -9,11 +9,44 @@ use crate::content::{
     project::ProjectV2AuthoringProfileData,
 };
 
-include!(concat!(env!("OUT_DIR"), "/library_bosses.rs"));
+mod source {
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../../../content/encounters/bosses/library.json"),
+        brainstealer: Key,
+        ghulosh: Key,
+        ghulosh_template: Key,
+        deathgaze: Key,
+        death_beam: Key,
+        bone_jaw: Key,
+        book: Key,
+        concentrated_death: Key,
+        death_callback: Key,
+        book_position: [i32; 3],
+        brain_parasite: Key,
+        brain_parasite_limit: u32,
+        bone_jaw_position: [i32; 3],
+        ghulosh_position: [i32; 3],
+    );
+    pub const BRAINSTEALER: &str = PROFILE.brainstealer;
+    pub const GHULOSH: &str = PROFILE.ghulosh;
+    pub const GHULOSH_TEMPLATE: &str = PROFILE.ghulosh_template;
+    pub const DEATHGAZE: &str = PROFILE.deathgaze;
+    pub const DEATH_BEAM: &str = PROFILE.death_beam;
+    pub const BONE_JAW: &str = PROFILE.bone_jaw;
+    pub const BOOK: &str = PROFILE.book;
+    pub const CONCENTRATED_DEATH: &str = PROFILE.concentrated_death;
+    pub const DEATH_CALLBACK: &str = PROFILE.death_callback;
+    pub const BOOK_POSITION: [i32; 3] = PROFILE.book_position;
+    pub const BRAIN_PARASITE: &str = PROFILE.brain_parasite;
+    pub const BRAIN_PARASITE_LIMIT: u32 = PROFILE.brain_parasite_limit;
+    pub const BONE_JAW_POSITION: [i32; 3] = PROFILE.bone_jaw_position;
+    pub const GHULOSH_POSITION: [i32; 3] = PROFILE.ghulosh_position;
+}
+pub use source::*;
 
 #[test]
 fn library_bosses_loads() {
-    assert!(BRAIN_PARASITE_LIMIT > 0);
+    const { assert!(BRAIN_PARASITE_LIMIT > 0) };
     assert_ne!(BOOK_POSITION, BONE_JAW_POSITION);
 }
 pub const INITIAL_CREATURES: [(&str, [i32; 3]); 2] =

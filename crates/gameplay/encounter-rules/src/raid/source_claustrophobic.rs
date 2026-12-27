@@ -109,6 +109,10 @@ static DATA: std::sync::LazyLock<Catalogue> = std::sync::LazyLock::new(|| {
     ))
     .expect("invalid embedded claustrophobic-inferno")
 });
+#[test]
+fn embedded_data_loads() {
+    std::sync::LazyLock::force(&DATA);
+}
 
 static SPECS: std::sync::LazyLock<[Spec; 3]> = std::sync::LazyLock::new(|| {
     DATA.raids.each_ref().map(|row| Spec {

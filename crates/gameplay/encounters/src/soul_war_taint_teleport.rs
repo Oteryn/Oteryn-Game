@@ -47,6 +47,11 @@ struct Zones {
     safe: [Vec<Bounds>; 16],
 }
 
+/// Parses the large embedded content of this module before the node serves.
+pub fn preload_content() {
+    std::sync::LazyLock::force(&ZONES);
+}
+
 // Reuse the authored encounter. Its last six boxes are boss rooms, excluded here.
 // A malformed embedded definition is a build defect.
 #[allow(clippy::expect_used)]

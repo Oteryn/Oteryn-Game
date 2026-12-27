@@ -328,6 +328,25 @@ pub fn active_catalogue_revision() -> &'static str {
 static BLESSING_CATALOGUE: LazyLock<Option<RuntimeCatalogue>> =
     LazyLock::new(RuntimeCatalogue::from_blessings);
 
+/// Parses the Store catalogues, the retained ones included, before the node serves.
+/// Login recovery reads all of them.
+pub fn preload_content() {
+    assert!(PLATFORM_OFFERS.is_some(), "invalid Platform catalogue");
+    assert!(!PLATFORM_PREDECESSORS.is_empty(), "no retained catalogue");
+    assert!(
+        PREDECESSOR_CATALOGUES.iter().all(Option::is_some)
+            && [
+                &CATALOGUE,
+                &HIRELING_CATALOGUE,
+                &COSMETIC_CATALOGUE,
+                &BLESSING_CATALOGUE,
+            ]
+            .into_iter()
+            .all(|catalogue| catalogue.is_some()),
+        "invalid Store catalogue"
+    );
+}
+
 fn catalogue_for_key(key: &str) -> Option<&'static RuntimeCatalogue> {
     if key.starts_with(catalogue::BLESSING_OFFER_PREFIX) {
         BLESSING_CATALOGUE.as_ref()

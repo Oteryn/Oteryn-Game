@@ -8,7 +8,7 @@ use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::durability::character_equipment::EquippedItem;
 use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::item_timed_runtime::TimedRequest;
-use crate::durability::item_timed_state::TimedWriteError;
+use crate::durability::item_timed_state::{TimedDefinitionFacts, TimedWriteError};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::GameSessionId;
 use crate::gameplay_transport::AdmissionOwners;

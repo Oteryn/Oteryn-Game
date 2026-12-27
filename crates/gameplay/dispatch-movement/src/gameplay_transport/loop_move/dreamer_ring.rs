@@ -269,5 +269,5 @@ static OFFERING: std::sync::LazyLock<OfferingContent> = std::sync::LazyLock::new
 #[test]
 fn load_offering_content() {
     std::sync::LazyLock::force(&OFFERING);
-    assert!(ring::OFFERING_UID > 0 && ring::TREE > 0);
+    const { assert!(ring::OFFERING_UID > 0 && ring::TREE > 0) };
 }

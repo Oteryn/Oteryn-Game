@@ -1,6 +1,26 @@
 //! Exact bounded W11 source closure, shared by Content templates and native consumers.
 pub mod rooms {
-    include!(concat!(env!("OUT_DIR"), "/rotten_centres.rs"));
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../content/encounters/rotten-wave-centres.json"),
+        ichgahal: (i32, i32, i16),
+        murcion: (i32, i32, i16),
+        vemiath: (i32, i32, i16),
+        chagorz: (i32, i32, i16),
+        bakragore: (i32, i32, i16),
+        radius: u32,
+        compact_creatures: [Key; 2],
+        compact_offset: i32,
+        default_offset: i32,
+    );
+    pub const ICHGAHAL: (i32, i32, i16) = PROFILE.ichgahal;
+    pub const MURCION: (i32, i32, i16) = PROFILE.murcion;
+    pub const VEMIATH: (i32, i32, i16) = PROFILE.vemiath;
+    pub const CHAGORZ: (i32, i32, i16) = PROFILE.chagorz;
+    pub const BAKRAGORE: (i32, i32, i16) = PROFILE.bakragore;
+    pub const RADIUS: u32 = PROFILE.radius;
+    pub const COMPACT_CREATURES: [&str; 2] = PROFILE.compact_creatures;
+    pub const COMPACT_OFFSET: i32 = PROFILE.compact_offset;
+    pub const DEFAULT_OFFSET: i32 = PROFILE.default_offset;
 }
 
 #[derive(serde::Deserialize)]

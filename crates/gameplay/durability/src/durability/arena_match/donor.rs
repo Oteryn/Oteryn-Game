@@ -1,5 +1,7 @@
 //! Crystal ff7ede59 data-global/lib/quests/svargrond_arena.lua and
 //! data-global/startup/tables/chest.lua:2307-2419; Canary 99902524 agrees.
+use oteryn_gameplay_domain::domain::const_json::ConstJson;
+
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Prize {
@@ -69,10 +71,32 @@ pub static CENTERS: std::sync::LazyLock<[(i32, i32); 10]> =
     std::sync::LazyLock::new(|| DATA.centers);
 
 // Crystal ff7ede59 data-global/lib/quests/svargrond_arena.lua.
-// Dispatch uses these coordinates by value. The fixed numeric JSON array
-// is also a Rust array expression, so these bindings can remain const.
-const POINTS: [[i32; 3]; 2] =
-    include!("../../../../../../content/encounters/arenas/svargrond-exits.json");
+// Dispatch uses these coordinates by value in const contexts, so they are read at compile time.
+const POINTS: [[i32; 3]; 2] = {
+    let mut json = ConstJson::new(include_str!(
+        "../../../../../../content/encounters/arenas/svargrond-exits.json"
+    ));
+    let mut points = [[0; 3]; 2];
+    json.token(b'[');
+    let mut point = 0;
+    while point < points.len() {
+        json.element(point);
+        json.token(b'[');
+        let mut axis = 0;
+        while axis < points[point].len() {
+            json.element(axis);
+            let value = json.i128();
+            assert!(value >= i32::MIN as i128 && value <= i32::MAX as i128);
+            points[point][axis] = value as i32;
+            axis += 1;
+        }
+        json.token(b']');
+        point += 1;
+    }
+    json.token(b']');
+    json.finish();
+    points
+};
 const fn point(index: usize) -> (i32, i32, i16) {
     let [x, y, z] = POINTS[index];
     assert!(z >= 0 && z <= 15);

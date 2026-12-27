@@ -21,7 +21,6 @@
       "keywords": [
         "sell"
       ],
-      "msg_contains": true,
       "topic": 50,
       "next_topic": 51,
       "reward_order": "before",
@@ -35,7 +34,6 @@
       "keywords": [
         "down"
       ],
-      "msg_contains": true,
       "topic": 10,
       "next_topic": 0,
       "reward_order": "before",

@@ -52,6 +52,11 @@ pub static BLOOMS: std::sync::LazyLock<[Bloom; 3]> = std::sync::LazyLock::new(||
         }
     })
 });
+/// Parses the large embedded content of this module before the node serves.
+pub fn preload_content() {
+    std::sync::LazyLock::force(&FLOWERS);
+    std::sync::LazyLock::force(&BLOOMS);
+}
 #[test]
 fn secret_chamber_blooms_content_invariants() {
     assert_eq!(FLOWERS.stages.len(), 3);

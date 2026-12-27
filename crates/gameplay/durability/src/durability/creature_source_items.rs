@@ -112,6 +112,11 @@ static SOURCE_ITEMS: std::sync::LazyLock<SourceItems> = std::sync::LazyLock::new
     data
 });
 
+/// Parses this module's content, which reads the 626 KB boss fight catalogue once.
+pub fn preload_content() {
+    std::sync::LazyLock::force(&SOURCE_ITEMS);
+}
+
 #[test]
 fn herald_fields_require_the_registered_parent_in_instance_scope() {
     for rule in [

@@ -50,6 +50,10 @@ static PORTALS: std::sync::LazyLock<[NativePortal; 3]> = std::sync::LazyLock::ne
         }
     })
 });
+#[test]
+fn embedded_portals_loads() {
+    std::sync::LazyLock::force(&PORTALS);
+}
 
 /// Preserve array indexing and by-value iteration for the scheduler.
 pub struct Portals;

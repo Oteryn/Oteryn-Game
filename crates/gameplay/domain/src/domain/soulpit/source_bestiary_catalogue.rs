@@ -13,9 +13,7 @@ struct Table {
     bestiary_indices: [usize; CANDIDATE_COUNT],
 }
 
-// Constants below borrow from it, which a static would not allow in a const.
-#[allow(clippy::large_const_arrays)]
-const TABLE: Table = read(include_str!(
+static TABLE: Table = read(include_str!(
     "../../../../../../rulesets/encounters/soulpit/source-bestiary.json"
 ));
 

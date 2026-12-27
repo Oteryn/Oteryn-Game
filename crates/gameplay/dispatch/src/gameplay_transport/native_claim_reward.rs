@@ -36,7 +36,9 @@ static FORGEMASTER_REWARDS: std::sync::LazyLock<Vec<(u16, RewardCallback)>> =
             .filter_map(|row| {
                 let uid = row
                     .key
-                    .strip_prefix("oteryn:quest-reward/nrwicked-forgemaster-")?
+                    .strip_prefix("oteryn:quest-reward/nrwicked-forgemaster-")
+                    // The door key is an NPC reward, not a chest selector.
+                    .filter(|selector| *selector != "key")?
                     .parse()
                     .expect("invalid Forgemaster selector");
                 Some((uid, row))

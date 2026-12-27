@@ -71,6 +71,7 @@ pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clock::ClockCheckpointError;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::use_admission::rules_out;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::weapon_proficiency_receipt::house_origin;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::within_operation;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::{
     AdmissionOwners, flag_checkout, transient_preparation,
 };

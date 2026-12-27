@@ -73,7 +73,14 @@ fn death_scripts_content_invariants() {
     assert_eq!(SCRIPTS.ragiaz_tiles.len(), 2);
     assert!(SCRIPTS.ragiaz_tiles.windows(2).all(|w| w[0] < w[1]));
     assert_eq!(SCRIPTS.summons.len(), 4);
-    assert!(SCRIPTS.summons.windows(2).all(|w| w[0] < w[1]));
+    // The possessed tree draws one by its place, so the rows keep the donor's order.
+    assert!(
+        SCRIPTS
+            .summons
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !SCRIPTS.summons[..i].contains(row))
+    );
     assert_eq!(SCRIPTS.mounted_forms.len(), 2);
     assert!(
         SCRIPTS
