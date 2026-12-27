@@ -87,6 +87,62 @@ fn clxa_character_light_reaches_native_scene_and_expires_on_update()
     Ok(())
 }
 #[test]
+fn show_lights_removes_point_lights_and_restores_the_current_ones() -> TestResult<()> {
+    use oteryn_session::{
+        EntityDetail, EntityKind, EntityRef, StepDirection, VisibleAppearance, WorldSpatialEntity,
+    };
+    let mut view = PlayView::new(TileCoord::new(0, 0), 7, &[])?;
+    let lit = |light| VisibleAppearance {
+        entity: WorldSpatialEntity {
+            entity: EntityRef { identity: [1; 16], generation: 1 },
+            kind: EntityKind::Player,
+            position: ActorPosition { x: 1, y: 0, floor: 7 },
+            detail: EntityDetail::Actor {
+                direction: StepDirection::South,
+                appearance_ref: 1,
+                health_percent: 100,
+            },
+            motion: None,
+            display_name: None,
+        },
+        look: None,
+        light: Some(light),
+        forge_stacks: None,
+    };
+    view.apply_pushed(&Pushed {
+        world_clock: Some(WorldClock { tibian_minute: 0, light_level: 0, light_color: 215 }),
+        appearances: Some(vec![lit((8, 215))]),
+        ..Default::default()
+    })?;
+    let lights = |view: &PlayView| {
+        let lighting = &view.scene().sprites().lighting;
+        (lighting.ambient, lighting.sources.iter().map(|s| (s.radius, s.color)).collect::<Vec<_>>())
+    };
+    let source = |view: &PlayView, level: f32, color| {
+        (
+            level * view.scene().view().tile_px() as f32,
+            oteryn_renderer::lighting::light_color(color),
+        )
+    };
+    assert_eq!(lights(&view), ([0; 3], vec![source(&view, 8., 215)]));
+
+    let mut preferences = view.preferences().clone();
+    preferences.show_lights = false;
+    view.set_preferences(preferences.clone())?;
+    assert_eq!(lights(&view), ([255; 3], Vec::new()));
+    // The light changes while lights are hidden.
+    view.apply_pushed(&Pushed {
+        appearances: Some(vec![lit((5, 180))]),
+        ..Default::default()
+    })?;
+    assert_eq!(lights(&view), ([255; 3], Vec::new()));
+
+    preferences.show_lights = true;
+    view.set_preferences(preferences)?;
+    assert_eq!(lights(&view), ([0; 3], vec![source(&view, 5., 180)]));
+    Ok(())
+}
+#[test]
 fn clock_and_light_survive_scene_rebuilds() -> Result<(), oteryn_renderer::BatchError> {
     let mut view = PlayView::new(TileCoord::new(0, 0), 7, &[])?;
     let original = view.scene().atlas().rgba().to_vec();

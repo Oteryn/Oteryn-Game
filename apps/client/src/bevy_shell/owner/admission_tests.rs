@@ -621,3 +621,90 @@ fn rem01c_switch_maintenance_keeps_carried_advice_through_countdown() -> TestRes
     }
     Ok(())
 }
+
+#[test]
+fn a_confirmed_channel_switch_shows_the_wait_notice_until_it_has_entered() -> TestResult {
+    use crate::native_entry::test_support::channel_node;
+    fn poll_until(owner: &mut HostOwner, done: impl Fn(&HostOwner) -> bool) -> TestResult {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !done(owner) {
+            if Instant::now() >= deadline {
+                return Err(format!("expected state not reached: {}", owner.status).into());
+            }
+            std::thread::yield_now();
+            owner.poll([800, 600]);
+        }
+        Ok(())
+    }
+    fn shown(app: &mut App) -> bool {
+        let world = app.world_mut();
+        world
+            .query::<&Text>()
+            .iter(world)
+            .any(|text| text.0 == "Changing Channel… Please wait")
+    }
+    test_thread(move || {
+        let stack = Stack::start_two_channels()?;
+        let channel = channel_node::uuid(channel_node::CHANNEL_B).ok_or("Channel B")?;
+        let mut owner = HostOwner::new(None)?;
+        let mut entry = crate::reentry::Reentry::new(
+            crate::ClientBootstrap::new()?.with_native_login(stack.config()),
+        );
+        assert!(entry.request());
+        owner.entry = Some(entry);
+        poll_until(&mut owner, |owner| {
+            owner.phase == Phase::Playing
+                && owner
+                    .play
+                    .as_ref()
+                    .is_some_and(|play| play.link.channel_switch_panel().selected)
+        })?;
+        owner
+            .play
+            .as_ref()
+            .ok_or("playing")?
+            .link
+            .channel_switch_open();
+        poll_until(&mut owner, |owner| {
+            owner.play.as_ref().is_some_and(|play| {
+                let panel = play.link.channel_switch_panel();
+                !panel.pending && panel.status.is_some()
+            })
+        })?;
+        let link = &owner.play.as_ref().ok_or("playing")?.link;
+        link.channel_switch_select(channel);
+        assert!(link.channel_switch_confirm());
+        poll_until(&mut owner, |owner| owner.phase == Phase::Entering)?;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Font>()
+            .init_resource::<InputFocus>()
+            .insert_non_send(owner)
+            .add_systems(Startup, (ui::setup, login::setup).chain())
+            .add_systems(Update, (login::project, ui::project).chain());
+        modal::install(&mut app);
+        app.update();
+        assert!(shown(&mut app), "the notice is up at once");
+        // Every frame of the fresh admission keeps it.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            app.world_mut().non_send_mut::<HostOwner>().poll([800, 600]);
+            app.update();
+            match app.world().non_send::<HostOwner>().phase {
+                Phase::Entering => assert!(shown(&mut app), "the notice stays"),
+                Phase::Playing => break,
+                _ => return Err("the switch did not enter the channel".into()),
+            }
+            if Instant::now() >= deadline {
+                return Err("the channel entry did not complete".into());
+            }
+            std::thread::yield_now();
+        }
+        assert!(!shown(&mut app), "the notice ends with the entry");
+        app.world_mut().non_send_mut::<HostOwner>().close();
+        stack.finish();
+        Ok(())
+    })
+}

@@ -719,3 +719,48 @@ fn missile_and_light_share_the_same_zoom_independent_flight() {
         assert_eq!(missile_origin(start, end, tile, 0.30), None);
     }
 }
+
+#[test]
+fn effect_cells_added_during_rain_share_the_single_rain_tint_of_the_map()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_session::world_weather::WorldWeather;
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let view = |world_weather| -> Result<PlayView, Box<dyn std::error::Error>> {
+        let mut view = PlayView::new(TileCoord::new(0, 0), 7, &[])?;
+        view.scene.prime_visual_assets(root.clone());
+        view.apply_pushed(&crate::play::Pushed {
+            world_weather,
+            ..Default::default()
+        })?;
+        Ok(view)
+    };
+    let mut dry = view(None)?;
+    let mut rainy = view(Some(WorldWeather::Active {
+        binding_token: [1; 32],
+        absolute_slot: 0,
+        kind: 3,
+        intensity: 3,
+    }))?;
+    // Heavy rain: the rain tint at three steps of strength 24.
+    let rain = |dry: &PlayView| {
+        oteryn_renderer::weather_atlas(dry.scene().atlas(), [65, 105, 155], 72)
+    };
+    assert!(*rainy.scene().atlas() == rain(&dry), "the map is tinted");
+    let before = dry.scene().atlas().clone();
+    let effect = PresentationEventKind::MagicEffect {
+        position: ActorPosition { x: 0, y: 0, floor: 7 },
+        effect_id: 1,
+        source: PresentationSource::Own,
+    };
+    let now = std::time::Instant::now();
+    for view in [&mut dry, &mut rainy] {
+        view.receive_presentation(&[effect], now);
+        view.project_presentation(now)?;
+    }
+    assert!(*dry.scene().atlas() != before, "the effect adds its cells");
+    assert!(
+        *rainy.scene().atlas() == rain(&dry),
+        "map and effect cells are tinted exactly once"
+    );
+    Ok(())
+}

@@ -8,6 +8,8 @@ use bevy::{asset::AssetPlugin, ui_widgets::Activate};
 mod drag_then_click;
 #[path = "tests/layer_knob.rs"]
 mod layer_knob;
+#[path = "tests/wheel_up.rs"]
+mod wheel_up;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 fn fixture() -> Result<App, Box<dyn std::error::Error>> {

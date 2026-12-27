@@ -8,6 +8,9 @@ use crate::{
 };
 use bevy::{asset::AssetPlugin, math::DVec2, window::PrimaryWindow};
 
+#[path = "tests/use_with.rs"]
+mod use_with;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 fn fixture(delay: u16) -> Result<App, Box<dyn std::error::Error>> {
     let tile = oteryn_renderer::TileCoord::new(100, 100);
