@@ -498,7 +498,7 @@ static CALLBACK_AREAS: std::sync::LazyLock<Result<CallbackAreas, serde_json::Err
 
 /// Parses the large embedded content of this module before the node serves.
 pub fn preload_content() {
-    std::sync::LazyLock::force(&CALLBACK_AREAS);
+    assert!(CALLBACK_AREAS.is_ok(), "invalid embedded callback areas");
 }
 #[test]
 fn callback_areas_loads() -> Result<(), &'static serde_json::Error> {

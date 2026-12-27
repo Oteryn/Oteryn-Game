@@ -836,7 +836,7 @@ fn source_record(shard: &str, key: &str) -> Option<serde_json::Value> {
 
 /// Parses the large embedded content of this module before the node serves.
 pub fn preload_content() {
-    std::sync::LazyLock::force(&PROPHET);
+    assert!(PROPHET.is_some(), "invalid embedded prophet heal");
 }
 
 static PROPHET: std::sync::LazyLock<Option<ProphetHeal>> = std::sync::LazyLock::new(|| {

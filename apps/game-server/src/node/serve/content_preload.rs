@@ -23,7 +23,10 @@ const PRELOADS: [Preload; 15] = [
         oteryn_gameplay_world_change::daily::preload_content,
     ),
     ("preload-world-changes", || {
-        oteryn_gameplay_world_change::owner::encounters::definitions();
+        assert!(
+            !oteryn_gameplay_world_change::owner::encounters::definitions().is_empty(),
+            "invalid embedded world changes"
+        );
     }),
     (
         "preload-ice-seals",
@@ -156,9 +159,25 @@ mod tests {
         let mut files = Vec::new();
         sources(&root.join("crates/gameplay"), &mut files)?;
         sources(&root.join("apps/game-server/src"), &mut files)?;
+        let files = files
+            .into_iter()
+            .map(|file| std::fs::read_to_string(&file).map(|source| (file, source)))
+            .collect::<std::io::Result<Vec<_>>>()?;
         let (mut large, mut missing) = (0, Vec::new());
-        for file in files {
-            let source = std::fs::read_to_string(&file)?;
+        for (file, source) in &files {
+            // A preload function that nothing calls would leave its content to a player action.
+            if source.contains("fn preload_content() {\n") {
+                let names = [file.file_stem(), file.parent().and_then(Path::file_name)];
+                let called = names.into_iter().flatten().any(|name| {
+                    let call = format!("{}::preload_content", name.to_string_lossy());
+                    files
+                        .iter()
+                        .any(|(other, text)| other != file && text.contains(&call))
+                });
+                if !called {
+                    missing.push(format!("{}: preload_content is not called", file.display()));
+                }
+            }
             let mut rest = source.as_str();
             while let Some(at) = rest.find("static ") {
                 let indent = rest[..at].len() - rest[..at].trim_end_matches([' ', '\t']).len();
@@ -184,12 +203,14 @@ mod tests {
                     })
                     .unwrap_or(rest.len());
                 let item = &rest[..end];
-                if !item.contains("LazyLock") || included(item, &file) < LARGE {
+                if !item.contains("LazyLock") || included(item, file) < LARGE {
                     continue;
                 }
                 large += 1;
                 let short = file.file_name().unwrap_or_default().to_string_lossy();
-                let forced = source.contains(&format!("LazyLock::force(&{name});"))
+                let forced = [format!("LazyLock::force(&{name});"), format!("{name}.is_")]
+                    .iter()
+                    .any(|read| source.contains(read))
                     && source.contains("fn preload_content()");
                 if !forced && !EXEMPT.contains(&(&short, name)) {
                     missing.push(format!("{}: {name}", file.display()));

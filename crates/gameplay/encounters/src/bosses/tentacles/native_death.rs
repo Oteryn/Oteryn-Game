@@ -125,5 +125,5 @@ fn tentacle_health(key: &str) -> Result<i64, CarrierError> {
 }
 /// Parses the large embedded content of this module before the node serves.
 pub fn preload_content() {
-    std::sync::LazyLock::force(&HEALTH);
+    assert!(!HEALTH.is_empty(), "no embedded tentacle health");
 }
