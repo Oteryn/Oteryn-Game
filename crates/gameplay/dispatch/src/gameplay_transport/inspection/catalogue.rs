@@ -1,25 +1,9 @@
 //! Public Item templates and inverse loot sources from the admitted content pin.
-use super::*;
-#[cfg(test)]
-use oteryn_protocol_oteryn::inspection::catalogue as wire;
-use oteryn_protocol_oteryn::inspection::catalogue::Query;
-#[cfg(test)]
 use oteryn_gameplay_dispatch_items::gameplay_transport::inspection::catalogue::{
     name, native_category, project, records,
 };
-
-pub(super) async fn inspect(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: AdmittedSession,
-    query: Query,
-) -> Option<Reply> {
-    oteryn_gameplay_dispatch_items::gameplay_transport::inspection::catalogue::inspect(
-        &owner.items(),
-        admitted,
-        query,
-    )
-    .await
-}
+use oteryn_protocol_oteryn::inspection::catalogue as wire;
+use oteryn_protocol_oteryn::inspection::catalogue::Query;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
@@ -113,9 +97,6 @@ mod tests {
 
 #[path = "page_catalogue.rs"]
 mod page_catalogue;
-#[cfg(test)]
 pub(super) use page_catalogue::project_page;
-#[cfg(test)]
 #[allow(unused_imports)]
 pub(super) use page_catalogue::category;
-pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::inspection::catalogue::page_catalogue::query;

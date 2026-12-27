@@ -19,6 +19,7 @@ use crate::foundation::{
     ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
 use crate::gameplay_transport::atelier::{GemBuildAttempt, GemBuildCommand, GemBuildOutcome};
+use crate::gameplay_transport::inspection::InspectionRetry;
 use crate::gameplay_transport::item_use::from_memory::{CarriedUse, Turn};
 use crate::map::WorldBase;
 use crate::map::boot::BundleMap;
@@ -30,6 +31,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::AdmissionEffects;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::{Hosted, ImbuementHost};
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::FishingTry;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_move::{
     EquipmentMove, EquipmentMoveResult, LoopMoveResult,
 };
@@ -111,6 +113,13 @@ pub trait ItemsHost: ImbuementHost + Sync {
         command: UseCommand,
     ) -> impl Future<Output = ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>>;
 
+    fn credit_fishing_try(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        attempt: &FishingTry,
+    ) -> impl Future<Output = ()>;
+
     fn drain_due_corpses(&self) -> impl Future<Output = ()>;
 
     fn drain_quest_timers(
@@ -131,6 +140,13 @@ pub trait ItemsHost: ImbuementHost + Sync {
         result: GemBuildAttempt,
     ) -> impl Future<Output = Result<GemBuildOutcome, CharacterProgressionError>>;
 
+    fn finish_house_clue(
+        &self,
+        actor: ExactActorRef,
+        request: &ConsumeTransformRequest,
+        result: &ConsumeTransformResult,
+    ) -> impl Future<Output = Result<(), ()>>;
+
     fn finish_novelty_item(
         &self,
         actor: ExactActorRef,
@@ -145,6 +161,15 @@ pub trait ItemsHost: ImbuementHost + Sync {
         receipt: RecoverableCollectReceipt,
         park_on_busy: bool,
     ) -> impl Future<Output = Result<(), DurabilityError>>;
+
+    fn inspected_trade_item(
+        &self,
+        admitted: AdmittedSession,
+        id: u64,
+        counter: bool,
+        index: u8,
+        retry: &mut InspectionRetry,
+    ) -> impl Future<Output = Option<([u8; 16], TypedDefinitionRef, u32)>>;
 
     fn install_admission_suppressions(
         &self,
@@ -232,6 +257,14 @@ pub trait ItemsHost: ImbuementHost + Sync {
         &self,
         session: GameSessionId,
     ) -> impl Future<Output = Option<EquipmentSnapshot>>;
+
+    fn read_field_removal_receipt(
+        &self,
+        fence: CurrentCharacterItemFence,
+        command: u64,
+        tool: [u8; 16],
+        binding: [u8; 32],
+    ) -> impl Future<Output = Option<bool>>;
 
     fn recover_mint_origin(
         &self,

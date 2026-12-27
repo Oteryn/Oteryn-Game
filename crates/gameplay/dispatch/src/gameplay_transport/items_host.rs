@@ -27,6 +27,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::AdmissionEffects;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::FishingTry;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_move::{
     EquipmentMove, EquipmentMoveResult, LoopMoveResult,
 };
@@ -42,6 +43,7 @@ use oteryn_gameplay_dispatch_items::gameplay_transport::atelier::{
 use oteryn_gameplay_dispatch_items::gameplay_transport::host::{
     ItemsHost, ItemsOwner, StashAccess,
 };
+use oteryn_gameplay_dispatch_items::gameplay_transport::inspection::InspectionRetry;
 use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::from_memory::{CarriedUse, Turn};
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
@@ -133,6 +135,15 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
         super::loop_move::committed_loop_move(self, command).await
     }
 
+    async fn credit_fishing_try(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        attempt: &FishingTry,
+    ) {
+        ComposedFreshAdmission::credit_fishing_try(self, actor, session, attempt).await;
+    }
+
     async fn drain_due_corpses(&self) {
         ComposedFreshAdmission::drain_due_corpses(self).await;
     }
@@ -157,6 +168,15 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::finish_gem_build(self, session, result).await
     }
 
+    async fn finish_house_clue(
+        &self,
+        actor: ExactActorRef,
+        request: &ConsumeTransformRequest,
+        result: &ConsumeTransformResult,
+    ) -> Result<(), ()> {
+        ComposedFreshAdmission::finish_house_clue(self, actor, request, result).await
+    }
+
     async fn finish_novelty_item(
         &self,
         actor: ExactActorRef,
@@ -175,6 +195,21 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<(), DurabilityError> {
         super::quest_collections::finish_replayed_move(self, actor, command, receipt, park_on_busy)
             .await
+    }
+
+    async fn inspected_trade_item(
+        &self,
+        admitted: AdmittedSession,
+        id: u64,
+        counter: bool,
+        index: u8,
+        retry: &mut InspectionRetry,
+    ) -> Option<([u8; 16], TypedDefinitionRef, u32)> {
+        super::inspection::trade_item_observation(
+            self.inspection_trade_item_once(admitted, id, counter, index)
+                .await,
+            retry,
+        )
     }
 
     async fn install_admission_suppressions(
@@ -301,6 +336,17 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
 
     async fn read_current_equipment(&self, session: GameSessionId) -> Option<EquipmentSnapshot> {
         super::equipment_move::read_current_equipment(self, session).await
+    }
+
+    async fn read_field_removal_receipt(
+        &self,
+        fence: CurrentCharacterItemFence,
+        command: u64,
+        tool: [u8; 16],
+        binding: [u8; 32],
+    ) -> Option<bool> {
+        ComposedFreshAdmission::read_field_removal_receipt(self, fence, command, tool, binding)
+            .await
     }
 
     async fn recover_mint_origin(

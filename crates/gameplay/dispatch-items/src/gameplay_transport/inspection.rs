@@ -7,14 +7,18 @@ pub mod sources;
 
 use crate::content::ReferenceItemField::Known;
 use crate::content::native_gameplay::ItemProfileRecord;
+use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::inspection::ItemMetadata;
 use crate::durability::item_mint::TypedDefinitionRef;
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use crate::durability::spell_owner_commit::{SpellLaneObservation, SpellLaneReadFence};
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, GameSessionState};
 use crate::gameplay_transport::host::{ItemsHost, ItemsOwner};
-use crate::gameplay_transport::item_look::ItemObservationError;
+use crate::gameplay_transport::item_look::{ItemObservationError, observe_item};
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmittedSession;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::typed_definition;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::pinned_index;
-use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::ItemKey;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::{ItemKey, SessionItemView};
+use oteryn_gameplay_dispatch_core::gameplay_transport::{AdmissionRetryBudget, item_fence_of};
 use oteryn_gameplay_items::imbuement::imbuement_scroll;
 use oteryn_gameplay_items::item_ref_admission::definition_ref;
 use oteryn_protocol_oteryn::inspection::{InspectedItem, Reply, Request};
@@ -967,5 +971,354 @@ pub async fn permission(
             Some(Reply::refused(8))
         }
         _ => None,
+    }
+}
+
+pub async fn inspect(
+    owner: &ItemsOwner<'_, '_, '_, '_, impl ItemsHost>,
+    admitted: AdmittedSession,
+    id: u64,
+    request: Request,
+    views: Option<&SessionItemView>,
+) -> Option<Reply> {
+    inspect_with_retry(
+        request,
+        || AdmissionRetryBudget::for_command(owner.root),
+        async |retry| inspect_once(owner, admitted, id, request, views, retry).await,
+    )
+    .await
+}
+
+async fn inspect_once(
+    owner: &ItemsOwner<'_, '_, '_, '_, impl ItemsHost>,
+    admitted: AdmittedSession,
+    id: u64,
+    request: Request,
+    views: Option<&SessionItemView>,
+    retry: &mut InspectionRetry,
+) -> Option<Reply> {
+    let actor = admitted.runtime_actor?;
+    {
+        let runtime = owner
+            .root
+            .without_holder_reservation(owner.runtime.lock())
+            .await;
+        runtime.owner_fence().ok()?;
+        if runtime
+            .player_control_facts(actor, admitted.game_session_id)
+            .ok()?
+            .control_loss
+            .is_some()
+        {
+            return None;
+        }
+        pinned_index(&runtime, owner.active_generation)?;
+    }
+    match request {
+        Request::CatalogueQuery(query) => catalogue::inspect(owner, admitted, query).await,
+        Request::Item(handle) => {
+            let read = InspectionRead::begin(&owner.spell_lane, retry)?;
+            let views = views?;
+            #[cfg(any(test, feature = "test-support"))]
+            pause_item_lookup(false).await;
+            let (definition, count, _) = item_observation(
+                observe_item(
+                    owner,
+                    actor,
+                    admitted.game_session_id,
+                    admitted.item_fence,
+                    views,
+                    handle,
+                )
+                .await,
+                retry,
+            )?;
+            let key = views.resolve(handle)?;
+            let metadata = metadata(owner, admitted, key, &definition, count, retry).await?;
+            // Unmaterialized map entries have no durable instance attributes. Their
+            // first MINT has tier zero and no applied imbuements; this is an actual
+            // object inspection rather than a catalogue template. Corpse entities
+            // retain their separate owner and are not assigned synthetic contents.
+            let metadata = metadata.or_else(|| {
+                matches!(key, ItemKey::MapBase { .. } | ItemKey::MapAdded(_)).then(|| {
+                    ItemMetadata {
+                        definition: definition.clone(),
+                        quantity: count,
+                        tier: 0,
+                        imbuements: Vec::new(),
+                        contents: vec![(definition.clone(), count)],
+                        charges: None,
+                        remaining_ms: None,
+                    }
+                })
+            });
+
+            #[cfg(any(test, feature = "test-support"))]
+            pause_item_lookup(true).await;
+            let (after, after_count, _) = item_observation(
+                observe_item(
+                    owner,
+                    actor,
+                    admitted.game_session_id,
+                    admitted.item_fence,
+                    views,
+                    handle,
+                )
+                .await,
+                retry,
+            )?;
+            if after != definition || after_count != count {
+                return None;
+            }
+            let item = project(owner, 0, &definition, count, metadata.as_ref()).await?;
+            read.prove_session(owner, admitted, retry).await?;
+            let (runtime, _observation) = read.lock_current(owner, retry).await?;
+            if views.resolve(handle) != Some(key)
+                || !current_inspector(owner, &runtime, admitted, actor)
+            {
+                return None;
+            }
+            Some(Reply {
+                status: 1,
+                requests: Vec::new(),
+                catalogue: None,
+                items: vec![item],
+            })
+        }
+        Request::CataloguePage(query) => catalogue::page_catalogue::query(owner, query).await,
+        Request::CatalogueSources { definition, after } => {
+            sources::query(owner, definition, after).await
+        }
+        Request::Catalogue(reference) => {
+            let definition = {
+                let runtime = owner
+                    .root
+                    .without_holder_reservation(owner.runtime.lock())
+                    .await;
+                typed_definition(
+                    pinned_index(&runtime, owner.active_generation)?,
+                    std::num::NonZeroU32::new(reference)?,
+                )?
+            };
+            Some(Reply {
+                status: 1,
+                requests: Vec::new(),
+                catalogue: None,
+                items: vec![project(owner, 0, &definition, 1, None).await?],
+            })
+        }
+        Request::Trade { counter, index } => {
+            // The trade authority only admits Channel assignments.
+            owner.spell_lane.runtime_scope().channel_id()?;
+            let (instance, definition, count) = owner
+                .host
+                .inspected_trade_item(admitted, id, counter, index, retry)
+                .await?;
+            #[cfg(any(test, feature = "test-support"))]
+            if let Ok(barrier) = TRADE_BEFORE_METADATA.try_with(std::sync::Arc::clone) {
+                barrier.0.notify_one();
+                barrier.1.notified().await;
+            }
+            let metadata = metadata(
+                owner,
+                admitted,
+                ItemKey::Instance(instance),
+                &definition,
+                count,
+                retry,
+            )
+            .await??;
+            let after = owner
+                .host
+                .inspected_trade_item(admitted, id, counter, index, retry)
+                .await?;
+            if after != (instance, definition.clone(), count) {
+                return None;
+            }
+            Some(Reply {
+                status: 1,
+                requests: Vec::new(),
+                catalogue: None,
+                items: vec![project(owner, 0, &definition, count, Some(&metadata)).await?],
+            })
+        }
+        Request::Permission { action, target } => permission(owner, admitted, action, target).await,
+        Request::Player(target) => {
+            let (target_actor, session) = player(owner, actor, target).await?;
+            if target_actor != actor
+                && !owner.states.inspection_permissions.allowed(
+                    session,
+                    admitted.game_session_id,
+                    own_entity(owner, actor).await?,
+                    target,
+                )
+            {
+                return Some(Reply::refused(6));
+            }
+            let read = InspectionRead::begin(&owner.spell_lane, retry)?;
+            let equipment = owner.host.worn_equipment(target_actor, session).await?;
+            let character = crate::domain::CharacterId::from_bytes(equipment.character).ok()?;
+            let backpack = item_observation(
+                owner
+                    .root
+                    .read_character_backpack(owner.character, character)
+                    .await
+                    .map_err(ItemObservationError::corpse_read),
+                retry,
+            )?;
+            let mut items = Vec::new();
+            if let Some(backpack) = &backpack {
+                let item = &backpack.backpack;
+                let metadata = metadata(
+                    owner,
+                    admitted,
+                    ItemKey::Instance(item.item_instance_id),
+                    &item.definition,
+                    item.quantity,
+                    retry,
+                )
+                .await??;
+                items.push(
+                    project(owner, 10, &item.definition, item.quantity, Some(&metadata)).await?,
+                );
+            }
+            for item in &equipment.items {
+                let slot = oteryn_protocol_oteryn::item_view::wire_slot(item.slot)? as u8;
+                let metadata = metadata(
+                    owner,
+                    admitted,
+                    ItemKey::Instance(item.item_instance_id),
+                    &item.definition,
+                    item.quantity,
+                    retry,
+                )
+                .await??;
+                items.push(
+                    project(
+                        owner,
+                        slot,
+                        &item.definition,
+                        item.quantity,
+                        Some(&metadata),
+                    )
+                    .await?,
+                );
+            }
+            items.sort_by_key(|item| item.slot);
+            if item_observation(
+                owner
+                    .root
+                    .read_character_backpack(owner.character, character)
+                    .await
+                    .map_err(ItemObservationError::corpse_read),
+                retry,
+            )? != backpack
+                || owner.host.worn_equipment(target_actor, session).await? != equipment
+            {
+                return None;
+            }
+            read.prove_session(owner, admitted, retry).await?;
+            let (mut runtime, _observation) = read.lock_current(owner, retry).await?;
+            if !current_inspector(owner, &runtime, admitted, actor)
+                || player_for(owner, &mut runtime, actor, target)? != (target_actor, session)
+            {
+                return None;
+            }
+            if target_actor != actor
+                && !owner.states.inspection_permissions.allowed(
+                    session,
+                    admitted.game_session_id,
+                    own_entity_for(&runtime, actor)?,
+                    target,
+                )
+            {
+                return Some(Reply::refused(6));
+            }
+            Some(Reply {
+                status: 1,
+                items,
+                requests: Vec::new(),
+                catalogue: None,
+            })
+        }
+    }
+}
+
+pub struct InspectionRead(SpellLaneReadFence);
+
+impl InspectionRead {
+    pub fn begin(
+        lane: &crate::durability::spell_owner_commit::SpellLane,
+        retry: &mut InspectionRetry,
+    ) -> Option<Self> {
+        let fence = lane.try_observe_read_fence();
+        if fence.is_none() {
+            *retry = InspectionRetry::LaneBusy;
+        }
+        fence.map(Self)
+    }
+
+    async fn prove_session(
+        &self,
+        owner: &ItemsOwner<'_, '_, '_, '_, impl ItemsHost>,
+        admitted: AdmittedSession,
+        retry: &mut InspectionRetry,
+    ) -> Option<()> {
+        use crate::durability::{DurabilityError, SqlxFailureClass};
+
+        let Some(fence) = admitted.item_fence else {
+            return owner.spell_lane.channel_id().is_some().then_some(());
+        };
+        let store = FreshAdmissionStore::from_root(owner.root.clone());
+        let (current, _) = match store.current_session_at(admitted.game_session_id).await {
+            Ok(current) => current,
+            Err(error) => {
+                *retry = match error {
+                    error if error.is_holder_unavailable() => InspectionRetry::Holder,
+                    DurabilityError::Database(SqlxFailureClass::RetryableStatement) => {
+                        InspectionRetry::Changed
+                    }
+                    _ => InspectionRetry::None,
+                };
+                return None;
+            }
+        };
+        (current.session_state() == GameSessionState::Active
+            && current.current_connection_generation().get()
+                == admitted.continuity.connection_generation
+            && item_fence_of(current) == Some(fence))
+        .then_some(())
+    }
+
+    async fn lock_current<'owner>(
+        &self,
+        owner: &'owner ItemsOwner<'_, '_, '_, '_, impl ItemsHost>,
+        retry: &mut InspectionRetry,
+    ) -> Option<(
+        tokio::sync::MutexGuard<'owner, ChannelRuntimeV1>,
+        Option<SpellLaneObservation>,
+    )> {
+        let guards = owner
+            .root
+            .without_holder_reservation(async {
+                #[cfg(any(test, feature = "test-support"))]
+                if let Ok(Some((entered, resume))) =
+                    PAUSE_PUBLICATION.try_with(std::cell::Cell::take)
+                {
+                    entered.notify_one();
+                    resume.notified().await;
+                }
+                owner
+                    .spell_lane
+                    .try_observe_unchanged(&self.0)
+                    .and_then(|observation| {
+                        Some((owner.runtime.try_lock().ok()?, Some(observation)))
+                    })
+            })
+            .await;
+        if guards.is_none() {
+            *retry = InspectionRetry::Changed;
+        }
+        guards
     }
 }
