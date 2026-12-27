@@ -10,7 +10,7 @@ use crate::content::channel_content_pin::ChannelContentPin;
 
 use crate::foundation::ChannelRuntimeV1;
 use crate::gameplay_transport::{
-    connection::{FirstEntryOutcome, UseCommand},
+    connection::{FirstEntryOutcome, FreshAdmissionAuthority, UseCommand},
     item_move::{LoopMove, LoopMoveResult, LoopTarget},
     item_view::ItemKey,
 };
