@@ -15,9 +15,13 @@ use crate::gameplay_transport::host::{ActivitiesHost, ActivitiesOwner};
 use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::{
     ActivityRuntimeAssets, ActivityRuntimeRegistrationError, ActivityTemplateKey, RegisteredRuntime,
 };
+use std::ops::Deref;
 use std::sync::Arc;
 
-impl<'a, 'f, 's, H: ActivitiesHost<'a>> ActivitiesOwner<'_, 'a, 'f, 's, H> {
+impl<'a, 'f, 's, H> ActivitiesOwner<'_, 'a, 'f, 's, H>
+where
+    H: ActivitiesHost<'a> + Deref<Target = AdmissionOwners<'a, 'f, 's>>,
+{
     /// The lifecycle calls this only after its fresh durable retirement witness
     /// and Ground Complete. Minimal session lineage survives lost wire receipts;
     /// completed tokens must not retain the retired physical runtime forever.

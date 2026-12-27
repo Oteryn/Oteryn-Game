@@ -1,23 +1,37 @@
 //! Gives `oteryn-gameplay-dispatch-activities` what it needs from the composed admission.
 use super::ComposedFreshAdmission;
-use crate::durability::activity_handoff::ActivityReturnReason;
+use super::connection::FreshAdmissionAuthority;
+use super::list_end::{LEFT_WITHIN, Leaving};
+use crate::durability::activity_handoff::boss_room::{BossRoomDefinition, QualifiedBossPadPrefix};
+use crate::durability::activity_handoff::{ActivityEnterRequest, ActivityRefusal};
+use crate::durability::character_death::{CommittedCharacterDeath, PlayerDeathOccurrence};
+use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::quest_state::soul_war::CurrentSoulWarEntryClock;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{DurabilityError, HolderBusy};
 use crate::foundation::{ExactActorRef, GameSessionId};
 use oteryn_gameplay_dispatch_activities::gameplay_transport::host::{
-    ActivitiesHost, ActivitiesOwner,
+    ActivitiesHost, ActivitiesOwner, LeavingSessions,
 };
-use oteryn_gameplay_dispatch_activities::gameplay_transport::native_activity::NativeActivityError;
+use oteryn_gameplay_dispatch_core::gameplay_transport::SessionDeath;
 use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::RegisteredRuntime;
-use oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmittedSession;
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::{
+    ChannelSpellStates, PlayerDeath,
+};
+use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ChannelAttackStates;
+use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
+    AdmittedSession, GameplayIdlePolicy,
+};
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
 use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::DrainOutcome;
-use oteryn_gameplay_dispatch_core::gameplay_transport::native_activity::{
-    NativeActivityAttempt, NativeActivityOutcome,
-};
-use oteryn_gameplay_dispatch_core::gameplay_transport::native_activity_return::NativeActivityReturnAttempt;
-use oteryn_gameplay_dispatch_core::gameplay_transport::source_boss_exit::SourceBossExitProof;
-use std::sync::Arc;
+use oteryn_simulation_determinism::SemanticTimeMicros;
+use std::time::Duration;
+
+impl LeavingSessions for Leaving<'_> {
+    fn released(self: Box<Self>) {
+        Leaving::released(*self);
+    }
+}
 
 impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
     pub(super) fn activities(&self) -> ActivitiesOwner<'_, 'a, 'f, 's, Self> {
@@ -46,35 +60,99 @@ impl<'a> ActivitiesHost<'a> for ComposedFreshAdmission<'a, '_, '_> {
         ComposedFreshAdmission::finish_activity_daily_kills(self).await
     }
 
-    async fn finish_native_activity(
-        &self,
-        pending: Arc<tokio::sync::Mutex<NativeActivityAttempt<'a>>>,
-    ) -> Result<NativeActivityOutcome, NativeActivityError> {
-        ComposedFreshAdmission::finish_native_activity(self, pending).await
+    const HERALD_BOSS: &'static str = super::boss_activity::HERALD_BOSS;
+
+    fn held_step(
+        states: &ChannelSpellStates,
+        attack: &ChannelAttackStates,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now: SemanticTimeMicros,
+        limit: Duration,
+    ) -> Option<Duration> {
+        super::held_step(states, attack, actor, session, now, limit)
     }
 
-    async fn finish_native_activity_return(
+    async fn leave_list(
         &self,
-        pending: Arc<tokio::sync::Mutex<NativeActivityReturnAttempt<'a>>>,
-    ) -> Result<NativeActivityOutcome, ()> {
-        ComposedFreshAdmission::finish_native_activity_return(self, pending).await
+        fences: Vec<CurrentCharacterItemFence>,
+    ) -> Option<Box<dyn LeavingSessions + Send + '_>> {
+        let leaving = ComposedFreshAdmission::leave_list(self, fences, LEFT_WITHIN).await?;
+        Some(Box::new(leaving))
     }
 
-    async fn prepare_native_activity_return(
+    async fn settle_moving_sessions(&self, sessions: &[GameSessionId]) -> Result<(), &'static str> {
+        ComposedFreshAdmission::settle_moving_sessions(self, sessions).await
+    }
+
+    async fn qualify_source_pad_prefix(
         &self,
-        admitted: AdmittedSession,
-        command: Option<u64>,
-        reason: ActivityReturnReason,
-        source_exit: Option<SourceBossExitProof>,
-    ) -> Result<NativeActivityOutcome, ()> {
-        ComposedFreshAdmission::prepare_native_activity_return(
+        definition: &BossRoomDefinition,
+        request: &ActivityEnterRequest,
+        wire: [u8; 32],
+    ) -> Result<Result<Option<QualifiedBossPadPrefix>, ActivityRefusal>, ()> {
+        self.quests()
+            .qualify_source_pad_prefix(definition, request, wire)
+            .await
+    }
+
+    async fn settle_activity_equipment(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> bool {
+        self.items().settle_activity_equipment(actor, session).await
+    }
+
+    async fn refresh_grizzly_kill_snapshot(&self, session: GameSessionId) {
+        ComposedFreshAdmission::refresh_grizzly_kill_snapshot(self, session).await;
+    }
+
+    async fn current_soul_war_entry_clock_with_permit(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        expected_handoff: [u8; 16],
+    ) -> Result<Option<(CurrentSoulWarEntryClock, u64)>, ()> {
+        ComposedFreshAdmission::current_soul_war_entry_clock_with_permit(
             self,
-            admitted,
-            command,
-            reason,
-            source_exit,
+            permit,
+            actor,
+            session,
+            expected_handoff,
         )
         .await
+    }
+
+    async fn emit_source_boss_exit_effect(&self, admitted: AdmittedSession) -> Result<u64, ()> {
+        ComposedFreshAdmission::emit_source_boss_exit_effect(self, admitted).await
+    }
+
+    async fn complete_activity_death_return(
+        &self,
+        admitted: AdmittedSession,
+        occurrence: PlayerDeathOccurrence,
+    ) -> bool {
+        ComposedFreshAdmission::complete_activity_death_return(self, admitted, occurrence).await
+    }
+
+    async fn settle_death(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        death: PlayerDeath,
+        releasing: bool,
+    ) -> (SessionDeath, Option<CommittedCharacterDeath>) {
+        ComposedFreshAdmission::settle_death(self, actor, session, death, releasing).await
+    }
+
+    fn gameplay_idle_now(&self) -> tokio::time::Instant {
+        FreshAdmissionAuthority::gameplay_idle_now(self)
+    }
+
+    fn gameplay_idle_policy(&self) -> GameplayIdlePolicy {
+        FreshAdmissionAuthority::gameplay_idle_policy(self)
     }
 
     async fn settle_debts(&self) -> usize {

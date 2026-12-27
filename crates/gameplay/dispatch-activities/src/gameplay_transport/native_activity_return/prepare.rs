@@ -1,10 +1,14 @@
-impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
-    pub(super) async fn prepare_native_activity_return(
+impl<'a, 'f, 's, H> ActivitiesOwner<'_, 'a, 'f, 's, H>
+where
+    H: ActivitiesHost<'a> + Deref<Target = AdmissionOwners<'a, 'f, 's>>,
+{
+    #[allow(clippy::result_unit_err)]
+    pub async fn prepare_native_activity_return(
         &self,
         admitted: AdmittedSession,
         command: Option<u64>,
         reason: ActivityReturnReason,
-        source_exit: Option<super::source_boss_exit::SourceBossExitProof>,
+        source_exit: Option<SourceBossExitProof>,
     ) -> Result<NativeActivityOutcome, ()> {
         let refuse = |reason| Ok(NativeActivityOutcome::Refused(reason));
         if matches!(reason, ActivityReturnReason::OwnerLost) {
@@ -94,10 +98,12 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         let store = FreshAdmissionStore::from_root(self.root.clone());
         let budget = AdmissionRetryBudget::for_root(&admitted.game_session_id, self.root);
         let (current, now) = budget
-            .retry_durability("activity_return", || store.current_session_at(admitted.game_session_id))
+            .retry_durability("activity_return", || {
+                store.current_session_at(admitted.game_session_id)
+            })
             .await
             .map_err(|_| ())?;
-        if super::item_fence_of(current) != Some(fence) {
+        if item_fence_of(current) != Some(fence) {
             return refuse(ActivityRefusal::AuthorityRejected);
         }
         let online = current.session_state() == GameSessionState::Active;
@@ -117,12 +123,13 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             return refuse(ActivityRefusal::AuthorityRejected);
         }
         if reason == ActivityReturnReason::IdleLogout {
-            use super::connection::FreshAdmissionAuthority;
-            let idle_now = self.gameplay_idle_now();
+            let idle_now = self.host.gameplay_idle_now();
             if command.is_some()
                 || !online
                 || admitted.continuity.gameplay_idle.elapsed(idle_now)
-                    < std::time::Duration::from_millis(self.gameplay_idle_policy().removal_after_ms)
+                    < std::time::Duration::from_millis(
+                        self.host.gameplay_idle_policy().removal_after_ms,
+                    )
             {
                 return refuse(ActivityRefusal::NotDue);
             }
@@ -168,7 +175,8 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             return refuse(ActivityRefusal::NotDue);
         }
         let trigger_reason = reason;
-        let source_view = self.runtime_view(&source);
+        let source_host = self.host.runtime_view(&source);
+        let source_view = self.view_of(&source_host);
         // A disconnected participant has no online respawn cadence. Preserve
         // the original transport/epoch/deadline checks above before choosing a
         // proven Death return; a stale release must not inherit control of a
@@ -187,9 +195,10 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 // training fence. Post-loss equipment is refreshed only after
                 // the committed Channel return, before native respawn.
                 let (settled, _) = source_view
+                    .host
                     .settle_death(actor, admitted.game_session_id, death, false)
                     .await;
-                if settled != super::SessionDeath::Durable {
+                if settled != SessionDeath::Durable {
                     return Err(());
                 }
                 ActivityReturnReason::Death {
@@ -207,10 +216,19 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 match reason {
                     ActivityReturnReason::Death { occurrence } => {
                         owner
-                            .read_death_return_placement(self.character, self.holder, fence, occurrence)
+                            .read_death_return_placement(
+                                self.character,
+                                self.holder,
+                                fence,
+                                occurrence,
+                            )
                             .await
                     }
-                    _ => owner.read_return_placement(self.character, self.holder, fence).await,
+                    _ => {
+                        owner
+                            .read_return_placement(self.character, self.holder, fence)
+                            .await
+                    }
                 }
             })
             .await
@@ -240,7 +258,8 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             .map_err(|_| ())?
             .try_reserve(1)
             .map_err(|_| ())?;
-        let destination_view = self.runtime_view(&destination);
+        let destination_host = self.host.runtime_view(&destination);
+        let destination_view = self.view_of(&destination_host);
         // Complete every already captured shared lethal before reading live
         // vitals. The queue seal below closes the capture-to-freeze race.
         let mut principals: std::collections::BTreeSet<_> = source
@@ -253,11 +272,16 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             .into_iter()
             .collect();
         principals.insert(admitted.game_session_id);
-        let logging_out = matches!(reason, ActivityReturnReason::Logout | ActivityReturnReason::IdleLogout);
+        let logging_out = matches!(
+            reason,
+            ActivityReturnReason::Logout | ActivityReturnReason::IdleLogout
+        );
         for principal in principals {
-            while source_view.drain_kill_rewards(principal).await == DrainOutcome::Deferred {
+            while source_view.host.drain_kill_rewards(principal).await == DrainOutcome::Deferred {
                 if !logging_out
-                    || !budget.retries_unavailable(super::AdmissionRefusal::Unavailable).await
+                    || !budget
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
                 {
                     return Err(());
                 }
@@ -266,13 +290,14 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         // The same for what the player owes: the session ends with this move. While a debt cannot
         // be settled, the player stays and every debt stays.
         while source_view
+            .host
             .settle_moving_sessions(&[admitted.game_session_id])
             .await
             .is_err()
         {
             if !logging_out
                 || !budget
-                    .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                    .retries_unavailable(AdmissionRefusal::Unavailable)
                     .await
             {
                 return Err(());
@@ -297,12 +322,14 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             return refuse(ActivityRefusal::AuthorityRejected);
         };
         while !source_view
-            .items()
+            .host
             .settle_activity_equipment(actor, admitted.game_session_id)
             .await
         {
             if !logging_out
-                || !budget.retries_unavailable(super::AdmissionRefusal::Unavailable).await
+                || !budget
+                    .retries_unavailable(AdmissionRefusal::Unavailable)
+                    .await
             {
                 return Err(());
             }
@@ -383,7 +410,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             y: exit.cell.y,
             floor: exit.cell.floor,
         };
-        if !super::respawn_cell_admissible(
+        if !respawn_cell_admissible(
             destination_view.movement_cells().index(),
             destination_view.movement_cells().scope(),
             destination.scope.world_id(),
@@ -462,13 +489,13 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 | ActivityReturnReason::IdleLogout
                 | ActivityReturnReason::Abandoned { .. }
                 | ActivityReturnReason::CapabilityMismatch { .. }
-        ) && super::held_step(
+        ) && H::held_step(
             &spells,
             &attack,
             actor,
             admitted.game_session_id,
             self.owner_now(),
-            super::HOLD_STEP,
+            HOLD_STEP,
         )
         .is_some()
         {

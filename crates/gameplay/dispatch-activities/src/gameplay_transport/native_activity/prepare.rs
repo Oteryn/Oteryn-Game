@@ -1,4 +1,7 @@
-impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
+impl<'a, 'f, 's, H> ActivitiesOwner<'_, 'a, 'f, 's, H>
+where
+    H: ActivitiesHost<'a> + Deref<Target = AdmissionOwners<'a, 'f, 's>>,
+{
     async fn enter_native_activity_inner(
         &self,
         mut request: ActivityEnterRequest,
@@ -155,12 +158,14 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             .map_err(|_| Stage("lock_attempt_reservation"))?
             .try_reserve(1)
             .map_err(|_| Stage("reserve_attempt"))?;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if soulpit.is_some() {
             eprintln!("SRX3_SOULPIT HANDOFF_STAGE prepared_destination");
         }
-        let source_view = self.runtime_view(&source);
-        let destination_view = self.runtime_view(&destination);
+        let source_host = self.host.runtime_view(&source);
+        let source_view = self.view_of(&source_host);
+        let destination_host = self.host.runtime_view(&destination);
+        let destination_view = self.view_of(&destination_host);
         // A shared lethal may be queued under another contributor's principal.
         // Drain every dependency before extracting live state or holding revision
         // slots; the frozen check below closes a capture between this and prepare.
@@ -178,7 +183,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             );
         }
         for principal in principals {
-            if source_view.drain_kill_rewards(principal).await == DrainOutcome::Deferred {
+            if source_view.host.drain_kill_rewards(principal).await == DrainOutcome::Deferred {
                 return Err(Stage("drain_kill_rewards"));
             }
         }
@@ -190,6 +195,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             .map(|participant| participant.source.game_session_id)
             .collect();
         source_view
+            .host
             .settle_moving_sessions(&moving)
             .await
             .map_err(Stage)?;
@@ -197,8 +203,12 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         // lane. The owner turn below rechecks the actors and their content.
         let boss_pad_prefix =
             if let (Some(wire), Some(definition)) = (boss_pad_wire, boss_definition.as_ref()) {
-                match source_view.quests().qualify_source_pad_prefix(definition, &request, wire).await
-                    .map_err(|_| Stage("qualify_source_pad_prefix"))? {
+                match source_view
+                    .host
+                    .qualify_source_pad_prefix(definition, &request, wire)
+                    .await
+                    .map_err(|_| Stage("qualify_source_pad_prefix"))?
+                {
                     Ok(prefix) => prefix,
                     Err(reason) => return refuse(reason),
                 }
@@ -247,7 +257,11 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             else {
                 return refuse(ActivityRefusal::AuthorityRejected);
             };
-            if !source_view.items().settle_activity_equipment(actor, session).await {
+            if !source_view
+                .host
+                .settle_activity_equipment(actor, session)
+                .await
+            {
                 return Err(Stage("settle_equipment"));
             }
         }
@@ -271,8 +285,10 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             let from = source.runtime.lock().await;
             (from, to)
         };
-        from.owner_fence().map_err(|_| Stage("source_owner_fence"))?;
-        to.owner_fence().map_err(|_| Stage("destination_owner_fence"))?;
+        from.owner_fence()
+            .map_err(|_| Stage("source_owner_fence"))?;
+        to.owner_fence()
+            .map_err(|_| Stage("destination_owner_fence"))?;
         if from.binding().runtime_scope() != source.scope
             || from.binding().scope_generation().get() != source.generation
             || to.binding().runtime_scope() != destination.scope
@@ -290,7 +306,9 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             map_revision_digest: from.map_revision_digest(),
             server_artifact_digest: from.content_pin().server_artifact_digest(),
         };
-        if request.destination_content != actual_pin || (boss_room && origin_pin != current_origin_pin) {
+        if request.destination_content != actual_pin
+            || (boss_room && origin_pin != current_origin_pin)
+        {
             return refuse(ActivityRefusal::ContentChanged);
         }
         if boss_definition
@@ -422,7 +440,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     == Ok(crate::content::CollisionClass::Blocked)
                 && !doors.blocking_cells().contains(&logical);
             if !forced
-                && !super::respawn_cell_admissible(
+                && !respawn_cell_admissible(
                     cells.index(),
                     cells.scope(),
                     destination.scope.world_id(),
@@ -435,7 +453,10 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             }
             let next_lease = CharacterLease::new(
                 lease.character_id(),
-                lease.generation().checked_add(1).ok_or(Stage("lease_overflow"))?,
+                lease
+                    .generation()
+                    .checked_add(1)
+                    .ok_or(Stage("lease_overflow"))?,
             )
             .map_err(|_| Stage("destination_lease"))?;
             members.push(ActivityTransferMember {
@@ -458,15 +479,20 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         {
             return refuse(ActivityRefusal::NoCapacity);
         }
-        if boss_pad_prefix.as_ref().and_then(|prefix| prefix.reset_epoch()).is_some_and(|epoch| {
-            epoch != source_view.reset_epoch
-                || from.daily_boost().is_some_and(|choice| choice.reset_epoch > epoch)
-        }) {
+        if boss_pad_prefix
+            .as_ref()
+            .and_then(|prefix| prefix.reset_epoch())
+            .is_some_and(|epoch| {
+                epoch != source_view.reset_epoch
+                    || from
+                        .daily_boost()
+                        .is_some_and(|choice| choice.reset_epoch > epoch)
+            })
+        {
             return refuse(ActivityRefusal::ContentChanged);
         }
         if let Some(prefix) = &boss_pad_prefix
             && let Some(reason) = source_view
-                .activities()
                 .apply_source_pad_prefix(
                     &mut from,
                     &mut spells,
@@ -499,8 +525,8 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             attempts
                 .try_reserve(1)
                 .map_err(|_| Stage("reserve_attempt_retention"))?;
-            let mut kill_marks =
-                seal_activity_kills(attack.kills(), &members).map_err(|_| Stage("seal_kill_rewards"))?;
+            let mut kill_marks = seal_activity_kills(attack.kills(), &members)
+                .map_err(|_| Stage("seal_kill_rewards"))?;
             let mut held = match spells.prepare_activity_states(&mut destination_spells, &members) {
                 Ok(value) => value,
                 Err(()) => {
@@ -569,7 +595,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         drop(slots);
         drop(_second_lane);
         drop(_first_lane);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if pending.lock().await.soulpit.is_some() {
             eprintln!("SRX3_SOULPIT HANDOFF_STAGE retained_attempt");
         }
