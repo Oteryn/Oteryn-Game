@@ -4,9 +4,9 @@
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition};
 use crate::gameplay_transport::host::{MovementHost, MovementOwner};
 #[cfg(any(test, feature = "test-support"))]
-use crate::movement::CardinalStep;
-#[cfg(any(test, feature = "test-support"))]
 use crate::gameplay_transport::paced_movement::FieldStepTurn;
+#[cfg(any(test, feature = "test-support"))]
+use crate::movement::CardinalStep;
 #[cfg(any(test, feature = "test-support"))]
 use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::MovementWitness;
 
