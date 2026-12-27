@@ -9309,7 +9309,16 @@
         "position": null,
         "unique": 30024,
         "action": null,
-        "appearance": 2772
+        "appearance": 2772,
+        "native": {
+          "position": {
+            "x": 32778,
+            "y": 32232,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        }
       },
       "lever": [
         2772,
@@ -9334,7 +9343,9 @@
       "failure_message": null,
       "sources": [
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/giant_smithhammer/lever.lua:1-18",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/giant_smithhammer/lever.lua:1-18"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/giant_smithhammer/lever.lua:1-18",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:971-975",
+        "content/world/placements/region-z08-x128-y125.b3:sha256:3705f4039a092ce0be8c4e376d85fa3ffb6dcb458a6d2869497f2abc0b42318c"
       ]
     },
     {

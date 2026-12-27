@@ -58,11 +58,12 @@ async fn journey(admin: String) -> TestResult {
     let entry = callback("authored-smith-cache")?;
     assert_eq!(lever.quest, entry.quest);
     let trigger = entry.selector.position.ok_or("cache approach")?;
-    let switch = world_callbacks::Position {
-        x: 32778,
-        y: 32232,
-        floor: -8,
-    };
+    let switch = lever
+        .selector
+        .native
+        .as_ref()
+        .ok_or("native camp lever")?
+        .position;
     let rock = lever.passages.first().ok_or("rock")?.position;
     let passage = TilePos {
         x: rock.x,
