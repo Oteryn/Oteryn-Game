@@ -2,28 +2,13 @@
 //! entry of `court_warlock`.
 use super::court_warlock::{SourceBossMember, time_in_words};
 use super::*;
-use crate::durability::boss_encounter::{SourceBossLever, SourceRoom};
+use crate::durability::boss_encounter::SourceBossLever;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use oteryn_gameplay_quests::quest::entry_cooldowns as source;
-
-const POFF: u16 = 3;
-
-pub(super) fn lever(callback: &Callback) -> Option<SourceBossLever> {
-    lever_of(source::of(&callback.key)?, callback)
-}
-
-fn lever_of(row: &source::EntryCooldown, callback: &Callback) -> Option<SourceBossLever> {
-    let players = callback.effects.encounter.as_ref()?.players.len();
-    Some(SourceBossLever::Room(SourceRoom {
-        boss: row.boss_key,
-        creature: row.boss,
-        cooldown_s: row.cooldown_s,
-        replaces: false,
-        at_kill: false,
-        max_party: u8::try_from(players).ok()?,
-        gate: None,
-    }))
-}
+use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::entry_cooldowns::POFF;
+#[cfg(test)]
+use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::entry_cooldowns::lever_of;
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::entry_cooldowns::{lever};
 
 /// Crystal data/libs/functions/boss_lever.lua:196-209: what the waiting player reads and what the
 /// player at the lever reads about another one.

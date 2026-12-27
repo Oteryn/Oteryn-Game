@@ -5,81 +5,15 @@ use super::{
     operator_event,
 };
 
-/// One admitted session's quest state (QUEST-STATE-0 §5.4, §7).
-#[derive(Debug)]
-pub struct QuestSession {
-    pub map_marks_world: Option<crate::foundation::WorldId>,
-    pub map_marks: Vec<oteryn_protocol_oteryn::quest_log::QuestMapMark>,
-    /// `None`: the load failed or exceeded a bound; quest actions fail closed.
-    pub copy: Option<crate::durability::quest_state::QuestStateCopy>,
-    /// Whether this session already reported an absent progression binding.
-    pub experience_deferred: bool,
-    /// Monotonic copy revision, consumed by the journal connection.
-    pub version: u64,
-    /// When the pending obligations may be requested again after a failed attempt.
-    pub retry_at: Option<std::time::Instant>,
-    pub(super) seasons: super::quest_log_source::SeasonalJournal,
-}
-
-impl QuestSession {
-    fn replace_copy(&mut self, mut copy: Option<crate::durability::quest_state::QuestStateCopy>) {
-        if let (Some(next), Some(previous)) = (&mut copy, &self.copy) {
-            next.retain_arena_journal(previous);
-        }
-        // Exhaustion fails this session closed; never reuse an observed version.
-        self.copy = self.version.checked_add(1).and_then(|version| {
-            self.version = version;
-            copy
-        });
-    }
-}
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::quest_admission::QuestSession;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn reload_quest_copy(&self, session: GameSessionId) {
-        let Some(version) = self
-            .states
-            .quest_sessions
-            .lock()
-            .ok()
-            .and_then(|sessions| sessions.get(&session).map(|entry| entry.version))
-        else {
-            return;
-        };
-        let copy = match self.current_quest_fence(session).await {
-            Ok(Some(fence)) => self
-                .root
-                .read_character_quest_state(self.character, fence.character_id)
-                .await
-                .map(Some)
-                .map_err(|_| ()),
-            Ok(None) => Ok(None),
-            Err(()) => Err(()),
-        };
-        if let Ok(mut sessions) = self.states.quest_sessions.lock()
-            && let Some(entry) = sessions.get_mut(&session)
-            && entry.version == version
-        {
-            match copy {
-                Ok(copy) => entry.replace_copy(copy),
-                Err(()) => {
-                    entry
-                        .retry_at
-                        .get_or_insert_with(|| std::time::Instant::now() + QUEST_OBLIGATION_RETRY);
-                }
-            }
-        }
+        self.quests().reload_quest_copy(session).await;
     }
 
-    /// Reload the quest copy of `session` if a quest step was applied to it over a gap. Such a copy
-    /// names no revision and serves no death (`QuestStateCopy::apply`).
     pub(super) async fn restore_quest_copy(&self, session: GameSessionId) {
-        let gap = self.states.quest_sessions.lock().is_ok_and(|sessions| {
-            let copy = sessions.get(&session).and_then(|entry| entry.copy.as_ref());
-            copy.is_some_and(|copy| copy.character_revision().is_none())
-        });
-        if gap {
-            self.reload_quest_copy(session).await;
-        }
+        self.quests().restore_quest_copy(session).await;
     }
 
     /// Reload the quest copy of `session` from the store and request its pending obligations
@@ -245,75 +179,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
-    /// [`Self::current_quest_fence`] for an admission step: a failed read (such as a busy
-    /// holder) is retried under `budget` (NODEBOOT-1).
     pub(super) async fn current_quest_fence_within(
         &self,
         budget: &super::AdmissionRetryBudget<'_>,
         session: GameSessionId,
     ) -> Result<Option<crate::durability::character_progression::CurrentCharacterGameplayFence>, ()>
     {
-        budget
-            .retry_unavailable(async || {
-                self.current_quest_fence(session)
-                    .await
-                    .map_err(|()| super::AdmissionRefusal::Unavailable)
-            })
+        self.quests()
+            .current_quest_fence_within(budget, session)
             .await
-            .map_err(|_| ())
-    }
-
-    /// The gameplay fence of `session` from current durable reads; its expected revision is
-    /// replaced by the revision slot's cursor at commit. `Ok(None)` when the session is proven
-    /// terminal or absent; `Err` when a read failed, which proves nothing.
-    pub(super) async fn current_quest_fence(
-        &self,
-        session: GameSessionId,
-    ) -> Result<Option<crate::durability::character_progression::CurrentCharacterGameplayFence>, ()>
-    {
-        self.current_quest_fence_durable(session)
-            .await
-            .map_err(|_| ())
-    }
-
-    /// The same fence as of one snapshot, for a projection that writes nothing.
-    pub(super) async fn observed_quest_fence(
-        &self,
-        session: GameSessionId,
-    ) -> Result<
-        Option<crate::durability::character_progression::CurrentCharacterGameplayFence>,
-        crate::durability::DurabilityError,
-    > {
-        self.root
-            .observe_current_gameplay_fence(self.character, session, true)
-            .await
-            .map_err(quest_fence_error)
-    }
-
-    /// Preserve the acquisition error for command callers that retry only a busy holder.
-    pub(super) async fn current_quest_fence_durable(
-        &self,
-        session: GameSessionId,
-    ) -> Result<
-        Option<crate::durability::character_progression::CurrentCharacterGameplayFence>,
-        crate::durability::DurabilityError,
-    > {
-        self.root
-            .read_current_gameplay_fence(self.character, session)
-            .await
-            .map_err(quest_fence_error)
-    }
-}
-
-fn quest_fence_error(
-    error: crate::durability::character_authority::CharacterAuthorityError,
-) -> crate::durability::DurabilityError {
-    use crate::durability::{DurabilityError, character_authority::CharacterAuthorityError};
-    match error {
-        CharacterAuthorityError::Unavailable(error) => error,
-        CharacterAuthorityError::Rejected
-        | CharacterAuthorityError::Conflict
-        | CharacterAuthorityError::NameUnavailable => DurabilityError::CommitRejected,
     }
 }
 

@@ -2,10 +2,7 @@ use super::channel_journal::RunEnd;
 use super::*;
 use crate::durability::DurabilityError;
 
-/// Constructed only here after the listener and physical owner jobs have joined
-/// (or been dropped) and the shared input gate has drained. A disabled ready
-/// guard or a source-cycle cancellation alone cannot construct this proof.
-pub(super) struct QuiescedKillOwners(());
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::serving::QuiescedKillOwners;
 
 fn log_owner_unavailable(owner: &str, scope: crate::foundation::RuntimeScopeRefV1) {
     let scope = world_respawns::log_scope(scope);
@@ -301,89 +298,91 @@ pub async fn serve_gameplay(
         GameplayServeError::OwnerUnavailable
     })?;
     let authority = ComposedFreshAdmission {
+        owners: AdmissionOwners {
+            server_motd: &config.server_motd,
+            reset_epoch: drain.epoch(),
+            emit: owners.emit,
+            root: owners.root,
+            character: owners.character,
+            holder: owners.holder,
+            world_id: owners.world_id,
+            channel_id: owners.channel_id,
+            premium_only: owners.premium_only,
+            required_capabilities: owners.required_capabilities,
+            runtime: owners.runtime.into(),
+            movement_cells: owners.movement_cells.into(),
+            door: owners.door.into(),
+            chest: owners.chest,
+            spells: owners.spells,
+            active_generation: owners.active_generation,
+            premium_coordinator: owners.premium_coordinator,
+            rooms: owners.rooms,
+            achievements: owners.achievements,
+            imported_charms: owners.imported_charms,
+            proficiency_catalogue: weapon_proficiency::ProductionProficiencyCatalogue::embedded(),
+            clock_origin: std::time::Instant::now(),
+            revision_sequencer: owners.revision_sequencer,
+            quest_catalogue: Some(std::sync::Arc::clone(owners.quest_catalogue)),
+            quest_log_content: Some(owners.quest_log_content.clone()),
+            // WHEEL-W1: the embedded Wheel ruleset; without it every Wheel load fails closed.
+            wheel_ruleset: crate::wheel_gem_data::WheelGemData::embedded()
+                .ok()
+                .and_then(|data| data.wheel_ruleset().ok())
+                .map(std::sync::Arc::new),
+            // PREM-WIRE-1: one Premium fence. The refresher pulls into the consumer the spell casts
+            // and every other Premium gate read; a node without the Premium reads keeps its own.
+            premium: crate::premium::refresh::PremiumRefresher::new(
+                owners
+                    .premium_coordinator
+                    .map_or_else(Default::default, |reads| reads.consumer()),
+                owners.root.clone(),
+                owners.premium_client,
+            ),
+            spell_lane: crate::durability::spell_owner_commit::SpellLane::new(
+                owners.world_id,
+                owners.channel_id,
+            ),
+            coins: owners
+                .coins
+                .map(|client| std::sync::Arc::new(tokio::sync::Mutex::new(client))),
+            states: std::sync::Arc::new(channel_states::ChannelSessionStates {
+                platform_enforcement_enabled: owners.platform_enforcement_enabled,
+                platform_jail_enabled,
+                // The node refuses an invalid value before it serves.
+                premium_scroll_grants_enabled: crate::platform_streams::enabled(
+                    crate::premium::scroll_grants::ENABLED_VAR,
+                    std::env::var_os(crate::premium::scroll_grants::ENABLED_VAR),
+                )
+                .unwrap_or(false),
+                // Like the revocation gate, an unreadable switch closes admission.
+                ip_ban_enabled: crate::platform_streams::enabled(
+                    crate::platform_streams::ip_ban::ENABLED_VAR,
+                    std::env::var_os(crate::platform_streams::ip_ban::ENABLED_VAR),
+                )
+                .unwrap_or(true),
+                security_revocation_stream_enabled: crate::platform_streams::enabled(
+                    crate::platform_streams::SECURITY_REVOCATIONS_ENABLED_VAR,
+                    std::env::var_os(crate::platform_streams::SECURITY_REVOCATIONS_ENABLED_VAR),
+                )
+                .unwrap_or(true),
+                casts,
+                bulletin_source: config.bulletin_source,
+                game_reconnect_key,
+                gameplay_idle_policy: owners.gameplay_idle_policy,
+                server_messages: drain.messages().hub_for_players(players),
+                spell_states: tokio::sync::Mutex::new(
+                    actor_spell::ChannelSpellStates::for_players(players),
+                ),
+                ..Default::default()
+            }),
+        },
         analytics_spool: owners.analytics_spool,
-        server_motd: &config.server_motd,
-        reset_epoch: drain.epoch(),
-        emit: owners.emit,
-        root: owners.root,
-        character: owners.character,
-        holder: owners.holder,
         evidence: owners.evidence,
-        world_id: owners.world_id,
-        channel_id: owners.channel_id,
-        premium_only: owners.premium_only,
-        required_capabilities: owners.required_capabilities,
-        runtime: owners.runtime.into(),
-        movement_cells: owners.movement_cells.into(),
-        door: owners.door.into(),
-        chest: owners.chest,
-        spells: owners.spells,
-        active_generation: owners.active_generation,
-        premium_coordinator: owners.premium_coordinator,
-        rooms: owners.rooms,
-        achievements: owners.achievements,
-        imported_charms: owners.imported_charms,
-        proficiency_catalogue: weapon_proficiency::ProductionProficiencyCatalogue::embedded(),
-        clock_origin: std::time::Instant::now(),
         #[cfg(test)]
         test_step_wait_receipts: None,
         activity_runtimes: Default::default(),
-        states: std::sync::Arc::new(channel_states::ChannelSessionStates {
-            platform_enforcement_enabled: owners.platform_enforcement_enabled,
-            platform_jail_enabled,
-            // The node refuses an invalid value before it serves.
-            premium_scroll_grants_enabled: crate::platform_streams::enabled(
-                crate::premium::scroll_grants::ENABLED_VAR,
-                std::env::var_os(crate::premium::scroll_grants::ENABLED_VAR),
-            )
-            .unwrap_or(false),
-            // Like the revocation gate, an unreadable switch closes admission.
-            ip_ban_enabled: crate::platform_streams::enabled(
-                crate::platform_streams::ip_ban::ENABLED_VAR,
-                std::env::var_os(crate::platform_streams::ip_ban::ENABLED_VAR),
-            )
-            .unwrap_or(true),
-            security_revocation_stream_enabled: crate::platform_streams::enabled(
-                crate::platform_streams::SECURITY_REVOCATIONS_ENABLED_VAR,
-                std::env::var_os(crate::platform_streams::SECURITY_REVOCATIONS_ENABLED_VAR),
-            )
-            .unwrap_or(true),
-            casts,
-            bulletin_source: config.bulletin_source,
-            game_reconnect_key,
-            gameplay_idle_policy: owners.gameplay_idle_policy,
-            server_messages: drain.messages().hub_for_players(players),
-            spell_states: tokio::sync::Mutex::new(actor_spell::ChannelSpellStates::for_players(
-                players,
-            )),
-            ..Default::default()
-        }),
-        revision_sequencer: owners.revision_sequencer,
-        quest_catalogue: Some(std::sync::Arc::clone(owners.quest_catalogue)),
-        quest_log_content: Some(owners.quest_log_content.clone()),
-        // WHEEL-W1: the embedded Wheel ruleset; without it every Wheel load fails closed.
-        wheel_ruleset: crate::wheel_gem_data::WheelGemData::embedded()
-            .ok()
-            .and_then(|data| data.wheel_ruleset().ok())
-            .map(std::sync::Arc::new),
-        // PREM-WIRE-1: one Premium fence. The refresher pulls into the consumer the spell casts
-        // and every other Premium gate read; a node without the Premium reads keeps its own.
-        premium: crate::premium::refresh::PremiumRefresher::new(
-            owners
-                .premium_coordinator
-                .map_or_else(Default::default, |reads| reads.consumer()),
-            owners.root.clone(),
-            owners.premium_client,
-        ),
-        spell_lane: crate::durability::spell_owner_commit::SpellLane::new(
-            owners.world_id,
-            owners.channel_id,
-        ),
         store: owners
             .store
-            .map(|client| std::sync::Arc::new(tokio::sync::Mutex::new(client))),
-        coins: owners
-            .coins
             .map(|client| std::sync::Arc::new(tokio::sync::Mutex::new(client))),
         store_purchases: owners.store_purchases,
     };

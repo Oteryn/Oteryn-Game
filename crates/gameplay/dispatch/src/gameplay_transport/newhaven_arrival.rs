@@ -98,27 +98,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         true
     }
 
-    async fn travel_recovery_fence(
-        &self,
-        session: GameSessionId,
-        budget: &AdmissionRetryBudget<'_>,
-        stage: &'static str,
-    ) -> Option<crate::durability::character_progression::CurrentCharacterGameplayFence> {
-        match budget
-            .retry_command_guard(async || self.current_quest_fence_durable(session).await)
-            .await
-        {
-            Ok(fence) => fence,
-            Err(error) => {
-                operator_event(&format!(
-                    "event=session_durability_failed stage={stage} kind={}",
-                    super::logout::durability_failure_kind(&error)
-                ));
-                None
-            }
-        }
-    }
-
     /// None keeps the invocation held. A typed refusal is a known abort; a database
     /// error never releases the hold or repeats a placement already recorded in memory.
     pub(super) async fn reconcile_newhaven_travel(

@@ -5,6 +5,9 @@ use super::SERVER_BUILD_ID;
 use crate::durability::item_mint_audit::check_technical_text;
 use std::path::{Path, PathBuf};
 
+#[path = "../../../../../../tools/architecture-check/src/dispatch_packages.rs"]
+mod dispatch_packages;
+
 fn collect(directory: &Path, sources: &mut Vec<PathBuf>) -> std::io::Result<()> {
     for entry in std::fs::read_dir(directory)? {
         let path = entry?.path();
@@ -28,11 +31,13 @@ fn every_audit_writer_uses_the_one_server_build_id() -> std::io::Result<()> {
     let mut sources = Vec::new();
     for top in [
         "crates/gameplay/durability/src",
-        "crates/gameplay/dispatch/src",
         "crates/gameplay/social/src",
         "apps/game-server/src",
     ] {
         collect(&root.join(top), &mut sources)?;
+    }
+    for package in dispatch_packages::dispatch_packages(&root.join("crates/gameplay"))? {
+        collect(&package.join("src"), &mut sources)?;
     }
     let mut writers = 0;
     let mut offenders = Vec::new();

@@ -10,13 +10,14 @@ use crate::durability::activity_handoff::{ActivityHandoffOwner, ActivityTransfer
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::recovery_evidence_composition::RecoveryEvidenceSubject;
 use crate::foundation::fnd04_verifier::fresh_grant_signing_key_id;
-use crate::foundation::{ConnectionGeneration, ControlLossMark, GameSessionState};
+use crate::foundation::{ConnectionGeneration, GameSessionState};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
-const SERVING_ATTEMPT: u8 = 0;
-const ABANDONED_ATTEMPT: u8 = 1;
-const FINISHED_ATTEMPT: u8 = 2;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::activity_recovery_admission::NativeActivityRecovery;
+use oteryn_gameplay_dispatch_core::gameplay_transport::activity_recovery_admission::{
+    ABANDONED_ATTEMPT, FINISHED_ATTEMPT, SERVING_ATTEMPT,
+};
 
 #[cfg(test)]
 #[derive(Default)]
@@ -34,19 +35,6 @@ tokio::task_local! {
     pub(super) static RECOVERY_LOCK_TEST_BARRIER: Arc<RecoveryCommittedTestBarrier>;
 }
 
-/// Inserted before the first possible durable mutation. Cancellation changes
-/// only `phase`; the stream exclusion and exact proposed transport stay owned
-/// by the registry until an admission-serialized read proves the outcome.
-pub(super) struct NativeActivityRecovery {
-    prior: AdmittedSession,
-    next: AdmittedSession,
-    controller: ControllerBinding,
-    inherited_loss: Option<ControlLossMark>,
-    stream: Mutex<Option<super::session_ingress::ActivityStreamReservation>>,
-    phase: AtomicU8,
-    installed: AtomicBool,
-}
-
 struct RecoverySocketGuard(Arc<NativeActivityRecovery>);
 impl Drop for RecoverySocketGuard {
     fn drop(&mut self) {
@@ -56,25 +44,6 @@ impl Drop for RecoverySocketGuard {
             Ordering::AcqRel,
             Ordering::Acquire,
         );
-    }
-}
-
-impl NativeActivityRecovery {
-    fn key(&self) -> Vec<u8> {
-        self.controller.transport.to_bytes().to_vec()
-    }
-    fn release_stream(&self) -> Result<(), ()> {
-        self.stream.lock().map_err(|_| ())?.take();
-        Ok(())
-    }
-    pub(super) fn abandoned(&self) -> bool {
-        self.phase.load(Ordering::Acquire) == ABANDONED_ATTEMPT
-    }
-    pub(super) fn blocks_transfer(&self, session: crate::foundation::GameSessionId) -> bool {
-        self.next.game_session_id == session
-            && self.phase.load(Ordering::Acquire) != FINISHED_ATTEMPT
-            && (self.phase.load(Ordering::Acquire) == SERVING_ATTEMPT
-                || !self.installed.load(Ordering::Acquire))
     }
 }
 

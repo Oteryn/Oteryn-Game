@@ -1,13 +1,12 @@
 //! Keeps the wards of the `harm_ward` creatures at the players that may hurt them now. All of it
 //! is Channel memory: the worn items and the tracks are the copies that the Channel holds anyway.
 use super::*;
-use oteryn_gameplay_quests::quest::harm_wards::{self, Bearer, HarmWard};
-use std::collections::BTreeMap;
+use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::harm_wards::{
+    EVERY_US, REACH,
+};
+use oteryn_gameplay_quests::quest::harm_wards;
+use oteryn_gameplay_quests::quest::harm_wards::HarmWard;
 use std::sync::atomic::Ordering;
-
-const EVERY_US: u64 = 1_000_000;
-/// Farther than any attack reaches.
-const REACH: u16 = 12;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Called by the source owner cycle, once in a second, bounded by the players near the
@@ -56,33 +55,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
-    /// `None` when the Channel holds no copy to judge by.
     fn harm_ward_lets(
         &self,
         row: &HarmWard,
         session: GameSessionId,
         clock_s: Option<i64>,
     ) -> Option<bool> {
-        if row.timer.is_some() {
-            let sessions = self.states.quest_sessions.lock().ok()?;
-            let copy = sessions.get(&session)?.copy.as_ref()?;
-            return Some(row.lets(Bearer {
-                worn: &[],
-                tracks: copy.tracks(),
-                clock_s,
-            }));
-        }
-        let worn = self.states.owner_copies.worn(session)?;
-        let worn: Vec<&str> = worn
-            .equipment()
-            .items
-            .iter()
-            .map(|item| item.definition.production_key.as_str())
-            .collect();
-        Some(row.lets(Bearer {
-            worn: &worn,
-            tracks: &BTreeMap::new(),
-            clock_s,
-        }))
+        self.quests().harm_ward_lets(row, session, clock_s)
     }
 }

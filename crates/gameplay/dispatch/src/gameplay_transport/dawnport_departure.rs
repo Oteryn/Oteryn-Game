@@ -5,43 +5,15 @@ use super::{
     connection::{UseCommand, UseOutcome},
     owner_copy::Part,
 };
-use crate::durability::character_last_position::FinalLastPosition;
 use crate::durability::dawnport_departure::DepartureOutcome;
 use crate::foundation::{
     CommandId, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
 use oteryn_gameplay_items::starter_grant::starting_loadout;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
-use std::collections::HashMap;
-use std::sync::Mutex;
 
-#[derive(Clone)]
-struct Pending {
-    actor: ExactActorRef,
-    command: UseCommand,
-    unique: u16,
-    digest: [u8; 32],
-    placed: FinalLastPosition,
-}
+use oteryn_gameplay_dispatch_core::gameplay_transport::dawnport_departure::Pending;
 
-#[derive(Default)]
-pub(super) struct Departures {
-    records: Mutex<HashMap<GameSessionId, Pending>>,
-    #[cfg(test)]
-    pub(super) interrupt_after_commit: std::sync::atomic::AtomicBool,
-}
-impl Departures {
-    pub(super) fn forget(&self, session: GameSessionId) {
-        if let Ok(mut records) = self.records.lock() {
-            records.remove(&session);
-        }
-    }
-    pub(super) fn held(&self, session: GameSessionId) -> bool {
-        self.records
-            .lock()
-            .map_or(true, |records| records.contains_key(&session))
-    }
-}
 fn outcome(disposition: UseDisposition) -> UseOutcome {
     UseOutcome {
         disposition,

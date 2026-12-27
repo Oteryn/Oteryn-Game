@@ -23,6 +23,7 @@ use crate::durability::item_loop_move::queued::{
 use crate::durability::item_loop_move::{ITEM_LOOP_CHANNEL_DROPS_MAX, LoopGroundItem};
 use crate::durability::item_transfer::{ItemWeightLookup, ItemWeightRefused};
 use crate::durability::item_use::ItemUseInventory;
+use crate::map::view::MapFacts as _;
 use tokio::time::Instant;
 
 mod equip;
@@ -54,7 +55,9 @@ impl CarriedItems {
     /// at a time that only the stored rows know.
     fn is_plain_container(&self, definition: &TypedDefinitionRef) -> bool {
         use crate::content::{ReferenceEquipmentSlot, ReferenceItemField::Known};
-        if definition.production_key == super::MOVEMENT_ITEMS.gold_pouch
+        if definition.production_key
+            == oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::MOVEMENT_ITEMS
+                .gold_pouch
             || self.rules().is_quiver(definition)
         {
             return true;

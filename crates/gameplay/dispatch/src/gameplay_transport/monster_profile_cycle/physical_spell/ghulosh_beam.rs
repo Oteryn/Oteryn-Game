@@ -1,10 +1,15 @@
 //! Ghulosh reads Map/Item DATA without holding the runtime or spell lane.
 use super::*;
+use crate::gameplay_transport::kill_reward::{KillSink, record_creature_kill};
+use crate::creature_auto_attack::ProfileAbilityProposal;
 use crate::durability::DurabilityError;
 use crate::durability::spell_item_transaction::run_detached_spell_map_read;
 use crate::durability::spell_owner_commit::SpellLaneReadFence;
-use crate::foundation::MovementPositionSnapshot;
+use crate::foundation::{ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot};
 use crate::movement::monster_map::PreparedMonsterMapRead;
+use oteryn_gameplay_content::content::creature_attack_geometry::Facing;
+use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::physical_spell::{PreparationError, SourceShape, area_sight_origin, finish_source_reader, source_facing};
+use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_profile_cycle::physical_spell::{apply_damage_spell, source_for};
 use std::collections::BTreeSet;
 
 struct BeamPose {
@@ -309,7 +314,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 now,
                                 owner.imported_charms,
                                 false,
-                                true,
+                                Some(&|runtime: &mut ChannelRuntimeV1,
+                                       states: &ChannelSpellStates,
+                                       attack: &ChannelAttackStates,
+                                       actor: ExactActorRef,
+                                       lethal: crate::combat::CapturedRewardPrincipal| {
+                                    let activity = attack.shared_experience_cells();
+                                    record_creature_kill(
+                                        runtime,
+                                        KillSink {
+                                            prey: Some(states),
+                                            queue: attack.kills(),
+                                            rewards: native.reward_table(),
+                                            activity: &activity,
+                                            charms: Some(owner.imported_charms),
+                                        },
+                                        actor,
+                                        lethal,
+                                        now / 1_000,
+                                        Some(oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now)),
+                                    );
+                                }),
                                 None,
                             )
                             .map_err(|_| DurabilityError::Unavailable)?,

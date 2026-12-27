@@ -11,25 +11,13 @@ use crate::durability::reward_claim_mint::quest_creature::{
 };
 use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};
+use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_tool_use::TOOL_BINDINGS;
+#[cfg(test)]
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_tool_use::CELESTIAL_CHART_UTC_MS;
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_tool_use::{CarriedQuestUseRead, matches_carried_site};
 mod carried_demand;
 
 pub(super) mod corpse_transform;
-
-#[cfg(test)]
-tokio::task_local! {
-    pub(in crate::gameplay_transport) static CELESTIAL_CHART_UTC_MS: u64;
-}
-
-pub(super) fn matches_carried_site(
-    callback: &oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback,
-    position: Option<crate::foundation::MovementLocalPosition>,
-) -> bool {
-    callback
-        .survey
-        .as_ref()
-        .and_then(oteryn_gameplay_quests::quest::reward_callbacks::Survey::constellation_site)
-        .is_none_or(|site| position.is_some_and(|at| site.contains(at.x, at.y, at.floor)))
-}
 
 pub(super) struct CreatureTurn<'a, 'lane> {
     runtime: &'a tokio::sync::Mutex<ChannelRuntimeV1>,
@@ -178,35 +166,15 @@ impl Drop for CreatureTurn<'_, '_> {
     }
 }
 
-pub(super) struct CarriedQuestUseRead<'a> {
-    pub command: CommandRef,
-    pub encoded: Vec<u8>,
-    pub inventory: &'a crate::durability::item_use::ItemUseInventory,
-}
-
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn carried_survey_position(
         &self,
         actor: ExactActorRef,
         candidates: &[&oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback],
     ) -> Result<Option<crate::foundation::MovementLocalPosition>, ()> {
-        if candidates.iter().all(|callback| {
-            callback
-                .survey
-                .as_ref()
-                .and_then(
-                    oteryn_gameplay_quests::quest::reward_callbacks::Survey::constellation_site,
-                )
-                .is_none()
-        }) {
-            return Ok(None);
-        }
-        self.runtime
-            .lock()
+        self.quests()
+            .carried_survey_position(actor, candidates)
             .await
-            .read_actor_position(actor)
-            .map(|at| Some(at.position()))
-            .map_err(|_| ())
     }
 
     pub(super) async fn quest_hotkey_source(
@@ -216,33 +184,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         intent: &UseIntent,
         inventory: &crate::durability::item_use::ItemUseInventory,
     ) -> Option<[u8; 16]> {
-        let oteryn_protocol_oteryn::world_object::UseTarget::ItemByDefinition(reference) =
-            intent.target
-        else {
-            return None;
-        };
-        let (runtime, states) =
-            super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states).await;
-        let index = super::item_ref_admission::pinned_index(&runtime, self.active_generation)?;
-        let definition = super::item_look::typed_definition(index, reference)?;
-        let reserved = states
-            .item_uses
-            .reserved_sources(actor, command.game_session_id);
-        match inventory.first_unreserved(&definition, reserved) {
-            Err(oteryn_gameplay_items::hotkey_search::HotkeyRefusal::EquipmentSource)
-                if definition.production_key == TOOL_BINDINGS.corpse_tool
-                    && intent.use_with_map_item.is_some() =>
-            {
-                inventory
-                    .equipment
-                    .iter()
-                    .find(|item| {
-                        item.definition == definition && !reserved.contains(&item.item_instance_id)
-                    })
-                    .map(|item| item.item_instance_id)
-            }
-            result => result.ok(),
-        }
+        self.quests()
+            .quest_hotkey_source(actor, command, intent, inventory)
+            .await
     }
     pub(super) async fn survey_allows_use(
         &self,
@@ -312,21 +256,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(true)
     }
 
-    /// The authored effects of a corpse that gave something appear at the player.
     async fn show_corpse_cues(
         &self,
         actor: ExactActorRef,
         cues: &[oteryn_gameplay_quests::quest::npc_magic::Cue],
     ) {
-        let runtime = self.runtime.lock().await;
-        if let Some(map) = self.bundle_map()
-            && let Ok(position) = runtime.read_actor_position(actor)
-            && let Some(tile) = super::quest_callbacks::native(position.position())
-        {
-            for effect in cues.iter().filter_map(|cue| cue.effect_id()) {
-                map.facts.emit_movement_effect(tile, effect);
-            }
-        }
+        self.quests().show_corpse_cues(actor, cues).await;
     }
 
     /// Ordinary carried quest tools borrow the same fenced quest/value owner as
@@ -892,30 +827,4 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         Ok(Some(outcome(disposition)))
     }
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ToolBindings<'a> {
-    capture: &'a str,
-    corpse_tool: &'a str,
-    night_message: &'a str,
-    tracking: &'a str,
-    thermometer: &'a str,
-    melted: &'a str,
-    report: &'a str,
-}
-
-// Invalid embedded content is a build defect.
-#[allow(clippy::expect_used)]
-static TOOL_BINDINGS: std::sync::LazyLock<ToolBindings<'static>> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../content/quests/tool-bindings.json"
-    ))
-    .expect("invalid tool-bindings content")
-});
-
-#[test]
-fn loads_tool_bindings() {
-    assert!(TOOL_BINDINGS.corpse_tool != TOOL_BINDINGS.thermometer);
 }

@@ -1,14 +1,13 @@
 #[path = "cyclopedia_character/gallery.rs"]
 mod gallery;
-#[path = "cyclopedia_character/holdings.rs"]
-mod holdings;
+use oteryn_gameplay_dispatch_core::gameplay_transport::cyclopedia_character::holdings;
 // PAR-P12 Cyclopedia character tabs on the admitted session owner (capability 199).
 use super::{AdmissionRetryBudget, ComposedFreshAdmission, connection::{AdmissionRefusal, AdmittedSession}};
 use crate::durability::{DurabilityError, character_authority::CharacterAuthorityError};
 use oteryn_protocol_oteryn::cyclopedia_character as wire;
 use wire::achievements::{
     CAPABILITY_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER_V1,
-    COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER, Completion,
+    COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER,
 };
 
 macro_rules! authority_methods {
@@ -47,7 +46,6 @@ tokio::task_local! {
     pub(super) static GENERAL_STATS_CHECKOUT_PROBE: std::cell::Cell<Option<std::sync::Arc<super::composed_admission::HolderCheckoutProbe>>>;
 }
 
-
 impl ComposedFreshAdmission<'_, '_, '_> {
     async fn cyclopedia_movement_speed(
         &self,
@@ -68,45 +66,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             current,
             base: u16::try_from(state.owned_base_speed()).ok()?,
         })
-    }
-
-    async fn cyclopedia_achievement_page(
-        &self,
-        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-        target: Option<[u8; 16]>,
-        page: u8,
-        completion: Option<Completion>,
-    ) -> Result<Vec<u8>, ()> {
-        let target = match target {
-            Some(bytes) => crate::domain::CharacterId::from_bytes(bytes).map_err(|_| ())?,
-            None => fence.character_id,
-        };
-        let (name, facts) = self
-            .root
-            .read_cyclopedia_achievement_facts(
-                self.character,
-                self.holder,
-                fence,
-                target,
-                completion.is_some(),
-            )
-            .await
-            .map_err(|_| ())?;
-        let page = self
-            .achievements
-            .achievement_page(
-                &facts,
-                u32::from(page),
-                completion.unwrap_or(Completion::Completed),
-            )
-            .map_err(|_| ())?;
-        wire::achievements::AchievementPage {
-            character: *target.as_bytes(),
-            name,
-            page,
-        }
-        .encode()
-        .map_err(|_| ())
     }
 
     pub(super) async fn cyclopedia_character_wire(

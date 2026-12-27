@@ -1,28 +1,9 @@
 //! Retained canonical onMove callbacks and CURRENT-item addEvent continuations.
 use super::*;
 use crate::durability::creature_source_items::RottenFootprintCallback;
-use oteryn_gameplay_entities::carrier::native_translation_events::CommittedRottenTranslation;
-#[derive(Debug)]
-pub(super) struct Pending {
-    callback: Arc<RottenFootprintCallback>,
-    movement: Option<CommittedRottenTranslation>,
-}
-impl Pending {
-    pub(super) fn blocking(&self) -> bool {
-        self.movement.is_some() || self.callback.execution_started()
-    }
-    pub(super) fn due_us(&self) -> u64 {
-        self.callback.due_us()
-    }
-}
-impl super::super::RottenBloodCallbacks {
-    pub(in crate::gameplay_transport) fn movement_callbacks_pending(
-        &self,
-        runtime: &ChannelRuntimeV1,
-    ) -> bool {
-        runtime.rotten_movement_pending() || self.advanced.footprints.iter().any(Pending::blocking)
-    }
-}
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::rotten_blood_callbacks::advanced::footprints::Pending;
+
 impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
     #[cfg(test)]
     pub(crate) async fn drain_rotten_movement_callbacks(&self) {

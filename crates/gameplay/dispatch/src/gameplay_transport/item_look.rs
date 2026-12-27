@@ -8,7 +8,7 @@ use super::item_ref_admission::pinned_index;
 use super::item_use::from_memory::{Remembered, SAVED_BEFORE_COMMAND};
 use super::item_view::{ItemKey, SessionItemView, ViewItem};
 use super::world_spatial::ActorPosition;
-use crate::content::item_ref::{ITEM_FAMILY, ItemDefinitionIndex};
+use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::{
     ActiveGeneration, ReferenceItemField::Known, native_gameplay::QualifiedItemPolicy,
 };
@@ -19,7 +19,6 @@ use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, RuntimeScopeRefV1, VisibleRuntimeCorpse,
 };
 use crate::map::view::{self, MapEntryKey, MapFacts};
-use crate::movement::interest::{VisibilityPosition, VisibilitySettings};
 use crate::spell::Vocation;
 use crate::spell::{Carrier, ManaCost, SpellBook};
 use oteryn_protocol_oteryn::item_look::{
@@ -27,68 +26,28 @@ use oteryn_protocol_oteryn::item_look::{
 };
 use oteryn_protocol_oteryn::item_view::ItemHandle;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
-use sha2::{Digest, Sha256};
+use sha2::Digest;
 use std::num::NonZeroU32;
+#[cfg(test)]
 use tokio::time::{Duration, Instant};
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::typed_definition;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::{
+    ITEM_LOOK_COMMANDS_PER_SECOND, LookWindow,
+};
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::LookGrants;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::LookReply;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::{
+    Looked, RuntimeLook, look_text, runtime_look_creature,
+};
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::{actor_position, in_view};
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::{
+    bounded_text, look_text_digest,
+};
 
 // The examine text is mounted here, not in `interaction/mod.rs`: the test targets that recompile
 // `interaction/mod.rs` carry no `crate::content` (the `item_view::corpse_open` pattern).
-
-/// Internal authorization accompanying a LOOK result. Only `result` goes on the wire.
-#[derive(Debug, PartialEq, Eq)]
-pub struct LookReply {
-    pub result: ItemLookResult,
-    pub(super) grants: LookGrants,
-}
-
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub(super) struct LookGrants {
-    pub(super) near_description: Option<[u8; 32]>,
-    pub(super) private_text: Option<[u8; 32]>,
-}
-
-impl LookGrants {
-    pub(super) fn allows(self, retained: Self) -> bool {
-        retained
-            .near_description
-            .is_none_or(|old| self.near_description == Some(old))
-            && retained
-                .private_text
-                .is_none_or(|old| self.private_text == Some(old))
-    }
-}
-
-impl LookReply {
-    pub fn plain(result: ItemLookResult) -> Self {
-        Self {
-            result,
-            grants: LookGrants::default(),
-        }
-    }
-
-    fn described(description: oteryn_gameplay_items::look::LookDescription<'_>) -> Self {
-        Self {
-            result: ItemLookResult::Text(bounded_text(description.text)),
-            grants: LookGrants {
-                near_description: description.near_description.map(look_text_digest),
-                private_text: description.reading.map(look_text_digest),
-            },
-        }
-    }
-
-    pub(super) fn append_private_text(&mut self, private_text: &str) {
-        if let ItemLookResult::Text(text) = &mut self.result {
-            self.grants.private_text = Some(look_text_digest(private_text));
-            text.push('\n');
-            text.push_str(private_text);
-            *text = bounded_text(std::mem::take(text));
-        }
-    }
-}
-
-fn look_text_digest(text: &str) -> [u8; 32] {
-    Sha256::digest(text.as_bytes()).into()
-}
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -204,9 +163,6 @@ fn is_readable_document(
 #[path = "item_look_tests.rs"]
 mod tests;
 
-/// CP D1143 / ITEMLOOK1-RL-01, per GameSession, including resume and transfer.
-pub const ITEM_LOOK_COMMANDS_PER_SECOND: usize = 10;
-
 /// Crystal spellbook.lua:54.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -253,36 +209,6 @@ pub(super) fn is_spellbook(production_key: &str) -> bool {
         .is_some_and(|id| SPELLBOOK_ITEM_IDS.contains(&id))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LookWindow([Option<Instant>; ITEM_LOOK_COMMANDS_PER_SECOND]);
-
-impl LookWindow {
-    pub const EMPTY: Self = Self([None; ITEM_LOOK_COMMANDS_PER_SECOND]);
-
-    pub fn admit(&mut self, now: Instant) -> bool {
-        let free = self.0.iter_mut().find(|slot| {
-            !matches!(slot, Some(at) if now.saturating_duration_since(*at) < Duration::from_secs(1))
-        });
-        let Some(slot) = free else {
-            return false;
-        };
-        *slot = Some(now);
-        true
-    }
-}
-
-/// Both positions use legacy z for runtime actors/corpses, or both use native -z for map
-/// entries. `bundle_map_position` converts the map observer; never pair it with a runtime z.
-fn in_view(actor: ActorPosition, target: ActorPosition) -> bool {
-    match (
-        VisibilityPosition::new(actor.x, actor.y, actor.floor),
-        VisibilityPosition::new(target.x, target.y, target.floor),
-    ) {
-        (Ok(actor), Ok(target)) => VisibilitySettings::REFERENCE.can_see(actor, target),
-        _ => false,
-    }
-}
-
 // Canary Game::playerLookAt, game.cpp:6380-6387. Floor differences never reject a
 // visible look, but they make it far for the description's near-only fields.
 fn look_distance(actor: ActorPosition, target: ActorPosition) -> i32 {
@@ -290,51 +216,6 @@ fn look_distance(actor: ActorPosition, target: ActorPosition) -> i32 {
     i32::try_from(distance)
         .unwrap_or(i32::MAX)
         .saturating_add(if actor.floor == target.floor { 0 } else { 15 })
-}
-
-pub(super) enum Looked<'a> {
-    Creature {
-        name: &'a str,
-    },
-    Player {
-        name: &'a str,
-        level: u32,
-        vocation: Option<&'a str>,
-    },
-    Yourself {
-        level: u32,
-        vocation: Option<&'a str>,
-    },
-}
-
-pub(super) fn look_text(looked: Looked<'_>) -> ItemLookResult {
-    let (name, details) = match looked {
-        Looked::Creature { name } => (name, None),
-        Looked::Player {
-            name,
-            level,
-            vocation,
-        } => (name, Some((level, vocation))),
-        Looked::Yourself { level, vocation } => ("yourself", Some((level, vocation))),
-    };
-    if name.trim().is_empty() {
-        return ItemLookResult::Refused(ItemLookRefusal::NotAvailable);
-    }
-    let text = match details {
-        None => format!("You see {name}."),
-        Some((level, None)) => format!("You see {name} (Level {level})."),
-        Some((level, Some(vocation))) => format!("You see {name} (Level {level}, {vocation})."),
-    };
-    ItemLookResult::Text(bounded_text(text))
-}
-
-fn bounded_text(mut text: String) -> String {
-    let mut end = text.len().min(MAX_ITEM_LOOK_TEXT_BYTES);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    text.truncate(end);
-    text
 }
 
 pub(super) fn vocation_name(vocation: Vocation) -> &'static str {
@@ -353,18 +234,6 @@ pub(super) fn vocation_name(vocation: Vocation) -> &'static str {
     }
 }
 
-pub(super) fn typed_definition(
-    index: &ItemDefinitionIndex,
-    reference: NonZeroU32,
-) -> Option<TypedDefinitionRef> {
-    let (key, revision) = index.definition_at(reference)?;
-    Some(TypedDefinitionRef {
-        family: ITEM_FAMILY.into(),
-        production_key: key.into(),
-        revision_ref: revision.into(),
-    })
-}
-
 /// The generation identity is immutable for a runtime's lifetime; copy only the binding
 /// needed to detect a runtime replacement while durable owner facts are being read.
 fn content_generation(runtime: &ChannelRuntimeV1) -> (u64, [u8; 32]) {
@@ -372,19 +241,6 @@ fn content_generation(runtime: &ChannelRuntimeV1) -> (u64, [u8; 32]) {
         runtime.content_pin().activation_sequence(),
         runtime.content_pin().server_artifact_digest(),
     )
-}
-/// Read current position under the runtime lock, never from a cached session viewport.
-fn actor_position(runtime: &mut ChannelRuntimeV1, actor: ExactActorRef) -> Option<ActorPosition> {
-    let position = runtime
-        .borrow_movement_position()
-        .read(actor)
-        .ok()?
-        .position();
-    Some(ActorPosition {
-        x: position.x,
-        y: position.y,
-        floor: position.floor,
-    })
 }
 /// The corpse binding and spatial predicate must survive the durable contents read.
 fn corpse_for_look(
@@ -1138,75 +994,6 @@ pub(super) async fn observe_map_look(
         }
     };
     Ok((definition, count.get(), distance))
-}
-/// Owned runtime facts; no borrowed runtime state survives the following durable read.
-pub(super) enum RuntimeLook {
-    Text(ItemLookResult),
-    Player {
-        actor: ExactActorRef,
-        session: GameSessionId,
-        yourself: bool,
-    },
-}
-/// Current exact actor and REFERENCE view admission, entirely under the runtime lock.
-pub(super) fn runtime_look_creature(
-    runtime: &mut ChannelRuntimeV1,
-    npcs: Option<&super::npc_talk::NpcTalkBook>,
-    actor: ExactActorRef,
-    target: EntityRef,
-) -> Result<RuntimeLook, ItemLookRefusal> {
-    let position = actor_position(runtime, actor).ok_or(ItemLookRefusal::NotAvailable)?;
-    let visible = runtime.visible_entities_naming(actor, target.identity);
-    let found = visible
-        .players
-        .iter()
-        .chain(&visible.creatures)
-        .chain(&visible.npcs)
-        .find(|entry| {
-            entry.actor.placement_identity() == target.identity
-                && entry.generation == target.generation
-        })
-        .ok_or(ItemLookRefusal::NotVisible)?;
-    let target_position = ActorPosition {
-        x: found.position.x,
-        y: found.position.y,
-        floor: found.position.floor,
-    };
-    if !in_view(position, target_position) {
-        return Err(ItemLookRefusal::NotVisible);
-    }
-    if visible
-        .creatures
-        .iter()
-        .any(|entry| entry.actor == found.actor)
-    {
-        let snapshot = runtime
-            .companion_snapshot(found.actor)
-            .map_err(|_| ItemLookRefusal::NotAvailable)?;
-        return Ok(RuntimeLook::Text(look_text(Looked::Creature {
-            name: &snapshot.state.policy.display_name,
-        })));
-    }
-    if visible.npcs.iter().any(|entry| entry.actor == found.actor) {
-        let npc = runtime
-            .npc_key(found.actor)
-            .and_then(|key| npcs?.get(key))
-            .ok_or(ItemLookRefusal::NotAvailable)?;
-        return Ok(RuntimeLook::Text(look_text(Looked::Creature {
-            name: &npc.name,
-        })));
-    }
-    // There is no actor -> session accessor. The bounded occupied-slot melee census includes
-    // visible players whose control was lost; the normal census excludes those players.
-    // `positioned_player_for_session` is the inverse lookup and requires an already known session.
-    let session = runtime
-        .positioned_player_session(found.actor)
-        .ok_or(ItemLookRefusal::NotAvailable)?;
-    Ok(RuntimeLook::Player {
-        actor: found.actor,
-        session,
-        yourself: found.actor == actor,
-    })
 }
 fn creature_inspection<'a>(
     runtime: &ChannelRuntimeV1,

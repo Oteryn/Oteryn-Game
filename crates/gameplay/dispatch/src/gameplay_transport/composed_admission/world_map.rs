@@ -42,12 +42,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// MAP-CUTOVER-1b: the map view of a bundle World, which its movement cells carry; `None`
     /// on a fixture World.
     pub(in crate::gameplay_transport) fn bundle_map(&self) -> Option<&crate::map::boot::BundleMap> {
-        match self.movement_cells().index() {
-            crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) => {
-                Some(index.map())
-            }
-            _ => None,
-        }
+        self.owners.bundle_map()
     }
 
     pub(in crate::gameplay_transport) fn observation(
@@ -402,7 +397,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         })
         .chain(corpses)
         .chain(self.source_volatile_entities(&runtime))
-        .map(|entry| frame.project_entity(entry))
+        .map(|entry| super::super::wire_position::project_entity(frame, entry))
         .collect::<Option<Vec<_>>>()?;
         if let Some(own_session) = own_session
             && let Some(own) = entities
@@ -545,7 +540,8 @@ fn source_icons(
         world_spatial::VisibleKind::Creature
             if runtime.matches_live_creature_identity(
                 actor,
-                crate::gameplay_transport::kill_reward::cradle_boss().as_bytes(),
+                oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::cradle_boss()
+                    .as_bytes(),
             ) =>
         {
             use oteryn_gameplay_entities::carrier::encounter_damage::EncounterDamageRule;

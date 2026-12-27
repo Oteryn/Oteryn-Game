@@ -1,9 +1,7 @@
 //! What a player reads when the room behind a lever, a door or a step tile is taken.
 use super::super::court_warlock::source_boss_lever;
 use super::world_callbacks::{Callback, EncounterPhase, Trigger};
-
-/// The words of `actions_bosses_levers.lua` for a room without one named boss.
-const SOMEONE_INSIDE: &str = "It looks like there is someone inside.";
+use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::encounter::occupied::SOMEONE_INSIDE;
 
 /// The row's own words come first. A boss lever names its boss as `boss_lever.lua` does, and a
 /// step tile to one creature as the `actions_portal_minis_*.lua` scripts do. `None` for a room
