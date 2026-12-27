@@ -40,7 +40,7 @@ fn text(
     caption: &str,
     face: &Handle<Font>,
     size: f32,
-    color: Color,
+    role: Role,
 ) -> Entity {
     commands
         .spawn((
@@ -58,11 +58,9 @@ fn text(
                 ..default()
             },
             TextLayout::no_wrap(),
-            TextColor(color),
-            if color == GOLD {
+            Drawn::new(role),
+            if matches!(role, Role::MastBrand | Role::MastStepCurrent) {
                 Ink::Accent
-            } else if color == MUTED {
-                Ink::Muted
             } else {
                 Ink::Text
             },
@@ -72,9 +70,6 @@ fn text(
         .id()
 }
 
-const PALE: Color = Color::srgb_u8(210, 211, 195);
-const GOLD: Color = Color::srgb_u8(227, 200, 142);
-const MUTED: Color = Color::srgb_u8(166, 175, 164);
 fn tool(
     commands: &mut Commands,
     parent: Entity,
@@ -82,7 +77,6 @@ fn tool(
     icon: &ImageNode,
     caption: &str,
     order: i32,
-    color: Color,
 ) -> Entity {
     let button = commands
         .spawn((
@@ -97,10 +91,9 @@ fn tool(
             ChildOf(parent),
         ))
         .id();
-    let mut image = icon.clone();
-    image.color = color;
     commands.spawn((
-        image,
+        icon.clone(),
+        Drawn::new(Role::Mast),
         Node {
             width: px(15.),
             height: px(15.),
@@ -109,7 +102,7 @@ fn tool(
         Pickable::IGNORE,
         ChildOf(button),
     ));
-    let caption_entity = text(commands, button, caption, &brand.sans, 12., color);
+    let caption_entity = text(commands, button, caption, &brand.sans, 12., Role::Mast);
     commands.entity(caption_entity).insert(Part::ToolLabel);
     button
 }
@@ -124,7 +117,7 @@ pub(in crate::bevy_shell) fn spawn(
         .spawn((
             Part::Mast,
             ZIndex(2),
-            BackgroundColor(Color::srgb_u8(40, 42, 50)),
+            Paint(Role::Mast),
             Name::new("entry.mast"),
             Node {
                 position_type: PositionType::Absolute,
@@ -142,7 +135,6 @@ pub(in crate::bevy_shell) fn spawn(
                 justify_content: JustifyContent::SpaceBetween,
                 ..default()
             },
-            BorderColor::all(Color::srgba_u8(243, 203, 128, 64)),
             ChildOf(root),
         ))
         .id();
@@ -185,7 +177,7 @@ pub(in crate::bevy_shell) fn spawn(
         Pickable::IGNORE,
         ChildOf(id),
     ));
-    let word = text(commands, id, "OTERYN", &brand.sans, 14., GOLD);
+    let word = text(commands, id, "OTERYN", &brand.sans, 14., Role::MastBrand);
     commands
         .entity(word)
         .insert(bevy::text::LetterSpacing::Px(1.));
@@ -202,17 +194,17 @@ pub(in crate::bevy_shell) fn spawn(
             ChildOf(mast),
         ))
         .id();
-    let settings = tool(commands, actions, brand, &brand.gear, "Ustawienia", 2, PALE);
+    let settings = tool(commands, actions, brand, &brand.gear, "Ustawienia", 2);
     commands
         .entity(settings)
         .insert((
             super::chrome::ChromeButton::new(super::chrome::Action::Settings),
             Hovered::default(),
-            BackgroundColor(Color::NONE),
+            BackgroundColor::default(),
         ))
         .insert(Name::new("entry.settings"))
         .observe(super::hero::quick::settings);
-    let help = tool(commands, actions, brand, &brand.help, "Pomoc", 3, PALE);
+    let help = tool(commands, actions, brand, &brand.help, "Pomoc", 3);
     commands
         .entity(help)
         .insert((Name::new("login.toggle_top_bar"), super::help::HelpTrigger));
@@ -220,7 +212,7 @@ pub(in crate::bevy_shell) fn spawn(
         .spawn((
             Name::new("login.top_bar"),
             super::help::HelpMenu,
-            BorderColor::all(Color::srgba_u8(194, 164, 105, 150)),
+            Paint(Role::HelpCard),
             ZIndex(3),
             Node {
                 position_type: PositionType::Absolute,
@@ -236,7 +228,6 @@ pub(in crate::bevy_shell) fn spawn(
                 display: Display::None,
                 ..default()
             },
-            BackgroundColor(Color::srgb_u8(54, 56, 63)),
             ChildOf(root),
         ))
         .id();
@@ -251,7 +242,7 @@ pub(in crate::bevy_shell) fn spawn(
             "Wybierz świat i kanał, a następnie postać.",
             &brand.sans,
             14.,
-            PALE,
+            Role::Mast,
         );
     }
     (menu, help)
@@ -302,10 +293,10 @@ fn spawn_steps(commands: &mut Commands, mast: Entity, brand: &Brand, stage: Stag
                 ChildOf(steps),
             ))
             .id();
-        let edge = if current {
-            GOLD
+        let role = if current {
+            Role::MastStepCurrent
         } else {
-            Color::srgb_u8(200, 202, 211)
+            Role::MastStep
         };
         commands.spawn((
             Node {
@@ -315,23 +306,11 @@ fn spawn_steps(commands: &mut Commands, mast: Entity, brand: &Brand, stage: Stag
                 ..default()
             },
             UiTransform::from_rotation(Rot2::degrees(45.)),
-            BorderColor::all(edge),
-            BackgroundColor(if current { GOLD } else { Color::NONE }),
+            Paint(role),
             Pickable::IGNORE,
             ChildOf(group),
         ));
-        text(
-            commands,
-            group,
-            caption,
-            &brand.sans,
-            12.,
-            if current {
-                GOLD
-            } else {
-                Color::srgb_u8(198, 201, 211)
-            },
-        );
+        text(commands, group, caption, &brand.sans, 12., role);
     }
 }
 
@@ -352,7 +331,7 @@ fn spawn_selection_footer(commands: &mut Commands, root: Entity, brand: &Brand, 
                 padding: UiRect::left(px(223.)),
                 ..default()
             },
-            BackgroundColor(Color::srgba_u8(40, 42, 50, 255)),
+            Paint(Role::MastFooter),
             ChildOf(root),
         ))
         .id();
@@ -386,13 +365,13 @@ fn spawn_selection_footer(commands: &mut Commands, root: Entity, brand: &Brand, 
                     padding: UiRect::horizontal(px(5.)),
                     ..default()
                 },
-                BorderColor::all(Color::srgb_u8(102, 105, 115)),
+                Paint(Role::MastKey),
                 Pickable::IGNORE,
                 ChildOf(keys),
             ))
             .id();
-        text(commands, keycap, key, &brand.sans, 11.5, PALE);
-        text(commands, keys, caption, &brand.sans, 11.5, PALE);
+        text(commands, keycap, key, &brand.sans, 11.5, Role::Mast);
+        text(commands, keys, caption, &brand.sans, 11.5, Role::Mast);
     }
 }
 

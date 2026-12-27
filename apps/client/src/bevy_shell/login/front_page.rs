@@ -24,20 +24,20 @@ pub(super) fn png(images: &mut Assets<Image>, bytes: &[u8]) -> Result<ImageNode>
         ..ImageNode::new(images.add(image))
     })
 }
-pub(super) fn label(text: &str, face: &Handle<Font>, size: f32, color: Color) -> impl Bundle {
-    weighted(text, face, size, color, 550)
+pub(super) fn label(text: &str, face: &Handle<Font>, size: f32, role: Role) -> impl Bundle {
+    weighted(text, face, size, role, 550)
 }
 pub(super) fn weighted(
     text: &str,
     face: &Handle<Font>,
     size: f32,
-    color: Color,
+    role: Role,
     weight: u16,
 ) -> impl Bundle {
     (
         bevy::ui::widget::TextShadow {
             offset: Vec2::new(0., 1.),
-            color: Color::srgba_u8(12, 13, 16, 150),
+            ..default()
         },
         Text::new(text),
         TextFont {
@@ -49,7 +49,7 @@ pub(super) fn weighted(
                 .build(),
             ..default()
         },
-        TextColor(color),
+        Drawn::new(role),
         Pickable::IGNORE,
     )
 }

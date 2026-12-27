@@ -63,11 +63,6 @@ pub(super) fn install(app: &mut App) {
         (keyboard, project, paint).chain().after(super::project),
     );
 }
-const GOLD: Color = Color::srgb_u8(231, 198, 134);
-const CREAM: Color = Color::srgb_u8(246, 234, 209);
-const LIGHT: Color = Color::srgb_u8(212, 221, 211);
-const LINE: Color = Color::srgba_u8(205, 179, 116, 95);
-
 pub(super) fn featured_hint(commands: &mut Commands, sans: &Handle<Font>) -> Entity {
     use std::hash::{BuildHasher, RandomState};
     let hints = [
@@ -96,8 +91,7 @@ pub(super) fn featured_hint(commands: &mut Commands, sans: &Handle<Font>) -> Ent
                 border: UiRect::top(px(1.)),
                 ..default()
             },
-            BorderColor::all(LINE),
-            BackgroundColor(Color::srgba_u8(6, 18, 14, 110)),
+            Paint(Role::NewsHint),
             Pickable::IGNORE,
         ))
         .id();
@@ -105,7 +99,7 @@ pub(super) fn featured_hint(commands: &mut Commands, sans: &Handle<Font>) -> Ent
         crate::bevy_shell::game_ui::art::spawn(commands, sans, key, fallback, Vec2::splat(30.));
     let caption = commands
         .spawn((
-            front_page::label(message, sans, 12., LIGHT),
+            front_page::label(message, sans, 12., Role::NewsHint),
             Node {
                 width: px(220.),
                 flex_grow: 1.,
@@ -134,7 +128,7 @@ pub(super) fn setup(commands: &mut Commands, sans: &Handle<Font>) {
                 display: Display::None,
                 ..front_page::full()
             },
-            BackgroundColor(Color::srgba_u8(1, 10, 7, 178)),
+            Paint(Role::NewsScrim),
         ))
         .id();
     let panel = commands
@@ -155,16 +149,12 @@ pub(super) fn setup(commands: &mut Commands, sans: &Handle<Font>) {
                 row_gap: px(14.),
                 ..default()
             },
-            BackgroundGradient::from(LinearGradient::to_right(vec![
-                ColorStop::new(Color::srgb_u8(32, 49, 40), percent(0.)),
-                ColorStop::new(Color::srgb_u8(19, 34, 28), percent(100.)),
-            ])),
-            BorderColor::all(Color::srgb_u8(158, 133, 86)),
+            Paint(Role::NewsPanel),
             ChildOf(modal),
         ))
         .id();
     commands.spawn((
-        front_page::label("Wieści z Oteryn", sans, 23., CREAM),
+        front_page::label("Wieści z Oteryn", sans, 23., Role::NewsPanel),
         ChildOf(panel),
     ));
     let nav = commands
@@ -192,14 +182,13 @@ pub(super) fn setup(commands: &mut Commands, sans: &Handle<Font>) {
                 overflow: Overflow::scroll_y(),
                 ..default()
             },
-            BorderColor::all(LINE),
-            BackgroundColor(Color::srgba_u8(5, 17, 13, 135)),
+            Paint(Role::NewsPage),
             ChildOf(panel),
         ))
         .id();
     commands.spawn((
         Body,
-        front_page::label("", sans, 14., LIGHT),
+        front_page::label("", sans, 14., Role::NewsPage),
         bevy::text::LineHeight::RelativeToFont(1.52),
         Node {
             width: percent(100.),
@@ -222,7 +211,7 @@ pub(super) fn setup(commands: &mut Commands, sans: &Handle<Font>) {
         .id();
     commands.spawn((
         MonthNavigation,
-        front_page::label("←  →   Zmień miesiąc", sans, 12., LIGHT),
+        front_page::label("←  →   Zmień miesiąc", sans, 12., Role::NewsPage),
         ChildOf(footer),
     ));
     for (index, (action, caption)) in [
@@ -236,6 +225,11 @@ pub(super) fn setup(commands: &mut Commands, sans: &Handle<Font>) {
     .enumerate()
     {
         let close = action == Action::Close;
+        let role = if close {
+            Role::NewsClose
+        } else {
+            Role::NewsButton
+        };
         let button = commands
             .spawn((
                 action,
@@ -249,8 +243,7 @@ pub(super) fn setup(commands: &mut Commands, sans: &Handle<Font>) {
                     align_items: AlignItems::Center,
                     ..default()
                 },
-                BackgroundColor(Color::NONE),
-                BorderColor::all(LINE),
+                Paint(role),
                 ChildOf(if close { footer } else { nav }),
             ))
             .observe(activate)
@@ -258,28 +251,18 @@ pub(super) fn setup(commands: &mut Commands, sans: &Handle<Font>) {
         if matches!(action, Action::Previous | Action::Next) {
             commands.entity(button).insert(MonthNavigation);
         }
-        commands.spawn((
-            front_page::label(
-                caption,
-                sans,
-                12.,
-                if close {
-                    Color::srgb_u8(39, 31, 15)
-                } else {
-                    CREAM
-                },
-            ),
-            ChildOf(button),
-        ));
+        commands.spawn((front_page::label(caption, sans, 12., role), ChildOf(button)));
     }
 }
 
 fn paint(
     owner: NonSend<HostOwner>,
     focus: Res<InputFocus>,
+    theme: Theme,
     mut buttons: Query<(
         Entity,
         &Action,
+        &Paint,
         &Hovered,
         Has<Pressed>,
         &mut BackgroundColor,
@@ -290,7 +273,7 @@ fn paint(
         return;
     }
     let calendar = owner.login.bulletin.calendar;
-    for (id, action, hovered, pressed, mut fill, mut edge) in &mut buttons {
+    for (id, action, rest, hovered, pressed, mut fill, mut edge) in &mut buttons {
         let selected = *action
             == if calendar {
                 Action::Calendar
@@ -298,17 +281,22 @@ fn paint(
                 Action::News
             };
         let hot = hovered.0 || focus.get() == Some(id);
-        let color = match (*action == Action::Close, pressed, hot, selected) {
-            (true, true, _, _) => Color::srgb_u8(210, 172, 111),
-            (true, false, true, _) => Color::srgb_u8(247, 217, 158),
-            (true, _, _, _) => GOLD,
-            (_, true, _, _) => Color::srgb_u8(69, 77, 51),
-            (_, _, true, _) => Color::srgb_u8(57, 77, 59),
-            (_, _, _, true) => Color::srgb_u8(47, 66, 50),
-            _ => Color::NONE,
+        let shown = match (*action == Action::Close, pressed, hot, selected) {
+            (true, true, _, _) => Role::NewsClosePressed,
+            (true, false, true, _) => Role::NewsCloseHover,
+            (_, true, _, _) => Role::NewsButtonPressed,
+            (_, _, true, _) => Role::NewsButtonHover,
+            (_, _, _, true) => Role::NewsButtonSelected,
+            _ => rest.0,
         };
-        fill.set_if_neq(BackgroundColor(color));
-        edge.set_if_neq(BorderColor::all(if hot || selected { GOLD } else { LINE }));
+        let outline = match (*action == Action::Close, hot, selected) {
+            (true, true, _) => Role::NewsCloseHover,
+            (_, true, _) => Role::NewsButtonHover,
+            (_, _, true) => Role::NewsButtonSelected,
+            _ => rest.0,
+        };
+        fill.set_if_neq(BackgroundColor(theme.fill(shown)));
+        edge.set_if_neq(theme.border(outline));
     }
 }
 fn activate(

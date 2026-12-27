@@ -7,7 +7,11 @@ mod welcome;
 use route::{Entry, Stage};
 mod training;
 use super::{
-    game_ui::{GameModal, modal::ModalGuard},
+    game_ui::{
+        GameModal,
+        modal::ModalGuard,
+        options::theme::{Drawn, Ink, Paint, Role, Surface},
+    },
     owner::HostOwner,
 };
 use crate::character_selection::SelectionAction;
@@ -124,7 +128,7 @@ pub(super) fn setup(
             display: Display::None,
             ..default()
         },
-        BackgroundColor(Color::srgba(0., 0., 0., 0.7)),
+        Paint(Role::SelectionScrim),
     ));
 }
 pub(super) fn poll(mut owner: NonSendMut<HostOwner>) {

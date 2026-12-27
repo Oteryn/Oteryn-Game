@@ -36,7 +36,7 @@ pub(super) fn setup(
     ));
     commands.spawn((
         front_page::full(),
-        BackgroundColor(Color::srgba_u8(11, 24, 19, 170)),
+        Paint(Role::LauncherShade),
         Pickable::IGNORE,
         ChildOf(modal),
     ));
@@ -55,8 +55,7 @@ pub(super) fn setup(
                 overflow: Overflow::scroll_y(),
                 ..default()
             },
-            BorderColor::all(Color::srgb_u8(115, 105, 78)),
-            BackgroundColor(Color::srgba_u8(22, 36, 28, 246)),
+            Paint(Role::LauncherCard),
             ChildOf(modal),
         ))
         .id();
@@ -72,17 +71,12 @@ pub(super) fn setup(
         ChildOf(card),
     ));
     commands.spawn((
-        label(
-            "Logowanie do Oteryn",
-            sans,
-            23.,
-            Color::srgb_u8(248, 236, 208),
-        ),
+        label("Logowanie do Oteryn", sans, 23., Role::LauncherTitle),
         ChildOf(card),
     ));
     commands.spawn((
         Status,
-        label("", sans, 14., Color::srgb_u8(214, 219, 205)),
+        label("", sans, 14., Role::LauncherCard),
         ChildOf(card),
     ));
     commands.entity(card).add_child(advanced);
@@ -118,7 +112,11 @@ pub(super) fn setup(
         if setup && !configure {
             continue;
         }
-        let primary = retry || matches!(control, LoginControl::PreviewSelection);
+        let role = if retry || matches!(control, LoginControl::PreviewSelection) {
+            Role::LauncherPrimary
+        } else {
+            Role::LauncherButton
+        };
         let mut button = commands.spawn((
             bevy::ui_widgets::Button,
             control,
@@ -131,12 +129,7 @@ pub(super) fn setup(
                 align_items: AlignItems::Center,
                 ..default()
             },
-            BorderColor::all(Color::srgb_u8(148, 130, 86)),
-            BackgroundColor(if primary {
-                Color::srgb_u8(210, 179, 121)
-            } else {
-                Color::srgb_u8(34, 46, 38)
-            }),
+            Paint(role),
             ChildOf(actions),
         ));
         if retry {
@@ -146,19 +139,7 @@ pub(super) fn setup(
             button.insert(SetupAction);
         }
         let entity = button.observe(activate).id();
-        let mut text = commands.spawn((
-            label(
-                caption,
-                sans,
-                13.,
-                if primary {
-                    Color::srgb_u8(41, 36, 23)
-                } else {
-                    Color::srgb_u8(234, 226, 204)
-                },
-            ),
-            ChildOf(entity),
-        ));
+        let mut text = commands.spawn((label(caption, sans, 13., role), ChildOf(entity)));
         if retry {
             text.insert(RetryCaption);
         }

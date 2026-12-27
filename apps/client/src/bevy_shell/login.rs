@@ -4,7 +4,11 @@ use front_page::{full as layer, png};
 #[path = "../launcher/window_chrome.rs"]
 mod chrome;
 use super::{
-    game_ui::{GameModal, modal::ModalGuard},
+    game_ui::{
+        GameModal,
+        modal::ModalGuard,
+        options::theme::{Drawn, Paint, Role, Theme},
+    },
     owner::HostOwner,
     ui::Skins,
 };
@@ -214,7 +218,7 @@ pub(super) fn setup(
                 display: Display::None,
                 ..default()
             },
-            BackgroundColor(Color::srgb_u8(17, 26, 22)),
+            Paint(Role::LoginBackdrop),
             TabGroup {
                 order: 2,
                 modal: true,
@@ -272,7 +276,7 @@ pub(super) fn setup(
                 },
                 &page.sans,
                 13.,
-                Color::srgb_u8(230, 233, 220),
+                Role::LoginFieldLabel,
             ))
             .id();
         // Bevy's text/image intrinsic-size writers must not own the same node.
