@@ -59,6 +59,19 @@
           255
         ]
       }
+    },
+    {
+      "names": [
+        "imbuement_tracker.window"
+      ],
+      "style": {
+        "background": [
+          73,
+          73,
+          73,
+          255
+        ]
+      }
     }
   ]
 }
