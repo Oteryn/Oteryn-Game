@@ -269,14 +269,21 @@ fn an_unavailable_read_never_reports_a_stale_session() {
         env!("CARGO_MANIFEST_DIR"),
         "/../dispatch/src/gameplay_transport/vocation_choice.rs"
     ));
-    let start = source
-        .find("pub(super) async fn npc_vocation_fence(")
+    let fence = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../dispatch-progression/src/gameplay_transport/vocation_choice.rs"
+    ));
+    let start = fence
+        .find("pub async fn npc_vocation_fence(")
         .expect("fence read");
-    let retain = start
-        + source[start..]
+    let choice = source
+        .find("pub(super) async fn npc_vocation_fence(")
+        .expect("choice");
+    let retain = choice
+        + source[choice..]
             .find(".retain_dawnport_choice(")
             .expect("retention");
-    let checked = &source[start..retain];
+    let checked = format!("{}{}", &fence[start..], &source[choice..retain]);
     assert!(!checked.contains(".await.ok()"));
     assert!(!checked.contains("let Ok(before)"));
     for line in checked

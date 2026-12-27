@@ -27,6 +27,7 @@ tokio::task_local! {
 pub mod projection;
 #[path = "task_board_quest_entries.rs"]
 pub mod quest_entries;
+pub mod soulseals;
 
 #[derive(Debug)]
 pub enum TaskBoardReply {

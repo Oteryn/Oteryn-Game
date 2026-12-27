@@ -239,12 +239,7 @@ pub async fn execute(
     .ok()?;
     // A level reached by an uncheckpointed kill unlocks a slot only once it is committed. The
     // saver takes its own revision slot, so it runs before this command acquires one.
-    if owner
-        .host
-        .save_weapon_proficiency(actor, session, false)
-        .await
-        == TrainingSave::FencedOut
-    {
+    if owner.save_weapon_proficiency(actor, session, false).await == TrainingSave::FencedOut {
         return None;
     }
     let current = owner.current_quest_fence(session).await.ok()??;

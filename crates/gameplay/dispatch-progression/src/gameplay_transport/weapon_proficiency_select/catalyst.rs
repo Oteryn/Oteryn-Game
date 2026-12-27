@@ -108,7 +108,6 @@ pub async fn use_catalyst(
     .ok()?;
     // Uncheckpointed kill progress is committed first, so the catalyst adds to it.
     match owner
-        .host
         .save_weapon_proficiency_with_budget(actor, session, true, &budget)
         .await
     {
