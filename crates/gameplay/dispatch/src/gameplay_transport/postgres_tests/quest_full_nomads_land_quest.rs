@@ -88,8 +88,17 @@ fn nomads_land_referral_to_cellar_postgres() -> TestResult {
             sqlx::query("SET LOCAL session_replication_role=replica")
                 .execute(&mut *tx)
                 .await?;
-            let filled=sqlx::query("INSERT INTO game_item_fluid_states SELECT item_instance_id,world_id,$2,minted_transaction_id FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
-                .bind(id(92).as_slice()).bind(i16::from(entrance.effects.pour_fluid.ok_or("water subtype")?)).execute(&mut *tx).await?;
+            let filled = sqlx::query(
+                "INSERT INTO game_item_fluid_states
+                 SELECT item_instance_id,world_id,$2,minted_transaction_id
+                 FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
+            )
+            .bind(id(92).as_slice())
+            .bind(i16::from(
+                entrance.effects.pour_fluid.ok_or("water subtype")?,
+            ))
+            .execute(&mut *tx)
+            .await?;
             assert_eq!(filled.rows_affected(), 1);
             tx.commit().await?;
 
@@ -102,7 +111,11 @@ fn nomads_land_referral_to_cellar_postgres() -> TestResult {
             enter(j, &entrance, &passage).await?;
             j.seat(beside(m)).await?;
             assert_eq!(
-                j.talk(muhad, &["hi", "mission", "arito", "yes"]).await?,
+                j.talk(muhad, &["hi", "mission"]).await?,
+                NpcIntentDisposition::Ok
+            );
+            assert_eq!(
+                j.talk(muhad, &["arito", "yes"]).await?,
                 NpcIntentDisposition::Ok
             );
             assert_eq!(stage(j.h, task).await?, Some(1));
