@@ -458,6 +458,10 @@ pub struct BaseDamageEvidence {
     pub critical: bool,
     pub augment_bps: u32,
     pub armor_blocked: i64,
+    /// Whether the hit belongs to the spell whose base damage is qualified.
+    pub base: bool,
+    /// The multiplied roll of a Harmony spender.
+    pub harmony: Option<crate::spell::harmony_evidence::HarmonyRoll>,
 }
 
 /// Qualified components at the block and final HP stages of a hit.
@@ -1628,12 +1632,19 @@ impl PreparedMagnitudeOwner {
             Ok(value)
         };
         #[cfg(feature = "qualification-cast-evidence")]
+        let base = self
+            .selected_spell
+            .as_deref()
+            .is_some_and(|spell| spell.eq_ignore_ascii_case("greater tiger clash"));
+        #[cfg(feature = "qualification-cast-evidence")]
+        let harmony = self
+            .selected_spell
+            .as_ref()
+            .and_then(|_| crate::spell::harmony_evidence::latest(raw));
+        #[cfg(feature = "qualification-cast-evidence")]
         let base_damage = if secondary.is_none()
             && matches!(target.owner, TargetOwner::Creature(_))
-            && self
-                .selected_spell
-                .as_deref()
-                .is_some_and(|spell| spell.eq_ignore_ascii_case("greater tiger clash"))
+            && (base || harmony.is_some())
         {
             let augment_bps = item_augments(element)
                 .try_fold(0_u32, |bps, augment| bps.checked_add(augment.value))
@@ -1645,6 +1656,8 @@ impl PreparedMagnitudeOwner {
                 critical,
                 augment_bps,
                 armor_blocked: 0,
+                base,
+                harmony,
             })
         } else {
             None
