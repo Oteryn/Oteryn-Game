@@ -41,6 +41,10 @@ fn content_train_accepts_every_changed_staging_save() -> Result<(), String> {
             hash(b"066113b1d9de04a9356f96e1b3bd107c39ec8dfece29fd1721cc1ec38f21bf59"),
         ),
         (
+            "oteryn:quest.authored.the_repenters_quest",
+            hash(b"e2fcde1e503a32a8076775946d039b823a09f618a62b2a541f779b535240a737"),
+        ),
+        (
             "oteryn:quest.wrath_of_the_emperor_quest",
             hash(b"bdf1bc374f63e51c8a7f32e462a09405b45d425755e3d119da5e4df5977ad58c"),
         ),

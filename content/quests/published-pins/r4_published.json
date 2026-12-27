@@ -3371,6 +3371,15 @@
       ]
     },
     {
+      "kind": "authored_gameplay",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "current": "4780be9eea399213dee2c8b994ccc5b3d70b8871a3cc3c29ae90302e5506efac",
+      "previous": [
+        "e2fcde1e503a32a8076775946d039b823a09f618a62b2a541f779b535240a737"
+      ],
+      "note": "The two vial rows gained a use range of two tiles. Measured with load_embedded_quest_state on 515074b38d and 730cd467c7."
+    },
+    {
       "kind": "npc_snapshot",
       "quest": "oteryn:quest.grave_danger_quest",
       "active": "890287ace9f140629fb561d9fe71818e5aea353839bb825cd6c78f5079cc9ae4",

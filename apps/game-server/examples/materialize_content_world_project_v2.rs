@@ -3247,6 +3247,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         crystal_world_contacts::apply(&mut draft)?;
         cyclopedia_creatures::apply(&mut draft)?;
         preserved_display_names::apply(&mut draft.state.declarations)?;
+        for entry in &mut draft.state.editor {
+            if entry.target.family == ProjectV2Family::Mount {
+                entry.display_name = mount_label(&entry.display_name).to_owned();
+            }
+        }
         let documents = CanonicalProjectDocuments::from_v2_draft(draft, reconciled_limits())?;
         // This fresh output contains only the base package just materialized above.
         // The canonical writer requires an absent root for the successor package.
