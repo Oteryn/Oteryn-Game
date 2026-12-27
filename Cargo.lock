@@ -5497,6 +5497,7 @@ name = "oteryn-gameplay-dispatch-movement"
 version = "0.1.0"
 dependencies = [
  "oteryn-gameplay-combat",
+ "oteryn-gameplay-combat-rules",
  "oteryn-gameplay-content",
  "oteryn-gameplay-dispatch-core",
  "oteryn-gameplay-domain",
@@ -5505,6 +5506,7 @@ dependencies = [
  "oteryn-gameplay-foundation",
  "oteryn-gameplay-items",
  "oteryn-gameplay-node-files",
+ "oteryn-gameplay-progression",
  "oteryn-gameplay-quests",
  "oteryn-gameplay-social",
  "oteryn-gameplay-spell",

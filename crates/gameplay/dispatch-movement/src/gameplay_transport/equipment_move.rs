@@ -11,6 +11,8 @@
 //! Domain 9 shows the occupied slots under capability 12, read through the same current-fence
 //! reader movement uses, and names each item by the pinned generation's Item definition index.
 
+pub mod equipment_effects_owner;
+
 use super::connection::UseCommand;
 use super::host::{AdmissionOwners, MovementHost, MovementOwner};
 use super::host::{EquipmentMove, EquipmentMoveResult, native_for_move, retryable_move_error};
