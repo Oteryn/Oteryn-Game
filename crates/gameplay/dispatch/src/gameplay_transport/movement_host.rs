@@ -26,7 +26,7 @@ use crate::durability::CheckoutResult;
 use crate::durability::DurabilityError;
 use crate::durability::channel_batch::SaveSession;
 use crate::durability::character_death::PlayerDeathOccurrence;
-use crate::durability::character_equipment::MovementEquipmentSnapshot;
+use crate::durability::character_equipment::{EquipmentSnapshot, MovementEquipmentSnapshot};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::imbuement::ImbuementElapsed;
 use crate::durability::item_loop_move::MailInboxRead;
@@ -925,6 +925,49 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
 
     fn owner_ms(&self) -> u64 {
         ComposedFreshAdmission::owner_ms(self)
+    }
+
+    async fn load_proficiency_equipment(
+        &self,
+        session: GameSessionId,
+        equipment: &EquipmentSnapshot,
+    ) -> Result<(), ClockCheckpointError> {
+        ComposedFreshAdmission::load_proficiency_equipment(self, session, equipment).await
+    }
+
+    fn equipped_proficiency_defense(
+        &self,
+        session: GameSessionId,
+        equipment: &EquipmentSnapshot,
+    ) -> Option<(Option<String>, i32, i32)> {
+        ComposedFreshAdmission::equipped_proficiency_defense(self, session, equipment)
+    }
+
+    async fn install_proficiency_equipment(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        equipment: &EquipmentSnapshot,
+    ) -> Option<()> {
+        ComposedFreshAdmission::install_proficiency_equipment(
+            self, runtime, actor, session, equipment,
+        )
+        .await
+    }
+
+    async fn install_house_proficiency_equipment(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        fence: CurrentCharacterItemFence,
+        equipment: &EquipmentSnapshot,
+    ) -> Option<()> {
+        ComposedFreshAdmission::install_house_proficiency_equipment(
+            self, runtime, actor, session, fence, equipment,
+        )
+        .await
     }
 
     fn vocation_key(&self, vocation: Vocation) -> &'static str {
