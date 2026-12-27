@@ -255,4 +255,6 @@ mod tests {
         }
         Ok(())
     }
+
+    mod block_training_tests;
 }

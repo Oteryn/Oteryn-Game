@@ -1044,6 +1044,8 @@ mod tests {
             assert_eq!(chat.engaged(first.1).is_some(), expected.is_some());
         }
     }
+
+    mod npc_capacity_tests;
 }
 
 #[cfg(test)]

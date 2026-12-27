@@ -1922,3 +1922,6 @@ fn cr1_lootmonger_send_trade() {
         NpcTradeSide::Sell,
     );
 }
+
+#[path = "npc_command/crowded_talk_tests.rs"]
+mod crowded_talk_tests;

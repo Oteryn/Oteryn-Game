@@ -2,7 +2,9 @@
 use super::ComposedFreshAdmission;
 use super::connection::{UseCommand, UseOutcome};
 use super::session_ingress::RotationReply;
+#[cfg(test)]
 use super::world_map::HouseBaseMapEntry;
+#[cfg(test)]
 use crate::durability::consume_transform::HouseActionContext;
 use crate::foundation::ExactActorRef;
 use oteryn_protocol_oteryn::world_object::WorldObjectTarget;

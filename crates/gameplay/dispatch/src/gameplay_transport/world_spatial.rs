@@ -1016,6 +1016,8 @@ mod tests {
         ];
         assert!(encode_visibility_snapshot(&selected, &with).is_ok());
     }
+
+    mod floor_change_visibility_tests;
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
