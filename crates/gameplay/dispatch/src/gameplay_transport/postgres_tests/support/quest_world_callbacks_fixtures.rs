@@ -426,10 +426,7 @@ async fn input_item_seed(
             .await;
     }
     let (ItemMintOutcome::Committed(item) | ItemMintOutcome::AlreadyCommitted(item)) =
-        minted.map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?
-    else {
-        return Err("mint".into());
-    };
+        minted.map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
     let command = |offset| -> TestResult<_> {
         Ok(crate::foundation::CommandRef::new(
             fence.game_session_id,

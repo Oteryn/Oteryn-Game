@@ -112,13 +112,14 @@ pub fn entities(
 }
 
 /// What the shown residents give off, from the same sources as in the Channel: the LIGHT
-/// conditions of the runtime and of the spell state, and the ridden mount.
+/// conditions of the runtime and of the spell state, the ridden mount and the worn items.
 pub fn lights(
     runtime: &ChannelRuntimeV1,
     states: &actor_spell::ChannelSpellStates,
     observer: ExactActorRef,
     shown: &[world_spatial::ChannelEntity],
     now_us: u64,
+    copies: &super::super::super::owner_copy::OwnerCopies,
 ) -> Result<world_spatial::EntityLights, CarrierError> {
     let mut lights = world_spatial::EntityLights::new();
     let Some((observer_session, _)) = runtime.house_observer(observer)? else {
@@ -140,6 +141,9 @@ pub fn lights(
             states.house_light_at(runtime, entry.actor, session, now_us),
             runtime.house_actor_light_at(entry.actor, session, now_us),
             mount,
+            copies
+                .glow(session)
+                .map(|(level, color)| (level, Some(color))),
         ]) {
             lights.insert(identity, world_spatial::EntityLight { level, color });
         }

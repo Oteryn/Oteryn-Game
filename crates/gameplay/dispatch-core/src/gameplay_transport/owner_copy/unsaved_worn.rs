@@ -142,7 +142,7 @@ impl OwnerCopies {
             gear.worn.clone_from(&stamp);
             gear.since = Instant::now();
         }
-        entry.worn = Some(Worn { read, stamp });
+        entry.wear(Worn { read, stamp });
         // The last stored cast read the gear before this change.
         entry.cast = None;
         Some(Ok(()))

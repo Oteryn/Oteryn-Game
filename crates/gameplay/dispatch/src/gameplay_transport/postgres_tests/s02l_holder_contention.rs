@@ -219,10 +219,10 @@ async fn reserve(
 ) -> TestResult<oteryn_gameplay_entities::carrier::PlayerActorReservation> {
     let session = crate::foundation::GameSessionId::decode(&super::fixture::id(seed)).map_err(debug)?;
     let budget = crate::gameplay_transport::AdmissionRetryBudget::for_root(&session, &h.root);
-    Ok(owner
+    owner
         .reserve_runtime_player(session, [seed; 32], [seed; 16], &budget)
         .await
-        .map_err(debug)?)
+        .map_err(debug)
 }
 
 async fn install_policy(h: &Harness, world: crate::foundation::WorldId) -> TestResult {
