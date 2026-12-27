@@ -252,7 +252,7 @@ case "$NODE_BOOT_D150_LEGACY" in
   *) blocked invalid_d150_mode ;;
 esac
 # Give the journey runner the same parsed range used by the fixture and verifier.
-node_boot_row_selection() { # batch|w11|w19a|christmas
+node_boot_row_selection() { # batch|w11|w19a|a01|christmas
   python3 - "$1" "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_ROW_SELECTION'
 import os
 import re
@@ -290,7 +290,7 @@ else:
     if not groups or "rows" in (group.strip() for group in groups.split(",")):
         # Indices passed to e2e_row_selected in the Rust journeys.
         w19a = ((12, "W19a.full"), (216, "W19a.client"))
-        rows = ((14, "W23.full"),) if mode == "w23" else ((22, "W11.full"),) if mode == "w11" else w19a
+        rows = ((14, "W23.full"),) if mode == "w23" else ((319, "A01.full"),) if mode == "a01" else ((22, "W11.full"),) if mode == "w11" else w19a
         if mode == "christmas":
             # These rows also need the active seasonal event; only W19a owes a fixed verdict.
             rows = w19a + ((265, "G33.full"), (332, "W05d.client"))
@@ -314,6 +314,10 @@ if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 ]]; then
   w11_rows="$(node_boot_row_selection w11)"
   if [[ "$NODE_BOOT_WORLD_PROFILE" == town && -n "$(node_boot_row_selection w23)" ]]; then
     WORLD_REGIONS+=';125,121'
+  fi
+  # Iriana of the Top of the City quest.
+  if [[ "$NODE_BOOT_WORLD_PROFILE" == town && -n "$(node_boot_row_selection a01)" ]]; then
+    WORLD_REGIONS+=';128,122'
   fi
 fi
 if [[ -n "$w11_rows" ]]; then

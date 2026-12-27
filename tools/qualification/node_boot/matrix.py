@@ -63,7 +63,9 @@ REPLAY = re.compile(
     r"status=(PASS|FAIL|SKIPPED)(?:\s|$)", re.MULTILINE)
 CAPTURE_REPLAYS = Path("tools/qualification/e2e_all/capture_replays.txt")
 # Rows that replay their capture inside the server journey, before it reports.
-INLINE_REPLAYS = {"P10.client": "inline"}
+# M05 and M06 read each door back from the live client's own map store; their `file:` entries in
+# capture_replays.txt cover the overlay path, which no compiled world uses.
+INLINE_REPLAYS = {"P10.client": "inline", "M05.client": "live_map", "M06.client": "live_map"}
 # The only skips a run accepts: shipped content has nothing to test. The verdict's evidence
 # must start with the reason given here; every other SKIPPED row fails.
 ACCEPTED_SKIPS = (

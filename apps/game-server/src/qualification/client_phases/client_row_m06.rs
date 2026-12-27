@@ -142,8 +142,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         let open = crate::map::door::open_of(1629)
             .and_then(|id| u16::try_from(id).ok())
             .ok_or("M06 authored key door has no open counterpart")?;
-        return super::client_row_m05::expect_map_pose(&mut client, door.at, door.ordinal, open, 1)
-            .await;
+        super::client_row_m05::expect_map_pose(&mut client, door.at, door.ordinal, open, 1).await?;
+        evidence("M06_LIVE_MAP door-poses PASS");
+        return Ok(());
     }
     let delta = client
         .session_mut()

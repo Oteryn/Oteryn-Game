@@ -228,7 +228,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .iter()
         .map(|(name, entry)| (name.as_str(), entry))
         .collect::<Vec<_>>();
-    if !entries.is_empty() {
+    if entries.is_empty() {
+        evidence("M05_LIVE_MAP door-poses PASS");
+    } else {
         capture(&entries);
     }
     Ok(())

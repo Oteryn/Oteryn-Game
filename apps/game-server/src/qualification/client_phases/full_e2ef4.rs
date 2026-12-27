@@ -2800,7 +2800,10 @@ async fn party(
             let busy = character_prep::is_busy_refusal(reply.status, &reply.operation);
             if !busy || started.elapsed() >= Duration::from_secs(15) {
                 let operation = runtime::party::decode_party_result(&reply.operation)
-                    .map_err(|e| format!("party operation: {:?} {e:?}", reply.status))?;
+                    .map_err(|e| {
+                        let (status, payload) = (reply.status, &reply.operation);
+                        format!("party operation: {status:?} {e:?} payload={payload:?}")
+                    })?;
                 match operation.disposition {
                     PartyDisposition::Ok => break reply,
                     PartyDisposition::LogoutBlocked
