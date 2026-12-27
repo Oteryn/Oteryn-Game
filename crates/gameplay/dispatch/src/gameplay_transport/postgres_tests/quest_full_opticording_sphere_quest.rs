@@ -80,9 +80,9 @@ async fn scenario(h: &Harness) -> TestResult {
         y,
         floor: start.floor,
     };
-    let map = super::source_world_crop::world(
-        tile(32678, 31606),
-        tile(32682, 31610),
+    let map = super::source_world_crop::compiled_region(
+        tile(32679, 31607),
+        tile(32681, 31609),
         tile(start.x, start.y),
         generation.native_gameplay().ok_or("native")?,
     )?;
