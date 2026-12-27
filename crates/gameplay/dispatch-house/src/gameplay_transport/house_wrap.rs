@@ -16,7 +16,11 @@ use oteryn_protocol_oteryn::world_object::UseDisposition;
 pub mod catalogue;
 
 // HOUSE-ITEM-WIRE-1 selects the oven. Its kit comes from furniture.json.
-const OVEN: u32 = 6355;
+oteryn_gameplay_domain::content_profile!(
+    include_str!("../../../../../content/houses/wrap-rules.json"),
+    oven: u32,
+);
+const OVEN: u32 = PROFILE.oven;
 static OVEN_KEYS: std::sync::LazyLock<Option<(String, String)>> = std::sync::LazyLock::new(|| {
     let kit = furniture_catalog::wrapped_to(OVEN)?;
     Some((
