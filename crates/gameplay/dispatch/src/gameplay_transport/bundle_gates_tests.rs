@@ -273,11 +273,6 @@ const INVENTORY: &[Entry] = &[
             // canonical Cake actors, and its real machine-step PG fixture.
             ("gameplay_transport/raid_live_world/cake.rs", 1),
             ("gameplay_transport/postgres_tests/raid_live/cake.rs", 2),
-            // The step picture of a wandering NPC: one test World with its own room.
-            (
-                "gameplay_transport/postgres_tests/s10_wandering/npc_step_motion.rs",
-                1,
-            ),
             // W17: the physical Drome regression proves participant-only targeting.
             (
                 "gameplay_transport/postgres_tests/support/reaudit_arena_lifecycle_fixtures.rs",
@@ -1574,6 +1569,11 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         2,
     ),
     ("gameplay_transport/postgres_tests/wrath_payback.rs", 1),
+    // The step picture of a wandering NPC: one test World with its own room.
+    (
+        "gameplay_transport/postgres_tests/s10_wandering/npc_step_motion.rs",
+        1,
+    ),
     // The two-player world binds only its published combat room; it never builds a bundle World.
     (
         "gameplay_transport/postgres_tests/support/two_player_world_fixtures.rs",
