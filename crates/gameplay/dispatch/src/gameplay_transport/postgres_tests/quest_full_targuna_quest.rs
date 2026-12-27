@@ -5,7 +5,7 @@ use super::classic_quests_fixtures::{install, talk};
 use super::fixture::{Harness, id};
 use super::qengine_rewards_fixtures::talk_outcome;
 use super::quest_world_callbacks_fixtures::scenario::quest_npc_scenario;
-use crate::gameplay_transport::connection::regression_routed_step_with_wait;
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use oteryn_gameplay_quests::quest::{
     loader, reward_callbacks,
     targuna_ram::QUEST,
@@ -90,14 +90,13 @@ fn arrival_once_then_lizzie() -> TestResult {
                     );
                     // The next arrival tile must not issue another receipt.
                     for direction in [StepDirection::East, StepDirection::North] {
-                        let (step, wait_ms) =
-                            regression_routed_step_with_wait(owner, *a, actor, direction).await?;
+                        let (step, duration) =
+                            owner.paced_step(actor, a.game_session_id, direction).await;
                         assert_eq!(step.disposition, StepDisposition::Moved);
                         assert_arrival(h, &callback).await?;
-                        a.continuity.next_command_id += 1;
                         owner.clock_origin = owner
                             .clock_origin
-                            .checked_sub(std::time::Duration::from_millis(u64::from(wait_ms)))
+                            .checked_sub(duration.unwrap_or_default())
                             .ok_or("step clock")?;
                     }
                     // Place Lizzie within speaking distance of the player.
