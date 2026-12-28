@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 import sys
 
+from q115_dream_warden import SPOILER
+
 ROOT = Path(__file__).resolve().parents[3]
 WORLD = ROOT / "content/world/placements"
 CHANGES = ROOT / "content/encounters/world-changes"
@@ -69,7 +71,7 @@ def use(name, xyz, appearance, script, *, progress, material=None, replacement=N
         track_initials={state["track"]: 0 for state in progress if not state.get("preserve")},
         requires_world_admission=True, premium_required=True,
         return_on_failure=False, failure_message=None, completes=complete,
-        sources=[CRYSTAL + script, WIKI],
+        sources=[CRYSTAL + script, WIKI] if script else [],
     )
     if message:
         row["success_message"] = message
@@ -86,7 +88,22 @@ def callbacks():
     # 20135 gravel stones and the ruined wall adjacent to Crystal's retained
     # Mortis placement (33536,32503,5) instead.
     # The bridge and wall unlock reusable native travel between retained tiles.
+    # Crystal world-npc.xml places Gederas at (33497,32549,7). The sole
+    # retained box in his camp is five tiles east and four north.
+    mouthpiece = use("mouthpiece", (33502, 32545, 7), 2469, None, progress=[])
+    mouthpiece["sources"] = [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world-npc.xml:2196-2197",
+        SPOILER + "#Blowing_Horns",
+        "https://tibia.fandom.com/wiki/Mouthpiece_for_a_Horn",
+    ]
+    mouthpiece["state_operations"] = [{
+        "track": TRACK + "mouthpiece-time",
+        "from": {"kind": "elapsed_at_least", "seconds": 86400},
+        "effect": {"kind": "set_now"},
+    }]
+    mouthpiece["effects"] = dict(item_reward=dict(item=item(20057), count=1, contents=[]))
     rows = [
+        mouthpiece,
         use("enter-chalk-cave", (33554, 32545, 7), 20328, "movements_lower_roshamuul.lua:17-43",
             progress=[storage("chalk-cave", maximum=1, at_least=True)], destination=(33554, 32537, 8)),
         use("leave-chalk-cave", (33554, 32537, 8), 4398, "movements_lower_roshamuul.lua:1-15",
@@ -115,6 +132,16 @@ def callbacks():
                       storage("wall", minimum=1, maximum=1, preserve=True)],
             reward=20062, complete=True),
     ]
+    for row in rows:
+        for action, amount, section in (
+            ("handover-mortar", 100, "Delivering_Mortar"),
+            ("resonance-chamber", 50, "Luring_Silencers"),
+        ):
+            if row["key"] == PREFIX + action:
+                row["storage"].append(storage("inquisition-gold", maximum=2**31 - 1 - amount,
+                                              value=amount, increment=True))
+                row["track_initials"][TRACK + "inquisition-gold"] = 0
+                row["sources"].append(SPOILER + "#" + section)
     for n, site in enumerate([(33509, 32515, 6), (33527, 32525, 6), (33550, 32524, 6)], 1):
         rows.append(use(f"gather-gravel-{n}", site, 20135, "actions_gravel.lua:3-24",
                         progress=[storage("gravel", increment=True)], material=2873, replacement=20053,
