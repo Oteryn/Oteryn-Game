@@ -28,7 +28,8 @@ def canonical_schema(root):
     props = {'identity': {'$ref': '#/$defs/identity'}, 'claim': defs['claim']['properties']['claim'],
         'provenance': {'type': 'object', 'additionalProperties': False,
             'required': ['pilot_key', 'pilot_revision'], 'properties': {
-                'pilot_key': {'type': 'string'}, 'pilot_revision': {'type': 'string'}}},
+                'pilot_key': {'type': 'string'}, 'pilot_revision': {'type': 'string'},
+                'wiki': {'const': poison_daggers.WIKI}}},
         'definition_profile': {'const': PROFILE},
         'readiness': {'enum': ['waiting_implementation', 'waiting_data']},
         'native_admission': {'const': 'WAITING_IMPLEMENTATION'},
@@ -191,7 +192,7 @@ def derive_definitions(packet, items, stack_problem, root=Path(__file__).resolve
                         or semantic_digest(items[case['item_identity']['key']]) != case['item_definition_sha256']):
                     raise ValueError('selected source/Item stack normalization inputs changed')
                 serialized_item_stacks(reward, claim_items, stack_problem)
-            poison_daggers.verify_canonical(source['identity']['key'], placement['position'], reward)
+            poison_daggers.correct_canonical(source['identity']['key'], placement['position'], reward)
             global_corrections.correct_canonical(source['identity']['key'], placement['position'], reward)
             global_corrections.correct_written_text(source['identity']['key'], reward)
             for qi, quantity in enumerate(reward.get('items', [])):
@@ -253,6 +254,9 @@ def derive_definitions(packet, items, stack_problem, root=Path(__file__).resolve
                 # The donor projection retains the original once-only recipe.
                 # BR wiki revision 428720 documents a seven-day replacement.
                 definition['claim']['repeat'] = {'kind': 'cooldown', 'hours': 7 * 24}
+        if source['identity']['key'] == poison_daggers.PILOT:
+            definition['provenance']['wiki'] = poison_daggers.WIKI
+            definition['claim']['requires_premium'] = True
         if marker == 'quest.u8_1.strong_potions.reward':
             definition['claim']['requires_premium'] = True
         key = definition['identity']['key']
