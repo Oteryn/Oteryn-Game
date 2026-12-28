@@ -1,4 +1,4 @@
-//! Two slices. Eustacio has no raid enrolment. Start a separate Premium character
+//! Two slices. Enrol and obtain the raid equipment, then start a separate Premium character
 //! next to Ratmiral to exercise real lethal settlement, personal loot and USE.
 use super::{
     AdmittedSession, ComposedFreshAdmission, TestResult,
@@ -96,8 +96,7 @@ async fn entry(
     let (greet, at) = eustacio()?;
     let [npc] = install_positions(owner, admitted, [&greet.npc], [at]).await?;
     assert_eq!(talk(owner, admitted, npc, 100, "hi").await?, greet.reply);
-    // Fandom A Pirate's Tail, Pirat Raids. Neither mission/yes nor the
-    // shortcut without the agent's flag may transport this new character.
+    // Equipment and the boat are unavailable before accepting the mission.
     let actor = admitted.runtime_actor.ok_or("player")?;
     let before = owner
         .runtime
@@ -107,8 +106,8 @@ async fn entry(
         .map_err(debug)?
         .position();
     for (id, word) in [
-        (101, "mission"),
-        (102, "yes"),
+        (101, "orb"),
+        (102, "flintstone"),
         (103, "shortcut"),
         (104, "yes"),
     ] {
@@ -134,6 +133,36 @@ async fn entry(
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(tracks, 0);
+    for item in [35376, 35337] {
+        assert_eq!(carried(h, item).await?, 0);
+    }
+    let points = "oteryn:quest-progress/quest/u12_60/apirates_tail/raid_points";
+    assert!(!talk(owner, admitted, npc, 105, "mission").await?.is_empty());
+    assert!(!talk(owner, admitted, npc, 106, "yes").await?.is_empty());
+    assert_eq!(stage(h, points).await?, Some(0));
+    for (id, word, item) in [(107, "orb", 35376), (108, "flintstone", 35337)] {
+        assert!(!talk(owner, admitted, npc, id, word).await?.is_empty());
+        assert_eq!(carried(h, item).await?, 1);
+    }
+    let native = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .ok_or("native content")?;
+    native
+        .install_companion_policies(&mut *owner.runtime.lock().await)
+        .map_err(debug)?;
+    super::creature_death_fixtures::death(owner, admitted, "oteryn:creature.spyrat_east", 109)
+        .await?;
+    assert_eq!(stage(h, points).await?, Some(5));
+    let _ = talk_outcome(owner, admitted, npc, 110, "status").await?;
+    assert_ne!(
+        stage(
+            h,
+            "oteryn:quest-progress/quest/u12_60/apirates_tail/passage_revealed"
+        )
+        .await?,
+        Some(1)
+    );
     super::qd_world_fixtures::select_talk_capabilities(
         owner,
         admitted,
@@ -150,7 +179,9 @@ async fn entry(
         .await?;
     use_native(owner, admitted, SOAP, UseDisposition::RequirementNotMet).await?;
     assert_eq!(carried(h, SOAP.into()).await?, 1);
-    eprintln!("POSTGRES_EUSTACIO greeting reached, mission and shortcut left campaign untouched");
+    eprintln!(
+        "POSTGRES_EUSTACIO accepted mission, received both tools and earned five raid points"
+    );
     Ok(())
 }
 
@@ -161,7 +192,9 @@ async fn rewards(
 ) -> TestResult {
     let rule = source_deaths::rules()?
         .iter()
-        .find(|r| r.creature == "oteryn:creature.ratmiral_blackwhiskers")
+        .find(|r| {
+            r.creature == "oteryn:creature.ratmiral_blackwhiskers" && r.outfit_reward.is_some()
+        })
         .ok_or("Ratmiral death")?;
     let reward = rule.outfit_reward.as_ref().ok_or("base outfit")?;
     assert_eq!(reward.outfit, "oteryn:outfit.rascoohan");
@@ -185,6 +218,8 @@ async fn rewards(
     super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
     super::creature_death_fixtures::death(owner, admitted, &rule.creature, 1000).await?;
     assert_eq!(stage(h, &credit.track).await?, Some(1));
+    let trust = "oteryn:quest-progress/quest/u12_60/apirates_tail/trust_points";
+    assert_eq!(stage(h, trust).await?, Some(100));
     mask(owner, admitted, &reward.outfit, 0).await?;
     let mut kills = 1;
     for (item, expected) in [(SOAP, 1), (BRUSH, 3)] {
@@ -231,6 +266,7 @@ async fn rewards(
         let awards:i64 = sqlx::query_scalar("SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/honorary_rascoohan'").fetch_one(&h.pool).await?;
         assert_eq!(awards, i64::from(expected == 3));
     }
+    assert_eq!(stage(h, trust).await?, Some(i64::try_from(kills)? * 100));
     let bases: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_account_appearance_unlock_receipts WHERE unlock_key=$1",
     )

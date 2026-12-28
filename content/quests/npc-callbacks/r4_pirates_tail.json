@@ -1,0 +1,404 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/quest/u12_60/apirates_tail/flintstone_issued",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Pirat_Raids"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u12_60/apirates_tail/island_help",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Isle_Events"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u12_60/apirates_tail/orb_issued",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Pirat_Raids"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u12_60/apirates_tail/passage_revealed",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Rascacoon"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u12_60/apirates_tail/raid_points",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "initial": -1,
+      "min": -1,
+      "max": 9223372036854775807,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Pirat_Raids"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u12_60/apirates_tail/tentugly_access",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Tentugly"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u12_60/apirates_tail/trust_points",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Ratmiral_Blackwhiskers"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/pirates-tail/eustacio-accept",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "npc": "oteryn:npc.eustacio",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/raid_points",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 0
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ask me for an {orb} and a {flintstone} before you head out. You need 1500 points from Pirat raids."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Pirat_Raids"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/pirates-tail/eustacio-flintstone",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "npc": "oteryn:npc.eustacio",
+      "keywords": [
+        "flintstone"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/flintstone_issued",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/raid_points",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i35337",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here is your greenish flintstone."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Pirat_Raids",
+        "https://tibia.fandom.com/wiki/Greenish_Flintstone",
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Ship_Attack",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:66005-66008"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/pirates-tail/eustacio-mission",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "npc": "oteryn:npc.eustacio",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/raid_points",
+          "minimum": -1,
+          "maximum": -1,
+          "set": -1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Will you help me fight the Pirats?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Pirat_Raids"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/pirates-tail/eustacio-orb",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "npc": "oteryn:npc.eustacio",
+      "keywords": [
+        "orb"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/orb_issued",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/raid_points",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i35376",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here is your magical water orb."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Pirat_Raids",
+        "https://tibia.fandom.com/wiki/Magical_Water_Orb",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:66057-66060"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/pirates-tail/eustacio-status",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "npc": "oteryn:npc.eustacio",
+      "keywords": [
+        "status"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/passage_revealed",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/raid_points",
+          "minimum": 1500,
+          "maximum": 9223372036854775807
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "There is a secret passage north of the depot in Issavi. Use the small shell and follow the cave to the surface."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Rascacoon"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/pirates-tail/tik-hi-advance",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "npc": "oteryn:npc.tik_hi_tak_he",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/tentugly_access",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/island_help",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/trust_points",
+          "from": {
+            "kind": "between",
+            "minimum": 1200,
+            "maximum": 9223372036854775807
+          },
+          "effect": {
+            "kind": "add",
+            "value": -1200
+          }
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I hereby name you trusted friend of the Rascoohan people!"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Transcripts",
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Tentugly"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/pirates-tail/tik-hi-help",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "npc": "oteryn:npc.tik_hi_tak_he",
+      "keywords": [
+        "help"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/island_help",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/rascacoon_shortcut",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/passage_revealed",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Help the villagers of Rascacoon to earn our trust. Ask me about {trust points} when you have earned 1200."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Isle_Events",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eustacio.lua:79-86"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/pirates-tail/tik-hi-trust",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "npc": "oteryn:npc.tik_hi_tak_he",
+      "keywords": [
+        "trust points",
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/tentugly_access",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/island_help",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/trust_points",
+          "minimum": 1200,
+          "maximum": 9223372036854775807
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You held out for a long time. I think you earned our trust. ...",
+        "Listen closely. There is a teleporter in the east of the island. It is used by pirats to go on board of their ship. ...",
+        "If you really want to help against the pirats, go through it and find out what's going on. But there is one catch! ...",
+        "You need to look like a pirat to go thorugh the teleporter. For 1200 trust points, I will cast a permanent entchantment on you that transforms you into a pirat for fifteen minutes every time you step through the teleporter. ...",
+        "I will also grant you access to my special assortment of rascoohan wares after you reached the pirats hideout. Do you want to advance?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Transcripts",
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Tentugly"
+      ]
+    }
+  ]
+}
