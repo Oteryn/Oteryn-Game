@@ -167,7 +167,20 @@ async fn play(
         .find(|c| c.quest == request.quest)
         .ok_or("briefing")?
         .clone();
-    let report = reward_callbacks::embedded_callbacks()?
+    let callbacks = reward_callbacks::embedded_callbacks()?;
+    let by_key = |key: &str| {
+        callbacks
+            .iter()
+            .find(|c| c.key == key)
+            .ok_or("Baxter callback")
+    };
+    let equipment = by_key("oteryn:quest-reward/machinery-equipment-report")?;
+    let promotion = by_key("oteryn:quest-reward/machinery-war-hero")?;
+    let independent = by_key("oteryn:quest-reward/chosen/machinery-war-plans-request")?;
+    let independent_phase = &independent.storage[0].track;
+    let equipment_phase = &equipment.storage[0].track;
+    let rank = &promotion.storage[0].track;
+    let report = callbacks
         .iter()
         .find(|c| {
             c.quest == request.quest
@@ -182,6 +195,9 @@ async fn play(
         .ok_or("board")?;
     let mut groups = Vec::new();
     for gate in &request.requires {
+        if &gate.track == independent_phase || &gate.track == equipment_phase {
+            continue;
+        }
         let mut sites: Vec<_> = rows
             .iter()
             .filter(|c| {
@@ -236,6 +252,7 @@ async fn play(
         assert_eq!(status, NpcIntentDisposition::Ok, "{}", c.key);
         Ok(())
     };
+    assert_eq!(starter.keywords[0], "orc war");
     talk(owner, a, &starter).await?;
     assert_eq!(track(h, &starter.storage[0].track).await?, Some(1));
     owner.movement_cells = field.clone().into();
@@ -297,10 +314,20 @@ async fn play(
         start,
     )
     .await?;
+    assert_eq!(xp(h).await?, before);
+    talk(owner, a, equipment).await?;
+    let after_equipment = before + equipment.experience.ok_or("equipment XP")?;
+    assert_eq!(track(h, equipment_phase).await?, Some(1));
+    assert_eq!(xp(h).await?, after_equipment);
+    // The same keyword cannot pay twice or promote before the plans report.
+    talk(owner, a, equipment).await?;
+    assert_eq!(track(h, rank).await?, None);
+    assert_eq!(xp(h).await?, after_equipment);
     let phase = &request.storage[0].track;
     assert_eq!(track(h, phase).await?, None);
     talk(owner, a, request).await?;
     assert_eq!(track(h, phase).await?, Some(1));
+    assert_eq!(track(h, independent_phase).await?, None);
     owner.movement_cells = field.into();
     let t = target(board)?;
     approach(owner, a, t.position).await?;
@@ -317,13 +344,17 @@ async fn play(
         start,
     )
     .await?;
-    assert_eq!(xp(h).await?, before);
+    assert_eq!(xp(h).await?, after_equipment);
     talk(owner, a, report).await?;
     let award = report.experience.ok_or("XP")?;
     assert_eq!(track(h, phase).await?, Some(3));
-    assert_eq!(xp(h).await?, before + award);
+    assert_eq!(xp(h).await?, after_equipment + award);
     talk(owner, a, report).await?;
     assert_eq!(track(h, phase).await?, Some(3));
-    assert_eq!(xp(h).await?, before + award);
+    assert_eq!(xp(h).await?, after_equipment + award);
+    assert_eq!(track(h, independent_phase).await?, None);
+    talk(owner, a, promotion).await?;
+    assert_eq!(track(h, rank).await?, Some(1));
+    assert_eq!(xp(h).await?, after_equipment + award);
     Ok(())
 }

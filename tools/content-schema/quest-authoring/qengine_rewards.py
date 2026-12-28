@@ -4707,6 +4707,64 @@ def build():
         "https://tibia.fandom.com/wiki/Machinery_of_War_Quest/Spoiler#Task_3:_War_plans"
     )
     war_plans = machinery_prefix + "war_plans"
+    independent_plans = "oteryn:quest-progress/machinery-of-war/war-plans"
+    equipment_reported = machinery_prefix + "equipment_reported"
+    war_hero = machinery_prefix + "war_hero"
+    spoiler = "https://tibia.fandom.com/index.php?curid=25591&oldid=898558"
+    equipment_source = spoiler + "#Task_2:_Burning_war_equipment"
+    rank_source = spoiler + "#Ranks"
+    rank_recipe = "content/quests/definitions/quests-00100-00199.json#/records/70/definition/oteryn_recipe/payload/recipe/adaptations"
+    repairs = requirement(machinery_prefix + "sites_repaired", 6)
+    burns = [
+        requirement(machinery_prefix + track, count)
+        for track, count in [
+            ("ballistae_burned", 8),
+            ("catapults_burned", 8),
+            ("tower_wheels_burned", 6),
+        ]
+    ]
+    add(
+        "machinery-equipment-report",
+        machinery,
+        "baxter",
+        ["achievement"],
+        [storage(equipment_reported, 0, 1)],
+        requires=burns,
+        source=equipment_source,
+    )
+    callbacks[-1]["sources"].append(
+        "https://tibia.fandom.com/index.php?curid=25543&oldid=843158"
+    )
+    callbacks[-1].update(
+        minimum_level=50,
+        experience=1000,
+        reply=[
+            "Not bad, you will come a long way if you keep up the good work!",
+            "Once the outposts and walls are repaired, ask me about the war plans.",
+        ],
+    )
+
+    # The chosen programme replaces promotion farming with one final rank.
+    # Either plans report qualifies, but both paths share the same once flag.
+    for suffix, plans in [
+        ("", [requirement(war_plans, 3)]),
+        ("-independent", [requirement(war_plans, 0), requirement(independent_plans, 3)]),
+    ]:
+        add(
+            "machinery-war-hero" + suffix,
+            machinery,
+            "baxter",
+            ["achievement"],
+            [storage(war_hero, 0, 1)],
+            requires=[repairs, *burns, requirement(equipment_reported, 1), *plans],
+            source=rank_source,
+        )
+        callbacks[-1]["sources"].append(rank_recipe)
+        callbacks[-1].update(
+            minimum_level=50,
+            reply=["Congratulations! You have earned the highest rank, War Hero!"],
+        )
+
     add(
         "machinery-war-plans-commission",
         machinery,
@@ -4718,16 +4776,14 @@ def build():
     callbacks[-1].update(
         minimum_level=50,
         requires=[
-            requirement(machinery_prefix + track, count)
-            for track, count in [
-                ("sites_repaired", 6),
-                ("ballistae_burned", 8),
-                ("catapults_burned", 8),
-                ("tower_wheels_burned", 6),
-            ]
+            repairs,
+            *burns,
+            requirement(equipment_reported, 1),
+            requirement(independent_plans, 0),
         ],
         reply=["Study the blackboard in the Orc Fortress, then report what you find."],
     )
+    callbacks[-1]["sources"].append(equipment_source)
     add(
         "machinery-war-plans-report",
         machinery,
@@ -4744,6 +4800,20 @@ def build():
     machinery_document = {
         "schema": 1,
         "tracks": [
+            {
+                "key": key,
+                "quest": "oteryn:quest." + machinery,
+                "initial": 0,
+                "min": 0,
+                "max": 1,
+                "writable": True,
+                "sources": sources,
+            }
+            for key, sources in [
+                (equipment_reported, [equipment_source]),
+                (war_hero, [rank_source, rank_recipe]),
+            ]
+        ] + [
             {
                 "key": war_plans,
                 "quest": "oteryn:quest." + machinery,
