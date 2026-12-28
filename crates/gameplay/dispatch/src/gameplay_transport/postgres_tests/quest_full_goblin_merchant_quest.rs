@@ -361,8 +361,8 @@ async fn journey(admin: String) -> TestResult {
     assert_eq!(value(o, a, &format!("{ROOT}odours")).await?, 4);
     assert_eq!(quantity(&h, 17675).await?, 1);
     assert_eq!(quantity(&h, 3120).await?, 0);
-    for n in 1..=3 {
-        let p = hunt[n];
+    assert!(hunt.len() >= 4);
+    for (n, &p) in hunt.iter().enumerate().take(4).skip(1) {
         arrive_near(o, a, tile(p)).await?;
         let target = spawn(o, "oteryn:creature.adventurer", p).await?;
         tool(o, a, 17669, Some(target), None, 12000 + u64::try_from(n)?).await?;
@@ -516,7 +516,7 @@ async fn tool(
     Ok(())
 }
 async fn use_site_tool(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     site: Position,
     appearance: u16,
@@ -549,6 +549,8 @@ async fn use_site_tool(
         use_with_position: None,
     })
     .map_err(debug)?;
+    // A tool used on the World starts a one-second action clock.
+    owner.clock_origin -= std::time::Duration::from_secs(2);
     let (next, disposition, _) = super::rust_lottery_fixtures::exchange(
         owner,
         *admitted,

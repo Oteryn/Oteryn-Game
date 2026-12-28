@@ -3,7 +3,7 @@ pub(super) async fn market(client: &mut oteryn_dev_client::DevClientSession) -> 
     use oteryn_dev_client::{client_runtime::market, client_ui::market as ui};
     if !client.selected_capabilities().contains(&63) {
         evidence(
-            "mechanic=market skipped=capability_63_not_selected source=crates/gameplay/dispatch/src/gameplay_transport/world_required_capabilities.rs:126",
+            "mechanic=market skipped=capability_63_not_selected source=crates/gameplay/dispatch-combat/src/gameplay_transport/world_required_capabilities.rs:26",
         );
         return Ok(());
     }
@@ -29,7 +29,7 @@ pub(super) async fn market(client: &mut oteryn_dev_client::DevClientSession) -> 
         .copied()
     else {
         evidence(
-            "mechanic=market skipped=no_item_definition_in_current_inventory source=crates/gameplay/dispatch/src/gameplay_transport/item_ref_admission.rs:373",
+            "mechanic=market skipped=no_item_definition_in_current_inventory source=crates/gameplay/dispatch-items/src/gameplay_transport/item_ref_admission.rs:305",
         );
         return Ok(());
     };

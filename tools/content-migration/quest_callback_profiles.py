@@ -532,6 +532,16 @@ def _requested_inputs(root, extra_keys=(), railway=True, *, native_profile_admis
         if itemcap_packet.is_file()
         else set()
     )
+    # A ware the Global client trades in Market is qualified by that packet's owner.
+    market_wares = {
+        row["production_definition"]["production_key"]
+        for row in json.loads(
+            (
+                root
+                / "tools/content-schema/native-gameplay/market-ware-item-profiles.json"
+            ).read_bytes()
+        )["records"]
+    }
     for relative in (
         "authored-world-callbacks.json",
         "chosen-reward-callbacks.json",
@@ -571,6 +581,7 @@ def _requested_inputs(root, extra_keys=(), railway=True, *, native_profile_admis
             # The closed ITEMCAP cohort owns these Items' headers and typed
             # custody facts; a callback that names one uses that owner.
             items.difference_update(itemcap_cohort)
+            items.difference_update(market_wares)
             authored_keys.update(items)
             keys.update(items)
     # Feyrist uses the exact qualified custody owner for Fairy Treasure and
