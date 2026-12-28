@@ -268,7 +268,8 @@ fn palette_facts(
     let ground_speed = entry
         .terrain
         .filter(|terrain| terrain.kind == TerrainKind::Ground)
-        .and_then(|terrain| terrain.ground_speed);
+        .and_then(|terrain| terrain.ground_speed)
+        .or_else(|| super::item_ground_speed(entry));
     Ok(PaletteFacts {
         ground_speed,
         static_surface: static_surface.is_some(),

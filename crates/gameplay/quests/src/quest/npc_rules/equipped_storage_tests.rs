@@ -1,5 +1,110 @@
 use super::*;
 
+/// Santiago looks at the armour slot (Crystal 201189f8 data-global/npc/santiago.lua:144-159): a
+/// carried coat is not a worn one, and a lost coat is replaced.
+#[test]
+fn an_item_exchange_can_look_at_the_armour_slot() -> Result<(), NpcRuleError> {
+    const COAT: &str = "oteryn:item.tibia.i3562";
+    const TRACK: &str = "oteryn:quest-progress/equipment_fixture/stage";
+    let source = format!("{SOURCE_PIN}data-global/npc/santiago.lua:144-159");
+    let document = |slot: &str| {
+        let rule = |name: &str, guards: serde_json::Value, effects: serde_json::Value| {
+            serde_json::json!({"key":format!("oteryn:quest-npc/equipment_fixture/{name}"),
+                "quest":"oteryn:quest.equipment_fixture","npc":"oteryn:npc.fixture",
+                "trigger":"say","keywords":["yes"],"topics":[2],"guards":guards,
+                "effects":effects,"reply":[name],"sources":[source]})
+        };
+        let coat = |op: &str| serde_json::json!({"kind":"item","item":COAT,"count":1,"op":op});
+        serde_json::json!({
+        "schema":1,"quest":"oteryn:quest.equipment_fixture",
+        "tracks":[{"key":TRACK,"quest":"oteryn:quest.equipment_fixture",
+            "initial":0,"min":0,"max":1,"sources":[source]}],
+        "rules":[
+            rule("worn", serde_json::json!([coat("ge"),
+                {"kind":"equipped","slot":slot,"item":COAT}]),
+                serde_json::json!([{"kind":"set","track":TRACK,"value":1},
+                    {"kind":"set_topic","value":3}])),
+            rule("carried", serde_json::json!([coat("ge")]),
+                serde_json::json!([{"kind":"end_conversation","delay_ms":0}])),
+            rule("lost", serde_json::json!([coat("lt")]),
+                serde_json::json!([{"kind":"give_item","item":COAT,"count":1},
+                    {"kind":"set_topic","value":3}]))
+        ]})
+        .to_string()
+    };
+    let catalog = NpcRuleCatalog::from_json_documents(&[&document("armor")])?;
+    assert_eq!(
+        catalog.item_exchange_keys("oteryn:npc.fixture"),
+        Some(vec![COAT.to_owned()])
+    );
+    assert_eq!(
+        catalog.equipped_requirements("oteryn:npc.fixture"),
+        Some(BTreeMap::from([("armor".to_owned(), COAT.to_owned())]))
+    );
+    assert!(
+        catalog
+            .equipped_storage_requirements("oteryn:npc.fixture")
+            .is_none()
+    );
+    let (tracks, outfits) = (BTreeMap::new(), BTreeMap::new());
+    for (carried, worn, expected) in [
+        (1, Some("armor"), "worn"),
+        (1, Some("head"), "carried"),
+        (1, None, "carried"),
+        (0, None, "lost"),
+    ] {
+        let mut inventory = NpcInventorySnapshot::default();
+        inventory.items.insert(
+            NpcItemKey {
+                item: COAT.into(),
+                subtype: None,
+            },
+            carried,
+        );
+        if let Some(slot) = worn {
+            inventory.equipped.insert(slot.into(), COAT.into());
+        }
+        let plan = catalog
+            .plan_item_exchange(&NpcRuleInput {
+                npc: "oteryn:npc.fixture",
+                trigger: NpcRuleTrigger::Say,
+                message: "yes",
+                player_name: None,
+                topic: 2,
+                tracks: &tracks,
+                inventory: &inventory,
+                now_epoch_seconds: 0,
+                calendar_month: 1,
+                premium_current: false,
+                level: 0,
+                vocation: "",
+                sex: 0,
+                outfits: &outfits,
+            })?
+            .ok_or_else(|| NpcRuleError::Invalid(expected.into()))?;
+        assert_eq!(
+            plan.selected_rule_keys,
+            [format!("oteryn:quest-npc/equipment_fixture/{expected}")]
+        );
+    }
+    // The snapshot names no ring, so no owner admits a rule that asks for one.
+    let ring = NpcRuleCatalog::from_json_documents(&[&document("ring")])?;
+    assert!(ring.item_exchange_keys("oteryn:npc.fixture").is_none());
+    Ok(())
+}
+
+/// Vulturenose opens the tavern to a player in the whole pirate disguise (Crystal 201189f8
+/// data-global/npc/vulturenose.lua:56-68).
+#[test]
+fn the_pirate_disguise_of_vulturenose_has_an_owner() -> Result<(), NpcRuleError> {
+    let required = NpcRuleCatalog::embedded()?
+        .equipped_storage_requirements("oteryn:npc.vulturenose")
+        .ok_or_else(|| NpcRuleError::Invalid("vulturenose".into()))?;
+    let slots: Vec<_> = required.keys().map(String::as_str).collect();
+    assert_eq!(slots, ["armor", "feet", "head", "legs"]);
+    Ok(())
+}
+
 #[test]
 fn equipment_admission_requires_the_live_head_or_necklace_slot() -> Result<(), NpcRuleError> {
     for (required_slot, required_item) in [
