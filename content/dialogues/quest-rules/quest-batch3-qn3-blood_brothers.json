@@ -645,105 +645,6 @@
       "effects": [
         {
           "kind": "set_topic",
-          "value": 2
-        }
-      ],
-      "reply": [
-        "Stop mumbling and don't bug me."
-      ],
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/armenius.lua:71-86"
-      ]
-    },
-    {
-      "key": "oteryn:quest-npc/blood_brothers/armenius/spell-2",
-      "quest": "oteryn:quest.blood_brothers_quest",
-      "npc": "oteryn:npc.armenius",
-      "trigger": "say",
-      "keywords": [
-        "alori mort"
-      ],
-      "keyword_mode": "exact",
-      "topics": [
-        2
-      ],
-      "guards": [
-        {
-          "kind": "storage",
-          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission03",
-          "op": "eq",
-          "value": 1
-        }
-      ],
-      "effects": [
-        {
-          "kind": "set_topic",
-          "value": 3
-        }
-      ],
-      "reply": [
-        "There's something about these words which makes me feel awkward. Or maybe it's you who causes that feeling. You better get lost."
-      ],
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/armenius.lua:71-86"
-      ]
-    },
-    {
-      "key": "oteryn:quest-npc/blood_brothers/armenius/spell-3",
-      "quest": "oteryn:quest.blood_brothers_quest",
-      "npc": "oteryn:npc.armenius",
-      "trigger": "say",
-      "keywords": [
-        "alori mort"
-      ],
-      "keyword_mode": "exact",
-      "topics": [
-        3
-      ],
-      "guards": [
-        {
-          "kind": "storage",
-          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission03",
-          "op": "eq",
-          "value": 1
-        }
-      ],
-      "effects": [
-        {
-          "kind": "set_topic",
-          "value": 4
-        }
-      ],
-      "reply": [
-        "Whatever that's supposed to mean."
-      ],
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/armenius.lua:71-86"
-      ]
-    },
-    {
-      "key": "oteryn:quest-npc/blood_brothers/armenius/spell-4",
-      "quest": "oteryn:quest.blood_brothers_quest",
-      "npc": "oteryn:npc.armenius",
-      "trigger": "say",
-      "keywords": [
-        "alori mort"
-      ],
-      "keyword_mode": "exact",
-      "topics": [
-        4
-      ],
-      "guards": [
-        {
-          "kind": "storage",
-          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission03",
-          "op": "eq",
-          "value": 1
-        }
-      ],
-      "effects": [
-        {
-          "kind": "set_topic",
           "value": 5
         }
       ],
@@ -752,11 +653,11 @@
         "HAHAHAHAHA! What the... HAHAHAHA! Come on, say it again, just because it's so funny - and then I'll get rid of you, little mouse!"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/armenius.lua:71-86"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/armenius.lua:81-86"
       ]
     },
     {
-      "key": "oteryn:quest-npc/blood_brothers/armenius/spell-5",
+      "key": "oteryn:quest-npc/blood_brothers/armenius/spell-2",
       "quest": "oteryn:quest.blood_brothers_quest",
       "npc": "oteryn:npc.armenius",
       "trigger": "say",
@@ -782,7 +683,9 @@
           "value": 2
         }
       ],
-      "reply": [],
+      "reply": [
+        "Oh, the nerve. Sod off."
+      ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/armenius.lua:87-104"
       ]
