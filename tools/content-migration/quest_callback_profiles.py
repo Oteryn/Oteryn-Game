@@ -484,6 +484,9 @@ def _requested_inputs(root, extra_keys=(), railway=True, *, native_profile_admis
     authored_keys.add("oteryn:item.tibia.i10159")
     authored_keys.add(MOLTEN_GOLD)
     authored_keys.update(ECTOPLASM_BUCKETS)
+    # Put-out torches (Crystal 201189f data/items/items.xml:6323-6339). Lighting a
+    # torch is refused until every one of its stages 2920-2926 has a native profile.
+    authored_keys.update(("oteryn:item.tibia.i2922", "oteryn:item.tibia.i2924"))
     # The Chyllfroest recipe joins the tinder box and the fireproof horn into this
     # portable melting horn (Crystal 201189f data/items/items.xml:41285-41289).
     authored_keys.add("oteryn:item.tibia.i20355")
