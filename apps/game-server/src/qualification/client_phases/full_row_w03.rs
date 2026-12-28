@@ -8,13 +8,14 @@
 //! 3. At a reachable authored reward chest, send COLLECT_ALL for that death; expect an accepted
 //!    `Ok` reply, positive moved count, zero remaining count and matching inventory deltas.
 //! 4. Repeat COLLECT_ALL for the same death; expect the refusal path (`Empty`) with zero moved and
-//!    no inventory delta. An expired group must instead return `Expired` and mint nothing.
+//!    no inventory delta.
 //! 5. Log out, obtain a fresh admission, and repeat OPEN/BROWSE; expect the collected death to be
 //!    absent (and any uncollected, unexpired groups and inventory rewards to remain durable).
+//! 6. With one uncollected group past its seven days, send OPEN, BROWSE and COLLECT_ALL; expect
+//!    the group to be absent from the chest, both commands to answer `Expired` and no item.
 //!
-//! The node journey never manufactures a death, reward, clock or item. It sends the native
-//! commands even when the provisioned character has no boss entitlement, and reports that
-//! observed server state rather than turning a source audit into a verdict.
+//! Steps 1 to 5 play a reward that the character earns. Seven days cannot pass in a row, so the
+//! group of step 6 is a declared copy of the earned one, minted eight days ago and not collected.
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::{boss_encounter, boss_rewards};
@@ -29,6 +30,7 @@ const ACTIONS: &[&str] = &[
     "collect-all-inventory-delta",
     "repeat-collect-refusal",
     "fresh-admission-durable-state",
+    "expiry-refusal",
 ];
 
 struct Row {
@@ -85,11 +87,11 @@ pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) {
 async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     character_prep::declare_seeded(
         "W03.full",
-        "level-1000-knight,royal-axe,faceless-bane-placement,reward-chest-placement",
-        "Earn one boss reward and collect it at an authored chest within the row budget",
+        "level-1000-knight,royal-axe,faceless-bane-placement,reward-chest-placement,uncollected-eight-day-old-copy-of-the-earned-reward",
+        "Earn one boss reward and collect it at an authored chest within the row budget; an uncollected reward expires only after seven days",
     );
     let mut row = Row::new();
-    let result = verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(&mut row, clients, fixture))).await;
+    let result = verdict::indexed_timeout(Duration::from_secs(450), verdict::observe(journey(&mut row, clients, fixture))).await;
     row.finish(match result {
         Ok(result) => result,
         Err(_) => Err("step=journey observed=timeout need=reachable-eligible-boss-and-reward-chest".into()),
@@ -161,6 +163,148 @@ pub(super) async fn approach_chest(
     let path = route(world, start, beside)
         .ok_or("step=walk-to-reward-chest observed=no-route-from-fixture-start")?;
     walk(client, world, &path).await
+}
+
+/// Copy one earned reward of a released character as an uncollected group minted eight days ago,
+/// and return the death of the copy. The commands on it are played.
+async fn seed_expired_copy(
+    clients: &SeamClients<'_>,
+    index: usize,
+    death: [u8; 16],
+) -> TestResult<[u8; 16]> {
+    // The changed fields that a table does not have are ignored.
+    macro_rules! copy_sql {
+        ($table:literal, $owner:literal) => {
+            concat!(
+                "INSERT INTO ",
+                $table,
+                " SELECT (jsonb_populate_record(r, to_jsonb(r) || jsonb_build_object(
+                    'death_id', encode($1,'hex')::uuid, 'minted_at', $2::bigint,
+                    'expires_at', $2::bigint + $3::bigint,
+                    'expired', false, 'collected_transaction_id', NULL))).*
+                  FROM ",
+                $table,
+                " r WHERE r.death_id=encode($4,'hex')::uuid AND r.world_id=encode($5,'hex')::uuid AND ",
+                $owner
+            )
+        };
+    }
+    const DAY_MS: i64 = 86_400_000;
+    wait_character_released(clients, index).await?;
+    let character = clients.characters[index].as_slice();
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = db.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let (copy, minted): (Vec<u8>, i64) = sqlx::query_as(
+        "SELECT uuid_send(game_character_uuid_v7()),
+                floor(extract(epoch FROM clock_timestamp())*1000)::bigint - $1",
+    )
+    .bind(8 * DAY_MS)
+    .fetch_one(&mut *tx)
+    .await?;
+    for (statement, single) in [
+        // The world's death row has no character; the parameter still needs its type.
+        (copy_sql!("game_boss_reward_deaths", "$6::bytea IS NOT NULL"), true),
+        (
+            copy_sql!("game_boss_reward_contributors", "r.character_id=encode($6,'hex')::uuid"),
+            true,
+        ),
+        (
+            copy_sql!("game_boss_reward_items", "r.character_id=encode($6,'hex')::uuid"),
+            false,
+        ),
+        (
+            copy_sql!("game_character_boss_reward_chests", "r.character_id=encode($6,'hex')::uuid"),
+            true,
+        ),
+    ] {
+        let copied = sqlx::query(statement)
+            .bind(copy.as_slice())
+            .bind(minted)
+            .bind(7 * DAY_MS)
+            .bind(death.as_slice())
+            .bind(clients.world.as_slice())
+            .bind(character)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        if copied == 0 || (single && copied != 1) {
+            return Err(format!("step=expiry-seed observed=rows:{copied} statement={statement}").into());
+        }
+    }
+    // The collected original counts no live item any more; the copy has all of them.
+    sqlx::query(
+        "UPDATE game_character_boss_reward_chests p
+         SET item_count=(SELECT count(*) FROM game_boss_reward_items i
+                         WHERE (i.character_id,i.world_id,i.death_id)=(p.character_id,p.world_id,p.death_id))
+         WHERE p.death_id=encode($1,'hex')::uuid AND p.character_id=encode($2,'hex')::uuid",
+    )
+    .bind(copy.as_slice())
+    .bind(character)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(copy.as_slice().try_into()?)
+}
+
+/// The owner answers `Expired` for both commands on the seeded group and gives nothing.
+async fn expired_group_is_refused(
+    client: &mut DevClientSession,
+    death: [u8; 16],
+    opened: &boss_encounter::RewardChest,
+) -> TestResult<String> {
+    if opened.entries.iter().any(|group| group.death == death) {
+        return Err("step=expiry-refusal observed=expired-group-still-listed-in-the-chest".into());
+    }
+    let before = inventory_quantities(client)?;
+    let browse = boss_rewards::send(
+        client.session_mut(),
+        &boss_rewards::BossRewardsCommand::Browse(BrowseRequest { death, after_ordinal: 0 }),
+    )
+    .await?;
+    let expired_at = match browse.reply {
+        Some(boss_rewards::BossRewardsReply::Browse(reply))
+            if reply.status == BossRewardStatus::Expired
+                && reply.rows.is_empty()
+                && reply.expires_at_unix_ms <= opened.now =>
+        {
+            reply.expires_at_unix_ms
+        }
+        observed => {
+            return Err(format!(
+                "step=expiry-refusal observed=browse-status:{:?},reply:{observed:?}",
+                browse.status
+            )
+            .into());
+        }
+    };
+    let collect = boss_rewards::send(
+        client.session_mut(),
+        &boss_rewards::BossRewardsCommand::CollectAll(CollectAllRequest { death: Some(death) }),
+    )
+    .await?;
+    match collect.reply {
+        Some(boss_rewards::BossRewardsReply::Collect(reply))
+            if reply.status == BossRewardStatus::Expired
+                && reply.moved == 0
+                && reply.remaining == 0 => {}
+        observed => {
+            return Err(format!(
+                "step=expiry-refusal observed=collect-status:{:?},reply:{observed:?}",
+                collect.status
+            )
+            .into());
+        }
+    }
+    // An item that was minted all the same would reach the client with the next events.
+    client.service_liveness(Duration::from_secs(1)).await?;
+    client.take_events();
+    if inventory_quantities(client)? != before {
+        return Err("step=expiry-refusal observed=inventory-changed-by-an-expired-reward".into());
+    }
+    Ok(format!("expired-at:{expired_at},server-now:{}", opened.now))
 }
 
 async fn journey(
@@ -310,6 +454,11 @@ async fn journey(
     if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("step=logout observed={logout:?}").into());
     }
+    drop(client);
+    let expired = match repeated_collection {
+        Some(_) => Some(seed_expired_copy(clients, 1, death).await?),
+        None => None,
+    };
     let mut fresh = connect_world(clients, 0xf9).await?;
     let after = open(&mut fresh).await?;
     if repeated_collection.is_some() && !after.entries.iter().eq(before.entries.iter().filter(|group| group.death != death)) {
@@ -319,13 +468,18 @@ async fn journey(
         return Err("step=fresh-admission observed=reward-chest-snapshot-changed-without-accepted-collection".into());
     }
     row.pass("fresh-admission-durable-state", after.entries.len());
+    let refusal = match expired {
+        Some(expired) => Some(expired_group_is_refused(&mut fresh, expired, &after).await),
+        None => None,
+    };
     let cleanup = fresh.session_mut().logout().await?;
     if cleanup.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("step=fresh-logout observed={cleanup:?}").into());
     }
 
-    if let Some(repeated) = repeated_collection {
-        return Err(format!("step=expiry-refusal observed=death:{death:?},collect:{collect_reply:?},repeat:{repeated:?},fresh-server-now:{},expiry:{}; need=separate-uncollected-player-earned-death-past-seven-day-expiry source=crates/gameplay/dispatch-quests/src/gameplay_transport/boss_rewards.rs:49", after.now, group.expires_at_unix_ms).into());
+    if let Some(refusal) = refusal {
+        row.pass("expiry-refusal", refusal?);
+        return Ok(());
     }
     Err(format!(
         "step=collect-all-inventory-delta observed={collect_reply:?};need=reward-collected-at-authored-reward-chest"
