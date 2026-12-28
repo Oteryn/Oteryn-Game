@@ -549,10 +549,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s1",
-          "minimum": 0,
+          "minimum": 1,
           "maximum": 1,
-          "set": 1,
-          "preserve": true
+          "set": 1
         }
       ],
       "offerings": [],
