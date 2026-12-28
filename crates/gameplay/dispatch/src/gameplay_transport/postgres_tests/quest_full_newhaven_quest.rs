@@ -6,7 +6,8 @@ use crate::content::NativeEntryStart;
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::foundation::WorldId;
 use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
-use crate::gameplay_transport::connection::FirstEntryOutcome;
+use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
+use crate::gameplay_transport::quest_log::{QuestLogLines, QuestLogObservation};
 use oteryn_protocol_oteryn::{
     tutorial_notices::CAPABILITY_TUTORIAL_NOTICES_V1,
     world_spatial::{StepDirection, StepDisposition},
@@ -124,7 +125,11 @@ async fn play(h: &Harness) -> TestResult {
     )?;
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(active);
-    owner.quest_catalogue = Some(super::quest_container_chests_fixtures::embedded_catalogue()?);
+    let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(debug)?;
+    owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
+    let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
+    owner.quest_log_content = Some(QuestLogLines::new(journal.content).ok_or("quest log")?);
     owner.movement_cells = (&cells).into();
     let mut admitted = deps.admitted;
     Box::pin(owner.admit_progression_session(&mut admitted)).await;
@@ -313,6 +318,33 @@ async fn play(h: &Harness) -> TestResult {
             .as_ref()
             .or_else(|| reward_xp.map(|_| &doc.tracks))
         {
+            owner.refresh_quest_session(session, false).await;
+            let QuestLogObservation::Changed(source) =
+                owner.observe_quest_log(deps.actor, session, None).await
+            else {
+                return Err("Newhaven journal unavailable".into());
+            };
+            let (index, _) = source
+                .titles()
+                .into_iter()
+                .find(|(_, title)| title == "Newhaven Quest")
+                .ok_or("Newhaven title")?;
+            let line = source
+                .content
+                .0
+                .line(&*source.copy, index)
+                .ok_or("Newhaven journal hidden")?;
+            let mission = line
+                .missions
+                .iter()
+                .find(|m| m.name == "Protect the Village")
+                .ok_or("Gustavo mission")?;
+            assert_eq!(mission.done, reward_xp.is_some());
+            if mission.done {
+                assert!(mission.text.contains("Guardian Ring"));
+            } else {
+                assert!(mission.text.contains(&format!("{credit} of 20")));
+            }
             for (key, value) in tracks {
                 let held:i64=sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2").bind(id(41).as_slice()).bind(key).fetch_one(&h.pool).await?;
                 assert_eq!(held, *value, "{key}");

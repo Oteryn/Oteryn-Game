@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.newhaven_quest",
+      "title": "Newhaven Quest",
+      "kind": "storyline",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/newhaven/protect-the-village",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Protect the Village",
+          "track": "oteryn:quest-progress/newhaven/protect-the-village",
+          "start_value": 1,
+          "end_value": 2,
+          "stages": [
+            {
+              "value": 1,
+              "pieces": [
+                { "text": "You have defeated " },
+                { "track": "oteryn:quest-progress/newhaven/protect-the-village/kills" },
+                { "text": " of 20 Muglex Clan goblins. Report to Gustavo the Guard once you have defeated all 20." }
+              ]
+            },
+            {
+              "value": 2,
+              "text": "You made Newhaven safer. Gustavo the Guard rewarded you with a Guardian Ring and 800 experience points."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
