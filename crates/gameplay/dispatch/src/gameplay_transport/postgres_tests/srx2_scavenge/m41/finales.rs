@@ -12,7 +12,7 @@ pub(super) async fn exercise(
     catalogue: Arc<QuestStateCatalogue>,
 ) -> TestResult {
     // Earlier journey phases are fixture prerequisites, not a full-route qualification.
-    q::ready(owner, catalogue.clone(), 4, 9030, q::STAG_READY).await?;
+    q::ready(h, owner, catalogue.clone(), 4, 9030, q::STAG_READY).await?;
     let key = "oteryn:quest-npc/the_order_of_the_stag/eldoran_the_ambitious/news-reward";
     sqlx::raw_sql("CREATE FUNCTION m41_fail_finale() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'M41 forced achievement failure'; END$$; CREATE TRIGGER m41_fail_finale BEFORE INSERT ON game_account_achievement_grant_requests FOR EACH ROW EXECUTE FUNCTION m41_fail_finale()")
         .execute(&h.pool).await?;
@@ -61,7 +61,7 @@ pub(super) async fn exercise(
     );
     assert_eq!(skinning::quantity(h, "oteryn:item.tibia.i52824").await?, 1);
     same_transaction(h, "oteryn:achievement/bastard", 9040).await?;
-    q::ready(owner, catalogue.clone(), 6, 9045, q::KILMARESH_READY).await?;
+    q::ready(h, owner, catalogue.clone(), 6, 9045, q::KILMARESH_READY).await?;
     let key = "oteryn:quest-npc/m41-kilmaresh/alyxo/sculptor-reward";
     let kilmaresh = q::npc(
         owner,

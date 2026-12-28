@@ -22,6 +22,7 @@ enum Case {
     Removed,
     Terminal,
     UnknownFence,
+    MovedRevision,
 }
 
 #[test]
@@ -55,6 +56,11 @@ fn quest_admission_expired_release_discards_copy_and_retry() -> TestResult {
 #[test]
 fn quest_admission_unknown_fence_retains_copy_and_retries() -> TestResult {
     scenario(Case::UnknownFence)
+}
+
+#[test]
+fn quest_admission_reads_the_map_marks_again_soon_after_another_commit() -> TestResult {
+    scenario(Case::MovedRevision)
 }
 
 fn scenario(case: Case) -> TestResult {
@@ -295,6 +301,43 @@ fn execute(case: Case) -> TestResult {
                 )
                 .execute(&harness.pool)
                 .await?;
+            }
+            Case::MovedRevision => {
+                owner
+                    .states
+                    .progression_sessions
+                    .lock()
+                    .map_err(debug)?
+                    .remove(&session);
+                owner.admit_quest_session(&admitted).await;
+                let pause = crate::gameplay_transport::quest_admission::test_pause::install();
+                let refresh = owner.refresh_quest_session(session, false);
+                let mutation = async {
+                    pause.reached.notified().await;
+                    sqlx::query(
+                        "UPDATE game_character_roots SET character_revision=character_revision+1",
+                    )
+                    .execute(&harness.pool)
+                    .await?;
+                    pause.resume.notify_one();
+                    Ok::<_, Box<dyn std::error::Error>>(())
+                };
+                let (_, result) = tokio::time::timeout(
+                    std::time::Duration::from_secs(30),
+                    super::fixture::join_two(refresh, mutation),
+                )
+                .await?;
+                result?;
+                let entries = owner.states.quest_sessions.lock().map_err(debug)?;
+                let retry = entries
+                    .get(&session)
+                    .ok_or("entry")?
+                    .retry_at
+                    .ok_or("retry")?;
+                assert!(
+                    retry.saturating_duration_since(std::time::Instant::now())
+                        <= oteryn_gameplay_dispatch_core::gameplay_transport::QUEST_UNREAD_RETRY
+                );
             }
             Case::ReplacedGeneration | Case::Removed => {
                 owner
