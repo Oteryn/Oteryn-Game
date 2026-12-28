@@ -8061,6 +8061,8 @@
       ],
       "topic": 0,
       "next_topic": 6,
+      "minimum_level": 80,
+      "requires_premium": true,
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/questline",
@@ -8088,6 +8090,8 @@
       ],
       "topic": 0,
       "next_topic": 6,
+      "minimum_level": 80,
+      "requires_premium": true,
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/questline",

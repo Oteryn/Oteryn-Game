@@ -313,7 +313,7 @@
                 "floor": -10
               },
               "limit_ms": 300000,
-              "after_kill_ms": 300000,
+              "after_kill_ms": 120000,
               "cooldown_s": 0,
               "fight": {
                 "boss_key": "oteryn:boss.azerus",
@@ -323,6 +323,20 @@
                     "creature": "oteryn:creature.azerus"
                   }
                 ],
+                "portal": {
+                  "at": {
+                    "x": 32783,
+                    "y": 31167,
+                    "floor": -10
+                  },
+                  "at_death": true,
+                  "to": {
+                    "x": 32780,
+                    "y": 31168,
+                    "floor": -14
+                  },
+                  "item": 1949
+                },
                 "rules": [
                   {
                     "when": "start",
