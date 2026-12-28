@@ -683,12 +683,11 @@ async fn play(h: &Harness) -> TestResult {
     stage!("questline", 30);
     let at = altar.position;
     travel(owner, admitted, Position { y: at.y + 1, ..at }).await?;
-    let command = admitted.continuity.next_command_id;
-    super::questpc8_authored_programmes_fixtures::step(
+    super::classic_quest_native_fixtures::expect_step(
         owner,
         admitted,
-        command,
         oteryn_protocol_oteryn::world_spatial::StepDirection::North,
+        oteryn_protocol_oteryn::world_spatial::StepDisposition::Moved,
     )
     .await?;
     stage!("mission07", 3);
