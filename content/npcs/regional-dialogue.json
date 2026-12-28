@@ -1730,6 +1730,40 @@
       "path": "data-global/npc/orc_berserker.lua",
       "sha256": "f7c1757769966e3edb2bd5b9e6d1de4aaa2e00891b4776dfaf725158bde57094"
     },
+    "oteryn:npc.ortelio": {
+      "path": "data-global/npc/ortelio.lua",
+      "sha256": "b7a06f750e71cc36530e3cdc543ade060d8c884a934f5962f7e6ce6ea6fa1461",
+      "greet": "Don't waste time. Get me {out}.",
+      "farewell": "Hey, Help me!",
+      "walkaway": "Wait! Help!",
+      "keywords": [
+        {
+          "key": "open",
+          "triggers": [
+            "open"
+          ],
+          "reply": [
+            "I have seen a mummified demon finger used to open the cell door. Try one on the lock."
+          ]
+        },
+        {
+          "key": "out",
+          "triggers": [
+            "out"
+          ],
+          "reply": [
+            "You gotta help me! The key to open his cell could be anywhere I've seen mummified demon finger used to open the cell door before, why you don't find some of these fingers and try to force the lock?"
+          ]
+        }
+      ],
+      "keyword_lines": [
+        70,
+        70
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler#A_troubled_soul"
+      ]
+    },
     "oteryn:npc.ortheus": {
       "path": "data-global/npc/ortheus.lua",
       "sha256": "240e12b8d02dead53da67f9f220e2b4f8b0333f74144671fe6a6e3635b00bd05",
