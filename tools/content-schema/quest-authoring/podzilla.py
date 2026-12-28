@@ -166,7 +166,7 @@ def documents():
                give=48510),
         reward("demon-root", "atui", [], [guard(4, 5)], "You can now understand the plant people.",
                take=[dict(item=item(48510), count=1)], carried=48510),
-        reward("blossom", "two_lips", ["worth"], [guard(5, 6)],
+        reward("blossom", "two_lips", ["worth", "help"], [guard(5, 6)],
                "Defeat the root guards, then cut the exposed roots with this sickle.",
                give=48413, source=CRYSTAL + "npc/two_lips.lua:54-65"),
         encounter("roots-entry", "roots", (33848, 32060, 8), 4579,
