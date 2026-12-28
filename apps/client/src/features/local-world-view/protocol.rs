@@ -1,8 +1,9 @@
-use crate::play::Pushed;
+use crate::{map::in_trailing_window, play::Pushed};
 use oteryn_session::AppliedDelta;
 use oteryn_session::world_map::{WorldMapViewDelta, WorldMapViewSnapshot, in_window, tile_order};
 
-/// Reduce every delta before the shell polls; publish only the latest bounded window.
+/// Reduce every delta before the shell polls; publish only the latest bounded window with its
+/// trailing edge.
 pub(in crate::play) fn world_map(pushed: &mut Pushed, delta: AppliedDelta<WorldMapViewDelta>) {
     let delta = delta.value;
     let map = pushed.map.get_or_insert_with(|| {
@@ -11,9 +12,17 @@ pub(in crate::play) fn world_map(pushed: &mut Pushed, delta: AppliedDelta<WorldM
             tiles: Vec::new(),
         })
     });
+    let left = map.header.origin;
     map.header = delta.header;
+    let origin = map.header.origin;
     map.tiles.retain(|tile| {
-        in_window(map.header.origin, tile.position)
+        // A trailing tile that comes back into the window is the server's to send again.
+        let drawn = if in_window(origin, tile.position) {
+            in_window(left, tile.position)
+        } else {
+            in_trailing_window(origin, tile.position)
+        };
+        drawn
             && !delta.cleared.contains(&tile.position)
             && !delta.tiles.iter().any(|new| new.position == tile.position)
     });
