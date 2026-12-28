@@ -190,7 +190,7 @@ pub mod ground_add;
 mod ground_stack;
 mod guarded_routes;
 mod harm;
-pub use harm::{ChanceBand, Harm, HarmElement, PlayerVitals};
+pub use harm::{ChanceBand, Harm, HarmElement, LifeShare, PlayerVitals};
 #[cfg(test)]
 mod harm_tests;
 #[cfg(test)]
