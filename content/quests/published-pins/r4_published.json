@@ -2477,6 +2477,24 @@
       "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
     },
     {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.demon_oak",
+      "current": "7b370fc064dad60d876f67ad4f9d7c1fb5b41b85447b3a756095c15f041c65a1",
+      "previous": [
+        "ee6a3f3c2bdc6d0e235c9ba030b1d23063ce5c0bc6c2af021f702d55430312d3"
+      ],
+      "note": "Server field rows. Measured with quest_definition_hashes on 496c1d0ea6."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "current": "c7f13987f695f6fc26fe31b3c16e344b8dce5b2673f7bd804fe0bd863764c06c",
+      "previous": [
+        "07e89fcbb426a26149dd68434bca64c22b255abccf3f409c7e15f5ae72e36f3b"
+      ],
+      "note": "Server field rows. Measured with quest_definition_hashes on 496c1d0ea6."
+    },
+    {
       "kind": "native_gameplay",
       "quest": "oteryn:quest.the_new_frontier_quest",
       "current": "61034f9e3365c8817d659f8ffa59a0f21e404d2a41dfc6099a48a5cedd71018f",
@@ -4116,6 +4134,55 @@
       "unit": "bdf1bc374f63e51c8a7f32e462a09405b45d425755e3d119da5e4df5977ad58c",
       "train": "7ebacf7323d1c7b9caf8a7f00223c6ab8a110fa7677181142ad7ee411031bc00",
       "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.demon_oak",
+      "unit": "92fd5c588ad988a33bcd5712874c665d5e8d35ee0c05aa5057223d2c4cddaf4a",
+      "train": "7b370fc064dad60d876f67ad4f9d7c1fb5b41b85447b3a756095c15f041c65a1",
+      "note": "Server field rows. Measured with quest_definition_hashes on 496c1d0ea6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.demon_oak",
+      "unit": "ee6a3f3c2bdc6d0e235c9ba030b1d23063ce5c0bc6c2af021f702d55430312d3",
+      "train": "7b370fc064dad60d876f67ad4f9d7c1fb5b41b85447b3a756095c15f041c65a1",
+      "note": "Server field rows. Measured with quest_definition_hashes on 496c1d0ea6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "unit": "07e89fcbb426a26149dd68434bca64c22b255abccf3f409c7e15f5ae72e36f3b",
+      "train": "c7f13987f695f6fc26fe31b3c16e344b8dce5b2673f7bd804fe0bd863764c06c",
+      "note": "Server field rows. Measured with quest_definition_hashes on 496c1d0ea6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "unit": "8795c038873f036667b9c75335f73a80544b12e25fb72e7da15f90531c4e388d",
+      "train": "c7f13987f695f6fc26fe31b3c16e344b8dce5b2673f7bd804fe0bd863764c06c",
+      "note": "Server field rows. Measured with quest_definition_hashes on 496c1d0ea6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "unit": "b31bab1af5526262b5b0590cf13b3b99947d18fe0d40ff1fbbbf24189199fdea",
+      "train": "c7f13987f695f6fc26fe31b3c16e344b8dce5b2673f7bd804fe0bd863764c06c",
+      "note": "Server field rows. Measured with quest_definition_hashes on 496c1d0ea6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "unit": "ecc550cc6a104ed087567a44323713533b933a7bddfe68369f50650736078fc9",
+      "train": "c7f13987f695f6fc26fe31b3c16e344b8dce5b2673f7bd804fe0bd863764c06c",
+      "note": "Server field rows. Measured with quest_definition_hashes on 496c1d0ea6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "unit": "fdaedce30df4cf940d0022e341e5c0e9be4025a17564ae8f0fed960e350cfe4e",
+      "train": "c7f13987f695f6fc26fe31b3c16e344b8dce5b2673f7bd804fe0bd863764c06c",
+      "note": "Server field rows. Measured with quest_definition_hashes on 496c1d0ea6."
     },
     {
       "kind": "authored_gameplay",

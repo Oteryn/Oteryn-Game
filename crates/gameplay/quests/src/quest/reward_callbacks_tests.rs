@@ -1784,8 +1784,9 @@ mod tests {
                 // q115 train 2 adds the Waterskin of Mead memory-crystal route and
                 // keeps the mead success streak across Sven's refill
                 // (8795c038 stays an accepted predecessor pin). The quest audit
-                // adds the journey steps (ecc550cc stays an accepted predecessor).
-                "07e89fcbb426a26149dd68434bca64c22b255abccf3f409c7e15f5ae72e36f3b",
+                // adds the journey steps (ecc550cc stays an accepted predecessor), the
+                // Chakoya ambush of the ice cracks follows (07e89fcb stays accepted).
+                "c7f13987f695f6fc26fe31b3c16e344b8dce5b2673f7bd804fe0bd863764c06c",
             ),
             (
                 "oteryn:quest.the_spirit_will_get_you_quest",
