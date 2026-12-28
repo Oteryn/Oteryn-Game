@@ -364,7 +364,25 @@ async fn win_pit(client: &mut DevClientSession, pit: u8) -> TestResult<ArenaStat
     let deadline = tokio::time::Instant::now() + Duration::from_secs(80);
     verdict::Harness::global().bounded_wait(deadline, "arena-opponent");
     let (mut target, mut kills) = (None, 0_usize);
+    let mut lowest_health = u64::MAX;
+    let mut next_heal = tokio::time::Instant::now();
     loop {
+        // Ten fights in a row wound even a strong Knight, so they heal as a player does.
+        if let Some(vitals) = client.actor_vitals().copied() {
+            let health = u64::try_from(vitals.health)?;
+            lowest_health = lowest_health.min(health);
+            if health * 10 < u64::try_from(vitals.max_health)? * 7
+                && tokio::time::Instant::now() >= next_heal
+            {
+                next_heal = tokio::time::Instant::now() + Duration::from_millis(1_200);
+                client
+                    .chat(&oteryn_protocol_oteryn::chat::ChatIntent::Say {
+                        mode: oteryn_protocol_oteryn::chat::ChatSpeechMode::Say,
+                        text: "exura ico".into(),
+                    })
+                    .await?;
+            }
+        }
         let next = client.world_entities().and_then(|entities| {
             // The animals of the snow around the pits are in view too.
             entities
@@ -415,7 +433,8 @@ async fn win_pit(client: &mut DevClientSession, pit: u8) -> TestResult<ArenaStat
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
-                "step-5 pit={pit} opponent={key} observed=no-victory kills={kills} vitals={:?}",
+                "step-5 pit={pit} opponent={key} observed=no-victory kills={kills} lowest-health={lowest_health} at={:?} vitals={:?}",
+                client.world_spatial().actor_position,
                 client.actor_vitals()
             )
             .into());
