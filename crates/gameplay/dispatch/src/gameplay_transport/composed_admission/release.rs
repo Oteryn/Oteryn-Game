@@ -1,66 +1,6 @@
 use super::*;
-
 #[cfg(test)]
-#[derive(Default)]
-pub(in crate::gameplay_transport) struct HolderCheckoutProbe {
-    before_read: tokio::sync::Notify,
-    proceed: tokio::sync::Notify,
-    read_failed: tokio::sync::Notify,
-}
-
-#[cfg(test)]
-impl HolderCheckoutProbe {
-    pub(in crate::gameplay_transport) async fn pause(&self) {
-        self.before_read.notify_one();
-        self.proceed.notified().await;
-    }
-
-    pub(in crate::gameplay_transport) fn blocked(&self) {
-        self.read_failed.notify_one();
-    }
-
-    pub(in crate::gameplay_transport) async fn contend(
-        &self,
-        root: &DurabilityRoot,
-    ) -> Result<(), crate::durability::DurabilityError> {
-        self.before_read.notified().await;
-        // Another foreground pass briefly wins the real holder at the selected checkout.
-        let holder = super::super::fixture_checkout(root.checkout_semantic_pass())?;
-        self.proceed.notify_one();
-        self.read_failed.notified().await;
-        holder.run(|_, _| Box::pin(async { Ok(()) })).await
-    }
-
-    /// Take the holder at the selected checkout. The caller decides when it comes back.
-    pub(in crate::gameplay_transport) async fn take_holder(
-        &self,
-        root: &DurabilityRoot,
-    ) -> Result<crate::durability::IssuedSemanticPass, crate::durability::DurabilityError> {
-        self.before_read.notified().await;
-        let holder = super::super::fixture_checkout(root.checkout_semantic_pass())?;
-        self.proceed.notify_one();
-        Ok(holder)
-    }
-
-    pub(in crate::gameplay_transport) async fn contend_until_waiting(
-        &self,
-        root: &DurabilityRoot,
-    ) -> Result<(), crate::durability::DurabilityError> {
-        self.before_read.notified().await;
-        let holder = super::super::fixture_checkout(root.checkout_semantic_pass())?;
-        self.proceed.notify_one();
-        let read_failed = self.read_failed.notified();
-        tokio::select! {
-            () = read_failed => {}
-            () = async {
-                while !root.has_holder_waiter() {
-                    tokio::task::yield_now().await;
-                }
-            } => {}
-        }
-        holder.run(|_, _| Box::pin(async { Ok(()) })).await
-    }
-}
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::composed_admission::HolderCheckoutProbe;
 
 #[cfg(test)]
 tokio::task_local! {

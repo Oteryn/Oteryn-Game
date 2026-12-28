@@ -33,6 +33,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 .map(|_| outcome(UseDisposition::Rejected)));
         };
         if let Some(result) = self
+            .activities()
             .retry_native_soulpit_activity(
                 admitted,
                 intent.command.command_id,

@@ -293,14 +293,20 @@ fn q7_holy_water_consecrates_the_exact_carried_talisman() {
     let antler = typed(state, 22008).expect("Antler Talisman");
     let sacred = typed(state, 22009).expect("Sacred Antler Talisman");
     assert_eq!(
-        super::sacred_antler_feedback(state, &flask, &antler),
+        super::carried_craft_feedback(state, &flask, &antler, 1),
         Some((
             "You besprinkle the antler talisman with holy water. It glitters faintly.",
             15,
         ))
     );
-    assert_eq!(super::sacred_antler_feedback(state, &antler, &flask), None);
-    assert_eq!(super::sacred_antler_feedback(state, &flask, &sacred), None);
+    assert_eq!(
+        super::carried_craft_feedback(state, &antler, &flask, 1),
+        None
+    );
+    assert_eq!(
+        super::carried_craft_feedback(state, &flask, &sacred, 1),
+        None
+    );
 }
 
 #[test]
