@@ -41,7 +41,9 @@ fn expedition_to_voyage_gate() -> TestResult {
         256 << 20,
         || {
             run(async |admin| {
-                let h = Harness::create_appearance(admin, "podzilla_landfall").await?;
+                let h =
+                    Harness::create_with_admission_seed(admin, "podzilla_landfall", false, false)
+                        .await?;
                 let result = journey(&h).await;
                 h.cleanup().await?;
                 result
@@ -72,7 +74,7 @@ fn tile(pos: Position) -> TilePos {
 }
 
 async fn journey(h: &Harness) -> TestResult {
-    prepare_current_session(h).await?;
+    let fresh = prepare_current_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -184,7 +186,6 @@ async fn journey(h: &Harness) -> TestResult {
         .await
         .map_err(debug)?
         .ok_or("fence")?;
-    let fresh = super::fresh_fixture::fresh::Source::new(0)?.request()?;
     h.root
         .initialize_admission_equipment(
             &authority,
@@ -197,13 +198,6 @@ async fn journey(h: &Harness) -> TestResult {
         .map_err(debug)?;
 
     super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
-    super::memory_cast_fixtures::store_druid(h, 0).await?;
-    super::qengine_outfit_stories_fixtures::seed_production_progression_context(
-        h,
-        &owner,
-        admitted.game_session_id,
-    )
-    .await?;
     // The encounter reads the live actor. Admit the durable build after earning
     // the level, since the default fixture Monk cannot refresh another vocation.
     deps.bind_lease(fence.item_fence()).await?;
@@ -216,8 +210,26 @@ async fn journey(h: &Harness) -> TestResult {
     admitted.runtime_actor = Some(deps.actor);
     admitted.item_fence = Some(fence.item_fence());
     owner.admit_progression_session(&mut admitted).await;
+    super::character_build_fixtures::initialize_build(
+        &owner,
+        admitted.game_session_id,
+        "druid",
+        90,
+    )
+    .await
+    .map_err(|e| format!("admit druid: {e}"))?;
     super::qengine_outfit_stories_fixtures::earn_level(&owner, &admitted, &authority, level)
         .await?;
+    let facts = crate::gameplay_transport::load_character_cast_facts(
+        &h.root,
+        &authority,
+        fence.character_id,
+    )
+    .await;
+    let crate::gameplay_transport::CastFactsLoad::Ready { facts, .. } = facts else {
+        return Err("earned character facts".into());
+    };
+    assert_eq!(facts.level, level);
     super::ADMIT_DURABLE_CAST_FACTS.set(true);
     deps.initialize(&owner).await;
     owner.admit_quest_session(&admitted).await;
