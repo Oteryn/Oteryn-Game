@@ -22,7 +22,6 @@ use oteryn_protocol_oteryn::{
     world_object::UseDisposition,
 };
 use serde_json::Value;
-use sqlx::Connection as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 
