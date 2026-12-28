@@ -2,6 +2,7 @@
 mod device_sign_out;
 mod local_saves;
 mod play_end;
+mod reconnect;
 #[cfg(test)]
 pub(crate) use play_end::offline_training_logout_status;
 mod options_draft;
@@ -87,7 +88,7 @@ pub(super) struct HostOwner {
     pub(in crate::bevy_shell) boss_tab: BossTab,
     scope: Scope,
     pub phase: Phase,
-    last_auto_return: Option<std::time::Instant>,
+    reconnect: reconnect::Schedule,
     pub status: String,
     bulletin: crate::bulletin::Browser,
     pub(super) login: super::login::LoginState,
@@ -143,7 +144,7 @@ impl HostOwner {
                 generation: 0,
             },
             phase: Phase::Offline,
-            last_auto_return: None,
+            reconnect: Default::default(),
             status: offline_message().into(),
             bulletin: Default::default(),
             login: Default::default(),
@@ -411,6 +412,7 @@ impl HostOwner {
                 }
             }
         }
+        self.poll_reconnect(std::time::Instant::now());
         if self.entry.as_ref().is_some_and(Reentry::is_entering) {
             self.phase = Phase::Entering;
         }
@@ -428,24 +430,9 @@ impl HostOwner {
         self.login
             .form
             .refresh_gate_message(std::time::Instant::now());
-        if self.forget_intent.is_none()
-            && let Some(result) = self.entry.as_mut().and_then(Reentry::poll)
-        {
-            let bulletin = self.entry.as_mut().and_then(Reentry::take_bulletin);
-            let world_info = self.entry.as_mut().and_then(Reentry::take_world_info);
-            self.finish_admission(result, bulletin);
-            if let Some(info) = world_info {
-                if let Some(play) = &self.play {
-                    play.link.world_login_notice(info);
-                } else if self.phase == Phase::Offline {
-                    self.login
-                        .form
-                        .feedback(format!("{}\n{}", self.status, info));
-                }
-            }
-            if self.phase == Phase::Closed {
-                return;
-            }
+        self.poll_admission(std::time::Instant::now());
+        if self.phase == Phase::Closed {
+            return;
         }
         #[cfg(target_os = "linux")]
         if let Some(entry) = &self.entry
@@ -539,11 +526,35 @@ impl HostOwner {
             self.finish_play(end);
         }
     }
+    fn poll_admission(&mut self, now: std::time::Instant) {
+        if self.forget_intent.is_none()
+            && let Some(result) = self.entry.as_mut().and_then(Reentry::poll)
+        {
+            let bulletin = self.entry.as_mut().and_then(Reentry::take_bulletin);
+            let world_info = self.entry.as_mut().and_then(Reentry::take_world_info);
+            if let Err(error) = &result
+                && self.retry_reconnect(error, now)
+            {
+                return;
+            }
+            self.finish_admission(result, bulletin);
+            if let Some(info) = world_info {
+                if let Some(play) = &self.play {
+                    play.link.world_login_notice(info);
+                } else if self.phase == Phase::Offline {
+                    self.login
+                        .form
+                        .feedback(format!("{}\n{}", self.status, info));
+                }
+            }
+        }
+    }
     fn finish_admission(
         &mut self,
         result: Result<(PlayView, PlayLink), crate::GameplayEntryError>,
         bulletin: Option<String>,
     ) {
+        self.reconnect.stop();
         if let Err(error) = &result {
             // The player sees only the localized message; the log names the class.
             crate::native_entry::report_stage("finish", error);
@@ -677,6 +688,9 @@ mod options_revoke_tests;
 #[cfg(test)]
 #[path = "owner/admission_tests.rs"]
 mod admission_tests;
+
+#[cfg(test)]
+mod reconnect_tests;
 
 #[cfg(test)]
 mod reentry_tests;

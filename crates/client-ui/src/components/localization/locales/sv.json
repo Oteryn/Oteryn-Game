@@ -1,4 +1,6 @@
 {
+ "Connection lost. Trying to reconnect in {}s.": "Anslutningen bröts. Nytt anslutningsförsök om {} s.",
+ "Connection lost. Reconnecting…": "Anslutningen bröts. Återansluter…",
  "Account or character conflict (E1113). Check the selected account and character. If another session is open, log out or wait for it to end, then try again.": "Konflikt med konto eller figur (E1113). Kontrollera valt konto och vald figur. Om en annan session är öppen, logga ut från den eller vänta tills den avslutas och försök igen.",
  "VIP presence is visible": "VIP-status synlig",
  "VIP presence is hidden": "VIP-status dold",

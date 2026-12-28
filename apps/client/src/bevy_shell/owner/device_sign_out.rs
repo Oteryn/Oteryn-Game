@@ -25,7 +25,8 @@ impl HostOwner {
         if let Some(entry) = &mut self.entry {
             entry.cancel_browser_delivery();
         }
-        if self.entry.as_ref().is_some_and(Reentry::can_cancel_entry) {
+        // The wait before an automatic reconnect cancels like the attempt itself.
+        if self.reconnect.waiting() || self.entry.as_ref().is_some_and(Reentry::can_cancel_entry) {
             self.queue_forget(ForgetAction::CancelLogin);
         } else {
             self.cancel_login_ui();
@@ -78,6 +79,7 @@ impl HostOwner {
     }
 
     fn queue_forget(&mut self, action: ForgetAction) {
+        self.cancel_reconnect();
         if self.forget_intent.is_some() {
             return;
         }
