@@ -276,17 +276,24 @@ async fn play(
             .find(|r| r.quest == dance::QUEST && r.key.ends_with(suffix))
             .ok_or_else(|| format!("missing {suffix}"))
     };
-    let [ongulf, melfar, lazaran, ulala] = super::classic_quests_fixtures::install(
-        o,
-        a,
-        [
-            "oteryn:npc.ongulf",
-            "oteryn:npc.melfar",
-            &row("skull-accept")?.npc,
-            &row("dance-start")?.npc,
-        ],
-    )
-    .await?;
+    let flavour: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/npc-offers/r4_unnatural_selection.json"
+    ))?;
+    let offers = flavour["offers"].as_array().ok_or("Thanita offers")?;
+    let [ongulf, melfar, lazaran, ulala, thanita] =
+        super::classic_quests_fixtures::install_with_offsets(
+            o,
+            a,
+            [
+                "oteryn:npc.ongulf",
+                "oteryn:npc.melfar",
+                &row("skull-accept")?.npc,
+                &row("dance-start")?.npc,
+                offers[0]["npc"].as_str().ok_or("Thanita")?,
+            ],
+            Some([(0, 1), (1, 1), (2, 1), (3, 1), (-1, 1)]),
+        )
+        .await?;
 
     // Earn New Frontier mission 3, including all three selected-item bait uses.
     say(o, a, ongulf, &["project", "short", "mission"]).await?;
@@ -366,6 +373,27 @@ async fn play(
     for (i, p) in std::iter::once(peaks[1]).chain(peaks).enumerate() {
         let dir = approach(o, a, p).await?;
         step(o, a, a.continuity.next_command_id, dir).await?;
+        if i == 3 {
+            // Optional Femor Hills conversation leaves the skull and viewpoint count intact.
+            relocate(o, a, super::new_frontier_journey_fixtures::start()).await?;
+            o.refresh_quest_session(a.game_session_id, false).await;
+            for word in ["zao", "skull"] {
+                let reply = offers
+                    .iter()
+                    .find(|offer| offer["keywords"][0] == word)
+                    .and_then(|offer| offer["reply"][0].as_str())
+                    .ok_or("Thanita reply")?;
+                let id = a.continuity.next_command_id;
+                super::grizzly_npc_fixtures::wire::talk_with_final_reply(
+                    o,
+                    a,
+                    thanita,
+                    &[(id, "hi"), (id + 1, word)],
+                    reply,
+                )
+                .await?;
+            }
+        }
         state(h, 3, 2, i64::try_from(i)? + 1).await?;
         assert_eq!(carried(h, 10159).await?, 1);
     }
