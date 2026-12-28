@@ -314,8 +314,14 @@ async fn exercise(h: &Harness) -> TestResult {
         &stops,
     ))
     .await?;
-    let marks:Vec<(i32,i32,i16)>=sqlx::query_as("SELECT x,y,floor FROM game_character_quest_map_marks WHERE quest_key=$1 AND character_id=encode($2,'hex')::uuid")
-    .bind(&issue.quest).bind(id(41).as_slice()).fetch_all(&h.pool).await?;
+    let marks: Vec<(i32, i32, i16)> = sqlx::query_as(
+        "SELECT x,y,floor FROM game_character_quest_map_marks
+         WHERE quest_key=$1 AND character_id=encode($2,'hex')::uuid",
+    )
+    .bind(&issue.quest)
+    .bind(id(41).as_slice())
+    .fetch_all(&h.pool)
+    .await?;
     assert_eq!(
         marks,
         [(
@@ -339,7 +345,7 @@ async fn device(
     session: &mut AdmittedSession,
     source: &str,
     target: MapUseTarget,
-    body: Option<&str>,
+    body: Option<(Position, u16)>,
 ) -> TestResult<UseDisposition> {
     super::explorer_society_journey_fixtures::allow_next_action(owner)?;
     let index = owner
@@ -359,13 +365,23 @@ async fn device(
         use_with_position: None,
     })
     .map_err(debug)?;
-    let (next, result, _) = super::rust_lottery_fixtures::exchange(
+    use super::item_craft_fixtures::{ExchangeOperands, SelectedTarget, exchange_with_operands};
+    // Wait for the command result before closing the client. Resolve both
+    // handles from this connection's snapshot, including the exact corpse tile.
+    let selected_target = body.map(|(position, appearance)| {
+        let at = super::quest_world_callbacks_fixtures::local(position);
+        SelectedTarget::OnMap(at.x, at.y, at.floor, appearance)
+    });
+    let (next, result, _) = exchange_with_operands(
         owner,
         *session,
         session.continuity.next_command_id,
         &payload,
-        Some(reference(source)?),
-        body.map(reference).transpose()?,
+        ExchangeOperands {
+            current_source: Some(reference(source)?),
+            selected_target,
+            ..Default::default()
+        },
     )
     .await?;
     *session = next;
@@ -557,7 +573,7 @@ async fn play(
         ..approach
     };
     let cage = "oteryn:item.tibia.i4050";
-    let ghost = "oteryn:item.tibia.i5993";
+    let ghost = 5993;
     let sample = MapUseTarget::Item(NonZeroU64::MIN);
     super::questpc7_goblin_fixtures::stalker_death(
         owner,
@@ -568,7 +584,7 @@ async fn play(
     )
     .await?;
     assert_eq!(
-        device(owner, session, cage, sample.clone(), Some(ghost)).await?,
+        device(owner, session, cage, sample.clone(), Some((body_at, ghost))).await?,
         UseDisposition::Committed
     );
 
@@ -612,23 +628,15 @@ async fn play(
         session,
         cage,
         sample.clone(),
-        Some("oteryn:item.tibia.i9001"),
+        Some((early_body, 9001)),
     )
     .await?;
     assert_ne!(early, UseDisposition::Committed);
     relocate(owner, session, approach).await?;
     for (species, appearance, initial) in [
         ("oteryn:creature.ghost", ghost, 91_010),
-        (
-            "oteryn:creature.nightstalker",
-            "oteryn:item.tibia.i9001",
-            91_020,
-        ),
-        (
-            "oteryn:creature.souleater",
-            "oteryn:item.tibia.i11675",
-            91_030,
-        ),
+        ("oteryn:creature.nightstalker", 9001, 91_020),
+        ("oteryn:creature.souleater", 11675, 91_030),
     ] {
         for command in initial..initial + 5 {
             super::questpc7_goblin_fixtures::stalker_death(
@@ -636,7 +644,14 @@ async fn play(
             )
             .await?;
             assert_eq!(
-                device(owner, session, cage, sample.clone(), Some(appearance)).await?,
+                device(
+                    owner,
+                    session,
+                    cage,
+                    sample.clone(),
+                    Some((body_at, appearance))
+                )
+                .await?,
                 UseDisposition::Committed
             );
             let kind = species.strip_prefix("oteryn:creature.").ok_or("species")?;
@@ -660,8 +675,16 @@ async fn play(
     assert_eq!(after, (before.0 + 10000, before.1 + 60, 1, 1, 1, 1));
     // The NPC can acknowledge speech, but must not settle another claim.
     for word in report {
-        conversation(owner, session, sinclair, &[word]).await?;
+        let _ = conversation(owner, session, sinclair, &[word]).await?;
     }
+    let claims: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1
+         AND transition_key='oteryn:quest-reward/spirithunters/report-fieldwork'",
+    )
+    .bind(quest)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(claims, 1);
     stage(owner, quest, 6).await?;
     assert_eq!(rewards(h).await?, after);
 
