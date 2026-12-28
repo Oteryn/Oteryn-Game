@@ -1069,6 +1069,7 @@ fn owner_scope_excludes_dawnport_from_runtime_state_and_callbacks() -> Result<()
         "ape-city-wall-1040",
         "ape-city-wall-1041",
         "ape-city-witches-cap",
+        "beginning-carlos-bridge",
         "beginning-santiago-cellar",
         "beginning-santiago-coat",
         "beginning-santiago-torch",
@@ -1077,7 +1078,7 @@ fn owner_scope_excludes_dawnport_from_runtime_state_and_callbacks() -> Result<()
     ] {
         assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
     }
-    assert_eq!(expected.len() - before_ape_city_and_beginning, 30);
+    assert_eq!(expected.len() - before_ape_city_and_beginning, 31);
     assert!(expected.insert("oteryn:quest-callback/qd-steal-from-thieves-oasis-box".into()));
     let before_secret_library = expected.len();
     for suffix in [
@@ -1129,12 +1130,16 @@ fn owner_scope_excludes_dawnport_from_runtime_state_and_callbacks() -> Result<()
         "roshamuul-handover-mortar",
         "roshamuul-leave-chalk-cave",
         "roshamuul-mark-plateau",
+        "roshamuul-morax-pillow",
+        "roshamuul-mouthpiece",
+        "roshamuul-pond-chest",
         "roshamuul-resonance-chamber",
+        "roshamuul-stony-pond",
         "roshamuul-upper-passage",
     ] {
         assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
     }
-    assert_eq!(expected.len() - before_roshamuul, 17);
+    assert_eq!(expected.len() - before_roshamuul, 21);
     let before_lightbearer = expected.len();
     for suffix in [
         "lightbearer/all",
@@ -1189,6 +1194,16 @@ fn owner_scope_excludes_dawnport_from_runtime_state_and_callbacks() -> Result<()
         "dark-cathedral-lever-gate",
         "shadows-m02-cannon",
         "shadows-m02-dispenser",
+        "shadows-m05-charge-1",
+        "shadows-m05-charge-2",
+        "shadows-m05-charge-3",
+        "shadows-m05-charge-4",
+        "shadows-m05-charge-5",
+        "shadows-m05-charge-6",
+        "shadows-m11-shower",
+        "shadows-m12-fenrock-enter",
+        "shadows-m12-fenrock-leave",
+        "shadows-m13-activate",
         // Seasonal gate derived from the Tinder Box summit (world_callbacks/seasonal.rs).
         "tinder-box-summit-entry",
     ] {

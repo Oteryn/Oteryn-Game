@@ -2121,7 +2121,9 @@ mod tests {
                 - actual_wayland_exchanges.len()
                 - actual_friends_exchanges.len()
                 - alternate_goldens,
-            184 + 24 // Twelve new souvenirs each have a first and a repeat exchange.
+            // Twelve new souvenirs each have a first and a repeat exchange; the Netherworld
+            // and Spectulus exchanges add one each.
+            184 + 24 + 2
         );
         let published = published_markers::keys()?;
         for callback in &programmes {

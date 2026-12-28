@@ -1,4 +1,4 @@
-//! Druid through the Earth altar and Monk through all four gem charges. No quest progress or boss drops are seeded.
+//! Druid through the Earth altar. No quest progress or boss drops are seeded.
 use super::{
     Dependencies, TestResult,
     classic_quests_fixtures::{install_positions, talk},
@@ -38,11 +38,6 @@ use std::time::{Duration, Instant};
 #[test]
 fn arkulius_to_earth_sphere() -> TestResult {
     journey("elemental_spheres_druid", "druid", Vocation::Druid)
-}
-
-#[test]
-fn arkulius_monk_charges_five_of_each_gem() -> TestResult {
-    journey("elemental_spheres_monk", "monk", Vocation::Monk)
 }
 
 fn journey(name: &'static str, vocation: &'static str, class: Vocation) -> TestResult {
@@ -121,17 +116,14 @@ async fn exercise(h: &Harness, vocation: &str, class: Vocation) -> TestResult {
     };
     let machine = route("/enter-1-druid")?;
     let counter = machine.storage.first().ok_or("counter")?;
-    let charges = if class == Vocation::Monk {
-        vec![
-            route("/charge-1-monk-amethyst")?,
-            route("/charge-1-monk-emerald")?,
-            route("/charge-1-monk-ruby")?,
-            route("/charge-1-monk-sapphire")?,
-        ]
-    } else {
-        vec![route("/charge-1-druid")?]
-    };
-    let charge = *charges.first().ok_or("charge")?;
+    // Monks have no sourced Spirit Sphere landing: no machine may take their gems.
+    assert!(
+        !callbacks
+            .iter()
+            .any(|c| { c.quest == elemental_spheres::QUEST && c.key.contains("-monk-") })
+    );
+    assert!(!rules.rules.iter().any(|r| r.key.contains("/monk-")));
+    let charge = route("/charge-1-druid")?;
     let binding = charge.selector.native.as_ref().ok_or("machine")?;
     let pos = binding.position;
     let beside = Position {
@@ -339,14 +331,10 @@ async fn exercise(h: &Harness, vocation: &str, class: Vocation) -> TestResult {
     eprintln!("Elemental Spheres: admitted {vocation} at {approach:?}");
     let [npc] = install_positions(&owner, &admitted, [&offer.npc], [npc_pos]).await?;
     // One extra gem of each type exercises the refusal at its individual cap.
-    let limit = if class == Vocation::Monk {
-        5
-    } else {
-        counter.minimum
-    };
+    let limit = counter.minimum;
     let bought = limit + 1;
     let mut inputs = Vec::new();
-    for (occurrence, charge) in (1..).zip(charges) {
+    for (occurrence, charge) in (1..).zip([charge]) {
         let gem = charge.item_on_target.as_ref().ok_or("gem")?;
         let gem_id = gem
             .item
@@ -355,9 +343,7 @@ async fn exercise(h: &Harness, vocation: &str, class: Vocation) -> TestResult {
             .parse::<u32>()?;
         let count = charge.storage.first().ok_or("gem counter")?;
         assert_eq!(count.maximum + 1, limit);
-        if class == Vocation::Druid {
-            assert_eq!(count.track, counter.track);
-        }
+        assert_eq!(count.track, counter.track);
         input_item(
             &owner,
             admitted.item_fence.ok_or("fence")?,
@@ -429,11 +415,6 @@ async fn exercise(h: &Harness, vocation: &str, class: Vocation) -> TestResult {
             assert_eq!(stage(h, &count.track).await?, Some(used));
             assert_eq!(carried(h, gem_id).await?, bought - used);
         }
-    }
-    if class == Vocation::Monk {
-        // No sourced Spirit Sphere landing yet. Do not substitute an Earth teleport.
-        assert_eq!(stage(h, track).await?, Some(1));
-        return Ok(());
     }
     let target = object_target(&owner, tile(pos), binding.ordinal)?;
     let command = admitted.continuity.next_command_id;

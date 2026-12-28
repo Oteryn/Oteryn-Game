@@ -1224,6 +1224,74 @@
           "maximum": 1,
           "set": 2,
           "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/torn-scroll-dug",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3457",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true,
+        "alternatives": [
+          "oteryn:item.tibia.i5710"
+        ]
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:454-458",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.3,_Ch.5:_Friendship_Is_Magic_/_Diggin'_Deeper_/_Covered_Up_Real_Nice_/_A_Hazy_Shade_of_White"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i19146",
+          "count": 1
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/gravedigger-dig-torn-scroll-again",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": 4668,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission71",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission73",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/torn-scroll-dug",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
         }
       ],
       "offerings": [],

@@ -496,8 +496,11 @@ fn expected_qengine_reward_speed(key: &str) -> Option<i32> {
         // are not equipment and carry no speed.
         | "oteryn:item.tibia.i20047"
         | "oteryn:item.tibia.i20094"
+        | "oteryn:item.tibia.i20138"
+        | "oteryn:item.tibia.i20139"
         | "oteryn:item.tibia.i20189"
         | "oteryn:item.tibia.i20190"
+        | "oteryn:item.tibia.i20210"
         // Crystal 201189f8 items.xml key fragments 27263-27269 are not equipment and
         // carry no speed.
         | "oteryn:item.tibia.i27263"

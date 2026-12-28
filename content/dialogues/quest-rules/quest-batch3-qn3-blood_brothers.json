@@ -3514,6 +3514,82 @@
       ]
     },
     {
+      "key": "oteryn:quest-npc/blood_brothers/julius/mission-5-4",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "note",
+        "vampire"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
+          "op": "eq",
+          "value": 4
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission06",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission07",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission08",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission09",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 27
+        }
+      ],
+      "reply": [
+        "Well anyway, as it seems there's more than that door protecting the castle, since you were not able to proceed any further - and those ghosts patrolling the hallway seem invulnerable. ...",
+        "I wonder what the story behind this place is. Maybe you can somehow find a way past the ghosts and deeper down into the castle. ...",
+        "If you could find some documents or books about this place there that would be a great help. Anything that tells us more about the master of this castle and how this place got so cursed. Could you do that?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:412-424",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
       "key": "oteryn:quest-npc/blood_brothers/julius/offer",
       "quest": "oteryn:quest.blood_brothers_quest",
       "npc": "oteryn:npc.julius",

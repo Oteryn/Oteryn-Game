@@ -998,6 +998,8 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         "oteryn:quest.tower_defence_quest",
         "oteryn:quest.wrath_of_the_emperor_quest",
         "oteryn:quest.troll_sabotage_quest",
+        "oteryn:quest.shadows_of_yalahar_quest",
+        "oteryn:quest.the_pits_of_inferno_quest",
     ]);
     assert_eq!(
         runtime
@@ -1141,9 +1143,11 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
     // Oramond adds Doubleday's survey equipment epoch, starting at 0.
     // Andrew adds one absent bait timer and two zero-initialized progress tracks.
     // Dream Courts registers its main quest line, which Myzzi starts from 0.
+    // Blood Brothers, Shadows of Yalahar, The Pits of Inferno and Bigfoot's Burden add 13
+    // absent and 48 zero-initialized tracks.
     assert_eq!(
         defaults,
-        BTreeMap::from([(-1, 220 + 5 + 2 + 1), (0, 104 + 10 + 3 + 2 + 1)])
+        BTreeMap::from([(-1, 220 + 5 + 2 + 1 + 13), (0, 104 + 10 + 3 + 2 + 1 + 48)])
     );
     let postman = runtime
         .program("oteryn:quest.the_postman_missions_quest")
@@ -1508,6 +1512,11 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
             "oteryn:quest.bigfoot_s_burden_quest",
             Some("oteryn:quest-npc-program.gnomally-renown"),
         ),
+        ("oteryn:quest.shadows_of_yalahar_quest", None),
+        (
+            "oteryn:quest.the_pits_of_inferno_quest",
+            Some("oteryn:quest-npc-program.pits-of-inferno"),
+        ),
     ]);
     let programmes: Vec<_> = runtime
         .programs()
@@ -1575,9 +1584,11 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
     // Oramond adds Doubleday's survey equipment epoch, starting at 0.
     // Andrew adds one absent bait timer and two zero-initialized progress tracks.
     // Dream Courts registers its main quest line, which Myzzi starts from 0.
+    // Blood Brothers, Shadows of Yalahar, The Pits of Inferno and Bigfoot's Burden add 13
+    // absent and 48 zero-initialized tracks.
     assert_eq!(
         defaults,
-        BTreeMap::from([(-1, 220 + 5 + 2 + 1), (0, 104 + 10 + 3 + 2 + 1)])
+        BTreeMap::from([(-1, 220 + 5 + 2 + 1 + 13), (0, 104 + 10 + 3 + 2 + 1 + 48)])
     );
     for program in NpcRuleCatalog::embedded()
         .map_err(|e| e.to_string())?
@@ -2131,7 +2142,7 @@ fn spike_tasks_enforce_level_attempt_and_report_cooldown() -> Result<(), NpcRule
     for (npc, task, word, report_word, level, goal, xp) in [
         ("gnomilly", "upper_mound", "release", "release", 25, 1, 1000),
         ("gnomilly", "upper_track", "track", "tracking", 25, 3, 1000),
-        ("gnombold", "middle_nest", "nests", "nests", 50, 5, 2000),
+        ("gnombold", "middle_nest", "nests", "nests", 50, 8, 2000),
         (
             "gnomargery",
             "lower_parcel",

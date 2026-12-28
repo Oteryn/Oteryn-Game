@@ -462,6 +462,288 @@
       }
     },
     {
+      "key": "oteryn:quest-callback/shadows-m05-charge-1",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32709,
+          "y": 31193,
+          "floor": -9
+        },
+        "appearance": 9146,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32709,
+            "y": 31193,
+            "floor": -9
+          },
+          "ordinal": 0,
+          "appearance": 9146
+        }
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "passages": [],
+      "reversible": false,
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/shadows_of_yalahar_quest/movements_mission05.lua:1-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1004-1010"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/shadows-m05-charge-2",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32709,
+          "y": 31193,
+          "floor": -9
+        },
+        "appearance": 9146,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32709,
+            "y": 31193,
+            "floor": -9
+          },
+          "ordinal": 0,
+          "appearance": 9146
+        }
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "passages": [],
+      "reversible": false,
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/shadows_of_yalahar_quest/movements_mission05.lua:1-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1004-1010"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/shadows-m05-charge-3",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32709,
+          "y": 31193,
+          "floor": -9
+        },
+        "appearance": 9146,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32709,
+            "y": 31193,
+            "floor": -9
+          },
+          "ordinal": 0,
+          "appearance": 9146
+        }
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "passages": [],
+      "reversible": false,
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/shadows_of_yalahar_quest/movements_mission05.lua:1-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1004-1010"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/shadows-m05-charge-4",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32709,
+          "y": 31193,
+          "floor": -9
+        },
+        "appearance": 9146,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32709,
+            "y": 31193,
+            "floor": -9
+          },
+          "ordinal": 0,
+          "appearance": 9146
+        }
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 4
+        }
+      ],
+      "offerings": [],
+      "passages": [],
+      "reversible": false,
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/shadows_of_yalahar_quest/movements_mission05.lua:1-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1004-1010"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/shadows-m05-charge-5",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32709,
+          "y": 31193,
+          "floor": -9
+        },
+        "appearance": 9146,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32709,
+            "y": 31193,
+            "floor": -9
+          },
+          "ordinal": 0,
+          "appearance": 9146
+        }
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "passages": [],
+      "reversible": false,
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/shadows_of_yalahar_quest/movements_mission05.lua:1-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1004-1010"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/shadows-m05-charge-6",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32709,
+          "y": 31193,
+          "floor": -9
+        },
+        "appearance": 9146,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32709,
+            "y": 31193,
+            "floor": -9
+          },
+          "ordinal": 0,
+          "appearance": 9146
+        }
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 6
+        }
+      ],
+      "offerings": [],
+      "passages": [],
+      "reversible": false,
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/shadows_of_yalahar_quest/movements_mission05.lua:1-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1004-1010"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/shadows-m11-shower",
       "quest": "oteryn:quest.shadows_of_yalahar_quest",
       "trigger": "step_in",

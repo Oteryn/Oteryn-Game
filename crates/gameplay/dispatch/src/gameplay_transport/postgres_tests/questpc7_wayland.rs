@@ -18,7 +18,11 @@ fn questpc7_wayland_callbacks_require_premium_level_and_make_believe() -> TestRe
         // Fandom Illuminated Warrior Outfits Quest: the first exchange needs Make Believe done.
         let make_believe = ["oteryn:quest.authored.make_believe_quest"];
         let parent: &[&str] = if stage == "basic" { &make_believe } else { &[] };
-        assert_eq!(requirements.completed_quests, parent, "Wayland {stage}");
+        assert!(requirements.completed_quests.is_empty());
+        assert_eq!(
+            callback.requires_completed_quests, parent,
+            "Wayland {stage}"
+        );
     }
     Ok(())
 }

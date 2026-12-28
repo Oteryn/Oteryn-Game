@@ -54,33 +54,19 @@ def elemental():
             row['keywords'] = ['yes']; row['topics'] = topics
         rules.append(row)
 
-    # Crystal has four routes. The shared dialogue is from Arkulius,
-    # with the gem list and Spirit Overlord from Tibia Fandom Elemental_Spheres_Quest/Spoiler
-    # (Requirements and The Elemental Sphere). Reality_Splinter and Spirit_Bind
-    # give the IDs for the Monk's quest item and Elemental_Spheres_Quest reward.
     for vocation, first, soil, reward in [('sorcerer',110,946,8039), ('druid',117,947,8041),
-                                          ('paladin',124,942,8025), ('knight',131,948,8055),
-                                          ('monk',110,51259,51294)]:
+                                          ('paladin',124,942,8025), ('knight',131,948,8055)]:
         vocation_guard = {'kind':'vocation','value':f'oteryn:vocation.{vocation}'}
         level = {'kind':'level','op':'ge','value':80}
-        offer = say(first,first+3)
-        if vocation == 'monk':
-            # Keep the shared machine instructions and question. Neither source
-            # supplies a verbatim Monk-specific account of the experiment.
-            offer = ["Okay, listen closely: First of all, you need to gather 5 enchanted emeralds, "
-                     "5 enchanted amethysts, 5 enchanted sapphires and 5 enchanted rubies in order "
-                     "to go to the spirit sphere. " + offer[0].split('. ', 1)[1], offer[3]]
-        rule(vocation+'-offer', '110-113' if vocation == 'monk' else first, [storage('lt',1), level, vocation_guard],
-             [{'kind':'set_topic','value':1}], offer)
-        rule(vocation+'-accept','168-170' if vocation == 'monk' else 169,[storage('lt',1),level,vocation_guard],effects(1),
+        rule(vocation+'-offer', first, [storage('lt',1), level, vocation_guard],
+             [{'kind':'set_topic','value':1}], say(first,first+3))
+        rule(vocation+'-accept',169,[storage('lt',1),level,vocation_guard],effects(1),
              ["Good, don't waste time! Come back here when you have the elemental object!"],[1])
         # The donor inspects the soil but does not consume it.
-        substance = ('a REALITY SPLINTER!' if vocation == 'monk' else
-                     json.loads(re.search(r'".*"', lines[148 + ["sorcerer","druid","paladin","knight"].index(vocation)]).group()))
-        rule(vocation+'-soil','144-155' if vocation == 'monk' else 144,[storage('eq',1),vocation_guard,
+        rule(vocation+'-soil',144,[storage('eq',1),vocation_guard,
              {'kind':'item','item':f'oteryn:item.tibia.i{soil}','count':1,'op':'ge'}],effects(2),
-             [json.loads(lines[146].strip()) + substance, *say(154,155)])
-        rule(vocation+'-reward','162-165' if vocation == 'monk' else 162,[storage('eq',2),vocation_guard],
+             [json.loads(lines[146].strip()) + json.loads(re.search(r'".*"', lines[148 + ["sorcerer","druid","paladin","knight"].index(vocation)]).group()), *say(154,155)])
+        rule(vocation+'-reward',162,[storage('eq',2),vocation_guard],
              [{'kind':'take_item','item':'oteryn:item.tibia.i954','count':1,'optional':False},
               {'kind':'give_item','item':f'oteryn:item.tibia.i{reward}','count':1},*effects(3)],
              ['AMAZING!! I\'m going to start immediately with the research. If it turns out the way I expect it, Alverus will be revived soon!! Here, take this as a reward and try to collect more of this substance. I\'ll make you a good offer, I promise. '])
@@ -117,8 +103,7 @@ def elemental():
               ["I'm sorry this task is highly dangerous and I need experienced people for it."]),
     ]
     for vocation, soil, overlord_name in [('sorcerer', 946, 'Fire'), ('druid', 947, 'Earth'),
-                                          ('paladin', 942, 'Ice'), ('knight', 948, 'Energy'),
-                                          ('monk', 51259, 'Spirit')]:
+                                          ('paladin', 942, 'Ice'), ('knight', 948, 'Energy')]:
         rule(vocation+'-missing-soil', 158, [storage('eq', 1),
              {'kind':'vocation','value':f'oteryn:vocation.{vocation}'},
              {'kind':'item','item':f'oteryn:item.tibia.i{soil}','count':1,'op':'lt'}],

@@ -66,6 +66,33 @@ SPOILER = "https://tibia.fandom.com/?curid=37118&oldid=1106237"
 TELAS = "data-global/npc/telas.lua"
 RULES = ROOT / "content/dialogues/quest-rules/quest-batch3-shadows-of-yalahar.json"
 PROGRAMME = ROOT / "content/quests/npc-programmes/r4_shadows_of_yalahar.json"
+SCRIPTS = ROOT / "content/quests/mechanic-tables/r4_shadows_of_yalahar.json"
+CHARGES = 6
+CHARGE_SOURCES = [
+    SOURCE + "scripts/quests/shadows_of_yalahar_quest/movements_mission05.lua:1-28",
+    SOURCE + "startup/tables/tile.lua:1004-1010",
+]
+
+
+def charge_generator():
+    """Stepping into the generator draws one of the six charges for the player."""
+    def between(name, low, high, **fields):
+        return dict(check=dict(track=dict(track=TRACK + name, minimum=low, maximum=high)), **fields)
+
+    return dict(schema=1, rows=[dict(
+        kind="quest_script", key="oteryn:quest-script/shadows-of-yalahar/charge-generator",
+        on=dict(step=dict(positions=[dict(x=32709, y=y, floor=-9) for y in (31193, 31194)])),
+        require=[
+            between("mission05", 1, 3),
+            between("charge_current", -1, 0, message="You are already charged. Go deliver it first."),
+        ],
+        then=[dict(only_if=[], do=[
+            dict(effect=dict(effect=49)),
+            dict(say=dict(text="You have gained a charge!")),
+            dict(credit=dict(callback="oteryn:quest-callback/shadows-m05-charge-{1}", dice=[CHARGES])),
+        ])],
+        sources=[*CHARGE_SOURCES, SOURCE.removesuffix("data-global/") + "src/utils/utils_definitions.hpp:104"],
+    )])
 
 
 def later_world():
@@ -84,6 +111,20 @@ def later_world():
             **fields,
         )
 
+    # The generator script draws one of these rows. A USE of the tile selects none of them.
+    generator = dict(x=32709, y=31193, floor=-9)
+    for charge in range(1, CHARGES + 1):
+        yield dict(
+            key=f"oteryn:quest-callback/shadows-m05-charge-{charge}", quest=QUEST, trigger="use",
+            selector=dict(position=generator, appearance=9146, unique=None, action=None,
+                          native=dict(position=generator, ordinal=0, appearance=9146)),
+            storage=[
+                dict(track=TRACK + "mission05", minimum=1, maximum=3, set=1, preserve=True),
+                dict(track=TRACK + "charge_current", minimum=-1, maximum=0, set=charge),
+            ],
+            offerings=[], passages=[], reversible=False, return_on_failure=False,
+            sources=CHARGE_SOURCES,
+        )
     yield contact(
         "m11-shower", "step_in", (32880, 31290, -11), 1, 8647,
         [storage("mission11", 1, 2)], "movements_mission11.lua:18-36", "tile.lua:1011-1017",
@@ -369,6 +410,7 @@ if __name__ == "__main__":
     check = parser.parse_args().check
     for path, data in [
         (NPC_OUTPUT, document()), (WORLD_OUTPUT, world_document()), (RULES, telas_programme()),
+        (SCRIPTS, charge_generator()),
         (PROGRAMME, dict(schema=1, rows=[dict(kind="runtime", quest=QUEST)])),
     ]:
         rendered = json.dumps(data, indent=2) + "\n"

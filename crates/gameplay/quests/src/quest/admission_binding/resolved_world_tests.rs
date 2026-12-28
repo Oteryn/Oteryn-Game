@@ -157,7 +157,7 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
             "{key}"
         );
     }
-    assert_eq!(base.len(), 2_946 + entry_rows);
+    assert_eq!(base.len(), 2_951 + entry_rows);
     for key in [
         "oteryn:quest-callback/authored-make-believe-pocaro-approach",
         "oteryn:quest-callback/authored-windward-survey-entry",
@@ -206,7 +206,7 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
     // alcove wall one, the Grave Danger ways back thirteen.
     // Jungle Camp adds its two callbacks here as well.
     // The Dark Cathedral levers and their gate add seven, Ratmiral's water one.
-    assert_eq!(callbacks.len(), 3_394 + entry_rows + bound_rows);
+    assert_eq!(callbacks.len(), 3_399 + entry_rows + bound_rows);
     assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
     assert!(bindings.world_callbacks().next().is_some());
     // The authored ring reset replaces its base callback in the composed registry.

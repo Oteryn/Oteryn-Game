@@ -3857,7 +3857,7 @@
         "<sniff><sniff>"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/noodles.lua:80-85"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/noodles.lua:80"
       ],
       "topics": [
         0
@@ -3866,9 +3866,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/mission06",
-          "op": "between",
-          "value": 7,
-          "maximum": 9
+          "op": "eq",
+          "value": 9
         },
         {
           "kind": "item",
@@ -3896,7 +3895,7 @@
         "Meeep! Grrrrr! <spits>"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/noodles.lua:96-99"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/noodles.lua:96"
       ],
       "topics": [
         3
@@ -3905,9 +3904,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/mission06",
-          "op": "between",
-          "value": 7,
-          "maximum": 9
+          "op": "eq",
+          "value": 9
         }
       ],
       "effects": [
