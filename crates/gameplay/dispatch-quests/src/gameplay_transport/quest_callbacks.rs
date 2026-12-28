@@ -3160,6 +3160,17 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             } else {
                 None
             };
+            if let Some(turned) = self
+                .turn_idle_lever(
+                    (actor, command.game_session_id, expected),
+                    map,
+                    callback,
+                    (resolved.placement_key, target.expected_revision),
+                )
+                .await
+            {
+                return turned;
+            }
             let scene_items = match self
                 .prepare_scene_items(
                     &permit,
