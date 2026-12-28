@@ -650,15 +650,22 @@ async fn nested_food(client: &mut DevClientSession) -> TestResult {
     }
     // The player opens the present first and then the basket seen inside it.
     let outer = open_settled(client, present).await?;
-    if !outer.entries.iter().any(|entry| entry.handle == basket) {
-        return Err(format!("the opened present should show the basket: {outer:?}").into());
-    }
+    // A bag that moved into another one can have a new handle, so the player clicks what is shown.
+    let inner = reference(2855)?;
+    let basket = outer
+        .entries
+        .iter()
+        .find(|entry| entry.item_definition_ref == inner)
+        .map(|entry| entry.handle)
+        .ok_or_else(|| format!("the opened present should show the basket: {outer:?}"))?;
     let view = open_settled(client, basket).await?;
-    if view.parent_handle != Some(present) || !view.entries.contains(&stack) {
-        return Err(
-            format!("two-deep basket should contain the staged meat stack: {view:?}").into(),
-        );
-    }
+    let stack = view
+        .entries
+        .iter()
+        .copied()
+        .find(|entry| entry.item_definition_ref == meat && entry.count == stack.count)
+        .filter(|_| view.parent_handle == Some(present))
+        .ok_or_else(|| format!("two-deep basket should contain the staged meat stack: {view:?}"))?;
     let (_, disposition, _) =
         character_prep::use_item_unless_busy(client, stack.handle, Duration::from_secs(15)).await?;
     if disposition != UseDisposition::Committed {

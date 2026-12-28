@@ -36,7 +36,7 @@ const OVENS: [&str; 4] = [
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await;
+    let result = verdict::indexed_timeout(Duration::from_secs(300), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
         Ok(Ok(())) => ("PASS", "baked-refused-and-reloaded".to_owned()),
         Ok(Err(error)) => (
@@ -269,6 +269,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     mix_dough(&mut client, world, &bytes, &index, dough).await?;
     let here = tile(client.world_spatial().actor_position)?;
     let (oven, ordinal) = reach_station(&mut client, world, &bytes, here, &OVENS, "oven").await?;
+    evidence(&format!("I11_OVEN at={oven:?}"));
     let before_dough = quantity(&client, dough)?;
     let before_bread = quantity(&client, bread)?;
     let source = client

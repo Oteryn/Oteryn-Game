@@ -5,9 +5,7 @@
 //! 1. Admit the node-boot character and send TIMED_ITEM Inspect for an unknown
 //!    server handle; expect an accepted command frame containing a Rejected result
 //!    and no inventory delta (the refusal path must not mutate custody).
-//! 2. With 5,000 declared gold in the bank, walk to a compiled
-//!    world NPC who sells energy ring 3051, say `hi` and `trade`, buy one, and require
-//!    the Ok trade reply plus the inventory delta that adds it.
+//! 2. Carry one declared energy ring 3051 (no NPC on the served map sells it).
 //! 3. Send ITEM_MOVE for that carried ring into the ring equipment slot; expect
 //!    Moved plus an inventory delta whose equipped view is transformed to active
 //!    energy ring 3088.
@@ -20,14 +18,12 @@
 //!    is positive and no greater than the pre-logout budget.
 //! 6. Unequip the ring, require its base item view and verify that its timer pauses.
 use super::*;
-use oteryn_dev_client::client_runtime::npc_shop as shop_runtime;
-use oteryn_protocol_oteryn::{item_view as items, npc_service as npc, timed_item as timed};
+use oteryn_protocol_oteryn::{item_view as items, timed_item as timed};
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 
 const ENERGY_RING: u32 = 3051;
 const ACTIVE_ENERGY_RING: u32 = 3088;
-const PRICE: u64 = 5_000;
 
 struct Journey {
     step: usize,
@@ -101,14 +97,6 @@ fn reference(id: u32) -> TestResult<NonZeroU32> {
     provisioning::item_reference(&index, id)
 }
 
-fn carried_gold(client: &oteryn_dev_client::DevClientSession) -> TestResult<u64> {
-    let coins = [(reference(3031)?, 1), (reference(3035)?, 100), (reference(3043)?, 10_000)];
-    Ok(client.inventory().ok_or("gold-inventory-missing")?.entries.iter().map(|entry| {
-        coins.iter().find(|(key, _)| *key == entry.item_definition_ref)
-            .map_or(0, |(_, value)| u64::from(entry.count.get()) * value)
-    }).sum())
-}
-
 fn bag_handles(client: &oteryn_dev_client::DevClientSession, key: NonZeroU32) -> TestResult<BTreeSet<items::ItemHandle>> {
     let inventory = client.inventory().ok_or("step=ring-custody missing=inventory")?;
     Ok(inventory.entries.iter().filter(|entry| entry.item_definition_ref == key)
@@ -147,65 +135,6 @@ async fn wait_for_item(
     }
 }
 
-fn energy_ring_sellers() -> TestResult<BTreeSet<String>> {
-    let catalogue: serde_json::Value = crate::qualification::authored_trade_catalogue()?;
-    let key = format!("oteryn:item.tibia.i{ENERGY_RING}");
-    Ok(catalogue["records"].as_array().ok_or("trade-records-missing")?
-        .iter().filter_map(|record| {
-            let declaration = &record["declaration"];
-            declaration["offers"].as_array()?.iter().any(|offer| {
-                offer["direction"] == "SellToPlayer" && offer["item"]["key"] == key
-            }).then(|| declaration["identity"]["key"].as_str()).flatten()
-                .and_then(|service| service.strip_prefix("oteryn:service.trade."))
-                .map(|name| format!("oteryn:npc.{name}"))
-        }).collect())
-}
-
-async fn buy_energy_ring(
-    client: &mut oteryn_dev_client::DevClientSession,
-    world: &BundleWorld,
-    npcs: &oteryn_world_bundle::npc::Table,
-) -> TestResult<items::ItemHandle> {
-    let sellers = energy_ring_sellers()?;
-    let here = tile(client.world_spatial().actor_position)?;
-    let placed: Vec<_> = npcs.npcs.iter().filter(|entry| sellers.contains(&entry.key)).collect();
-    let (seller, path) = town_actions::nearest_town_goal(world, here, |at| {
-        placed.iter().copied().find(|entry| entry.placements.iter().any(|place| {
-            place.floor == at.floor && at.x.abs_diff(place.x).max(at.y.abs_diff(place.y)) <= 3
-        }))
-    })
-        .ok_or_else(|| format!("energy-ring-seller-unreachable:sellers={sellers:?}"))?;
-    walk_town_actions(client, world, &path).await?;
-    let actor = npc_lookup::live_npc(client, world, seller).await?;
-    for text in ["hi", "trade"] {
-        let reply = shop_runtime::talk(client.session_mut(), &npc::NpcTalkIntent { npc_actor: actor, text: text.into() }).await?;
-        if reply != npc::NpcIntentDisposition::Ok {
-            return Err(format!("npc-talk-refused:text={text}:reply={reply:?}").into());
-        }
-    }
-    let delta = client.session_mut().read_gated_delta(npc::STATE_DOMAIN_NPC_TRADE_WINDOW, 1).await?;
-    let window = qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
-        .map_err(|error| format!("trade-window-decode:{error:?}"))?;
-    let wanted = reference(ENERGY_RING)?;
-    let (offer_index, offer) = window.offers.iter().enumerate().find(|(_, offer)| {
-        offer.side == npc::NpcTradeSide::Buy && offer.item_definition_ref == wanted.get()
-    }).ok_or("energy-ring-live-offer-missing")?;
-    let previous_count = item_count(client, wanted)?;
-    let previous_handles = bag_handles(client, wanted)?;
-    let reply = shop_runtime::buy(client.session_mut(), &npc::NpcTradeIntent {
-        npc_actor: actor,
-        catalogue_revision: window.open.ok_or("energy-ring-trade-window-closed")?.1,
-        offer_index: u32::try_from(offer_index)?,
-        side: offer.side,
-        quantity: 1,
-        expected_unit_price: offer.unit_price,
-    }).await?;
-    if reply != npc::NpcIntentDisposition::Ok {
-        return Err(format!("energy-ring-buy-refused:reply={reply:?}:gold={}:price={}", carried_gold(client)?, offer.unit_price).into());
-    }
-    wait_for_item(client, wanted, previous_count, &previous_handles).await
-}
-
 fn equipped_ring(client: &oteryn_dev_client::DevClientSession, active: NonZeroU32) -> TestResult<items::ItemHandle> {
     client.inventory().and_then(|view| view.equipment.iter().find(|entry| {
         entry.slot == items::EquipmentSlot::Ring && entry.item.item_definition_ref == active
@@ -225,25 +154,17 @@ fn has_paused_budget(
 }
 
 async fn journey(row: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
-    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
-    let pin: serde_json::Value = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
-    // Rats drop far too little gold for the ring; the purchase is what this row checks.
+    // The served part of the map has no ring seller. Other rows check the purchase from an NPC.
     character_prep::declare_seeded(
         "I05.full",
-        "5000 gold in the bank and a start beside a ring seller",
-        "ordinary rat loot does not reach the ring price within the row budget, and no seller is within a town walk",
+        "one energy ring",
+        "no NPC on the served part of the map sells it",
     );
-    full_row_e06::deposit_bank_gold(clients, 1, "I05", i64::try_from(PRICE)?).await?;
-    let sellers = energy_ring_sellers()?;
-    let (seller, start) = metadata.npcs.npcs.iter().filter(|entry| sellers.contains(&entry.key))
-        .find_map(|entry| Some((entry, character_prep::npc_fixture_tile(world, entry)?)))
-        .ok_or_else(|| format!("no-walkable-tile-beside-a-ring-seller:sellers={sellers:?}"))?;
-    character_prep::place_released_character(clients, 1, "I05", start, &seller.key).await?;
-    let admitted = connect_world(clients, 0xb0).await;
-    character_prep::owe_town_start(clients, 1);
-    let mut client = admitted?;
+    let mut seed = connect_world(clients, 0xaf).await?;
+    character_prep::grant_item(&seed, ENERGY_RING, 1).await?;
+    harness_support::seed_logout(&mut seed).await?;
+    drop(seed);
+    let mut client = connect_world(clients, 0xb0).await?;
     let result: TestResult = async {
         if !client.selected_capabilities().contains(&timed::CAPABILITY_TIMED_ITEM_V1) {
             return Err("timed-item-capability-not-offered".into());
@@ -257,8 +178,11 @@ async fn journey(row: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         }
         row.passed(1, "timed-stale+inventory-unchanged");
 
-        let carried = buy_energy_ring(&mut client, world, &metadata.npcs).await?;
-        row.passed(2, "seeded-bank-gold+npc-talk+trade-ok+inventory-delta");
+        let carried = bag_handles(&client, reference(ENERGY_RING)?)?
+            .into_iter()
+            .next()
+            .ok_or("seeded-energy-ring-missing")?;
+        row.passed(2, "seeded-ring-carried");
 
         client.take_events();
         let moved = client.move_item(&items::ItemMoveIntent {
@@ -376,6 +300,6 @@ mod tests {
 
     #[test]
     fn required_item_ids_and_price_are_fixed() {
-        assert_eq!((ENERGY_RING, ACTIVE_ENERGY_RING, PRICE), (3051, 3088, 5_000));
+        assert_eq!((ENERGY_RING, ACTIVE_ENERGY_RING), (3051, 3088));
     }
 }

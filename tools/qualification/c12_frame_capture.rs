@@ -232,7 +232,8 @@ pub fn attributed_hits(
                     if source == caster && cue == spell));
             let attributed = target == victim
                 && attacker == Some(caster)
-                && primary.color == PresentationColor::Red
+                // Physical damage is red. The energy bond of the held weapon makes it purple.
+                && matches!(primary.color, PresentationColor::Red | PresentationColor::Purple)
                 && secondary.is_none()
                 && has_spell_cue;
             if !attributed {
