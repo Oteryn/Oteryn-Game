@@ -365,9 +365,17 @@ async fn play(h: &Harness) -> TestResult {
     );
     owner.admit_quest_session(&admitted).await;
     let (owner, admitted) = (&mut owner, &mut admitted);
+    super::shards_research_fixtures::enable_native_views(owner, admitted)?;
+    super::qd_world_fixtures::select_talk_capabilities(
+        owner,
+        admitted,
+        &[oteryn_protocol_oteryn::world_spatial::CAPABILITY_PACED_MOVEMENT_V1],
+    )?;
     // This shared trial also exercises old definition hashes. All stage changes
     // are earned by talk, shop, drink and map use, including the mammoth report.
-    Box::pin(trials::journey(owner, admitted, h)).await?;
+    Box::pin(trials::journey(owner, admitted, h))
+        .await
+        .map_err(|e| format!("Barbarian trials: {e}"))?;
     {
         let mut runtime = owner.runtime.lock().await;
         for key in ["oteryn:npc.sven", "oteryn:npc.dankwart"] {
@@ -378,7 +386,7 @@ async fn play(h: &Harness) -> TestResult {
         install_published(owner, admitted, contacts, &npcs).await?;
     super::nihaka_fixtures::carried_prerequisites(owner, admitted, start, &[3577, 3456]).await?;
     macro_rules! stage {
-        ($name:literal,$value:expr) => {
+        ($name:literal,$value:expr) => {{
             assert_eq!(
                 progress(
                     owner,
@@ -389,8 +397,9 @@ async fn play(h: &Harness) -> TestResult {
                 .await?,
                 $value,
                 $name
-            )
-        };
+            );
+            eprintln!("Ice Islands {} = {}", $name, $value);
+        }};
     }
     macro_rules! approach {
         ($site:expr) => {{
