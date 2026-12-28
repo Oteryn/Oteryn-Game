@@ -40,5 +40,14 @@
   "closes": 14,
   "bonus_ends": 21,
   "world_goal": 500,
-  "return_stages": 2
+  "return_stages": 2,
+  "achievements": [
+    "oteryn:achievement/baby_sitter",
+    "oteryn:achievement/i_did_my_part",
+    "oteryn:achievement/nanny_from_hell"
+  ],
+  "last_achievement_returns": 5,
+  "bonus_percent": 50,
+  "care_topic": "challenge",
+  "return_topic": "baby"
 }
