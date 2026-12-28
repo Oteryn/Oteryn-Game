@@ -421,12 +421,13 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         row.fail("exit", exit_reply);
     }
 
+    // The server wants a full day from the moment it reads the notice, which is after this one.
     let due = u64::try_from(
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
             .as_millis(),
     )?
-    .saturating_add(86_400_000);
+    .saturating_add(86_400_000 + 300_000);
     let base_revision = after_acl
         .iter()
         .find(|candidate| candidate.house == owned_house)
