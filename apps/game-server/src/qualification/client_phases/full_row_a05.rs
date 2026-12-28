@@ -360,6 +360,13 @@ async fn check(
                     "A05_TALK_WINDOW attempt={windows} stretched_ms={}",
                     started.elapsed().as_millis()
                 ));
+                // The next window greets again, so this conversation has to end first.
+                let sequence = send_talk(client, actor, "bye", Disposition::Ok).await?;
+                if conversation_after(client, sequence).await?.open.is_some() {
+                    return Err(
+                        "farewell between talk windows did not close the conversation".into(),
+                    );
+                }
                 client
                     .service_liveness(Duration::from_millis(1_100))
                     .await?;

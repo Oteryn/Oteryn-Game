@@ -22,6 +22,8 @@ const WATCH: Duration = Duration::from_secs(90);
 /// Steps in at least this many facings: one constant facing cannot match them all.
 const FACINGS: usize = 2;
 const STEPS: usize = 6;
+/// Straight neighbours an animal needs so that its random steps show more than one facing.
+const ROOM: usize = 3;
 /// Tiles around the town start in which the NPC group is looked for.
 const NPC_RANGE: u16 = 60;
 
@@ -201,6 +203,27 @@ fn npc_group(world: &BundleWorld, npcs: &oteryn_world_bundle::npc::Table) -> Tes
         .ok_or_else(|| "step=npc-route observed=no-reachable-town-npc".into())
 }
 
+/// How many of the four straight neighbours a wild animal may step on. Protection zones and houses
+/// are closed to it (Crystal `tile.cpp` `queryAdd`).
+fn animal_room(world: &BundleWorld, at: TilePos) -> usize {
+    [
+        StepDirection::North,
+        StepDirection::East,
+        StepDirection::South,
+        StepDirection::West,
+    ]
+    .into_iter()
+    .filter_map(|direction| destination(world, at, direction))
+    .filter(|next| {
+        world
+            .base()
+            .tile(next.x, next.y, next.floor)
+            .is_some_and(|tile| !tile.protection_zone())
+            && world.facts().house_id(*next).is_none()
+    })
+    .count()
+}
+
 /// Close enough to see the NPC move, and not on a tile it may want to step on.
 fn beside(tile: TilePos, npc: TilePos) -> bool {
     tile.floor == npc.floor && matches!(tile.x.abs_diff(npc.x).max(tile.y.abs_diff(npc.y)), 2 | 3)
@@ -231,30 +254,41 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     .await;
     let animals: TestResult = async {
-        let from = tile(client.world_spatial().actor_position)?;
-        let animal = ANIMALS
-            .into_iter()
-            .find(|key| authored_spawn_path(world, from, &metadata.spawns, key).is_some())
-            .ok_or("step=animal-route observed=no-reachable-spawn")?;
-        travel_to_spawn(&mut client, world, &metadata.spawns, animal).await?;
-        let name = creature_sweep::display_name(animal)?;
+        // A yard may pen its animal in; the watch needs one that has room to walk.
+        let mut roomy = None;
+        for animal in ANIMALS {
+            let from = tile(client.world_spatial().actor_position)?;
+            if authored_spawn_path(world, from, &metadata.spawns, animal).is_none() {
+                evidence(&format!(
+                    "W25_ANIMAL key={animal} skipped=no-reachable-spawn"
+                ));
+                continue;
+            }
+            travel_to_spawn(&mut client, world, &metadata.spawns, animal).await?;
+            let name = creature_sweep::display_name(animal)?;
+            let room = client
+                .world_entities()
+                .into_iter()
+                .flat_map(|entities| entities.others())
+                .filter(|entry| creature_sweep::creature_named(entry, name))
+                .filter_map(|entry| tile(entry.position).ok())
+                .map(|at| animal_room(world, at))
+                .max()
+                .unwrap_or(0);
+            evidence(&format!("W25_ANIMAL key={animal} room={room}"));
+            if room >= ROOM {
+                roomy = Some((animal, name));
+                break;
+            }
+        }
+        let (animal, name) = roomy.ok_or("step=animal-route observed=no-animal-with-room")?;
         for entry in client
             .world_entities()
             .into_iter()
             .flat_map(|entities| entities.others())
             .filter(|entry| creature_sweep::creature_named(entry, name))
         {
-            let free = tile(entry.position).map(|at| {
-                [
-                    StepDirection::North,
-                    StepDirection::East,
-                    StepDirection::South,
-                    StepDirection::West,
-                ]
-                .into_iter()
-                .filter(|&direction| destination(world, at, direction).is_some())
-                .count()
-            });
+            let free = tile(entry.position).map(|at| animal_room(world, at));
             evidence(&format!(
                 "W25_ANIMAL key={animal} position={:?} open_neighbours={free:?} player={:?}",
                 entry.position,
