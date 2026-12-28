@@ -163,10 +163,10 @@ impl DurabilityRoot {
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_optional(&mut **tx).await?;
             if let Some((prior_intent, character)) = previous {
                 let result = if prior_intent == intent && character == fence.character_id.as_bytes() { UseDisposition::Committed } else { UseDisposition::Rejected };
-                tx.commit(deadline).await?;
+                tx.commit_read(deadline).await?;
                 return Ok(Some(result));
             }
-            let Some(mut mutation) = mutation else { tx.commit(deadline).await?; return Ok(None); };
+            let Some(mut mutation) = mutation else { tx.commit_read(deadline).await?; return Ok(None); };
             let voice = mutation.tool_key == TERRAIN_TOOLS.voice;
             if voice != experience.is_some() || experience.as_ref().is_some_and(|xp|
                 xp.fence.item_fence() != fence || xp.request.amount.get() != 20)

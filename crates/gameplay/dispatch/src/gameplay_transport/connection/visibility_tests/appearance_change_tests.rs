@@ -77,7 +77,12 @@ impl FreshAdmissionAuthority for AppearanceChannel {
         match self.names_read.get() {
             NamesRead::Ready => {}
             NamesRead::Busy => return Err(AdmissionRefusal::Unavailable),
-            NamesRead::InFlight => return std::future::pending().await,
+            // The step waits half a second for names. The periodic refresh may ask the same read
+            // first and has no limit of its own: a real read ends at its deadline.
+            NamesRead::InFlight => {
+                tokio::time::sleep(std::time::Duration::from_millis(750)).await;
+                return Err(AdmissionRefusal::Unavailable);
+            }
             NamesRead::PeerLeft => return Err(AdmissionRefusal::Rejected),
         }
         let mut channel = self
