@@ -240,6 +240,15 @@ impl Scripts {
         }
     }
 
+    /// Whether the steps after this commit ran already.
+    pub fn has_run(&self, callback: &str, turn: &Turn) -> bool {
+        self.knows(callback, turn)
+            && turn
+                .session
+                .and_then(|session| self.passed.get(&session))
+                .is_some_and(|passed| passed.ran)
+    }
+
     /// Whether the steps after this commit still have to run.
     pub fn first_run(&mut self, callback: &str, turn: &Turn) -> bool {
         if !self.knows(callback, turn) {

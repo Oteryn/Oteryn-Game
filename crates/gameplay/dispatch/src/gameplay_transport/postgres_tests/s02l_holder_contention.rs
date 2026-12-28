@@ -145,6 +145,8 @@ fn periodic_looks_are_answered_while_the_write_connection_is_busy() -> TestResul
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
             owner.offered_capabilities(),
             &[
+                // The inventory capacity needs it; without it the selection drops 508.
+                oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
                 CAPABILITY_WORLD_SPATIAL_ENTITIES,
                 CAPABILITY_PARTY_V1,
                 CAPABILITY_PARTY_SKULL_V1,

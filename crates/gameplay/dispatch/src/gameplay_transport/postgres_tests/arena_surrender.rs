@@ -96,6 +96,7 @@ async fn exercise(harness: &Harness) -> TestResult {
         .await?;
     owner.admit_progression_session(&mut admitted).await;
     assert!(owner.progression_binding(session).is_some());
+    arena_fixture::train_character(&owner, session).await?;
     let build = harness
         .root
         .read_character_build_state(
