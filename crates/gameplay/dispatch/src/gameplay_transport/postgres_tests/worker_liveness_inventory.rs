@@ -426,7 +426,7 @@ const INVENTORY: &[Worker] = &[
         name: "drain source party deadlines bounded",
         owner: "drain_source_party_deadlines_bounded",
         source: "crates/gameplay/dispatch/src/gameplay_transport/source_item_cycle.rs",
-        line: 361,
+        line: 372,
         case: None,
         finding: "",
     },
