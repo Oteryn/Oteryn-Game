@@ -21,11 +21,16 @@ use oteryn_protocol_oteryn::{world_object::UseDisposition, world_spatial::StepDi
 use std::time::{Duration, Instant};
 
 #[allow(
+    clippy::duplicate_mod,
     dead_code,
-    reason = "Only the raid combat setup and fight are shared. Enlistment must be earned here."
+    reason = "The raid cases mount the same file, in another partition. Only the raid combat setup and fight are shared. Enlistment must be earned here."
 )]
 #[path = "raid_live/defence.rs"]
 mod defence;
+#[allow(
+    clippy::duplicate_mod,
+    reason = "The raid cases mount the same file, in another partition."
+)]
 #[path = "raid_live/salgadora.rs"]
 mod salgadora;
 
@@ -196,6 +201,14 @@ async fn journey(admin: String) -> TestResult {
         .map_err(debug)?;
     let mut owner = deps.owner(&h, &authority);
     let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+    h.root
+        .latch_premium_activation(
+            &activation.activation_id,
+            activation.switch_over_us,
+            activation.switch_over_us + 60_000_000,
+        )
+        .await
+        .map_err(debug)?;
     let premium = SpellPremiumCoordinator::new(
         consumer,
         Some(clock),
