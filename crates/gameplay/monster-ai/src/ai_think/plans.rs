@@ -221,6 +221,7 @@ impl CreatureAiState {
             target: self.target,
             attack_facing: self.attack_facing,
             is_summon: self.is_summon,
+            master_target: self.master_target,
             attack_observation: None,
             forced_target: None,
             forced_distance: None,
@@ -456,6 +457,7 @@ impl CreatureAiTable {
             && Arc::ptr_eq(&answer.profile, &state.profile)
             && answer.position == at
             && state.target == Some(target)
+            && state.master_target.is_none_or(|ordered| ordered == target)
             && !state.unreachable
             && answer.change_ticks_ms == state.change_ticks_ms
             && state.forced_target.is_none()
