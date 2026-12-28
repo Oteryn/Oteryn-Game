@@ -8,6 +8,7 @@ use crate::durability::reward_claim_mint::boss_reward::{
     BossRewardCollectRequest, BossRewardCollectionStatus, BossRewardSelection,
 };
 use crate::foundation::{CommandId, CommandRef};
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::gameplay_transport::{
     connection::UseCommand,
     equipment_move::move_equipment,

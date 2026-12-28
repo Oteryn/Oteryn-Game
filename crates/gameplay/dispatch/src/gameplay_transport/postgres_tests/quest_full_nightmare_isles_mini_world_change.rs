@@ -9,7 +9,7 @@ use super::{
 };
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::foundation::ChannelRuntimeV1;
-use crate::gameplay_transport::connection::FirstEntryOutcome;
+use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
 use crate::map::boot;
 use oteryn_gameplay_quests::quest::native_kill_goals;
 use oteryn_gameplay_quests::quest::world_callbacks::{self, Callback, Position};
