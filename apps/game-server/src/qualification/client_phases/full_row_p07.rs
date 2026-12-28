@@ -166,8 +166,67 @@ pub(super) async fn live_wheel_effects(
     Ok(view.current)
 }
 
+/// The Atelier serves a promoted Premium character. It also needs two lesser gems, the fee of
+/// each paid step and enough fragments when the dismantled gem yields few.
+async fn prepare(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
+    let data = oteryn_gameplay_progression::wheel_gem_data::WheelGemData::embedded()?;
+    let gem = character_prep::item_id(
+        data.gems()["vocations"]["sorcerer"]["gem_family"]["items"]["lesser"]
+            .as_str()
+            .ok_or("lesser gem absent from pinned content")?,
+    )?;
+    let catalogue = &data.gems()["catalogue"];
+    let reveal = catalogue["atelier"]["fees"]["reveal"]["lesser"]
+        .as_u64()
+        .ok_or("reveal fee absent")?;
+    let grade = &catalogue["grade_costs"][0]["basic"];
+    let grade_gold = grade["gold"].as_u64().ok_or("grade fee absent")?;
+    let fragments = u32::try_from(
+        grade["fragments"]
+            .as_u64()
+            .ok_or("grade fragments absent")?,
+    )?;
+    let gold = 2 * reveal + grade_gold + oteryn_gameplay_progression::promotion::PROMOTION_PRICE;
+    // A crystal coin is worth 10,000 gold.
+    let mut coins = u32::try_from(gold.div_ceil(10_000))?;
+    character_prep::declare_seeded(
+        "P07.full",
+        "level 100 Sorcerer, two lesser gems, basic fragments and crystal coins",
+        "fund the promotion and every paid Atelier step",
+    );
+    character_prep::prepare_build(clients, 0, 100, "g23").await?;
+    let mut seed = connect_character(clients, 0xa5, 0).await?;
+    character_prep::grant_items(&seed, &[(gem, 2), (46625, fragments)]).await?;
+    while coins > 0 {
+        let pieces = coins.min(100);
+        character_prep::grant_item(&seed, 3043, pieces).await?;
+        coins -= pieces;
+    }
+    harness_support::seed_logout(&mut seed).await?;
+    drop(seed);
+    let seed = connect_character(clients, 0xa6, 0).await?;
+    if full_row_p20::promotion_for(clients, &clients.characters[0])
+        .await?
+        .is_some()
+    {
+        return Ok(seed);
+    }
+    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+    let world = load_world(
+        bytes,
+        &pin,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+    )?;
+    full_row_g23::purchase_promotion(seed, clients, world, &metadata.npcs).await
+}
+
 async fn journey(clients: &SeamClients<'_>, seen: &mut Observations) -> TestResult {
-    let mut client = connect_world(clients, 0xa7).await?;
+    let identity = character_prep::dedicated_character(clients, "NODE_BOOT_P07_ACCOUNT").await?;
+    let clients = &identity.clients(clients);
+    let mut client = prepare(clients).await?;
     let session = client.join_snapshot().game_session_id;
     let (initial, initial_resources) = match query(&mut client).await {
         Ok(value) if !value.0.refused => {
@@ -566,7 +625,7 @@ async fn journey(clients: &SeamClients<'_>, seen: &mut Observations) -> TestResu
         seen.fail("7-pre-logout-state", &durable);
     }
     logout(&mut client).await?;
-    let mut fresh = connect_world(clients, 0xa8).await?;
+    let mut fresh = connect_character(clients, 0xa8, 0).await?;
     let fresh_state = verdict::observe(query(&mut fresh)).await;
     match (&durable, &fresh_state) {
         (Ok(before), Ok(after)) if before == after && !after.0.refused => {

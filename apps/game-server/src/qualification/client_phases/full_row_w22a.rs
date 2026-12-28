@@ -482,6 +482,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step-5-expected-stale-with-no-duplication-observed={refused:?}").into());
     }
     row.pass("stale-move-refusal", format!("outcome={:?}", refused.outcome));
+    // Another sewer rat renews the combat lock for as long as it can reach the character.
+    full_row_s15b::retreat_to_protection_zone(&mut client, world).await?;
     let saved_position = client.world_spatial().actor_position;
     let old_session = client.join_snapshot().game_session_id;
     let saved_quantity = quantity(&client, definition)?;
