@@ -274,6 +274,78 @@ pub struct CakeActions {
     pub isle: [u16; 2],
     pub machine: u16,
     pub(in crate::durability) achievement: &'static str,
+    /// Granted for the first step on the isle, whatever the stage of the event.
+    #[serde(default)]
+    pub(in crate::durability) isle_achievement: Option<&'static str>,
+    /// What a player reads and shouts on the steps of the baker's errand.
+    #[serde(default)]
+    pub errand: Option<CakeErrandTexts>,
+    /// What the whole World reads about the event.
+    #[serde(default)]
+    pub news: Option<oteryn_gameplay_world_change::cake_news::CakeNews>,
+}
+
+/// Crystal movements_cake_base_isle.lua:25-31 and movements_extraction_spot.lua:51-75.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CakeErrandTexts {
+    pub armed: String,
+    pub armed_shout: String,
+    /// `{city}` names the city of the visited machine.
+    pub visited: String,
+    pub visited_shout: String,
+    /// The machine before a step on the isle.
+    pub unarmed: String,
+    /// A machine that already counts.
+    pub repeated: String,
+    /// The effect under the player with each shout.
+    pub effect: u16,
+}
+
+/// One committed step of the errand, as far as the player is told about it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CakeErrandStep {
+    /// Nothing to tell: another stage, a replay, an armed or a finished errand.
+    Quiet,
+    Armed,
+    /// The index of the city in `CAKE_BAKERS.cities`.
+    Visited(usize),
+    Unarmed,
+    Repeated,
+}
+
+impl CakeErrandStep {
+    /// `game_cake_errand_step` also answers `armed` for an errand that already was.
+    pub(in crate::durability) fn of(outcome: &str, was_armed: bool) -> Self {
+        match outcome {
+            "armed" if !was_armed => Self::Armed,
+            "unarmed" => Self::Unarmed,
+            "visited" => Self::Repeated,
+            _ => outcome
+                .strip_prefix("visited_")
+                .and_then(|city| city.parse().ok())
+                .map_or(Self::Quiet, Self::Visited),
+        }
+    }
+}
+
+impl CakeErrandTexts {
+    /// The line for the player and the shout for everybody near.
+    pub fn cue(&self, step: CakeErrandStep) -> Option<(String, Option<&str>)> {
+        match step {
+            CakeErrandStep::Quiet => None,
+            CakeErrandStep::Armed => Some((self.armed.clone(), Some(&self.armed_shout))),
+            CakeErrandStep::Visited(city) => {
+                let (_, city) = CAKE_BAKERS.cities.get(city)?;
+                Some((
+                    self.visited.replace("{city}", city),
+                    Some(&self.visited_shout),
+                ))
+            }
+            CakeErrandStep::Unarmed => Some((self.unarmed.clone(), None)),
+            CakeErrandStep::Repeated => Some((self.repeated.clone(), None)),
+        }
+    }
 }
 
 // Invalid embedded content is a build defect.
@@ -288,6 +360,28 @@ pub static CAKE_ACTIONS: std::sync::LazyLock<CakeActions> = std::sync::LazyLock:
 #[test]
 fn loads_cake_actions() {
     assert!(CAKE_ACTIONS.goal > 0 && CAKE_ACTIONS.isle[0] <= CAKE_ACTIONS.isle[1]);
+    assert!(CAKE_ACTIONS.news.as_ref().is_none_or(|news| news.valid()));
+}
+
+#[test]
+fn an_errand_step_tells_the_player_once_what_it_reached() -> Result<(), serde_json::Error> {
+    let texts: CakeErrandTexts = serde_json::from_str(
+        r#"{"armed":"ready","armed_shout":"SPLASH!","visited":"{city} visited.",
+            "visited_shout":"SWOOSH!","unarmed":"isle first","repeated":"again","effect":52}"#,
+    )?;
+    let cue = |outcome, was_armed| texts.cue(CakeErrandStep::of(outcome, was_armed));
+    assert_eq!(cue("armed", false), Some(("ready".into(), Some("SPLASH!"))));
+    assert_eq!(
+        cue("visited_4", true),
+        Some(("Liberty Bay visited.".into(), Some("SWOOSH!")))
+    );
+    assert_eq!(cue("unarmed", false), Some(("isle first".into(), None)));
+    assert_eq!(cue("visited", true), Some(("again".into(), None)));
+    for quiet in ["complete", "inactive", "replay", "stale", "visited_5"] {
+        assert_eq!(cue(quiet, false), None, "{quiet}");
+    }
+    assert_eq!(cue("armed", true), None);
+    Ok(())
 }
 
 #[derive(serde::Deserialize)]
