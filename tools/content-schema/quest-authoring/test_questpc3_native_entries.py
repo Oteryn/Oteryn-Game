@@ -248,7 +248,23 @@ class NativeEntries(unittest.TestCase):
                 ],
             },
         )
-        self.assertEqual(len(quest["stages"]), 1)
+        self.assertEqual(len(quest["stages"]), 4)
+        for index, stage in enumerate(quest["stages"]):
+            self.assertEqual(stage["completes"], index == 3)
+            trigger = stage["trigger"]
+            self.assertEqual(trigger["kind"], "carried_use" if index % 2 else "collect")
+            row = trigger["callback" if index % 2 else "collection"]
+            self.assertEqual(row["storage"], [{
+                "track": quest["tracks"][0]["key"], "minimum": index,
+                "maximum": index, "set": 5 if index == 3 else index + 1,
+            }])
+            item = "oteryn:item.tibia.i51656" if index < 2 else "oteryn:item.tibia.i51657"
+            self.assertEqual(row["take" if index % 2 else "items"], [{"item": item, "count": 1}])
+            if index % 2:
+                self.assertEqual(row["carried_item"], item)
+                self.assertEqual(row["outfit"], {"outfit": "oteryn:outfit.illuminator", "addons": index // 2 + 1})
+                self.assertEqual(row["achievement"], "oteryn:achievement/illuminator")
+                self.assertTrue(row["achievement_requires_full_outfit"])
         self.assertFalse(quest["stages"][0]["completes"])
         collection = quest["stages"][0]["trigger"]["collection"]
         self.assertEqual(

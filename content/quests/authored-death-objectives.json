@@ -674,6 +674,36 @@
       ]
     },
     {
+      "key": "oteryn:quest-death/authored-illuminator-tropical-desolator",
+      "quest": "oteryn:quest.illuminator_outfits_quest",
+      "creature": "oteryn:creature.tropical_desolator",
+      "stage": "oteryn:quest-progress/m01c-illuminator-route",
+      "stage_value": 0,
+      "counter": "oteryn:quest-progress/m01c-illuminator-shell-drop",
+      "required": 1,
+      "allow_any_position": true,
+      "sources": [
+        "content/quests/definitions/quests-00200-00299.json:oteryn:quest.illuminator_outfits_quest:s1",
+        "https://tibia.fandom.com/index.php?curid=109156&oldid=1119531",
+        "content/items/definitions/items-28000-28499.json:oteryn:item.tibia.i51656"
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-illuminator-wrathful-archivist",
+      "quest": "oteryn:quest.illuminator_outfits_quest",
+      "creature": "oteryn:creature.wrathful_archivist",
+      "stage": "oteryn:quest-progress/m01c-illuminator-route",
+      "stage_value": 2,
+      "counter": "oteryn:quest-progress/m01c-illuminator-horn-drop",
+      "required": 1,
+      "allow_any_position": true,
+      "sources": [
+        "content/quests/definitions/quests-00200-00299.json:oteryn:quest.illuminator_outfits_quest:s3",
+        "https://tibia.fandom.com/index.php?curid=109156&oldid=1119531",
+        "content/items/definitions/items-28000-28499.json:oteryn:item.tibia.i51657"
+      ]
+    },
+    {
       "key": "oteryn:quest-death/authored-kormarak-guardian",
       "quest": "oteryn:quest.authored.kingdom_of_kormarak_quest",
       "creature": "oteryn:creature.demon_skeleton",
