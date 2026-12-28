@@ -9,13 +9,16 @@ use super::{
 };
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::foundation::ChannelRuntimeV1;
-use crate::gameplay_transport::connection::FirstEntryOutcome;
+use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority as _};
 use crate::map::boot;
 use oteryn_gameplay_quests::quest::native_kill_goals;
 use oteryn_gameplay_quests::quest::world_callbacks::{self, Callback, Position};
 use oteryn_protocol_oteryn::{
     world_object::UseDisposition,
-    world_spatial::{StepDirection, StepDisposition},
+    world_spatial::{
+        CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1, StepDirection,
+        StepDisposition,
+    },
 };
 use oteryn_world_bundle::{bundle, sector::SECTOR_SIZE};
 use std::{sync::Arc, time::Instant};
@@ -384,6 +387,21 @@ async fn play(h: &Harness) -> TestResult {
                 effect.track
             );
         }
+        // The walk plans diagonal steps, which the client negotiates.
+        admitted.continuity.selected_capabilities =
+            crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                owner.offered_capabilities(),
+                &[
+                    4,
+                    6,
+                    11,
+                    CAPABILITY_PACED_MOVEMENT_V1,
+                    15,
+                    18,
+                    CAPABILITY_DIAGONAL_MOVEMENT_V1,
+                ],
+            )
+            .ok_or("diagonal movement capabilities")?;
         classic::walk_to(&mut owner, &mut admitted, page, 1).await?;
         let ordinal = pinned::ordinal(
             current

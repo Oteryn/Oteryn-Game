@@ -26,7 +26,8 @@ fn holder_return_wakes_parked_command_before_deadline() -> TestResult {
 
 #[test]
 fn committed_map_mint_is_replayed_before_retryable_preflight() {
-    let pickup = include_str!("../../loop_map_pickup.rs");
+    let pickup =
+        include_str!("../../../../../dispatch-movement/src/gameplay_transport/loop_map_pickup.rs");
     let receipt = pickup.find("let committed_mint = match");
     let preflight = pickup.find("preflight_map_item_loop_pickup");
     assert!(receipt.is_some());
