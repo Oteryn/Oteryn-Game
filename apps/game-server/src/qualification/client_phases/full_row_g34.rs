@@ -14,8 +14,9 @@ const TRANSITION: &str = "oteryn:quest-reward/qb-citizen-hat-start";
 
 struct Offer {
     keyword: String,
-    reply: String,
+    reply: Vec<String>,
     tracks: Vec<(String, i64)>,
+    return_reply: Vec<String>,
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -53,9 +54,10 @@ fn load_offer() -> TestResult<Offer> {
     let keyword = callback["keywords"][0]
         .as_str()
         .ok_or("callback has no keyword")?;
-    let reply = callback["reply"][0]
-        .as_str()
-        .ok_or("callback has no reply")?;
+    let reply = serde_json::from_value::<Vec<String>>(callback["reply"].clone())?;
+    if reply.first().is_none_or(String::is_empty) {
+        return Err("callback has no reply".into());
+    }
     let tracks = callback["storage"]
         .as_array()
         .ok_or("callback has no storage")?
@@ -71,10 +73,20 @@ fn load_offer() -> TestResult<Offer> {
     if tracks.is_empty() {
         return Err("callback does not write a track".into());
     }
+    let offers: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(root.join("shared-reward-offers.json"))?)?;
+    let returning = offers["offers"].as_array().and_then(|entries| entries.iter().find(|entry| {
+        entry["npc"] == NPC && entry["topic"] == 0 && entry["next_topic"] == 2
+    })).ok_or("Hanna's return offer is absent")?;
+    let return_reply = serde_json::from_value::<Vec<String>>(returning["reply"].clone())?;
+    if return_reply.first().is_none_or(String::is_empty) {
+        return Err("Hanna's return offer has no reply".into());
+    }
     Ok(Offer {
         keyword: keyword.into(),
-        reply: reply.into(),
+        reply,
         tracks,
+        return_reply,
     })
 }
 
@@ -208,14 +220,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err(format!("step=talk;keyword={};observed={reply:?}", offer.keyword).into());
     }
-    let head: String = offer.reply.chars().take(24).collect();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         if client.take_events().into_iter().any(|event| {
             matches!(event, SessionEvent::NpcConversation(delta)
                 if delta.server_sequence > reply.server_sequence
                     && delta.value.open.map(|(npc, _)| npc) == Some(actor)
-                    && delta.value.lines.iter().any(|line| line.contains(&head)))
+                    && delta.value.lines == offer.reply)
         }) {
             break;
         }
@@ -253,7 +264,37 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             .into());
         }
     }
-    logout(&mut fresh).await?;
+    // A fresh player session must see the started mission through Hanna's return offer.
+    let returned: TestResult = async {
+        let actor = client_row_e02::approach(&mut fresh, world, npc).await?;
+        for (text, expected) in [("hi", None), ("addon", Some(offer.return_reply.as_slice()))] {
+            let payload = wire::encode_npc_talk_intent(&wire::NpcTalkIntent {
+                npc_actor: actor,
+                text: text.into(),
+            }).map_err(|error| format!("fresh talk encode: {error:?}"))?;
+            let reply = character_prep::command_unless_busy(
+                &mut fresh, wire::CAPABILITY_NPC_SERVICE_V1, wire::COMMAND_TYPE_NPC_TALK_INTENT,
+                &payload,
+            ).await?;
+            if wire::decode_npc_intent_result(&reply.payload) != Ok(wire::NpcIntentDisposition::Ok) {
+                return Err(format!("step=fresh-talk;text={text};observed={reply:?}").into());
+            }
+            let conversation = character_prep::await_state(&mut fresh, "Hanna's fresh reply", |_, events| {
+                events.into_iter().find_map(|event| match event {
+                    SessionEvent::NpcConversation(delta) if delta.server_sequence > reply.server_sequence => Some(delta.value),
+                    _ => None,
+                })
+            }).await?;
+            if conversation.open.map(|(npc, _)| npc) != Some(actor)
+                || expected.is_some_and(|lines| lines != conversation.lines.as_slice())
+            {
+                return Err(format!("step=fresh-talk;text={text};observed={conversation:?}").into());
+            }
+        }
+        Ok(())
+    }.await;
+    let logged_out = logout(&mut fresh).await;
+    returned.and(logged_out)?;
     Ok(format!(
         "npc={NPC};transition={TRANSITION};durable-tracks={}",
         offer.tracks.len()

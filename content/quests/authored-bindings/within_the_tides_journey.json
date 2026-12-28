@@ -570,6 +570,7 @@
               "quest": "oteryn:quest.within_the_tides_quest",
               "npc": "oteryn:npc.gilmak_copperbeard",
               "keywords": [
+                "naga",
                 "nagas"
               ],
               "topic": 0,
@@ -591,6 +592,7 @@
                 "Take the flamingo feather to the dragon skeleton by the tar seas in Darama, the swan feather east of the mountains on Folda, and the peacock feather north of the Stonehome cemetery. The three Asuri princesses have the feathers."
               ],
               "sources": [
+                "https://tibia.fandom.com/wiki/Within_the_Tides_Quest/Spoiler#Transcripts",
                 "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Of_Feathers_and_Flowers",
                 "https://www.tibiawiki.com.br/wiki/The_Moonlight_Aster%27s_Letter_(Book)",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tarun.lua:53-96"
