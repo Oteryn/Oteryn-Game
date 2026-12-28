@@ -1,5 +1,5 @@
-//! Edron to the blocked Bloom entrance. The production deck skips the sailing challenge.
-//! Prepare a Premium druid, the admission level, an empty pack and travel between distant sites.
+//! Edron to Two Lips using the authored Podzilla objectives.
+//! Prepare a Premium druid, the admission level, the generator coins and travel between distant sites.
 use super::classic_quest_native_fixtures as native;
 use super::classic_quests_fixtures::{install_positions, talk};
 use super::fixture::{Harness, debug, id, run};
@@ -99,11 +99,17 @@ async fn journey(h: &Harness) -> TestResult {
     let landfall = object(&callbacks, "landfall")?;
     let start = landfall.position;
     let end = object(&callbacks, "cut-roots")?.position;
+    let action = |name: &str| {
+        callbacks
+            .iter()
+            .find(|c| c.quest == podzilla::QUEST && c.key.rsplit('/').next() == Some(name))
+            .ok_or_else(|| format!("Podzilla action {name}"))
+    };
     let (map, diagnostics) = super::source_world_crop::compiled_regions_with_diagnostics(
         TilePos {
             x: start.x,
             y: start.y,
-            floor: end.floor,
+            floor: object(&callbacks, "rootkraken-entry")?.position.floor,
         },
         tile(Position {
             floor: start.floor,
@@ -195,7 +201,20 @@ async fn journey(h: &Harness) -> TestResult {
         .await
         .map_err(debug)?;
 
-    super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
+    let coins = action("coin-toss")?
+        .item_on_target
+        .as_ref()
+        .ok_or("generator coin")?;
+    let final_coins = action("final-generator")?
+        .item_on_target
+        .as_ref()
+        .ok_or("final coin")?;
+    assert_eq!(coins.item, final_coins.item);
+    super::item_look_fixtures::seed_main_backpack(
+        h,
+        &[(&coins.item, i64::from(coins.count + final_coins.count))],
+    )
+    .await?;
     // The encounter reads the live actor. Admit the durable build after earning
     // the level, since the default fixture Monk cannot refresh another vocation.
     deps.bind_lease(fence.item_fence()).await?;
@@ -291,13 +310,15 @@ async fn journey(h: &Harness) -> TestResult {
         passage.npc.as_str(),
         clues.npc.as_str(),
         leader.npc.as_str(),
+        stage("/sprout")?.npc.as_str(),
     ];
-    let mut places = [start; 4];
+    let mut places = [start; 5];
     for (p, key) in places.iter_mut().zip(names) {
         let row = super::npc_placement_fixtures::published(key)?.ok_or("NPC placement")?;
         *p = position(&row["cell"])?;
     }
-    let [gunther, captain, atui, two_lips] = install_positions(o, a, names, places).await?;
+    let [gunther, captain, atui, two_lips, sentinel] =
+        install_positions(o, a, names, places).await?;
     let talk_expecting = super::classic_quests_fixtures::talk_expecting;
     talk(o, a, captain, 601, "hi").await?;
     let early = talk_expecting(o, a, captain, 602, "gunther", Rejected).await?;
@@ -392,7 +413,7 @@ async fn journey(h: &Harness) -> TestResult {
         .ok_or("sickle id")?
         .parse::<u16>()?;
     o.refresh_quest_session(a.game_session_id, false).await;
-    defeat_root_guards(o, a, &callbacks).await?;
+    clear_guards(o, a, action("roots-entry")?, 10000).await?;
     let cuts = object(&callbacks, "cut-roots")?;
     approach(o, a, cuts.position).await?;
     let quota = |suffix: &str| {
@@ -424,8 +445,7 @@ async fn journey(h: &Harness) -> TestResult {
     talk(o, a, two_lips, 625, "worth").await?;
     assert_eq!(progress(h).await?, Some(stage("/bloom")?.storage[0].set));
     talk(o, a, two_lips, 626, "bye").await?;
-    // The compiled tile omits a provisional donor item. Verify the exact
-    // selector and the refusal before any later Podzilla or outfit award.
+    // Compilation omits one provisional item below the portal. Click the visible object.
     let bloom = object(&callbacks, "bloom-entry")?;
     let callback = callbacks
         .iter()
@@ -433,7 +453,6 @@ async fn journey(h: &Harness) -> TestResult {
         .ok_or("Bloom callback")?;
     let p = bloom.position;
     approach(o, a, p).await?;
-    let before = at(o, a).await?;
     let actual = super::qc_pinned_world::ordinal(
         map.base().tile(p.x, p.y, p.floor).ok_or("Bloom tile")?,
         bloom.appearance,
@@ -445,25 +464,181 @@ async fn journey(h: &Harness) -> TestResult {
         .ok_or("missing provisional entry diagnostic")?;
     assert_eq!(actual.checked_add(1), Some(bloom.ordinal));
     let placement = crate::map::view::placement_key(tile(p), actual).ok_or("Bloom placement")?;
-    assert!(
-        !crate::gameplay_transport::quest_callbacks::matches(
-            o.bundle_map().ok_or("map")?,
-            callback,
-            placement
-        ),
-        "Bloom selector now matches, extend the journey"
+    assert!(crate::gameplay_transport::quest_callbacks::matches(
+        o.bundle_map().ok_or("map")?,
+        callback,
+        placement
+    ));
+    eprintln!("Bloom portal {bloom:?} compiled ordinal {actual}, omitted {diagnostic:?}");
+    assert_eq!(
+        native::use_object(o, a, p, actual).await?,
+        UseDisposition::Committed,
+        "Bloom entrance"
     );
-    let result = native::use_object(o, a, p, actual).await?;
-    assert_ne!(result, UseDisposition::Committed);
-    assert_eq!(at(o, a).await?, before);
-    assert_eq!(progress(h).await?, Some(stage("/bloom")?.storage[0].set));
-    assert_eq!(receipts(h, &callback.key, None).await?, 0);
+    assert_eq!(at(o, a).await?, callback.teleport.ok_or("garden")?);
+    assert_eq!(progress(h).await?, Some(callback.storage[0].set));
+    assert_eq!(receipts(h, &callback.key, None).await?, 1);
     assert!(grants(h).await?.is_empty());
     assert_eq!(quantity(h, crusher).await?, 0);
     assert_eq!(receipts(h, &leader.key, None).await?, 0);
-    eprintln!(
-        "Podzilla Bloom blocked at {bloom:?} compiled ordinal {actual}: {result:?} {diagnostic:?}"
+
+    let counter = |name: &str| {
+        quest
+            .stages
+            .iter()
+            .find_map(|s| match &s.trigger {
+                oteryn_gameplay_quests::quest::authored_bindings::Trigger::Kill { counter }
+                    if s.key == name =>
+                {
+                    Some(counter.as_ref())
+                }
+                _ => None,
+            })
+            .ok_or_else(|| format!("kill counter {name}"))
+    };
+    hunt(o, a, h, counter("bloom-defense")?, 20000).await?;
+    let heart = object(&callbacks, "soothe-heart")?;
+    approach(o, a, heart.position).await?;
+    let dew = quota("/dew")?;
+    for count in 1..=dew.maximum {
+        assert_eq!(
+            native::use_object(o, a, heart.position, heart.ordinal).await?,
+            UseDisposition::Committed,
+            "dew {count}"
+        );
+        assert_eq!(track(h, &dew.key).await?, count);
+    }
+    approach(o, a, places[4]).await?;
+    talk(o, a, sentinel, 800, "hi").await?;
+    assert_eq!(
+        talk(o, a, sentinel, 801, "help").await?,
+        stage("/sprout")?.reply
     );
+    assert_eq!(progress(h).await?, Some(stage("/sprout")?.storage[0].set));
+    talk(o, a, sentinel, 802, "bye").await?;
+    hunt(o, a, h, counter("sprout-defense")?, 30000).await?;
+    hunt(o, a, h, counter("cocoons")?, 40000).await?;
+    clear_guards(o, a, action("coin-toss-entry")?, 50000).await?;
+    activate(o, a, action("weakened-barrier")?).await?;
+    activate(o, a, action("coin-toss")?).await?;
+    assert_eq!(
+        quantity(h, &coins.item).await?,
+        i64::from(final_coins.count)
+    );
+    assert_eq!(
+        progress(h).await?,
+        Some(action("coin-toss")?.storage[0].set)
+    );
+    activate(o, a, action("descent")?).await?;
+    clear_guards(o, a, action("rootkraken-entry")?, 60000).await?;
+    for name in ["vortex", "barrier-west", "barrier-east", "final-generator"] {
+        activate(o, a, action(name)?).await?;
+    }
+    assert_eq!(quantity(h, &coins.item).await?, 0);
+    assert_eq!(
+        track(h, &quota("/generator")?.key).await?,
+        quota("/generator")?.maximum
+    );
+    let boss = counter("rootkraken")?;
+    let targets = super::engworldchg_journals_fixtures::live_creatures(o, &boss.creature).await?;
+    assert_eq!(targets.len(), 1);
+    super::questpc7_native_deaths_fixtures::lethal_creature_with_quest_reactions(
+        o,
+        a,
+        targets[0],
+        70000,
+        &boss.creature,
+    )
+    .await?;
+    assert_eq!(track(h, &boss.track).await?, boss.maximum);
+    assert_eq!(progress(h).await?, boss.advance_gate_to);
+    activate(o, a, action("return-to-two-lips")?).await?;
+    talk(o, a, two_lips, 901, "hi").await?;
+    assert_eq!(talk(o, a, two_lips, 902, "leader").await?, leader.reply);
+    let outfit = leader.outfit.as_ref().ok_or("Rootwalker")?;
+    assert_eq!(
+        (outfit.outfit.as_str(), outfit.addons),
+        ("oteryn:outfit.rootwalker", 0)
+    );
+    assert_eq!(crusher, "oteryn:item.tibia.i46628");
+    for replay in [false, true] {
+        if replay {
+            talk_expecting(o, a, two_lips, 903, "leader", Rejected).await?;
+        }
+        assert_eq!(quantity(h, crusher).await?, 1);
+        assert_eq!(grants(h).await?, ["oteryn:outfit.rootwalker/quest-grant/0"]);
+        assert_eq!(progress(h).await?, Some(leader.storage[0].set));
+        assert_eq!(receipts(h, &leader.key, None).await?, 1);
+        assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1 AND completes").bind(podzilla::QUEST).fetch_one(&h.pool).await?,1);
+    }
+    Ok(())
+}
+
+async fn activate(
+    o: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    callback: &Callback,
+) -> TestResult {
+    let obj = callback.selector.native.as_ref().ok_or("native action")?;
+    approach(o, a, obj.position).await?;
+    let result = if let Some(input) = &callback.item_on_target {
+        let id = input
+            .item
+            .strip_prefix("oteryn:item.tibia.i")
+            .ok_or("tool")?
+            .parse::<u16>()?;
+        native::use_tool(o, a, id, obj.position, obj.ordinal, 0).await?
+    } else {
+        native::use_object(o, a, obj.position, obj.ordinal).await?
+    };
+    assert_eq!(result, UseDisposition::Committed, "{}", callback.key);
+    if let Some(arrival) = callback.teleport {
+        assert_eq!(at(o, a).await?, arrival);
+    }
+    Ok(())
+}
+
+async fn hunt(
+    o: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &AdmittedSession,
+    h: &Harness,
+    counter: &oteryn_gameplay_quests::quest::authored_bindings::KillCounter,
+    first: u64,
+) -> TestResult {
+    let source: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/world/spawns/spawns-crystal-201189f8.json"
+    )))?;
+    let area = counter.death_area.ok_or("death area")?;
+    let mut cells = Vec::new();
+    for record in source["records"].as_array().ok_or("spawns")? {
+        for point in record["declaration"]["points"].as_array().ok_or("points")? {
+            if point["creature"] != counter.creature {
+                continue;
+            }
+            let p = position(&point["cell"])?;
+            if area.contains([i32::from(p.x), i32::from(p.y), -i32::from(p.floor)]) {
+                cells.push(p);
+            }
+        }
+    }
+    assert!(!cells.is_empty());
+    assert_eq!(progress(h).await?, Some(counter.gate_value));
+    for (count, cell) in (1..=counter.maximum).zip(cells.into_iter().cycle()) {
+        approach(o, a, cell).await?;
+        let target = super::creature_death_fixtures::queue_death_at(
+            o,
+            a,
+            &counter.creature,
+            first + u64::try_from(count)?,
+            None,
+            Some(super::quest_world_callbacks_fixtures::local(cell)),
+        )
+        .await?;
+        super::creature_death_fixtures::drain_deaths(o, a, &[target]).await?;
+        assert_eq!(track(h, &counter.track).await?, count, "{}", counter.key);
+    }
+    assert_eq!(progress(h).await?, counter.advance_gate_to);
     Ok(())
 }
 
@@ -481,17 +656,14 @@ fn position(cell: &serde_json::Value) -> TestResult<Position> {
     Ok(p)
 }
 
-async fn defeat_root_guards(
+async fn clear_guards(
     o: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
-    callbacks: &[Callback],
+    selector: &Callback,
+    first: u64,
 ) -> TestResult {
-    let entry = object(callbacks, "roots-entry")?;
-    let room = callbacks
-        .iter()
-        .find(|c| c.selector.native.as_ref() == Some(entry))
-        .and_then(|c| c.effects.encounter.as_ref())
-        .ok_or("encounter")?;
+    let entry = selector.selector.native.as_ref().ok_or("room entrance")?;
+    let room = selector.effects.encounter.as_ref().ok_or("encounter")?;
     let player = room.players.first().ok_or("player")?;
     relocate(o, a, player.from).await?;
     let actor = a.runtime_actor.ok_or("actor")?;
@@ -518,10 +690,6 @@ async fn defeat_root_guards(
         .map_err(debug)?;
     }
     assert_eq!(at(o, a).await?, player.from);
-    let selector = callbacks
-        .iter()
-        .find(|c| c.selector.native.as_ref() == Some(entry))
-        .ok_or("roots callback")?;
     assert!(crate::gameplay_transport::quest_callbacks::matches(
         o.bundle_map().ok_or("map")?,
         selector,
@@ -531,13 +699,19 @@ async fn defeat_root_guards(
     assert_eq!(
         native::use_object(o, a, entry.position, entry.ordinal).await?,
         UseDisposition::Committed,
-        "roots-entry"
+        "{}",
+        selector.key
     );
     assert_eq!(at(o, a).await?, player.to);
-    let creature = &room.monsters.first().ok_or("root guard")?.creature;
+    let guards: Vec<_> = room
+        .monsters
+        .iter()
+        .filter(|m| ![podzilla::MARROW, podzilla::ROOTKRAKEN_ACTOR].contains(&m.creature.as_str()))
+        .collect();
+    let creature = &guards.first().ok_or("room guards")?.creature;
     let targets = super::engworldchg_journals_fixtures::live_creatures(o, creature).await?;
-    assert_eq!(targets.len(), room.monsters.len());
-    for (command, target) in (10000..).zip(targets) {
+    assert_eq!(targets.len(), guards.len());
+    for (command, target) in (first..).zip(targets) {
         super::questpc7_native_deaths_fixtures::lethal_creature_with_quest_reactions(
             o, a, target, command, creature,
         )
