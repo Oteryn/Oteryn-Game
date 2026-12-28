@@ -215,7 +215,7 @@ async fn exercise(h: &Harness) -> TestResult {
     assert_eq!(bank(h).await?, before);
     talk(&mut owner, &admitted, elf, 13, "key").await?;
     assert_eq!(
-        talk(&mut owner, &admitted, elf, 14, "yes").await?,
+        talk(&mut owner, &admitted, elf, 14, "yes please").await?,
         ["Here it is."]
     );
     assert_eq!(bank(h).await?, before - 5_000);
