@@ -2,7 +2,7 @@
 //! 1. Walk to a group of town NPCs and only watch: they must step, and the entity update that
 //!    carries a step must carry the facing of that step.
 //! 2. Walk to an authored peaceful animal and do not attack it: it must step by itself, with the
-//!    same facing rule.
+//!    same facing rule. It keeps to a player it sees, so the player walks a few tiles now and then.
 //!
 //! A diagonal step faces east or west (Crystal `map.cpp` `moveCreature`: horizontal wins).
 use super::*;
@@ -22,6 +22,8 @@ const WATCH: Duration = Duration::from_secs(90);
 /// Steps in at least this many facings: one constant facing cannot match them all.
 const FACINGS: usize = 2;
 const STEPS: usize = 6;
+/// Time an animal gets to come closer or wander before the player walks on.
+const STROLL_EVERY: Duration = Duration::from_secs(5);
 /// Straight neighbours an animal needs so that its random steps show more than one facing.
 const ROOM: usize = 3;
 /// Tiles around the town start in which the NPC group is looked for.
@@ -107,15 +109,27 @@ impl Watch {
         }
     }
 
+    fn event(&mut self, event: &SessionEvent, selected: impl Fn(&WorldSpatialEntity) -> bool) {
+        if let SessionEvent::WorldSpatialEntities(delta) = event {
+            for entry in delta.value.enter.iter().chain(&delta.value.update) {
+                if selected(entry) {
+                    self.observe(entry);
+                }
+            }
+        }
+    }
+
     fn enough(&self) -> bool {
         self.steps >= STEPS && self.facings.len() >= FACINGS
     }
 }
 
-/// Stand still and watch every actor that `selected` accepts.
+/// Watch every actor that `selected` accepts: standing still, or with `stroll` walking a few tiles
+/// between the looks, because a peaceful animal beside a standing player has nowhere to go.
 async fn watch(
     client: &mut DevClientSession,
     step: &str,
+    stroll: Option<&BundleWorld>,
     selected: impl Fn(&WorldSpatialEntity) -> bool,
 ) -> TestResult {
     client.take_events();
@@ -129,17 +143,38 @@ async fn watch(
         watch.observe(entry);
     }
     let deadline = tokio::time::Instant::now() + WATCH;
+    let mut last_walk = tokio::time::Instant::now();
     verdict::Harness::global().bounded_wait(deadline, "watched-movement");
     while !watch.enough() && tokio::time::Instant::now() < deadline {
         client.service_liveness(Duration::from_millis(250)).await?;
         for event in client.take_events() {
-            if let SessionEvent::WorldSpatialEntities(delta) = event {
-                for entry in delta.value.enter.iter().chain(&delta.value.update) {
-                    if selected(entry) {
-                        watch.observe(entry);
-                    }
-                }
-            }
+            watch.event(&event, &selected);
+        }
+        if let Some(world) = stroll
+            && last_walk.elapsed() >= STROLL_EVERY
+        {
+            let from = tile(client.world_spatial().actor_position)?;
+            let standing = visible_blocking_tiles(client);
+            let path = route_avoiding(
+                world,
+                from,
+                |at| {
+                    at.floor == from.floor && at.x.abs_diff(from.x).max(at.y.abs_diff(from.y)) == 4
+                },
+                |at| !standing.contains(&at),
+            )
+            .ok_or_else(|| format!("step={step} observed=no-room-to-walk-from-{from:?}"))?;
+            walk_with_landing_budget(
+                client,
+                &path,
+                |at, direction| destination(world, at, direction),
+                None,
+                None,
+                None,
+                |event| watch.event(event, &selected),
+            )
+            .await?;
+            last_walk = tokio::time::Instant::now();
         }
     }
     let Watch {
@@ -247,7 +282,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         let path = route(world, from, |at| beside(at, npc))
             .ok_or("step=npc-route observed=no-route-from-the-start")?;
         walk(&mut client, world, &path).await?;
-        watch(&mut client, "npc-movement", |entry| {
+        watch(&mut client, "npc-movement", None, |entry| {
             entry.kind == EntityKind::Npc
         })
         .await
@@ -295,7 +330,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                 client.world_spatial().actor_position
             ));
         }
-        watch(&mut client, "idle-monster-movement", |entry| {
+        watch(&mut client, "idle-monster-movement", Some(world), |entry| {
             creature_sweep::creature_named(entry, name)
         })
         .await
