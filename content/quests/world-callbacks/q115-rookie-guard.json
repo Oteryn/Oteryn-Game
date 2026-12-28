@@ -2189,6 +2189,282 @@
       }
     },
     {
+      "key": "oteryn:quest-callback/rookie-barrier-return-1",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 31974,
+          "y": 32174,
+          "floor": -10
+        },
+        "appearance": 12796,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 31977,
+        "y": 32174,
+        "floor": -10
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 10,
+          "maximum": 12,
+          "set": 10,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "success_message": "Kraknaknork maintains strong energy barriers. There is only one way to disable them.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "effects": {
+        "teleport_effect": 48,
+        "teleport_departure_effect": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-barrier-return-2",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 31962,
+          "y": 32174,
+          "floor": -10
+        },
+        "appearance": 12796,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 31964,
+        "y": 32174,
+        "floor": -10
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 10,
+          "maximum": 12,
+          "set": 10,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "effects": {
+        "teleport_effect": 48,
+        "teleport_departure_effect": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-barrier-return-3",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 31960,
+          "y": 32184,
+          "floor": -10
+        },
+        "appearance": 12796,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 31958,
+        "y": 32184,
+        "floor": -10
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 10,
+          "maximum": 12,
+          "set": 10,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "effects": {
+        "teleport_effect": 48,
+        "teleport_departure_effect": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-barrier-return-4",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 31953,
+          "y": 32187,
+          "floor": -10
+        },
+        "appearance": 12796,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 31955,
+        "y": 32187,
+        "floor": -10
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 10,
+          "maximum": 12,
+          "set": 10,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "effects": {
+        "teleport_effect": 48,
+        "teleport_departure_effect": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-barrier-return-5",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 31972,
+          "y": 32183,
+          "floor": -10
+        },
+        "appearance": 12796,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 31970,
+        "y": 32183,
+        "floor": -10
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 10,
+          "maximum": 12,
+          "set": 10,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "effects": {
+        "teleport_effect": 48,
+        "teleport_departure_effect": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-barrier-return-6",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 31952,
+          "y": 32174,
+          "floor": -10
+        },
+        "appearance": 12796,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 31954,
+        "y": 32174,
+        "floor": -10
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 10,
+          "maximum": 12,
+          "set": 10,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "effects": {
+        "teleport_effect": 48,
+        "teleport_departure_effect": true
+      }
+    },
+    {
       "key": "oteryn:quest-callback/rookie-ruby",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "use",

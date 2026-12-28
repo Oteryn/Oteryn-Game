@@ -109,24 +109,27 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     talk(w.owner, w.admitted, npc, 106, "yes").await?;
     assert_eq!(w.track(mission).await?, Some(5));
     assert_eq!(carried(w.h, 3426).await?, 1);
+    let rats = reward("/rookie-rats")?;
+    let hunt = &rats.storage[1].track;
+    let kills = &rats.storage[2].track;
+    talk(w.owner, w.admitted, npc, 107, "no").await?;
+    talk(w.owner, w.admitted, npc, 108, "yes").await?;
+    assert_eq!(w.track(hunt).await?, None);
+    talk(w.owner, w.admitted, npc, 109, "yes").await?;
+    assert_eq!(w.track(hunt).await?, Some(1));
     // The report is no longer eligible, even under a fresh command ID.
     talk_expecting(
         w.owner,
         w.admitted,
         npc,
-        107,
+        110,
         "yes",
         NpcIntentDisposition::Rejected,
     )
     .await?;
     assert_eq!(carried(w.h, 3426).await?, 1);
     assert_eq!(w.track(mission).await?, Some(5));
-    let rats = reward("/rookie-rats")?;
-    let hunt = &rats.storage[1].track;
-    let kills = &rats.storage[2].track;
-    talk(w.owner, w.admitted, npc, 108, "rats").await?;
-    talk(w.owner, w.admitted, npc, 109, "bye").await?;
-    assert_eq!(w.track(hunt).await?, Some(1));
+    talk(w.owner, w.admitted, npc, 111, "bye").await?;
     w.owner
         .active_generation
         .and_then(|g| g.native_gameplay())
@@ -139,35 +142,38 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         assert_eq!(w.track(kills).await?, Some(i64::try_from(n)?));
     }
     let before = xp(w).await?;
-    talk(w.owner, w.admitted, npc, 110, "hi").await?;
-    talk(w.owner, w.admitted, npc, 111, "yes").await?;
+    talk(w.owner, w.admitted, npc, 114, "hi").await?;
+    talk(w.owner, w.admitted, npc, 115, "yes").await?;
     assert_eq!(w.track(hunt).await?, Some(2));
     assert_eq!(carried(w.h, 3273).await?, 1);
     assert_eq!(xp(w).await?, before + 30);
     let brew = &herbs.storage[0].track;
     assert_eq!(w.track(brew).await?, Some(1));
-    talk(w.owner, w.admitted, npc, 112, "bye").await?;
-    talk(w.owner, w.admitted, lily, 113, "hi").await?;
-    talk(w.owner, w.admitted, lily, 114, "herbs").await?;
+    talk(w.owner, w.admitted, npc, 116, "bye").await?;
+    talk(w.owner, w.admitted, lily, 117, "hi").await?;
+    talk(w.owner, w.admitted, lily, 118, "mission").await?;
+    assert_eq!(w.track(brew).await?, Some(1));
+    assert_eq!(carried(w.h, 12671).await?, 0);
+    talk(w.owner, w.admitted, lily, 119, "yes").await?;
     assert_eq!(w.track(brew).await?, Some(2));
     assert_eq!(carried(w.h, 12671).await?, 1);
-    talk(w.owner, w.admitted, lily, 115, "bye").await?;
-    talk(w.owner, w.admitted, hyacinth, 116, "hi").await?;
-    talk(w.owner, w.admitted, hyacinth, 117, "herbs").await?;
+    talk(w.owner, w.admitted, lily, 120, "bye").await?;
+    talk(w.owner, w.admitted, hyacinth, 121, "hi").await?;
+    talk(w.owner, w.admitted, hyacinth, 122, "herbs").await?;
     assert_eq!(w.track(brew).await?, Some(3));
     assert_eq!(carried(w.h, 12671).await?, 0);
-    talk(w.owner, w.admitted, hyacinth, 118, "potions").await?;
+    talk(w.owner, w.admitted, hyacinth, 123, "yes").await?;
     assert_eq!(w.track(brew).await?, Some(4));
     assert_eq!(carried(w.h, 7876).await?, 2);
-    talk(w.owner, w.admitted, hyacinth, 119, "ring").await?;
+    talk(w.owner, w.admitted, hyacinth, 124, "yes").await?;
     assert_eq!(w.track(brew).await?, Some(5));
     assert_eq!(carried(w.h, 12669).await?, 1);
-    talk(w.owner, w.admitted, hyacinth, 120, "bye").await?;
-    talk(w.owner, w.admitted, npc, 121, "hi").await?;
-    talk(w.owner, w.admitted, npc, 122, "yes").await?;
+    talk(w.owner, w.admitted, hyacinth, 125, "bye").await?;
+    talk(w.owner, w.admitted, npc, 126, "hi").await?;
+    talk(w.owner, w.admitted, npc, 127, "help").await?;
     assert_eq!(w.track(brew).await?, Some(6));
-    talk(w.owner, w.admitted, npc, 123, "spider").await?;
-    talk(w.owner, w.admitted, npc, 124, "bye").await?;
+    talk(w.owner, w.admitted, npc, 128, "yes").await?;
+    talk(w.owner, w.admitted, npc, 129, "bye").await?;
     let stone = callback("rookie-grease")?;
     let spider = &stone.storage[0].track;
     assert_eq!(w.track(spider).await?, Some(1));

@@ -91,7 +91,7 @@
         }
       ],
       "reply": [
-        "The defences are ready. Ask me about rats."
+        "Well done! Take this studded shield. Before I give you more equipment, I want to see how you fight. You have fought before, haven't you?"
       ],
       "give": {
         "item": "oteryn:item.tibia.i3426",
@@ -107,13 +107,121 @@
       ]
     },
     {
-      "key": "oteryn:quest-reward/rookie-rats",
+      "key": "oteryn:quest-reward/rookie-combat-help",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "npc": "oteryn:npc.vascalir",
       "topic": 0,
+      "next_topic": 31,
+      "keywords": [
+        "no"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission02",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission03",
+          "minimum": -1,
+          "maximum": -1,
+          "set": -1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Click a monster in the battle list to attack it. Are you ready to practise?"
+      ],
+      "give": null,
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua:292-299"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-rats-offer",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 32,
+      "keywords": [
+        "yes"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission02",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission03",
+          "minimum": -1,
+          "maximum": -1,
+          "set": -1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Wear your shield and kill five rats in the sewers. Watch out for narrow passages. Are you ready?"
+      ],
+      "give": null,
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua:278-291"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-rats-after-help",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 31,
+      "next_topic": 32,
+      "keywords": [
+        "yes"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission02",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission03",
+          "minimum": -1,
+          "maximum": -1,
+          "set": -1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Wear your shield and kill five rats in the sewers. Watch out for narrow passages. Are you ready?"
+      ],
+      "give": null,
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua:278-291"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-rats",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 32,
       "next_topic": 0,
       "keywords": [
-        "rats"
+        "yes"
       ],
       "storage": [
         {
@@ -138,7 +246,7 @@
         }
       ],
       "reply": [
-        "Defeat five rats in the sewers and report back."
+        "Defeat five rats in the sewers and report back. Check your quest log to count your kills."
       ],
       "give": null,
       "take": [],
@@ -179,7 +287,7 @@
         }
       ],
       "reply": [
-        "You are ready for more work. Speak to Lily about her herbs."
+        "Here is your sabre. Ask Lily, south-west of here, for a mission."
       ],
       "give": {
         "item": "oteryn:item.tibia.i3273",
@@ -196,13 +304,43 @@
       "experience": 30
     },
     {
-      "key": "oteryn:quest-reward/rookie-herbs",
+      "key": "oteryn:quest-reward/rookie-herbs-offer",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "npc": "oteryn:npc.lily",
       "topic": 0,
+      "next_topic": 40,
+      "keywords": [
+        "mission",
+        "yes"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission04",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "The hermit Hyacinth is too old to fetch fresh herbs from the village. Will you take him a sack?"
+      ],
+      "give": null,
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lily.lua:82-107"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-herbs",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.lily",
+      "topic": 40,
       "next_topic": 0,
       "keywords": [
-        "herbs"
+        "yes"
       ],
       "storage": [
         {
@@ -213,7 +351,7 @@
         }
       ],
       "reply": [
-        "Bring this bundle to Hyacinth."
+        "Take these herbs north across the bridge and follow the eastern road to Hyacinth's mountain lab."
       ],
       "give": {
         "item": "oteryn:item.tibia.i12671",
@@ -300,7 +438,7 @@
         }
       ],
       "reply": [
-        "Thank you. Ask me about your potions."
+        "Thank you for the fresh herbs! Would you like two small health potions?"
       ],
       "give": null,
       "take": [
@@ -322,7 +460,7 @@
       "topic": 0,
       "next_topic": 0,
       "keywords": [
-        "potions"
+        "yes"
       ],
       "storage": [
         {
@@ -333,7 +471,7 @@
         }
       ],
       "reply": [
-        "Here are your potions. Ask me about the ring."
+        "Here are your potions. I have another present for you. Do you have room?"
       ],
       "give": {
         "item": "oteryn:item.tibia.i7876",
@@ -355,7 +493,7 @@
       "topic": 0,
       "next_topic": 0,
       "keywords": [
-        "ring"
+        "yes"
       ],
       "storage": [
         {
@@ -366,7 +504,7 @@
         }
       ],
       "reply": [
-        "Take the ring and return to Vascalir."
+        "Wear this star ring on your finger. Return to Vascalir and offer your help."
       ],
       "give": {
         "item": "oteryn:item.tibia.i12669",
@@ -388,7 +526,7 @@
       "topic": 0,
       "next_topic": 0,
       "keywords": [
-        "yes"
+        "help"
       ],
       "storage": [
         {
@@ -399,7 +537,7 @@
         }
       ],
       "reply": [
-        "Ask me about the spider to begin your next task."
+        "The spider queen's web causes paralysis. I could make a trap from it. Dare you go into her lair and fetch a sample?"
       ],
       "give": null,
       "take": [],
@@ -416,7 +554,7 @@
       "topic": 0,
       "next_topic": 0,
       "keywords": [
-        "spider"
+        "yes"
       ],
       "storage": [
         {
@@ -485,13 +623,43 @@
       "experience": 50
     },
     {
-      "key": "oteryn:quest-reward/rookie-wolf",
+      "key": "oteryn:quest-reward/rookie-wolf-offer",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "npc": "oteryn:npc.tom",
       "topic": 0,
+      "next_topic": 60,
+      "keywords": [
+        "mission",
+        "yes"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission06",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "A poacher went to the wolves' den. Bring me a war wolf skin and I'll make you boots. Deal?"
+      ],
+      "give": null,
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tom.lua:94-132"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-wolf",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.tom",
+      "topic": 60,
       "next_topic": 0,
       "keywords": [
-        "wolf"
+        "yes"
       ],
       "storage": [
         {
@@ -502,7 +670,7 @@
         }
       ],
       "reply": [
-        "Find the poacher's knife and skin the dead wolf."
+        "Go north-east to the wolf forest and look for the poacher in the den."
       ],
       "give": null,
       "take": [],
@@ -551,13 +719,49 @@
       ]
     },
     {
-      "key": "oteryn:quest-reward/rookie-library-search",
+      "key": "oteryn:quest-reward/rookie-library-offer",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "npc": "oteryn:npc.vascalir",
       "topic": 0,
+      "next_topic": 70,
+      "keywords": [
+        "yes"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission06",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 7,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission07",
+          "minimum": -1,
+          "maximum": -1,
+          "set": -1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Trolls set fire to the academy library. We need the book about the orc language. Are you ready to go?"
+      ],
+      "give": null,
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua:440-480"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-library-search",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 70,
       "next_topic": 0,
       "keywords": [
-        "library"
+        "yes"
       ],
       "storage": [
         {
@@ -581,7 +785,7 @@
         }
       ],
       "reply": [
-        "Recover the orc language book from the academy vault."
+        "Take the northern academy stairs down to the vault. Look for the book in the large blue chest."
       ],
       "give": null,
       "take": [],
@@ -622,7 +826,7 @@
         }
       ],
       "reply": [
-        "Great job down there! Here is a platinum coin for you, worth 100 gold coins. Ask me about the bank."
+        "Great job down there! Here is a platinum coin for you, worth 100 gold coins. Are you ready to stop the trolls?"
       ],
       "give": {
         "item": "oteryn:item.tibia.i3035",
@@ -681,7 +885,7 @@
         }
       ],
       "reply": [
-        "The book was already burnt to ashes? That's too bad. Thanks for at least trying. Ask me about the bank."
+        "The book was already burnt to ashes? That's too bad. Thanks for at least trying. Are you ready to stop the trolls?"
       ],
       "give": null,
       "take": [],
@@ -706,7 +910,7 @@
       "topic": 0,
       "next_topic": 0,
       "keywords": [
-        "bank"
+        "yes"
       ],
       "storage": [
         {
@@ -724,7 +928,7 @@
         }
       ],
       "reply": [
-        "Speak to Paulie about saving."
+        "First, keep your gold safe. Go downstairs to Paulie and ask about saving."
       ],
       "give": null,
       "take": [],
@@ -769,7 +973,7 @@
       "topic": 0,
       "next_topic": 0,
       "keywords": [
-        "trolls"
+        "yes"
       ],
       "storage": [
         {
@@ -804,7 +1008,7 @@
       "topic": 0,
       "next_topic": 0,
       "keywords": [
-        "yes"
+        "hi"
       ],
       "storage": [
         {
@@ -815,14 +1019,14 @@
         }
       ],
       "reply": [
-        "The tunnel is secure. Confirm to claim your helmet."
+        "Welcome back! Great work in the tunnel. Would you like a helmet?"
       ],
       "give": null,
       "take": [],
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua:144-148"
       ],
       "experience": 50
     },
@@ -844,7 +1048,7 @@
         }
       ],
       "reply": [
-        "Take this helmet. Ask me about the tomb."
+        "This brass helmet will protect your head. Come back when you are ready for your next mission."
       ],
       "give": {
         "item": "oteryn:item.tibia.i3354",
@@ -866,7 +1070,7 @@
       "topic": 0,
       "next_topic": 0,
       "keywords": [
-        "tomb"
+        "yes"
       ],
       "storage": [
         {
@@ -930,7 +1134,7 @@
         }
       ],
       "reply": [
-        "This bone will distract the guard."
+        "This bone is exactly what I needed. Would you like a sword?"
       ],
       "give": null,
       "take": [
@@ -1184,7 +1388,7 @@
         }
       ],
       "reply": [
-        "I will keep this poison for your next mission."
+        "Take this antidote. I also have a shield for you. Can you carry it?"
       ],
       "give": {
         "item": "oteryn:item.tibia.i7644",
@@ -1230,7 +1434,7 @@
         }
       ],
       "reply": [
-        "Take the shield. Ask me about the fortress."
+        "Take this brass shield. Are you ready to vanquish Kraknaknork?"
       ],
       "give": {
         "item": "oteryn:item.tibia.i3411",
@@ -1252,7 +1456,7 @@
       "topic": 0,
       "next_topic": 0,
       "keywords": [
-        "fortress"
+        "yes"
       ],
       "storage": [
         {
