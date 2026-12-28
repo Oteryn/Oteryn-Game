@@ -1904,7 +1904,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9"
       ],
       "fee": {
         "gold": 500000000,
@@ -1940,7 +1940,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9"
       ],
       "requires_outfits": [
         "oteryn:outfit.golden"
@@ -1975,7 +1975,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9"
       ],
       "fee": {
         "gold": 250000000,
@@ -2014,7 +2014,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9"
       ],
       "requires_addons": [
         {
@@ -2049,7 +2049,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9"
       ],
       "completes": true,
       "requires_addons": [
@@ -2088,7 +2088,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9"
       ],
       "fee": {
         "gold": 250000000,
@@ -2128,7 +2128,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9"
       ],
       "completes": true,
       "requires_addons": [
@@ -4180,11 +4180,14 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Receive the shield, |PLAYERNAME|."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/avar_tar.lua:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3",
         "crystal:201189f8:data-global/npc/avar_tar.lua:57-129",
+        "https://tibia.fandom.com/wiki/Demon_Outfits_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/avar_tar.lua:57-75:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/avar_tar.lua:110-119:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3",
         "https://tibia.fandom.com/wiki/Demon_Outfits_Quest/Spoiler"
       ],
       "requires": [
@@ -4211,7 +4214,11 @@
             }
           ]
         }
-      ]
+      ],
+      "failure_reply": [
+        "The shield will only be granted to those adventurers who have finished the demon helmet quest, |PLAYERNAME|."
+      ],
+      "failure_topic": 2
     },
     {
       "key": "oteryn:quest-reward/l3-glooth-engineer-base",

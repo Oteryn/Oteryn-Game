@@ -80,7 +80,7 @@ def npc_rows(declarations, callbacks, add, storage):
             "I still need your help with that task."
         ])
 
-        if reward:
+        if give:
             source = SPOILER + ("#Ancient_Dreams" if ancient else "#A_Cup_of_Tea")
             callbacks[-1]["sources"].append(source)
         if ancient:
