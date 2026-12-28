@@ -2,10 +2,10 @@
   "schema": 1,
   "journals": [
     {
-      "key": "oteryn:quest.feaster_of_souls_quest",
+      "key": "oteryn:quest.feaster_of_souls_quest.investigation",
       "title": "Feaster of Souls Quest",
       "kind": "storyline",
-      "replaces_source": true,
+      "parent_quest": "oteryn:quest.feaster_of_souls_quest",
       "start": {
         "track": "oteryn:quest-progress/questpc7/feaster/programme",
         "at_least": 0
