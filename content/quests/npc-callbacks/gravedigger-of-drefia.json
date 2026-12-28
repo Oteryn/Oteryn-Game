@@ -79,28 +79,6 @@
       ]
     },
     {
-      "key": "oteryn:quest-progress/gravedigger/replacement-bone",
-      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
-      "initial": 0,
-      "min": 0,
-      "max": 2147483647,
-      "writable": true,
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.5:_Candle_in_the_Dark_Wind_/_Lighten_Up_/_The_Darkness_Awaits"
-      ]
-    },
-    {
-      "key": "oteryn:quest-progress/gravedigger/replacement-parchment",
-      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
-      "initial": 0,
-      "min": 0,
-      "max": 2147483647,
-      "writable": true,
-      "sources": [
-        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.5:_Candle_in_the_Dark_Wind_/_Lighten_Up_/_The_Darkness_Awaits"
-      ]
-    },
-    {
       "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission01",
       "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
       "initial": -1,
