@@ -30,7 +30,7 @@ fn repository_import_preserves_all_data_and_approximation_flags() {
     );
     assert_eq!(
         catalogue.source_tree_digest(),
-        "bc32785d3cb071b2e795496fab6f393117f3bab200b5bc5eaa37f94cdb188e69"
+        "aef7bdce0aca2fd9b689fb209471bc604bcb21eb9623638acb7f85d175586e51"
     );
     assert_eq!(catalogue.npc_count(), 1296);
     assert_eq!(catalogue.dialogue_count(), 859);
