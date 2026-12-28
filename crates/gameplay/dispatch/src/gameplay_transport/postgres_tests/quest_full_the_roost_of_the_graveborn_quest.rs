@@ -1,4 +1,4 @@
-//! Fandom 109735/109746, Visit Draconia. Prepare level, Premium and the two
+//! Fandom 109735/109746, Visit Draconia. Prepare level, Premium and the
 //! locations only. The carried head must come from the conversation.
 use super::TestResult;
 use super::classic_quests_fixtures::{install_positions, talk};
@@ -65,7 +65,15 @@ fn journey() -> TestResult {
                 let head = row.give.as_ref().ok_or("Jade Dragon Head")?;
                 assert_eq!(head.item, "oteryn:item.tibia.i51976");
                 assert_eq!(head.count, 1);
-                let [npc] = install_positions(owner, a, [&row.npc], [at]).await?;
+                let spirit = reward_callbacks::embedded_callbacks()?
+                    .iter()
+                    .find(|r| {
+                        r.quest == row.quest && r.key == "oteryn:quest-reward/graveborn/spirit"
+                    })
+                    .ok_or("Dragon Ancestor Spirit")?;
+                let cemetery = placement(spirit)?;
+                let [npc, ancestor] =
+                    install_positions(owner, a, [&row.npc, &spirit.npc], [at, cemetery]).await?;
                 talk(owner, a, npc, 601, "hi").await?;
                 talk_outcome(owner, a, npc, 602, "yes").await?;
                 assert_eq!(progress(h).await?, None);
@@ -83,6 +91,7 @@ fn journey() -> TestResult {
                 assert_eq!(progress(h).await?, Some(1));
                 assert_eq!(carried(h, 51976).await?, 1);
 
+                talk_outcome(owner, a, npc, 607, "bye").await?;
                 let islands: serde_json::Value = serde_json::from_str(include_str!(concat!(
                     env!("CARGO_MANIFEST_DIR"),
                     "/../../../content/world/areas/islands/islands-00000-00062.json"
@@ -129,11 +138,42 @@ fn journey() -> TestResult {
                 )
                 .await?;
                 *a = next;
-                // Slice boundary: no arrival callback is bound to the earned head.
-                assert_eq!(outcome, UseDisposition::NothingToUse);
-                assert_eq!(progress(h).await?, Some(1));
+                assert_eq!(outcome, UseDisposition::Committed);
+                assert_eq!(progress(h).await?, Some(2));
                 assert_eq!(carried(h, 51976).await?, 1);
-                eprintln!("Graveborn: Draconia {surface:?} USE {outcome:?}, one head retained");
+
+                let actor = a.runtime_actor.ok_or("player")?;
+                super::qengine_kill_stories_fixtures::move_actor(
+                    owner,
+                    actor,
+                    local(Position {
+                        x: cemetery.x - 1,
+                        ..cemetery
+                    }),
+                )
+                .await?;
+                let greet = talk(owner, a, ancestor, 608, "hi").await?;
+                assert!(
+                    greet.iter().any(|line| line.contains("spirit world")),
+                    "{greet:?}"
+                );
+                talk(owner, a, ancestor, 609, "spirit").await?;
+                assert_eq!(progress(h).await?, Some(3));
+                talk_outcome(owner, a, ancestor, 610, "bye").await?;
+                super::qengine_kill_stories_fixtures::move_actor(
+                    owner,
+                    actor,
+                    local(Position { x: at.x - 1, ..at }),
+                )
+                .await?;
+                talk(owner, a, npc, 611, "hi").await?;
+                let report = talk(owner, a, npc, 612, "mission").await?;
+                assert!(
+                    report.iter().any(|line| line.contains("Greenshore")),
+                    "{report:?}"
+                );
+                assert_eq!(progress(h).await?, Some(4));
+                assert_eq!(carried(h, 51976).await?, 1);
                 Ok(())
             })
         },
@@ -146,11 +186,15 @@ fn placement(row: &reward_callbacks::RewardCallback) -> TestResult<Position> {
         env!("CARGO_MANIFEST_DIR"),
         "/../../../content/world/npc-placements/placements-00500-00999.json"
     )))?;
+    families.add_npc_placements(include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/world/npc-placements/placements-00000-00055.json"
+    )))?;
     let (x, y, z) = families
         .npc_placements
         .iter()
         .find(|p| p.npc == row.npc)
-        .ok_or("S'Zallar placement")?
+        .ok_or("Graveborn NPC placement")?
         .cell;
     Ok(Position {
         x,

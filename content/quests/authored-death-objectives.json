@@ -674,6 +674,76 @@
       ]
     },
     {
+      "key": "oteryn:quest-death/authored-graveborn-bonelord-s-phylactery",
+      "quest": "oteryn:quest.the_roost_of_the_graveborn_quest",
+      "creature": "oteryn:creature.bonelord_s_phylactery",
+      "stage": "oteryn:quest-progress/graveborn/totem",
+      "stage_value": 8,
+      "counter": "oteryn:quest-progress/graveborn/bonelord_s_phylactery",
+      "required": 1,
+      "allow_any_position": true,
+      "sources": [
+        "https://tibia.fandom.com/?curid=109746",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/winter_update_2025/quests/bonelords_phylactery.lua:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-graveborn-eldritch-dragon-lord",
+      "quest": "oteryn:quest.the_roost_of_the_graveborn_quest",
+      "creature": "oteryn:creature.eldritch_dragon_lord",
+      "stage": "oteryn:quest-progress/graveborn/totem",
+      "stage_value": 5,
+      "counter": "oteryn:quest-progress/graveborn/eldritch_dragon_lord",
+      "required": 1,
+      "allow_any_position": true,
+      "sources": [
+        "https://tibia.fandom.com/?curid=109746",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/winter_update_2025/bosses/eldritch_dragon_lord.lua:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-graveborn-fatal-bug",
+      "quest": "oteryn:quest.the_roost_of_the_graveborn_quest",
+      "creature": "oteryn:creature.fatal_bug",
+      "stage": "oteryn:quest-progress/graveborn/totem",
+      "stage_value": 4,
+      "counter": "oteryn:quest-progress/graveborn/fatal_bug",
+      "required": 1,
+      "allow_any_position": true,
+      "sources": [
+        "https://tibia.fandom.com/?curid=109746",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/winter_update_2025/quests/fatal_bug.lua:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-graveborn-ice-horror",
+      "quest": "oteryn:quest.the_roost_of_the_graveborn_quest",
+      "creature": "oteryn:creature.ice_horror",
+      "stage": "oteryn:quest-progress/graveborn/totem",
+      "stage_value": 6,
+      "counter": "oteryn:quest-progress/graveborn/ice_horror",
+      "required": 1,
+      "allow_any_position": true,
+      "sources": [
+        "https://tibia.fandom.com/?curid=109746",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/winter_update_2025/bosses/ice_horror.lua:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-graveborn-the-gravedigger",
+      "quest": "oteryn:quest.the_roost_of_the_graveborn_quest",
+      "creature": "oteryn:creature.the_gravedigger",
+      "stage": "oteryn:quest-progress/graveborn/totem",
+      "stage_value": 7,
+      "counter": "oteryn:quest-progress/graveborn/the_gravedigger",
+      "required": 1,
+      "allow_any_position": true,
+      "sources": [
+        "https://tibia.fandom.com/?curid=109746",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/winter_update_2025/bosses/the_gravedigger.lua:1"
+      ]
+    },
+    {
       "key": "oteryn:quest-death/authored-kormarak-guardian",
       "quest": "oteryn:quest.authored.kingdom_of_kormarak_quest",
       "creature": "oteryn:creature.demon_skeleton",
