@@ -829,17 +829,33 @@ async fn readable(client: &mut DevClientSession) -> TestResult<BTreeMap<&'static
         .unwrap_or((0, 0));
     page.insert("PERFECT_SHOT_DAMAGE", damage);
     page.insert(PERFECT_SHOT_RANGE, range);
-    let reply = client
-        .session_mut()
-        .settled_reply(
-            skill_display::CAPABILITY_SKILL_DISPLAY_V1,
-            skill_display::COMMAND_TYPE_SKILL_DISPLAY_QUERY,
-            &[],
-        )
-        .await?;
-    let levels = skill_display::SkillDisplay::decode(&reply.payload)
-        .and_then(|display| display.current_levels)
-        .ok_or_else(|| format!("no live skills: {:?}", reply.status))?;
+    // The live levels are an optional part of the reply: the server leaves them out while the
+    // character's state is held, so only an answer that stays without them is a defect.
+    let mut asked = 0;
+    let levels = loop {
+        let reply = client
+            .session_mut()
+            .settled_reply(
+                skill_display::CAPABILITY_SKILL_DISPLAY_V1,
+                skill_display::COMMAND_TYPE_SKILL_DISPLAY_QUERY,
+                &[],
+            )
+            .await?;
+        let display = skill_display::SkillDisplay::decode(&reply.payload).ok_or_else(|| {
+            format!(
+                "skill display unreadable: {:?} {:?}",
+                reply.status, reply.payload
+            )
+        })?;
+        if let Some(levels) = display.current_levels {
+            break levels;
+        }
+        asked += 1;
+        if asked == 6 {
+            return Err(format!("no live skills in {asked} answers").into());
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    };
     page.extend(SKILL_BONUSES.into_iter().zip(levels.map(i64::from)));
     let reply = client
         .session_mut()

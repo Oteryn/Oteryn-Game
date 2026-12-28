@@ -488,8 +488,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         hunted(&mut client, world, creature_sweep::display_name(HUNTER)?).await
     }
     .await;
-    // The hunter's blows leave a fight lock of a minute.
-    let logout = full_row_p05::logout_after_combat(&mut client).await;
+    // The hunters renew the fight lock until the character stands in a protection zone.
+    let logout = full_row_s15b::retreat_and_logout(&mut client, world).await;
     let failures: Vec<_> = [npcs, animals, hunter, logout]
         .into_iter()
         .filter_map(Result::err)
