@@ -234,11 +234,13 @@ async fn scenario(h: &Harness) -> TestResult {
     super::creature_death_fixtures::death(o, a, &encounter.monsters[0].creature, 70_000).await?;
     assert_eq!(track(h, &base.requires[0].track).await?, 1);
     talk(o, a, ezebeth, 100, "hi").await?;
+    let dialogue = oteryn_gameplay_quests::quest::dark_trails::load()?;
+    assert_eq!(base.reply, dialogue.replies["source-only:ezebeth:82"].lines);
     assert_eq!(talk(o, a, ezebeth, 101, "outfit").await?, base.reply);
     assert_eq!(track(h, &base.storage[0].track).await?, 1);
     assert_eq!(
         talk(o, a, ezebeth, 102, "outfit").await?,
-        oteryn_gameplay_quests::quest::dark_trails::load()?.replies["source-only:ezebeth:88"].lines
+        dialogue.replies["source-only:ezebeth:88"].lines
     );
     assert_eq!(receipts(h, &base.key, None).await?, 1);
     talk_expecting(
@@ -287,6 +289,12 @@ async fn scenario(h: &Harness) -> TestResult {
             _ => continue,
         };
         talk(o, a, ezebeth, cmd + 30, "hi").await?;
+        let reply = if addon == 1 {
+            "source-only:ezebeth:100"
+        } else {
+            "source-only:ezebeth:94"
+        };
+        assert_eq!(row.reply, dialogue.replies[reply].lines);
         assert_eq!(talk(o, a, ezebeth, cmd + 31, "addon").await?, row.reply);
         assert_eq!(track(h, &row.storage[0].track).await?, 1);
         assert_eq!(receipts(h, &row.key, None).await?, 1);
