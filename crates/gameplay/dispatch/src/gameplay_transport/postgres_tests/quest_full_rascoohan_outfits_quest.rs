@@ -154,6 +154,7 @@ async fn entry(
     super::creature_death_fixtures::death(owner, admitted, "oteryn:creature.spyrat_east", 109)
         .await?;
     assert_eq!(stage(h, points).await?, Some(5));
+    let _ = talk_outcome(owner, admitted, npc, 110, "status").await?;
     assert_ne!(
         stage(
             h,
@@ -191,7 +192,9 @@ async fn rewards(
 ) -> TestResult {
     let rule = source_deaths::rules()?
         .iter()
-        .find(|r| r.creature == "oteryn:creature.ratmiral_blackwhiskers")
+        .find(|r| {
+            r.creature == "oteryn:creature.ratmiral_blackwhiskers" && r.outfit_reward.is_some()
+        })
         .ok_or("Ratmiral death")?;
     let reward = rule.outfit_reward.as_ref().ok_or("base outfit")?;
     assert_eq!(reward.outfit, "oteryn:outfit.rascoohan");
