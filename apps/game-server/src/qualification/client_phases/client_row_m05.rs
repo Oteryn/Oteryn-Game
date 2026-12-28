@@ -51,6 +51,68 @@ fn placement(world: &BundleWorld, door: Door) -> TestResult<Vec<u8>> {
     Ok(placement)
 }
 
+/// The nearest door outside every house with a free cardinal neighbour, and that neighbour.
+pub(super) fn nearest_public_door<D: Copy>(
+    world: &BundleWorld,
+    from: TilePos,
+    doors: impl Iterator<Item = D>,
+    at: impl Fn(&D) -> TilePos,
+) -> Option<(D, TilePos)> {
+    let public = |tile: TilePos| {
+        world.enterable(tile)
+            && world.facts().house_id(tile).is_none()
+            && world
+                .base()
+                .tile(tile.x, tile.y, tile.floor)
+                .is_some_and(|facts| !facts.no_logout())
+    };
+    doors
+        .filter_map(|door| {
+            let door_at = at(&door);
+            [(0, 1), (1, 0), (0, -1), (-1, 0)]
+                .into_iter()
+                .find_map(|(dx, dy)| {
+                    let beside = TilePos {
+                        x: door_at.x.checked_add_signed(dx)?,
+                        y: door_at.y.checked_add_signed(dy)?,
+                        floor: door_at.floor,
+                    };
+                    public(beside).then_some((door, beside))
+                })
+        })
+        .min_by_key(|(_, beside)| {
+            (
+                beside.floor.abs_diff(from.floor),
+                beside.x.abs_diff(from.x).max(beside.y.abs_diff(from.y)),
+            )
+        })
+}
+
+/// Log the character out and in again on `beside`, as a declared placement.
+pub(super) async fn stand_beside(
+    clients: &SeamClients<'_>,
+    client: &mut DevClientSession,
+    row: &str,
+    tag: u8,
+    beside: TilePos,
+) -> TestResult {
+    harness_support::seed_logout(client).await?;
+    character_prep::place_released_character(
+        clients,
+        1,
+        row,
+        beside,
+        "the row proves the door, not the way to it",
+    )
+    .await?;
+    *client = connect_world(clients, tag).await?;
+    let stands = tile(client.world_spatial().actor_position)?;
+    if stands != beside {
+        return Err(format!("{row} was placed at {beside:?} and admitted at {stands:?}").into());
+    }
+    Ok(())
+}
+
 /// A bundle door replaces its base-ordinal entry in the player's world map.
 pub(super) async fn expect_map_pose(
     client: &mut DevClientSession,
@@ -148,19 +210,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut captured = Vec::new();
     for (appearance, family) in [(1638, "basic"), (1629, "key")] {
         let from = tile(client.world_spatial().actor_position)?;
-        let (door, path) = doors
-            .iter()
-            .copied()
-            .filter(|door| door.appearance == appearance)
-            .find_map(|door| {
-                route(world, from, |at| {
-                    at.floor == door.at.floor
-                        && at.x.abs_diff(door.at.x) + at.y.abs_diff(door.at.y) == 1
-                })
-                .map(|path| (door, path))
-            })
-            .ok_or_else(|| format!("M05 client capture has no route to {family} door"))?;
-        walk(&mut client, world, &path).await?;
+        let candidates = doors.iter().copied().filter(|d| d.appearance == appearance);
+        let (door, beside) = nearest_public_door(world, from, candidates, |door| door.at)
+            .ok_or_else(|| format!("M05 client capture has no public {family} door"))?;
+        stand_beside(clients, &mut client, "M05.client", 0xc5, beside).await?;
         let placement = placement(world, door)?;
         let bundle_map = client
             .selected_capabilities()
