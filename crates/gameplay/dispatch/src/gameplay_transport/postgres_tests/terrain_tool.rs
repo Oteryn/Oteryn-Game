@@ -588,7 +588,7 @@ fn scenario_with_voice(
             .await?;
             assert_eq!(
                 result,
-                UseDisposition::Rejected,
+                UseDisposition::Exhausted,
                 "five-second per-character exhaustion"
             );
             assert_eq!(
@@ -804,7 +804,10 @@ fn scenario_with_voice(
         // retained deadline until the final stage and every recovered revision.
         for (step, expected) in decay.iter().enumerate() {
             sqlx::query("UPDATE game_terrain_tool_transforms SET decay_at_unix_ms=floor(extract(epoch FROM clock_timestamp())*1000)::bigint-1").execute(&harness.pool).await?;
+            // A changed object that is nowhere on the map comes first in placement order.
+            sqlx::query("INSERT INTO game_terrain_tool_transforms (world_id,channel_id,placement,reset_epoch,map_revision,content_generation,state_item_id,object_revision,decay_states,decay_delays) SELECT world_id,channel_id,substr(placement,1,32)||decode('0000000000000000','hex'),reset_epoch,map_revision,content_generation,state_item_id,1,'{}','{}' FROM game_terrain_tool_transforms").execute(&harness.pool).await?;
             restarted.refresh_terrain_tools().await;
+            sqlx::query("DELETE FROM game_terrain_tool_transforms WHERE substr(placement,33)=decode('0000000000000000','hex')").execute(&harness.pool).await?;
             let revision = i64::try_from(step)? + 2;
             let state: (i64,i64,bool) = sqlx::query_as("SELECT state_item_id,object_revision,decay_at_unix_ms IS NULL FROM game_terrain_tool_transforms").fetch_one(&harness.pool).await?;
             assert_eq!(

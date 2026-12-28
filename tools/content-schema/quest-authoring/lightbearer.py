@@ -107,7 +107,7 @@ def generate():
         item_on_target={**amount(9042), "selected_instance": True, "reusable": True},
     ) for i, (name, cell) in enumerate(BASINS.items())]
     callbacks.extend([
-        callback("entry", YALAHAR, 8524, {**mission, "set": 0, "at_least": True},
+        callback("entry", YALAHAR, 8524, {**mission, "minimum": -1, "set": 0, "at_least": True},
                  "You enter the Temple of Light.", added=True,
                  teleport=position_of(TEMPLE_LANDING),
                  failure_message="The Temple of Light is closed for this event."),
@@ -129,7 +129,7 @@ def generate():
                      9605, [(3098, 2), (3048, 1), (9058, 4), (6499, 50), (3036, 1),
                             (3028, 40)], [(9615, 10), (9626, 1)])},
                  failure_message="Renew every basin on a successful world to claim this reward."),
-        callback("deed", MOUNT, 8524, {"track": DEED, "minimum": 0, "maximum": 0, "set": 1},
+        callback("deed", MOUNT, 8524, {"track": DEED, "minimum": -1, "maximum": 0, "set": 1},
                  "You received the Blazebringer deed.",
                  effects={"item_reward": reward(9604, [(7866, 1)]),
                           "mount_reward": {"mount": "oteryn:content.mount.blazebringer"}},

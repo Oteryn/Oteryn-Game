@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "npcs": [
+    {
+      "npc": "oteryn:npc.a_restless_soul",
+      "greet": "Ahhhh! At last someone that can listen to my {story}!",
+      "farewell": "Good bye, |PLAYERNAME|.",
+      "walkaway": "Good bye.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_restless_soul.lua:62-70",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/npclib/npc_system/npc_handler.lua"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.a_starving_dog",
+      "greet": "<sniff>",
+      "farewell": "Good bye, |PLAYERNAME|.",
+      "walkaway": "",
+      "greeting_words": [
+        "sniffler"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_starving_dog.lua:73-74",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/npclib/npc_system/npc_handler.lua"
+      ]
+    }
+  ]
+}
