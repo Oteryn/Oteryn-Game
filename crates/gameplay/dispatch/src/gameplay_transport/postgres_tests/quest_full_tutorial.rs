@@ -59,6 +59,16 @@ fn scenario() -> TestResult {
             assert_eq!(first["kind"], "kill");
             let stage = first["key"].as_str().ok_or("first stage")?;
             let track = format!("oteryn:quest-progress/chosen-source/tutorial/{stage}");
+            let progress = || async {
+                sqlx::query_scalar::<_, i64>(
+                "SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2",
+            )
+            .bind(id(41).as_slice())
+            .bind(&track)
+            .fetch_optional(&h.pool)
+            .await
+            };
+            assert_eq!(progress().await?, None, "no credit before the kill");
             let name = first["targets"][0].as_str().ok_or("Tutorial kill target")?;
             assert_eq!(name, "Wounded Cave Draptor");
             let creature = format!(
@@ -147,15 +157,8 @@ fn scenario() -> TestResult {
             assert!(owner.runtime.lock().await.visible_corpses().is_empty());
             assert_eq!((killed.corpse_mints, killed.corpse_entries), (0, 0));
             assert_eq!(killed.backpack, before.backpack);
-            let progress: Option<i64> = sqlx::query_scalar(
-                "SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2",
-            )
-            .bind(id(41).as_slice())
-            .bind(&track)
-            .fetch_optional(&h.pool)
-            .await?;
-            assert_eq!(progress, None, "no native credit for {track}");
-            eprintln!("Tutorial {stage}: base XP={xp}, no corpse, loot or stage credit");
+            assert_eq!(progress().await?, Some(1), "single kill credit for {track}");
+            eprintln!("Tutorial {stage}: base XP={xp}, one kill credit, no corpse or loot");
             assert_eq!(
                 owner
                     .select_attack_target(actor, session, 3, Some(entity))
@@ -167,6 +170,7 @@ fn scenario() -> TestResult {
                 DrainOutcome::Drained
             );
             assert_eq!(ledger(&h).await?, killed, "a dead target cannot pay twice");
+            assert_eq!(progress().await?, Some(1), "no repeat kill credit");
             drop(owner);
             drop(authority);
             drop(seal);
