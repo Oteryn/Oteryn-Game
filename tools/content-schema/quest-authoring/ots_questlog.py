@@ -532,6 +532,17 @@ def reward_script_owner(quest, by_key, by_page):
     return matches[0] if len(matches) == 1 else None
 
 
+def quest_document(catalogue):
+    # Preserve the donor mission key for existing bindings, but use the retail heading.
+    # https://tibia.fandom.com/wiki/Rottin_Wood_and_the_Married_Men_Quest/Spoiler
+    for quest in catalogue:
+        if quest['identity']['key'] == 'canary:quest/rottin_wood_and_the_married_men_quest':
+            for mission in quest['missions']:
+                if mission['key'] == 'mission_2_in_a_state_of_dispair':
+                    mission['name'] = 'Mission 2: In a State of Disrepair'
+    return {'quests': catalogue}
+
+
 def build(repos, chests_dir, doors_dir, coverage):
     validate_source_curations(SCRIPT_QUESTS, repos)
     logs = {name: read_questlogs(name, repo) for name, repo in repos.items()}
@@ -745,7 +756,7 @@ def build(repos, chests_dir, doors_dir, coverage):
                 if entry.get('npc_source') and entry['title'] == q['display_name']]},
         'entries': sorted(manifest_entries, key=lambda e: json.dumps(e, sort_keys=True)),
     }
-    return {'quests.json': {'quests': catalogue}, 'progress.json': {'progress': progress}, 'manifest.json': manifest}
+    return {'quests.json': quest_document(catalogue), 'progress.json': {'progress': progress}, 'manifest.json': manifest}
 
 
 def main():
