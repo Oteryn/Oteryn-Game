@@ -234,7 +234,7 @@ async fn exercise(
     let before = tracks(h).await?;
     for (npc, n) in [(larek, 100), (grubokk, 110), (nibble, 120), (vuzrog, 130)] {
         assert!(!talk(o, a, npc, n, "hi").await?.is_empty());
-        talk(o, a, npc, n + 1, "quest").await?;
+        assert!(talk(o, a, npc, n + 1, "quest").await?.is_empty());
         talk(o, a, npc, n + 2, "bye").await?;
         assert_eq!(tracks(h).await?, before);
     }

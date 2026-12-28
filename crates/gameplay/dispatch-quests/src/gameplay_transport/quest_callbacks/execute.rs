@@ -3344,10 +3344,12 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                         && let QuestCause::Use(command) = cause {
                         mead_blackout = Some((command, committed.changes.clone()));
                     }
-                    if fresh && let Some(spawn) = &callback.effects.actor_relative_spawn {
+                    if fresh_effects && let Some(spawn) = &callback.effects.actor_relative_spawn {
                         self.spawn_relative_quest_creature(runtime, map, actor, spawn);
                     }
-                    if fresh && let QuestCause::Use(command) = cause {
+                    // A use whose answer was lost still owes its creatures: the retained command is
+                    // published once, by the pass that resumes it.
+                    if fresh_effects && let QuestCause::Use(command) = cause {
                         self.spawn_quest_ambush(runtime, map, actor, command, &callback.effects.ambush);
                     }
                     if fresh_effects
