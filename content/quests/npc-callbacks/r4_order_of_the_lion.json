@@ -1,0 +1,489 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/map_storage",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/action_evrard_quest.lua:3"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/parchment",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/action_evrard_quest.lua:2"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/evrard-accept-day",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.evrard_the_miller",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/evrard",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_eastern_side",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Good, now go. Remember: be like a light summer breeze - quick, almost unnoticeable and most importantly QUIET!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/evrard_the_miller.lua:76-76"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/evrard-report-day",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.evrard_the_miller",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/evrard",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/parchment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/map_storage",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You did it! Let me just take a peek... ...",
+        "What? No, no - keep them. I uhm, don't want to have anything to do with this. Just wanted to... take a quick look, you know. ...",
+        "Have you been quiet as I asked you?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/evrard_the_miller.lua:87-89"
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i635",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        {
+          "item": "oteryn:item.tibia.i2822",
+          "minimum": 1,
+          "maximum": 4294967295
+        }
+      ],
+      "failure_reply": [
+        "You haven't brought both items yet. I need the ledger AND the map from that camp."
+      ],
+      "failure_topic": 2
+    },
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/evrard-passphrase-day",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.evrard_the_miller",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/evrard",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/bounac_trust",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Oh you have? Why did I hear screams of battle, fear and loathing from over there about the time you were gone? ...",
+        "And I really hope yours were the screams of battle and not those of fear. ...",
+        "Anyway, you did it and that's very good. I am thankful for that and I'll open up an underground route I sometimes use when I want to enter the city quickly. ...",
+        "This way you can get past any guards and find out more about the situation. And one more thing: ...",
+        "There's a passphrase: YSELDA. Remember that. Now go and the best of luck to you, traveller!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/evrard_the_miller.lua:102-106"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/wes-briefing-day",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.wes_the_blacksmith_day",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/wes_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ah yes, right. You came to the right place, ahem. ...",
+        "Well, for quite some time we are planning to help our king during this awful siege. As you know the passphrase, one of us already trusts you. ...",
+        "Outsiders are not welcome here during the siege. If you want to get into the castle, you will have to earn all our trust. ...",
+        "If you can do that, a member of the lion guard who is in contact with us, will let you in. ...",
+        "Just ask any of us the passphrase and we will see what we can do for you."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wes_the_blacksmith_day.lua:67-71"
+      ],
+      "msg_contains": true
+    },
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/wes-briefing-night",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.wes_the_blacksmith_night",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/wes_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ah yes, right. You came to the right place, ahem. ...",
+        "Well, for quite some time we are planning to help our king during this awful siege. As you know the passphrase, one of us already trusts you. ...",
+        "Outsiders are not welcome here during the siege. If you want to get into the castle, you will have to earn all our trust. ...",
+        "If you can do that, a member of the lion guard who is in contact with us, will let you in. ...",
+        "Just ask any of us the passphrase and we will see what we can do for you."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wes_the_blacksmith_night.lua:67-71"
+      ],
+      "msg_contains": true
+    },
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/wes-trust-day",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.wes_the_blacksmith_day",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/wes_task",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/bounac_trust",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i34161",
+          "count": 20
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Excellent, just what I needed. You have earned my trust, traveller. Good luck!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wes_the_blacksmith_day.lua:91-91"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/wes-trust-night",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.wes_the_blacksmith_night",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/wes_task",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/bounac_trust",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i34161",
+          "count": 20
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Excellent, just what I needed. You have earned my trust, traveller. Good luck!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wes_the_blacksmith_night.lua:91-91"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/jehan-trust-day",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.jehan_the_baker_day",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/jehan_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/bounac_trust",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i3600",
+          "count": 10
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Thanks, you saved my day and most certainly earned my trust!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jehan_the_baker_day.lua:73-73"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/jehan-trust-night",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.jehan_the_baker_night",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/jehan_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/bounac_trust",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i3600",
+          "count": 10
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Thanks, you saved my day and most certainly earned my trust!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jehan_the_baker_night.lua:73-73"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/fral-trust-day",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.fral_the_butcher_day",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/fral_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/bounac_trust",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i3582",
+          "count": 20
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Great, thanks. And? Oh, yes. Consider my trust... earned."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/fral_the_butcher_day.lua:76-76"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/fral-trust-night",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.fral_the_butcher_night",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/fral_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/bounac_trust",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i3582",
+          "count": 20
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Great, thanks. And? Oh, yes. Consider my trust... earned."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/fral_the_butcher_night.lua:76-76"
+      ]
+    }
+  ]
+}

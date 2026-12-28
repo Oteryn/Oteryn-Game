@@ -881,6 +881,12 @@
           "minimum": -1,
           "maximum": -1,
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/unholy_crypt_door",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
         }
       ],
       "reply": [
