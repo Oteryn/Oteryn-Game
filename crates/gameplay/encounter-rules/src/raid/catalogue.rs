@@ -274,6 +274,12 @@ pub enum CatalogueSchedule {
     PostSave {
         window: CatalogueWindow,
     },
+    /// Fires when a Server Save in the window opens the World, then once in every
+    /// `interval_ms` counted from that save.
+    SaveInterval {
+        window: CatalogueWindow,
+        interval_ms: u32,
+    },
     Unknown,
 }
 
@@ -584,6 +590,15 @@ impl CatalogueRaid {
                 }
             }
             CatalogueSchedule::PostSave { window } => window.window().validate()?,
+            CatalogueSchedule::SaveInterval {
+                window,
+                interval_ms,
+            } => {
+                window.window().validate()?;
+                if i64::from(*interval_ms) < CHECK_INTERVAL_MS {
+                    return Err(RaidError::InvalidCalendar);
+                }
+            }
             _ => {}
         }
         let mut variants = BTreeSet::new();
@@ -753,7 +768,8 @@ impl CatalogueRaid {
             },
             CatalogueSchedule::Lua { .. }
             | CatalogueSchedule::Calendar { .. }
-            | CatalogueSchedule::PostSave { .. } => RaidPolicy::SourceScheduled,
+            | CatalogueSchedule::PostSave { .. }
+            | CatalogueSchedule::SaveInterval { .. } => RaidPolicy::SourceScheduled,
             CatalogueSchedule::Unknown => return Err(RaidError::InvalidDefinition),
         };
         let definition = RaidDefinition {

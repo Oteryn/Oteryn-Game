@@ -34,6 +34,7 @@ pub(super) mod recipes;
 pub use oteryn_gameplay_world_change::contribution::LakeState;
 use oteryn_gameplay_world_change::phase;
 use oteryn_gameplay_world_change::variants;
+use oteryn_world_bundle::layers::{SectorVisitor, Selection};
 use oteryn_world_bundle::sector::{Attrs, Item, Tile};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -102,15 +103,7 @@ impl Projection {
         daily: &DailyMap,
         item: &impl Fn(&str) -> Option<super::facts::ItemDefinition>,
     ) -> Result<Self, Error> {
-        let length = data
-            .get(8..12)
-            .and_then(|b| <[u8; 4]>::try_from(b).ok())
-            .map(u32::from_le_bytes)
-            .ok_or_else(|| refusal("manifest length"))? as usize;
-        let bytes = data
-            .get(bundle::HEADER..bundle::HEADER + length)
-            .ok_or_else(|| refusal("manifest bounds"))?;
-        let (manifest, _) = bundle::decode_manifest(bytes)?;
+        let (manifest, _) = manifest(data)?;
         Self::from_manifest(manifest, daily, item)
     }
 
@@ -475,27 +468,57 @@ fn lake(manifest: &Manifest, sector: &mut Sector, state: LakeState) -> Result<()
     Ok(())
 }
 
-/// Projects the same verified sectors for both the compact map and its fact owners. Nothing
-/// is written to the bundle or its pins; rebuilding from the original bytes restores the day.
+/// The manifest and the compiled layers of a bundle that was already checked.
+pub(super) fn manifest(
+    data: &[u8],
+) -> Result<(Manifest, Vec<oteryn_world_bundle::layers::Layer>), Error> {
+    let length = data
+        .get(8..12)
+        .and_then(|b| <[u8; 4]>::try_from(b).ok())
+        .map(u32::from_le_bytes)
+        .ok_or_else(|| refusal("manifest length"))? as usize;
+    let bytes = data
+        .get(bundle::HEADER..bundle::HEADER + length)
+        .ok_or_else(|| refusal("manifest bounds"))?;
+    bundle::decode_manifest(bytes)
+}
+
+/// The verified sectors with the epoch's selected layers laid over them.
+fn selected(
+    data: &[u8],
+    limits: LoadLimits,
+    selection: Option<&Selection>,
+    visitor: &mut SectorVisitor<'_>,
+) -> Result<bundle::Visited, Error> {
+    let Some(selection) = selection else {
+        return bundle::visit_budgeted(data, limits.caps, limits.budget, visitor);
+    };
+    let mut visited = selection.stream(
+        |visitor| bundle::visit_budgeted(data, limits.caps, limits.budget, visitor),
+        visitor,
+    )?;
+    visited.manifest = selection.manifest().clone();
+    Ok(visited)
+}
+
+/// Projects the same verified sectors for both the compact map and its fact owners, one
+/// decoded sector at a time. Nothing is written to the bundle or its pins; rebuilding from
+/// the original bytes restores the day.
 pub(super) fn visit(
     data: &[u8],
     limits: LoadLimits,
+    selection: Option<&Selection>,
     projection: Option<&Projection>,
-    visitor: impl FnMut(&Manifest, Sector) -> Result<(), Error>,
+    mut visitor: impl FnMut(&Manifest, Sector) -> Result<(), Error>,
 ) -> Result<bundle::Visited, Error> {
     let Some(projection) = projection else {
-        return bundle::visit_budgeted(data, limits.caps, limits.budget, visitor);
+        return selected(data, limits, selection, &mut visitor);
     };
     let mut visited = None;
     project(
         projection,
         |visitor| {
-            visited = Some(bundle::visit_budgeted(
-                data,
-                limits.caps,
-                limits.budget,
-                visitor,
-            )?);
+            visited = Some(selected(data, limits, selection, visitor)?);
             Ok(())
         },
         visitor,
@@ -503,29 +526,6 @@ pub(super) fn visit(
     let mut visited = visited.ok_or_else(|| refusal("missing projected stream"))?;
     visited.manifest = projection.manifest.clone();
     Ok(visited)
-}
-
-pub(super) fn project_bundle(
-    decoded: &mut bundle::Bundle,
-    projection: &Projection,
-) -> Result<(), Error> {
-    let mut sectors = Vec::new();
-    project(
-        projection,
-        |visitor| {
-            for sector in &decoded.sectors {
-                visitor(&decoded.manifest, sector.clone())?;
-            }
-            Ok(())
-        },
-        |_, sector| {
-            sectors.push(sector);
-            Ok(())
-        },
-    )?;
-    decoded.manifest = projection.manifest.clone();
-    decoded.sectors = sectors;
-    Ok(())
 }
 
 fn project(
