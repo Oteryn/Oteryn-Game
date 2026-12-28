@@ -5288,7 +5288,12 @@
           "required": [
             "oteryn:item-grant.outfit.1722-1723.base"
           ],
-          "cues": []
+          "cues": [],
+          "achievement_when_full": "oteryn:achievement/the_rule_of_raccool",
+          "complete_grants": [
+            "oteryn:item-grant.outfit.1722-1723.addon1",
+            "oteryn:item-grant.outfit.1722-1723.addon2"
+          ]
         }
       ]
     },
@@ -5306,7 +5311,12 @@
           "required": [
             "oteryn:item-grant.outfit.1722-1723.base"
           ],
-          "cues": []
+          "cues": [],
+          "achievement_when_full": "oteryn:achievement/the_rule_of_raccool",
+          "complete_grants": [
+            "oteryn:item-grant.outfit.1722-1723.addon1",
+            "oteryn:item-grant.outfit.1722-1723.addon2"
+          ]
         }
       ]
     },

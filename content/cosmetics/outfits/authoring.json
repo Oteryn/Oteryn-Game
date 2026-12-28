@@ -25225,7 +25225,7 @@
       {
         "item_key": "oteryn:item.tibia.i6579",
         "donor": "data-crystal/scripts/special/addon_doll.lua:53-71",
-        "catalogue_sha256": "4845bd158b0963aac15d7f86fc47bf31b93212f40ec492c7b9c7360d6c2ff849",
+        "catalogue_sha256": "c28531b9a9897dddc94a4a39d3992dfcb562f1a074fc2511a7d6f6820c24ff86",
         "decision": "owner:S06:source-bound-native-item-acquisitions:2026-11-07",
         "source": {
           "reference": "crystal:data-crystal/scripts/special/addon_doll.lua",
@@ -41488,7 +41488,7 @@
         {
           "item_key": "oteryn:item.tibia.i6579",
           "donor": "data-crystal/scripts/special/addon_doll.lua:53-71",
-          "catalogue_sha256": "4845bd158b0963aac15d7f86fc47bf31b93212f40ec492c7b9c7360d6c2ff849",
+          "catalogue_sha256": "c28531b9a9897dddc94a4a39d3992dfcb562f1a074fc2511a7d6f6820c24ff86",
           "decision": "owner:S06:source-bound-native-item-acquisitions:2026-11-07",
           "source": {
             "reference": "crystal:data-crystal/scripts/special/addon_doll.lua",

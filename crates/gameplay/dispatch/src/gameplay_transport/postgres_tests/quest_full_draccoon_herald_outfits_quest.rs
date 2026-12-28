@@ -16,7 +16,7 @@ use std::time::Instant;
 
 const QUEST: &str = "oteryn:quest.authored.draccoon_herald_outfits_quest";
 const OUTFIT: &str = "oteryn:outfit.draccoon_herald";
-// Fandom Heralds Wings and Heralds Insignia, item-cosmetic-actions-native.json:5296,5278.
+// Fandom Heralds Wings and Heralds Insignia, item-cosmetic-actions-native.json:5301,5278.
 const WINGS: u16 = 44754;
 const INSIGNIA: u16 = 44753;
 
@@ -217,12 +217,12 @@ async fn journey(h: &Harness) -> TestResult {
             assert_eq!(totals(h).await?, (0, 0));
         }
     }
-    // Slice boundary. Neither shared action writes the authored quest or achievement.
+    // Slice boundary. Both parts award The Rule of Raccool, while the quest remains unbound.
     let after_addons = totals(h).await?;
     assert_eq!(
         after_addons,
-        (0, 0),
-        "revisit the Slice when completion is wired"
+        (0, 1),
+        "the full outfit earns exactly one achievement"
     );
     // A fresh USE on an owned part acknowledges the command but refuses the reward.
     mint_at(&owner, &admitted, INSIGNIA, 1, &mut ordinal, start).await?;
