@@ -188,12 +188,14 @@ fn journey() -> TestResult {
         owner.test_step_wait_receipts = Some(true);
         owner.evidence = &evidence.evidence;
         owner.movement_cells = (&cells).into();
-        owner.quest_catalogue = Some(std::sync::Arc::new(
-            oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
-                .map_err(debug)?
-                .catalogue()
-                .clone(),
-        ));
+        let state = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(debug)?;
+        let journal =
+            oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&state)?.content;
+        owner.quest_catalogue = Some(std::sync::Arc::new(state.catalogue().clone()));
+        owner.quest_log_content = Some(
+            crate::gameplay_transport::quest_log::QuestLogLines::new(journal).ok_or("quest log")?,
+        );
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         select_capabilities(&owner, &mut admitted)?;
@@ -430,6 +432,12 @@ fn journey() -> TestResult {
             .await?;
         }
         walk_to(&mut owner, &mut admitted, party.stations[2].from).await?;
+        assert!(
+            super::full_world_support::journey_quest_line(&owner, &admitted, &callback.quest)
+                .await?
+                .1
+                .is_none()
+        );
         let before = positions(&owner, &members).await?;
         // Crystal checks the altars on the return stroke. No Monk offering yet.
         for expected in [UseDisposition::Committed, UseDisposition::Rejected] {
@@ -471,6 +479,12 @@ fn journey() -> TestResult {
                 super::quest_world_callbacks_fixtures::local(station.to)
             );
         }
+        assert!(
+            super::full_world_support::journey_quest_line(&owner, &admitted, &callback.quest)
+                .await?
+                .1
+                .is_some()
+        );
         let chests = super::quest_catalogue_chests_fixtures::cases_including(|key| {
             key == "oteryn:reward-claim.kv.desert2"
         })?;
