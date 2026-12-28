@@ -20,7 +20,6 @@
       "keywords": [
         "no"
       ],
-      "msg_contains": true,
       "topic": 1,
       "next_topic": 0,
       "storage": [],
