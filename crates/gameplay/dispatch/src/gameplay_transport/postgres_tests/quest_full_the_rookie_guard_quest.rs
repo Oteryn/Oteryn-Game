@@ -74,6 +74,15 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         talk(w.owner, w.admitted, npc, id, word).await?;
     }
     assert_eq!(w.track(mission).await?, Some(1));
+    // Approach the barn from the north. The guide marks the ladder
+    // without consuming the stone or changing the defence stage.
+    let guide = callback("rookie-guide-50313-02-1-02")?;
+    let road = at(&guide)?;
+    w.stand(tile(road.x, road.y - 1, road.floor)).await?;
+    w.step(oteryn_protocol_oteryn::world_spatial::StepDirection::South)
+        .await?;
+    assert_eq!(w.track(&guide.state_ops[0].track).await?, Some(now));
+    assert_eq!(w.track(mission).await?, Some(1));
     let before = xp(w).await?;
     for (i, name) in [(1, "rookie-catapult-2"), (2, "rookie-catapult-3")] {
         w.stand(tile(barn.x + 1, barn.y - 1, barn.floor)).await?;

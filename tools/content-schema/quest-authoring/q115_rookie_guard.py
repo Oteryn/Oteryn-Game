@@ -421,7 +421,7 @@ GUIDES = [
     (50349, 10, 1, 1, (32145, 32204, 10),
      "This sarcophagus seems special. Sarcophagi are said to conserve meat longer than normal coffins - maybe you get lucky."),
     (50349, 10, 1, 1, (32136, 32202, 10),
-     "Now that you have a fleshy bone, it's time to find out what Vascalir wanted with it."),
+     "Now that you have a fleshy bone, it's time to find out what Vascalir wanted with it.", 1),
     (50350, 11, 1, 1, (32090, 32147, 7),
      "Cross the bridge to the west and go south to reach the wasps' nest."),
     (50351, 11, 1, 1, (32063, 32159, 7),
@@ -459,7 +459,7 @@ def navigation():
     rows = []
     folder = "scripts/quests/the_rookie_guard/"
     shared = source(folder+"missions.lua")
-    for action, mission, low, high, arrow, message in GUIDES:
+    for action, mission, low, high, arrow, message, *extra in GUIDES:
         guards = [state(mission, low, maximum=high)]
         # Each shared road must select a single mission even before a
         # character has a saved value for any of the later missions.
@@ -471,13 +471,13 @@ def navigation():
         if mission == 7:
             guards.append(state("library_chest", 0))
         if mission == 10:
-            guards.append(state("sarcophagus", int(action == 50349 and arrow == (32136, 32202, 10))))
+            guards.append(state("sarcophagus", extra[0] if extra else 0))
         sources = [shared, source("startup/tables/tile.lua")]
         if mission in SCRIPTS:
             sources.append(source(folder+f"mission{mission:02}_{SCRIPTS[mission]}.lua"))
         if arrow:
             sources.append(f"crystal:{PIN}:src/utils/utils_definitions.hpp:111")
-        for cell in GUIDE_TILES[action]:
+        for ordinal, cell in enumerate(GUIDE_TILES[action], 1):
             # The tower entrance also starts the flask step, even during
             # the tutorial cooldown. Its eastern tile is in early_world.
             if action == 50353 and cell == (32000, 32142, 7):
@@ -487,7 +487,7 @@ def navigation():
                 guards = [state(11, 1, 2)]
             elif action in (50358, 50361):
                 # A message cooldown must never open a blocked path.
-                guards = [state(mission, low, low, maximum=high)]
+                guards = [state(mission, low, low, maximum=high, at_least=True)]
             else:
                 options["state_ops"] = [{
                     "track": TRACK+"tutorial_delay",
@@ -501,7 +501,7 @@ def navigation():
                 options["teleport"] = pos((31977, 32155, 7))
             if action == 50361:
                 options["teleport"] = pos((cell[0], cell[1]-1, cell[2]))
-            name = f"guide-{action}-{mission:02}-{low}-{cell[0]}-{cell[1]}"
+            name = f"guide-{action}-{mission:02}-{low}-{ordinal:02}"
             if action == 50349:
                 name += f"-{guards[-1]['minimum']}"
             rows.append(world(mission, name, cell, None, guards, trigger="step_in",

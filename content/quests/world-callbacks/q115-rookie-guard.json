@@ -2970,7 +2970,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50312-02-1-32087-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50312-02-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -3027,7 +3027,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50312-02-1-32088-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50312-02-1-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -3084,7 +3084,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50312-02-1-32089-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50312-02-1-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -3141,7 +3141,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50312-02-1-32090-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50312-02-1-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -3198,7 +3198,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50312-02-1-32091-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50312-02-1-05",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -3255,7 +3255,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50312-02-1-32092-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50312-02-1-06",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -3312,7 +3312,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50312-02-1-32093-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50312-02-1-07",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -3369,7 +3369,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50312-02-1-32094-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50312-02-1-08",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -3426,7 +3426,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50312-03-1-32087-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50312-03-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -3476,7 +3476,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50312-03-1-32088-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50312-03-1-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -3526,7 +3526,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50312-03-1-32089-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50312-03-1-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -3576,7 +3576,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50312-03-1-32090-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50312-03-1-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -3626,7 +3626,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50312-03-1-32091-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50312-03-1-05",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -3676,7 +3676,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50312-03-1-32092-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50312-03-1-06",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -3726,7 +3726,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50312-03-1-32093-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50312-03-1-07",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -3776,7 +3776,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50312-03-1-32094-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50312-03-1-08",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -3826,7 +3826,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50313-02-1-32081-32190",
+      "key": "oteryn:quest-callback/rookie-guide-50313-02-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -3887,7 +3887,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50313-02-1-32082-32190",
+      "key": "oteryn:quest-callback/rookie-guide-50313-02-1-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -3948,7 +3948,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50313-02-1-32083-32190",
+      "key": "oteryn:quest-callback/rookie-guide-50313-02-1-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -4009,7 +4009,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50313-02-1-32084-32189",
+      "key": "oteryn:quest-callback/rookie-guide-50313-02-1-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -4070,7 +4070,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50314-02-2-32095-32182",
+      "key": "oteryn:quest-callback/rookie-guide-50314-02-2-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -4138,7 +4138,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50314-02-2-32095-32183",
+      "key": "oteryn:quest-callback/rookie-guide-50314-02-2-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -4206,7 +4206,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50314-02-2-32095-32184",
+      "key": "oteryn:quest-callback/rookie-guide-50314-02-2-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -4274,7 +4274,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50314-02-2-32095-32185",
+      "key": "oteryn:quest-callback/rookie-guide-50314-02-2-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -4342,7 +4342,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50315-02-2-32096-32194",
+      "key": "oteryn:quest-callback/rookie-guide-50315-02-2-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -4417,7 +4417,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50315-02-2-32097-32194",
+      "key": "oteryn:quest-callback/rookie-guide-50315-02-2-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -4492,7 +4492,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50315-02-2-32098-32194",
+      "key": "oteryn:quest-callback/rookie-guide-50315-02-2-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -4567,7 +4567,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50316-02-2-32101-32204",
+      "key": "oteryn:quest-callback/rookie-guide-50316-02-2-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -4635,7 +4635,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50316-02-2-32101-32205",
+      "key": "oteryn:quest-callback/rookie-guide-50316-02-2-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -4703,7 +4703,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50316-02-2-32101-32206",
+      "key": "oteryn:quest-callback/rookie-guide-50316-02-2-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -4771,7 +4771,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50317-04-1-32089-32197",
+      "key": "oteryn:quest-callback/rookie-guide-50317-04-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -4832,7 +4832,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50317-04-1-32090-32197",
+      "key": "oteryn:quest-callback/rookie-guide-50317-04-1-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -4893,7 +4893,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50317-04-1-32091-32197",
+      "key": "oteryn:quest-callback/rookie-guide-50317-04-1-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -4954,7 +4954,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50317-04-1-32092-32197",
+      "key": "oteryn:quest-callback/rookie-guide-50317-04-1-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -5015,7 +5015,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50317-04-1-32093-32197",
+      "key": "oteryn:quest-callback/rookie-guide-50317-04-1-05",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -5076,7 +5076,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50318-04-2-32086-32189",
+      "key": "oteryn:quest-callback/rookie-guide-50318-04-2-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -5137,7 +5137,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50318-04-2-32086-32190",
+      "key": "oteryn:quest-callback/rookie-guide-50318-04-2-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -5198,7 +5198,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50318-04-2-32086-32191",
+      "key": "oteryn:quest-callback/rookie-guide-50318-04-2-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -5259,7 +5259,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50318-04-2-32086-32192",
+      "key": "oteryn:quest-callback/rookie-guide-50318-04-2-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -5320,7 +5320,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50318-04-2-32086-32193",
+      "key": "oteryn:quest-callback/rookie-guide-50318-04-2-05",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -5381,7 +5381,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50318-04-2-32086-32194",
+      "key": "oteryn:quest-callback/rookie-guide-50318-04-2-06",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -5442,7 +5442,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50318-04-2-32086-32195",
+      "key": "oteryn:quest-callback/rookie-guide-50318-04-2-07",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -5503,7 +5503,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50319-04-2-32091-32169",
+      "key": "oteryn:quest-callback/rookie-guide-50319-04-2-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -5599,7 +5599,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50319-06-2-32091-32169",
+      "key": "oteryn:quest-callback/rookie-guide-50319-06-2-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -5688,7 +5688,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50319-09-1-32091-32169",
+      "key": "oteryn:quest-callback/rookie-guide-50319-09-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -5770,7 +5770,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50319-10-1-32091-32169",
+      "key": "oteryn:quest-callback/rookie-guide-50319-10-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -5852,7 +5852,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50319-11-1-32091-32169",
+      "key": "oteryn:quest-callback/rookie-guide-50319-11-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -5920,7 +5920,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50319-12-2-32091-32169",
+      "key": "oteryn:quest-callback/rookie-guide-50319-12-2-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -5981,7 +5981,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50320-04-2-32084-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50320-04-2-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -6042,7 +6042,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50320-04-2-32085-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50320-04-2-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -6103,7 +6103,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50320-04-2-32086-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50320-04-2-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -6164,7 +6164,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50320-04-2-32087-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50320-04-2-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -6225,7 +6225,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-32097-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -6282,7 +6282,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-32098-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -6339,7 +6339,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-32099-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -6396,7 +6396,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-32100-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -6453,7 +6453,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-32105-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-05",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -6510,7 +6510,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-32106-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-06",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -6567,7 +6567,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-32107-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-07",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -6624,7 +6624,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-32109-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-08",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -6681,7 +6681,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-32110-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-09",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -6738,7 +6738,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-32111-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-10",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -6795,7 +6795,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-32112-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-11",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -6852,7 +6852,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-32113-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-12",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -6909,7 +6909,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-32114-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-13",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -6966,7 +6966,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-32115-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-14",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -7023,7 +7023,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-32116-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-15",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -7080,7 +7080,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-32117-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-16",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -7137,7 +7137,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-32120-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-17",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -7194,7 +7194,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-32122-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-18",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -7251,7 +7251,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-32124-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-19",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -7308,7 +7308,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-32125-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-04-2-20",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -7365,7 +7365,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-32097-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -7422,7 +7422,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-32098-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -7479,7 +7479,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-32099-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -7536,7 +7536,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-32100-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -7593,7 +7593,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-32105-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-05",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -7650,7 +7650,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-32106-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-06",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -7707,7 +7707,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-32107-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-07",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -7764,7 +7764,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-32109-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-08",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -7821,7 +7821,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-32110-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-09",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -7878,7 +7878,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-32111-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-10",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -7935,7 +7935,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-32112-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-11",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -7992,7 +7992,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-32113-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-12",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -8049,7 +8049,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-32114-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-13",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -8106,7 +8106,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-32115-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-14",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -8163,7 +8163,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-32116-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-15",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -8220,7 +8220,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-32117-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-16",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -8277,7 +8277,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-32120-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-17",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -8334,7 +8334,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-32122-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-18",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -8391,7 +8391,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-32124-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-19",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -8448,7 +8448,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-32125-32161",
+      "key": "oteryn:quest-callback/rookie-guide-50321-10-1-20",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -8505,7 +8505,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32104-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -8555,7 +8555,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32105-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -8605,7 +8605,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32106-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -8655,7 +8655,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32107-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -8705,7 +8705,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32108-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-05",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -8755,7 +8755,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32109-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-06",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -8805,7 +8805,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32110-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-07",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -8855,7 +8855,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32111-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-08",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -8905,7 +8905,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32112-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-09",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -8955,7 +8955,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32113-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-10",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -9005,7 +9005,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32114-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-11",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -9055,7 +9055,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32115-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-12",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -9105,7 +9105,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32116-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-13",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -9155,7 +9155,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32117-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-14",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -9205,7 +9205,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32118-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-15",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -9255,7 +9255,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32119-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-16",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -9305,7 +9305,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32120-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-17",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -9355,7 +9355,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32121-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-18",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -9405,7 +9405,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32122-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-19",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -9455,7 +9455,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32123-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-20",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -9505,7 +9505,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32125-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-21",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -9555,7 +9555,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32126-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-22",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -9605,7 +9605,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32129-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-23",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -9655,7 +9655,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32130-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-24",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -9705,7 +9705,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32131-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-25",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -9755,7 +9755,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32132-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-26",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -9805,7 +9805,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32134-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-27",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -9855,7 +9855,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32135-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-28",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -9905,7 +9905,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32136-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-29",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -9955,7 +9955,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-32137-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50322-04-2-30",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -10005,7 +10005,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50323-05-1-32096-32162",
+      "key": "oteryn:quest-callback/rookie-guide-50323-05-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -10062,7 +10062,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50323-05-1-32096-32163",
+      "key": "oteryn:quest-callback/rookie-guide-50323-05-1-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -10119,7 +10119,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50323-05-1-32096-32164",
+      "key": "oteryn:quest-callback/rookie-guide-50323-05-1-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -10176,7 +10176,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50323-05-1-32096-32165",
+      "key": "oteryn:quest-callback/rookie-guide-50323-05-1-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -10233,7 +10233,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50323-05-1-32096-32166",
+      "key": "oteryn:quest-callback/rookie-guide-50323-05-1-05",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -10290,7 +10290,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50323-05-1-32096-32167",
+      "key": "oteryn:quest-callback/rookie-guide-50323-05-1-06",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -10347,7 +10347,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50323-05-1-32096-32168",
+      "key": "oteryn:quest-callback/rookie-guide-50323-05-1-07",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -10404,7 +10404,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50323-05-1-32096-32169",
+      "key": "oteryn:quest-callback/rookie-guide-50323-05-1-08",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -10461,7 +10461,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50323-05-1-32096-32170",
+      "key": "oteryn:quest-callback/rookie-guide-50323-05-1-09",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -10518,7 +10518,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50323-05-1-32096-32171",
+      "key": "oteryn:quest-callback/rookie-guide-50323-05-1-10",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -10575,7 +10575,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50323-05-1-32096-32172",
+      "key": "oteryn:quest-callback/rookie-guide-50323-05-1-11",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -10632,7 +10632,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50323-05-1-32096-32173",
+      "key": "oteryn:quest-callback/rookie-guide-50323-05-1-12",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -10689,7 +10689,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50323-05-1-32096-32174",
+      "key": "oteryn:quest-callback/rookie-guide-50323-05-1-13",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -10746,7 +10746,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50323-09-1-32096-32162",
+      "key": "oteryn:quest-callback/rookie-guide-50323-09-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -10807,7 +10807,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50323-09-1-32096-32163",
+      "key": "oteryn:quest-callback/rookie-guide-50323-09-1-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -10868,7 +10868,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50323-09-1-32096-32164",
+      "key": "oteryn:quest-callback/rookie-guide-50323-09-1-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -10929,7 +10929,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50323-09-1-32096-32165",
+      "key": "oteryn:quest-callback/rookie-guide-50323-09-1-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -10990,7 +10990,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50323-09-1-32096-32166",
+      "key": "oteryn:quest-callback/rookie-guide-50323-09-1-05",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -11051,7 +11051,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50323-09-1-32096-32167",
+      "key": "oteryn:quest-callback/rookie-guide-50323-09-1-06",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -11112,7 +11112,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50323-09-1-32096-32168",
+      "key": "oteryn:quest-callback/rookie-guide-50323-09-1-07",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -11173,7 +11173,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50323-09-1-32096-32169",
+      "key": "oteryn:quest-callback/rookie-guide-50323-09-1-08",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -11234,7 +11234,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50323-09-1-32096-32170",
+      "key": "oteryn:quest-callback/rookie-guide-50323-09-1-09",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -11295,7 +11295,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50323-09-1-32096-32171",
+      "key": "oteryn:quest-callback/rookie-guide-50323-09-1-10",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -11356,7 +11356,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50323-09-1-32096-32172",
+      "key": "oteryn:quest-callback/rookie-guide-50323-09-1-11",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -11417,7 +11417,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50323-09-1-32096-32173",
+      "key": "oteryn:quest-callback/rookie-guide-50323-09-1-12",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -11478,7 +11478,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50323-09-1-32096-32174",
+      "key": "oteryn:quest-callback/rookie-guide-50323-09-1-13",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -11539,7 +11539,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50324-05-1-32090-32143",
+      "key": "oteryn:quest-callback/rookie-guide-50324-05-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -11600,7 +11600,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50324-05-1-32091-32143",
+      "key": "oteryn:quest-callback/rookie-guide-50324-05-1-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -11661,7 +11661,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50324-05-1-32092-32143",
+      "key": "oteryn:quest-callback/rookie-guide-50324-05-1-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -11722,7 +11722,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50324-05-1-32093-32143",
+      "key": "oteryn:quest-callback/rookie-guide-50324-05-1-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -11783,7 +11783,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50324-05-1-32094-32143",
+      "key": "oteryn:quest-callback/rookie-guide-50324-05-1-05",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -11844,7 +11844,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50324-05-1-32095-32143",
+      "key": "oteryn:quest-callback/rookie-guide-50324-05-1-06",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -11905,7 +11905,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50324-05-1-32096-32143",
+      "key": "oteryn:quest-callback/rookie-guide-50324-05-1-07",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -11966,7 +11966,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50324-05-1-32096-32144",
+      "key": "oteryn:quest-callback/rookie-guide-50324-05-1-08",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -12027,7 +12027,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50324-05-1-32096-32145",
+      "key": "oteryn:quest-callback/rookie-guide-50324-05-1-09",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -12088,7 +12088,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50325-05-1-32070-32147",
+      "key": "oteryn:quest-callback/rookie-guide-50325-05-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -12156,7 +12156,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50325-05-1-32070-32148",
+      "key": "oteryn:quest-callback/rookie-guide-50325-05-1-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -12224,7 +12224,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50325-11-1-32070-32147",
+      "key": "oteryn:quest-callback/rookie-guide-50325-11-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -12285,7 +12285,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50325-11-1-32070-32148",
+      "key": "oteryn:quest-callback/rookie-guide-50325-11-1-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -12346,7 +12346,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50326-05-1-32066-32136",
+      "key": "oteryn:quest-callback/rookie-guide-50326-05-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -12407,7 +12407,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50326-05-1-32067-32136",
+      "key": "oteryn:quest-callback/rookie-guide-50326-05-1-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -12468,7 +12468,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50326-05-1-32068-32136",
+      "key": "oteryn:quest-callback/rookie-guide-50326-05-1-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -12529,7 +12529,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50326-05-1-32066-32137",
+      "key": "oteryn:quest-callback/rookie-guide-50326-05-1-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -12590,7 +12590,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50326-05-1-32068-32137",
+      "key": "oteryn:quest-callback/rookie-guide-50326-05-1-05",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -12651,7 +12651,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-32052-32110",
+      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -12712,7 +12712,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-32053-32110",
+      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -12773,7 +12773,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-32054-32110",
+      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -12834,7 +12834,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-32056-32110",
+      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -12895,7 +12895,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-32057-32110",
+      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-05",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -12956,7 +12956,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-32058-32110",
+      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-06",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -13017,7 +13017,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-32059-32110",
+      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-07",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -13078,7 +13078,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-32061-32110",
+      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-08",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -13139,7 +13139,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-32062-32110",
+      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-09",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -13200,7 +13200,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-32063-32110",
+      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-10",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -13261,7 +13261,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-32064-32110",
+      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-11",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -13322,7 +13322,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-32065-32110",
+      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-12",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -13383,7 +13383,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-32066-32110",
+      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-13",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -13444,7 +13444,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-32067-32110",
+      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-14",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -13505,7 +13505,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-32068-32110",
+      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-15",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -13566,7 +13566,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-32069-32110",
+      "key": "oteryn:quest-callback/rookie-guide-50327-05-1-16",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -13627,7 +13627,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50328-05-1-32001-32108",
+      "key": "oteryn:quest-callback/rookie-guide-50328-05-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -13688,7 +13688,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50328-05-1-32002-32108",
+      "key": "oteryn:quest-callback/rookie-guide-50328-05-1-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -13749,7 +13749,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50328-05-1-32003-32108",
+      "key": "oteryn:quest-callback/rookie-guide-50328-05-1-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -13810,7 +13810,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50329-06-2-32107-32167",
+      "key": "oteryn:quest-callback/rookie-guide-50329-06-2-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -13871,7 +13871,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50329-06-2-32107-32168",
+      "key": "oteryn:quest-callback/rookie-guide-50329-06-2-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -13932,7 +13932,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50329-06-2-32107-32169",
+      "key": "oteryn:quest-callback/rookie-guide-50329-06-2-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -13993,7 +13993,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50329-06-2-32107-32170",
+      "key": "oteryn:quest-callback/rookie-guide-50329-06-2-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -14054,7 +14054,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-32105-32149",
+      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -14104,7 +14104,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-32106-32149",
+      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -14154,7 +14154,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-32107-32149",
+      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -14204,7 +14204,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-32108-32149",
+      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -14254,7 +14254,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-32109-32149",
+      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-05",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -14304,7 +14304,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-32110-32149",
+      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-06",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -14354,7 +14354,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-32111-32149",
+      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-07",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -14404,7 +14404,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-32112-32149",
+      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-08",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -14454,7 +14454,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-32113-32149",
+      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-09",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -14504,7 +14504,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-32114-32149",
+      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-10",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -14554,7 +14554,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-32115-32149",
+      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-11",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -14604,7 +14604,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-32116-32149",
+      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-12",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -14654,7 +14654,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-32117-32149",
+      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-13",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -14704,7 +14704,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-32118-32149",
+      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-14",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -14754,7 +14754,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-32119-32149",
+      "key": "oteryn:quest-callback/rookie-guide-50330-06-2-15",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -14804,7 +14804,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-32120-32133",
+      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -14854,7 +14854,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-32120-32134",
+      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -14904,7 +14904,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-32120-32135",
+      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -14954,7 +14954,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-32120-32136",
+      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -15004,7 +15004,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-32120-32137",
+      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-05",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -15054,7 +15054,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-32120-32138",
+      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-06",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -15104,7 +15104,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-32120-32139",
+      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-07",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -15154,7 +15154,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-32120-32140",
+      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-08",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -15204,7 +15204,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-32120-32141",
+      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-09",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -15254,7 +15254,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-32120-32142",
+      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-10",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -15304,7 +15304,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-32120-32143",
+      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-11",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -15354,7 +15354,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-32120-32144",
+      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-12",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -15404,7 +15404,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-32120-32145",
+      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-13",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -15454,7 +15454,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-32120-32146",
+      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-14",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -15504,7 +15504,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-32120-32147",
+      "key": "oteryn:quest-callback/rookie-guide-50331-06-2-15",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -15554,7 +15554,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50332-06-2-32134-32136",
+      "key": "oteryn:quest-callback/rookie-guide-50332-06-2-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -15615,7 +15615,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50332-06-2-32136-32136",
+      "key": "oteryn:quest-callback/rookie-guide-50332-06-2-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -15676,7 +15676,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50332-06-2-32138-32136",
+      "key": "oteryn:quest-callback/rookie-guide-50332-06-2-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -15737,7 +15737,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50332-06-2-32139-32136",
+      "key": "oteryn:quest-callback/rookie-guide-50332-06-2-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -15798,7 +15798,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50332-06-2-32140-32136",
+      "key": "oteryn:quest-callback/rookie-guide-50332-06-2-05",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -15859,7 +15859,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50332-06-2-32141-32136",
+      "key": "oteryn:quest-callback/rookie-guide-50332-06-2-06",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -15920,7 +15920,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50332-06-2-32142-32136",
+      "key": "oteryn:quest-callback/rookie-guide-50332-06-2-07",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -15981,7 +15981,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50332-06-2-32143-32136",
+      "key": "oteryn:quest-callback/rookie-guide-50332-06-2-08",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -16042,7 +16042,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50332-06-2-32144-32136",
+      "key": "oteryn:quest-callback/rookie-guide-50332-06-2-09",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -16103,7 +16103,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50333-06-3-32133-32136",
+      "key": "oteryn:quest-callback/rookie-guide-50333-06-3-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -16153,7 +16153,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50333-06-3-32134-32136",
+      "key": "oteryn:quest-callback/rookie-guide-50333-06-3-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -16203,7 +16203,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50333-06-3-32135-32136",
+      "key": "oteryn:quest-callback/rookie-guide-50333-06-3-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -16253,7 +16253,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50333-06-3-32133-32137",
+      "key": "oteryn:quest-callback/rookie-guide-50333-06-3-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -16303,7 +16303,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50333-06-3-32135-32137",
+      "key": "oteryn:quest-callback/rookie-guide-50333-06-3-05",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -16353,7 +16353,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50333-06-3-32133-32138",
+      "key": "oteryn:quest-callback/rookie-guide-50333-06-3-06",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -16403,7 +16403,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50333-06-3-32134-32138",
+      "key": "oteryn:quest-callback/rookie-guide-50333-06-3-07",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -16453,7 +16453,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50333-06-3-32135-32138",
+      "key": "oteryn:quest-callback/rookie-guide-50333-06-3-08",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -16503,7 +16503,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50335-07-1-32096-32200",
+      "key": "oteryn:quest-callback/rookie-guide-50335-07-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -16585,7 +16585,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50335-07-1-32097-32200",
+      "key": "oteryn:quest-callback/rookie-guide-50335-07-1-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -16667,7 +16667,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50335-07-1-32098-32200",
+      "key": "oteryn:quest-callback/rookie-guide-50335-07-1-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -16749,7 +16749,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50335-08-1-32096-32200",
+      "key": "oteryn:quest-callback/rookie-guide-50335-08-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -16816,7 +16816,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50335-08-1-32097-32200",
+      "key": "oteryn:quest-callback/rookie-guide-50335-08-1-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -16883,7 +16883,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50335-08-1-32098-32200",
+      "key": "oteryn:quest-callback/rookie-guide-50335-08-1-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -16950,7 +16950,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50335-12-1-32096-32200",
+      "key": "oteryn:quest-callback/rookie-guide-50335-12-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -17011,7 +17011,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50335-12-1-32097-32200",
+      "key": "oteryn:quest-callback/rookie-guide-50335-12-1-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -17072,7 +17072,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50335-12-1-32098-32200",
+      "key": "oteryn:quest-callback/rookie-guide-50335-12-1-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -17133,7 +17133,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50336-07-1-32096-32191",
+      "key": "oteryn:quest-callback/rookie-guide-50336-07-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -17208,7 +17208,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50336-08-1-32096-32191",
+      "key": "oteryn:quest-callback/rookie-guide-50336-08-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -17268,7 +17268,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50337-07-1-32089-32157",
+      "key": "oteryn:quest-callback/rookie-guide-50337-07-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -17336,7 +17336,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50337-07-1-32090-32157",
+      "key": "oteryn:quest-callback/rookie-guide-50337-07-1-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -17404,7 +17404,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50337-07-1-32091-32157",
+      "key": "oteryn:quest-callback/rookie-guide-50337-07-1-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -17472,7 +17472,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50338-07-1-32089-32154",
+      "key": "oteryn:quest-callback/rookie-guide-50338-07-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -17529,7 +17529,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50340-07-1-32085-32145",
+      "key": "oteryn:quest-callback/rookie-guide-50340-07-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -17597,7 +17597,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50340-07-1-32090-32145",
+      "key": "oteryn:quest-callback/rookie-guide-50340-07-1-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -17665,7 +17665,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50340-07-1-32091-32145",
+      "key": "oteryn:quest-callback/rookie-guide-50340-07-1-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -17733,7 +17733,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50341-07-1-32083-32143",
+      "key": "oteryn:quest-callback/rookie-guide-50341-07-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -17801,7 +17801,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50342-09-1-32088-32147",
+      "key": "oteryn:quest-callback/rookie-guide-50342-09-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -17862,7 +17862,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50343-09-1-32094-32140",
+      "key": "oteryn:quest-callback/rookie-guide-50343-09-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -17923,7 +17923,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50343-09-1-32095-32140",
+      "key": "oteryn:quest-callback/rookie-guide-50343-09-1-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -17984,7 +17984,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50343-09-1-32096-32140",
+      "key": "oteryn:quest-callback/rookie-guide-50343-09-1-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -18045,7 +18045,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50343-09-1-32097-32140",
+      "key": "oteryn:quest-callback/rookie-guide-50343-09-1-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -18106,7 +18106,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50343-09-1-32098-32140",
+      "key": "oteryn:quest-callback/rookie-guide-50343-09-1-05",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -18167,7 +18167,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50343-09-1-32099-32140",
+      "key": "oteryn:quest-callback/rookie-guide-50343-09-1-06",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -18228,7 +18228,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-32128-32174",
+      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -18296,7 +18296,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-32128-32176",
+      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -18364,7 +18364,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-32128-32177",
+      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -18432,7 +18432,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-32128-32178",
+      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -18500,7 +18500,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-32128-32179",
+      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-05",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -18568,7 +18568,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-32128-32180",
+      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-06",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -18636,7 +18636,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-32128-32181",
+      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-07",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -18704,7 +18704,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-32128-32184",
+      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-08",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -18772,7 +18772,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-32128-32185",
+      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-09",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -18840,7 +18840,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-32128-32186",
+      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-10",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -18908,7 +18908,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-32128-32187",
+      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-11",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -18976,7 +18976,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-32128-32188",
+      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-12",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -19044,7 +19044,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-32128-32189",
+      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-13",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -19112,7 +19112,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-32128-32191",
+      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-14",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -19180,7 +19180,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-32128-32193",
+      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-15",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -19248,7 +19248,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-32128-32194",
+      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-16",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -19316,7 +19316,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-32128-32196",
+      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-17",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -19384,7 +19384,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-32128-32197",
+      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-18",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -19452,7 +19452,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-32128-32198",
+      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-19",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -19520,7 +19520,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-32129-32198",
+      "key": "oteryn:quest-callback/rookie-guide-50346-10-1-20",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -19588,7 +19588,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50347-10-1-32129-32201",
+      "key": "oteryn:quest-callback/rookie-guide-50347-10-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -19656,7 +19656,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50347-10-1-32129-32202",
+      "key": "oteryn:quest-callback/rookie-guide-50347-10-1-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -19724,7 +19724,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50347-10-1-32131-32204",
+      "key": "oteryn:quest-callback/rookie-guide-50347-10-1-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -19792,7 +19792,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50347-10-1-32132-32204",
+      "key": "oteryn:quest-callback/rookie-guide-50347-10-1-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -19860,7 +19860,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50348-10-1-32146-32187",
+      "key": "oteryn:quest-callback/rookie-guide-50348-10-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -19928,7 +19928,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50348-10-1-32147-32187",
+      "key": "oteryn:quest-callback/rookie-guide-50348-10-1-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -19996,7 +19996,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50349-10-1-32140-32202-0",
+      "key": "oteryn:quest-callback/rookie-guide-50349-10-1-01-0",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -20064,7 +20064,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50349-10-1-32140-32203-0",
+      "key": "oteryn:quest-callback/rookie-guide-50349-10-1-02-0",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -20132,7 +20132,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50349-10-1-32140-32202-1",
+      "key": "oteryn:quest-callback/rookie-guide-50349-10-1-01-1",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -20200,7 +20200,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50349-10-1-32140-32203-1",
+      "key": "oteryn:quest-callback/rookie-guide-50349-10-1-02-1",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -20268,7 +20268,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50350-11-1-32091-32147",
+      "key": "oteryn:quest-callback/rookie-guide-50350-11-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -20329,7 +20329,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50350-11-1-32092-32147",
+      "key": "oteryn:quest-callback/rookie-guide-50350-11-1-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -20390,7 +20390,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50350-11-1-32093-32147",
+      "key": "oteryn:quest-callback/rookie-guide-50350-11-1-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -20451,7 +20451,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50350-11-1-32094-32147",
+      "key": "oteryn:quest-callback/rookie-guide-50350-11-1-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -20512,7 +20512,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50351-11-1-32065-32156",
+      "key": "oteryn:quest-callback/rookie-guide-50351-11-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -20580,7 +20580,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50351-12-2-32065-32156",
+      "key": "oteryn:quest-callback/rookie-guide-50351-12-2-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -20641,7 +20641,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50352-11-1-32002-32152",
+      "key": "oteryn:quest-callback/rookie-guide-50352-11-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -20709,7 +20709,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50352-11-1-32003-32152",
+      "key": "oteryn:quest-callback/rookie-guide-50352-11-1-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -20777,7 +20777,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50352-11-1-32004-32152",
+      "key": "oteryn:quest-callback/rookie-guide-50352-11-1-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -20845,7 +20845,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50352-11-1-32005-32152",
+      "key": "oteryn:quest-callback/rookie-guide-50352-11-1-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -20913,7 +20913,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50352-12-2-32002-32152",
+      "key": "oteryn:quest-callback/rookie-guide-50352-12-2-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -20963,7 +20963,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50352-12-2-32003-32152",
+      "key": "oteryn:quest-callback/rookie-guide-50352-12-2-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -21013,7 +21013,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50352-12-2-32004-32152",
+      "key": "oteryn:quest-callback/rookie-guide-50352-12-2-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -21063,7 +21063,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50352-12-2-32005-32152",
+      "key": "oteryn:quest-callback/rookie-guide-50352-12-2-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -21113,7 +21113,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50353-11-1-31999-32142",
+      "key": "oteryn:quest-callback/rookie-guide-50353-11-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -21150,7 +21150,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50354-12-1-32108-32190",
+      "key": "oteryn:quest-callback/rookie-guide-50354-12-1-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -21211,7 +21211,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50354-12-1-32109-32190",
+      "key": "oteryn:quest-callback/rookie-guide-50354-12-1-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -21272,7 +21272,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50354-12-1-32110-32190",
+      "key": "oteryn:quest-callback/rookie-guide-50354-12-1-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -21333,7 +21333,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50354-12-2-32108-32190",
+      "key": "oteryn:quest-callback/rookie-guide-50354-12-2-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -21383,7 +21383,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50354-12-2-32109-32190",
+      "key": "oteryn:quest-callback/rookie-guide-50354-12-2-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -21433,7 +21433,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50354-12-2-32110-32190",
+      "key": "oteryn:quest-callback/rookie-guide-50354-12-2-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -21483,7 +21483,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50355-12-2-31968-32148",
+      "key": "oteryn:quest-callback/rookie-guide-50355-12-2-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -21533,7 +21533,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50355-12-2-31969-32148",
+      "key": "oteryn:quest-callback/rookie-guide-50355-12-2-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -21583,7 +21583,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50357-12-5-31976-32151",
+      "key": "oteryn:quest-callback/rookie-guide-50357-12-5-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -21633,7 +21633,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50357-12-5-31978-32151",
+      "key": "oteryn:quest-callback/rookie-guide-50357-12-5-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -21683,7 +21683,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50357-12-5-31976-32152",
+      "key": "oteryn:quest-callback/rookie-guide-50357-12-5-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -21733,7 +21733,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50357-12-5-31978-32152",
+      "key": "oteryn:quest-callback/rookie-guide-50357-12-5-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -21783,7 +21783,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50357-12-5-31972-32152",
+      "key": "oteryn:quest-callback/rookie-guide-50357-12-5-05",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -21833,7 +21833,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50357-12-5-31973-32152",
+      "key": "oteryn:quest-callback/rookie-guide-50357-12-5-06",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -21883,7 +21883,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50357-12-5-31974-32152",
+      "key": "oteryn:quest-callback/rookie-guide-50357-12-5-07",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -21933,7 +21933,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50357-12-5-31975-32152",
+      "key": "oteryn:quest-callback/rookie-guide-50357-12-5-08",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -21983,7 +21983,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50357-12-5-31979-32152",
+      "key": "oteryn:quest-callback/rookie-guide-50357-12-5-09",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -22033,7 +22033,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50357-12-5-31980-32152",
+      "key": "oteryn:quest-callback/rookie-guide-50357-12-5-10",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -22083,7 +22083,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50357-12-5-31981-32152",
+      "key": "oteryn:quest-callback/rookie-guide-50357-12-5-11",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -22133,7 +22133,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50357-12-5-31982-32152",
+      "key": "oteryn:quest-callback/rookie-guide-50357-12-5-12",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -22183,7 +22183,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50358-12-5-31977-32151",
+      "key": "oteryn:quest-callback/rookie-guide-50358-12-5-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -22210,7 +22210,8 @@
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
           "minimum": 5,
           "maximum": 14,
-          "set": 5
+          "set": 5,
+          "at_least": true
         }
       ],
       "offerings": [],
@@ -22234,7 +22235,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50358-12-5-31977-32152",
+      "key": "oteryn:quest-callback/rookie-guide-50358-12-5-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -22261,7 +22262,8 @@
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
           "minimum": 5,
           "maximum": 14,
-          "set": 5
+          "set": 5,
+          "at_least": true
         }
       ],
       "offerings": [],
@@ -22285,7 +22287,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50360-12-7-31981-32157",
+      "key": "oteryn:quest-callback/rookie-guide-50360-12-7-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -22335,7 +22337,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50360-12-7-31981-32158",
+      "key": "oteryn:quest-callback/rookie-guide-50360-12-7-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -22385,7 +22387,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50360-12-7-31981-32159",
+      "key": "oteryn:quest-callback/rookie-guide-50360-12-7-03",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -22435,7 +22437,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50360-12-7-31981-32160",
+      "key": "oteryn:quest-callback/rookie-guide-50360-12-7-04",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -22485,7 +22487,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50360-12-7-31982-32160",
+      "key": "oteryn:quest-callback/rookie-guide-50360-12-7-05",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -22535,7 +22537,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50360-12-7-31983-32160",
+      "key": "oteryn:quest-callback/rookie-guide-50360-12-7-06",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -22585,7 +22587,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50360-12-7-31984-32160",
+      "key": "oteryn:quest-callback/rookie-guide-50360-12-7-07",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -22635,7 +22637,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50360-12-7-31985-32160",
+      "key": "oteryn:quest-callback/rookie-guide-50360-12-7-08",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -22685,7 +22687,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50360-12-7-31986-32160",
+      "key": "oteryn:quest-callback/rookie-guide-50360-12-7-09",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -22735,7 +22737,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50360-12-7-31987-32160",
+      "key": "oteryn:quest-callback/rookie-guide-50360-12-7-10",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -22785,7 +22787,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50360-12-7-31988-32160",
+      "key": "oteryn:quest-callback/rookie-guide-50360-12-7-11",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -22835,7 +22837,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50361-12-7-31978-32173",
+      "key": "oteryn:quest-callback/rookie-guide-50361-12-7-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -22862,7 +22864,8 @@
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
           "minimum": 7,
           "maximum": 7,
-          "set": 7
+          "set": 7,
+          "at_least": true
         }
       ],
       "offerings": [],
@@ -22876,7 +22879,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50361-12-7-31979-32173",
+      "key": "oteryn:quest-callback/rookie-guide-50361-12-7-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -22903,7 +22906,8 @@
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
           "minimum": 7,
           "maximum": 7,
-          "set": 7
+          "set": 7,
+          "at_least": true
         }
       ],
       "offerings": [],
@@ -22917,7 +22921,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50362-12-8-31978-32178",
+      "key": "oteryn:quest-callback/rookie-guide-50362-12-8-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -22967,7 +22971,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50362-12-8-31979-32178",
+      "key": "oteryn:quest-callback/rookie-guide-50362-12-8-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -23017,7 +23021,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50363-12-11-31951-32173",
+      "key": "oteryn:quest-callback/rookie-guide-50363-12-11-01",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
@@ -23067,7 +23071,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/rookie-guide-50363-12-11-31951-32174",
+      "key": "oteryn:quest-callback/rookie-guide-50363-12-11-02",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "trigger": "step_in",
       "selector": {
