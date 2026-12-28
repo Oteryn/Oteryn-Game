@@ -2,14 +2,7 @@
   "schema": 1,
   "quest": "oteryn:quest.a_pirates_tail",
   "runtime_enabled": true,
-  "tracks": [
-    {
-      "key": "oteryn:quest-progress/quest/u12_60/apirates_tail/trust_points",
-      "initial": 0,
-      "min": 0,
-      "max": 2147483647
-    }
-  ],
+  "tracks": [],
   "rules": [
     {
       "creature": "oteryn:creature.ratmiral_blackwhiskers",
