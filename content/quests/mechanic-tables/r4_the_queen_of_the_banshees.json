@@ -1,0 +1,1187 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/banshees-first-close-30010",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 32210,
+              "y": 31898,
+              "floor": -12
+            }
+          ]
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 120000,
+          "only_if": [
+            {
+              "check": {
+                "object": {
+                  "position": {
+                    "x": 32259,
+                    "y": 31891,
+                    "floor": -10
+                  },
+                  "appearance": 2129
+                }
+              },
+              "not": true
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 32259,
+                    "y": 31891,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 2129
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_queen_of_the_banshees/movement-1-first_seal_close_mw.lua:26-49"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/banshees-first-close-30011",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 32315,
+              "y": 31913,
+              "floor": -13
+            }
+          ]
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 120000,
+          "only_if": [
+            {
+              "check": {
+                "object": {
+                  "position": {
+                    "x": 32259,
+                    "y": 31890,
+                    "floor": -10
+                  },
+                  "appearance": 2129
+                }
+              },
+              "not": true
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 32259,
+                    "y": 31890,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 2129
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_queen_of_the_banshees/movement-1-first_seal_close_mw.lua:1-24"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/banshees-first-seal",
+      "on": {
+        "callback": "oteryn:quest-callback/banshees-first-seal"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.ghost",
+                "positions": [
+                  {
+                    "x": 32276,
+                    "y": 31902,
+                    "floor": -13
+                  },
+                  {
+                    "x": 32274,
+                    "y": 31902,
+                    "floor": -13
+                  }
+                ]
+              }
+            },
+            {
+              "spawn": {
+                "creature": "oteryn:creature.demon_skeleton",
+                "positions": [
+                  {
+                    "x": 32276,
+                    "y": 31904,
+                    "floor": -13
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:559-564",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_queen_of_the_banshees/movement-1-first_seal_flame.lua:3-24"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/banshees-first-stair-close",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 32266,
+              "y": 31860,
+              "floor": -12
+            }
+          ]
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 3000,
+          "only_if": [],
+          "do": [
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 32266,
+                    "y": 31860,
+                    "floor": -11
+                  }
+                ],
+                "from": 369,
+                "to": 2129
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 32266,
+                    "y": 31861,
+                    "floor": -11
+                  }
+                ],
+                "from": 2773,
+                "to": 27260
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_queen_of_the_banshees/movement-1-first_seal_close_mw.lua:51-73"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/banshees-first-switch-30010",
+      "on": {
+        "callback": "oteryn:quest-callback/banshees-first-switch-30010"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [
+            {
+              "check": {
+                "object": {
+                  "position": {
+                    "x": 32315,
+                    "y": 31910,
+                    "floor": -12
+                  },
+                  "appearance": 2772
+                }
+              }
+            },
+            {
+              "check": {
+                "object": {
+                  "position": {
+                    "x": 32259,
+                    "y": 31891,
+                    "floor": -10
+                  },
+                  "appearance": 2129
+                }
+              },
+              "not": true
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 32259,
+                    "y": 31891,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 2129
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 0,
+          "only_if": [
+            {
+              "check": {
+                "object": {
+                  "position": {
+                    "x": 32315,
+                    "y": 31910,
+                    "floor": -12
+                  },
+                  "appearance": 2773
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 32259,
+                    "y": 31891,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 2129
+              }
+            }
+          ],
+          "otherwise": "cancel"
+        },
+        {
+          "after_ms": 100000,
+          "only_if": [
+            {
+              "check": {
+                "object": {
+                  "position": {
+                    "x": 32259,
+                    "y": 31891,
+                    "floor": -10
+                  },
+                  "appearance": 2129
+                }
+              },
+              "not": true
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 32259,
+                    "y": 31891,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 2129
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:805-812",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/quests/the_queen_of_the_banshees.lua:1-15",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_queen_of_the_banshees/action-1-first_seal_lever.lua:24-43"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/banshees-first-switch-30011",
+      "on": {
+        "callback": "oteryn:quest-callback/banshees-first-switch-30011"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [
+            {
+              "check": {
+                "object": {
+                  "position": {
+                    "x": 32212,
+                    "y": 31888,
+                    "floor": -12
+                  },
+                  "appearance": 2772
+                }
+              }
+            },
+            {
+              "check": {
+                "object": {
+                  "position": {
+                    "x": 32259,
+                    "y": 31890,
+                    "floor": -10
+                  },
+                  "appearance": 2129
+                }
+              },
+              "not": true
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 32259,
+                    "y": 31890,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 2129
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 0,
+          "only_if": [
+            {
+              "check": {
+                "object": {
+                  "position": {
+                    "x": 32212,
+                    "y": 31888,
+                    "floor": -12
+                  },
+                  "appearance": 2773
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 32259,
+                    "y": 31890,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 2129
+              }
+            }
+          ],
+          "otherwise": "cancel"
+        },
+        {
+          "after_ms": 100000,
+          "only_if": [
+            {
+              "check": {
+                "object": {
+                  "position": {
+                    "x": 32259,
+                    "y": 31890,
+                    "floor": -10
+                  },
+                  "appearance": 2129
+                }
+              },
+              "not": true
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 32259,
+                    "y": 31890,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 2129
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:805-812",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/quests/the_queen_of_the_banshees.lua:1-15",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_queen_of_the_banshees/action-1-first_seal_lever.lua:24-43"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/banshees-third-seal",
+      "on": {
+        "callback": "oteryn:quest-callback/banshees-third-seal"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "do": [
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 32214,
+                    "y": 31850,
+                    "floor": -15
+                  },
+                  {
+                    "x": 32215,
+                    "y": 31850,
+                    "floor": -15
+                  },
+                  {
+                    "x": 32216,
+                    "y": 31850,
+                    "floor": -15
+                  }
+                ],
+                "from": 2113,
+                "to": 2114
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 32220,
+                    "y": 31843,
+                    "floor": -15
+                  },
+                  {
+                    "x": 32220,
+                    "y": 31845,
+                    "floor": -15
+                  },
+                  {
+                    "x": 32220,
+                    "y": 31844,
+                    "floor": -15
+                  },
+                  {
+                    "x": 32220,
+                    "y": 31842,
+                    "floor": -15
+                  },
+                  {
+                    "x": 32220,
+                    "y": 31846,
+                    "floor": -15
+                  }
+                ],
+                "from": 2772,
+                "to": 2773
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:570-574",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/quests/the_queen_of_the_banshees.lua:82-95",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_queen_of_the_banshees/movement-3-third_seal_flame.lua:3-35"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/banshees-third-switch-30013",
+      "on": {
+        "callback": "oteryn:quest-callback/banshees-third-switch-30013"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u7_2/the_queen_of_the_banshees/third_seal",
+              "maximum": 0
+            }
+          }
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "do": [
+            {
+              "effect": {
+                "effect": 13,
+                "positions": [
+                  {
+                    "x": 32220,
+                    "y": 31843,
+                    "floor": -15
+                  }
+                ]
+              }
+            },
+            {
+              "effect": {
+                "effect": 12,
+                "positions": [
+                  {
+                    "x": 32217,
+                    "y": 31845,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32218,
+                    "y": 31845,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32219,
+                    "y": 31845,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32220,
+                    "y": 31845,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32217,
+                    "y": 31843,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32218,
+                    "y": 31842,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32219,
+                    "y": 31841,
+                    "floor": -14
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:817-837",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/quests/the_queen_of_the_banshees.lua:25-95",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_queen_of_the_banshees/action-3-third_seal_lever.lua:3-48"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/banshees-third-switch-30014",
+      "on": {
+        "callback": "oteryn:quest-callback/banshees-third-switch-30014"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u7_2/the_queen_of_the_banshees/third_seal",
+              "maximum": 0
+            }
+          }
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 32220,
+                "y": 31843,
+                "floor": -15
+              },
+              "appearance": 2772
+            }
+          },
+          "effect": 12
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "do": [
+            {
+              "effect": {
+                "effect": 13,
+                "positions": [
+                  {
+                    "x": 32220,
+                    "y": 31845,
+                    "floor": -15
+                  }
+                ]
+              }
+            },
+            {
+              "effect": {
+                "effect": 12,
+                "positions": [
+                  {
+                    "x": 32217,
+                    "y": 31844,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32218,
+                    "y": 31844,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32219,
+                    "y": 31843,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32220,
+                    "y": 31845,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32219,
+                    "y": 31845,
+                    "floor": -14
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:817-837",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/quests/the_queen_of_the_banshees.lua:25-95",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_queen_of_the_banshees/action-3-third_seal_lever.lua:3-48"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/banshees-third-switch-30015",
+      "on": {
+        "callback": "oteryn:quest-callback/banshees-third-switch-30015"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u7_2/the_queen_of_the_banshees/third_seal",
+              "maximum": 0
+            }
+          }
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 32220,
+                "y": 31843,
+                "floor": -15
+              },
+              "appearance": 2772
+            }
+          },
+          "effect": 12
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 32220,
+                "y": 31845,
+                "floor": -15
+              },
+              "appearance": 2772
+            }
+          },
+          "effect": 12
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "do": [
+            {
+              "effect": {
+                "effect": 13,
+                "positions": [
+                  {
+                    "x": 32220,
+                    "y": 31844,
+                    "floor": -15
+                  }
+                ]
+              }
+            },
+            {
+              "effect": {
+                "effect": 12,
+                "positions": [
+                  {
+                    "x": 32217,
+                    "y": 31842,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32219,
+                    "y": 31843,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32219,
+                    "y": 31845,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32218,
+                    "y": 31844,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32217,
+                    "y": 31844,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32217,
+                    "y": 31845,
+                    "floor": -14
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:817-837",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/quests/the_queen_of_the_banshees.lua:25-95",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_queen_of_the_banshees/action-3-third_seal_lever.lua:3-48"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/banshees-third-switch-30016",
+      "on": {
+        "callback": "oteryn:quest-callback/banshees-third-switch-30016"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u7_2/the_queen_of_the_banshees/third_seal",
+              "maximum": 0
+            }
+          }
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 32220,
+                "y": 31843,
+                "floor": -15
+              },
+              "appearance": 2772
+            }
+          },
+          "effect": 12
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 32220,
+                "y": 31845,
+                "floor": -15
+              },
+              "appearance": 2772
+            }
+          },
+          "effect": 12
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 32220,
+                "y": 31844,
+                "floor": -15
+              },
+              "appearance": 2772
+            }
+          },
+          "effect": 12
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "do": [
+            {
+              "effect": {
+                "effect": 13,
+                "positions": [
+                  {
+                    "x": 32220,
+                    "y": 31842,
+                    "floor": -15
+                  }
+                ]
+              }
+            },
+            {
+              "effect": {
+                "effect": 12,
+                "positions": [
+                  {
+                    "x": 32217,
+                    "y": 31845,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32218,
+                    "y": 31846,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32218,
+                    "y": 31844,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32219,
+                    "y": 31845,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32220,
+                    "y": 31846,
+                    "floor": -14
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:817-837",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/quests/the_queen_of_the_banshees.lua:25-95",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_queen_of_the_banshees/action-3-third_seal_lever.lua:3-48"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/banshees-third-switch-30017",
+      "on": {
+        "callback": "oteryn:quest-callback/banshees-third-switch-30017"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u7_2/the_queen_of_the_banshees/third_seal",
+              "maximum": 0
+            }
+          }
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 32220,
+                "y": 31843,
+                "floor": -15
+              },
+              "appearance": 2772
+            }
+          },
+          "effect": 12
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 32220,
+                "y": 31845,
+                "floor": -15
+              },
+              "appearance": 2772
+            }
+          },
+          "effect": 12
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 32220,
+                "y": 31844,
+                "floor": -15
+              },
+              "appearance": 2772
+            }
+          },
+          "effect": 12
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 32220,
+                "y": 31842,
+                "floor": -15
+              },
+              "appearance": 2772
+            }
+          },
+          "effect": 12
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "do": [
+            {
+              "effect": {
+                "effect": 13,
+                "positions": [
+                  {
+                    "x": 32220,
+                    "y": 31846,
+                    "floor": -15
+                  }
+                ]
+              }
+            },
+            {
+              "effect": {
+                "effect": 12,
+                "positions": [
+                  {
+                    "x": 32219,
+                    "y": 31841,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32219,
+                    "y": 31842,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32219,
+                    "y": 31846,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32217,
+                    "y": 31843,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32217,
+                    "y": 31844,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32217,
+                    "y": 31845,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32218,
+                    "y": 31843,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32218,
+                    "y": 31845,
+                    "floor": -14
+                  }
+                ]
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 32214,
+                    "y": 31850,
+                    "floor": -15
+                  },
+                  {
+                    "x": 32215,
+                    "y": 31850,
+                    "floor": -15
+                  },
+                  {
+                    "x": 32216,
+                    "y": 31850,
+                    "floor": -15
+                  }
+                ],
+                "from": 2114,
+                "to": 2113
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:817-837",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/quests/the_queen_of_the_banshees.lua:25-95",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_queen_of_the_banshees/action-3-third_seal_lever.lua:3-48"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/banshees-third-warlocks-32215",
+      "on": {
+        "callback": "oteryn:quest-callback/banshees-third-warlocks-32215"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "do": [
+            {
+              "effect": {
+                "effect": 14,
+                "positions": [
+                  {
+                    "x": 32215,
+                    "y": 31838,
+                    "floor": -15
+                  }
+                ]
+              }
+            },
+            {
+              "spawn": {
+                "creature": "oteryn:creature.warlock",
+                "positions": [
+                  {
+                    "x": 32215,
+                    "y": 31835,
+                    "floor": -15
+                  },
+                  {
+                    "x": 32215,
+                    "y": 31840,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:937-944",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_queen_of_the_banshees/movement-3-third_seal_warlock_tile.lua:3-20"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/banshees-third-warlocks-32216",
+      "on": {
+        "callback": "oteryn:quest-callback/banshees-third-warlocks-32216"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "do": [
+            {
+              "effect": {
+                "effect": 14,
+                "positions": [
+                  {
+                    "x": 32216,
+                    "y": 31838,
+                    "floor": -15
+                  }
+                ]
+              }
+            },
+            {
+              "spawn": {
+                "creature": "oteryn:creature.warlock",
+                "positions": [
+                  {
+                    "x": 32215,
+                    "y": 31835,
+                    "floor": -15
+                  },
+                  {
+                    "x": 32215,
+                    "y": 31840,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:937-944",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_queen_of_the_banshees/movement-3-third_seal_warlock_tile.lua:3-20"
+      ]
+    }
+  ]
+}
