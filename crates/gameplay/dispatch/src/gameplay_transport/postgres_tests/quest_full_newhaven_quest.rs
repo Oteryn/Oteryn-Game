@@ -336,7 +336,22 @@ async fn play(h: &Harness) -> TestResult {
     assert_eq!(stage(h).await?, 1);
     assert_eq!(quantity(h, 3572).await?, 0);
     assert_eq!(xp(h).await?, before);
-    relocate(&owner, &admitted, beside(chest)).await?;
+    let approach = |p: Position| {
+        [
+            StepDirection::West,
+            StepDirection::North,
+            StepDirection::South,
+            StepDirection::East,
+        ]
+        .into_iter()
+        .filter_map(|dir| super::quest_journey_document_fixtures::toward(p, dir))
+        .find(|cell| super::classic_quest_native_fixtures::walkable(&owner, *cell))
+        .ok_or_else(|| format!("no walkable approach to {p:?}"))
+    };
+    let inside = approach(a)?;
+    let mines = approach(chest)?;
+    eprintln!("Newhaven Book of Wisdom from {mines:?}");
+    relocate(&owner, &admitted, mines).await?;
     let target = super::reward_journey_fixtures::object(
         &map,
         crate::map::overlay::TilePos {
@@ -424,7 +439,7 @@ async fn play(h: &Harness) -> TestResult {
         );
     }
     // GAP: prepare a position inside to verify Anna independently of the sealed doors.
-    relocate(&owner, &admitted, beside(a)).await?;
+    relocate(&owner, &admitted, inside).await?;
     talk(&mut owner, &admitted, ferry, 300, "hi").await?;
     talk(&mut owner, &admitted, ferry, 301, "passage").await?;
     talk(&mut owner, &admitted, ferry, 302, "yes").await?;
