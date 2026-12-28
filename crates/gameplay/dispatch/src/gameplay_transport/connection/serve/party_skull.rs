@@ -22,10 +22,13 @@ where
         session.party_icons_retry_at = None;
         return Ok(());
     };
-    let mut icons = match authority
-        .observe_party_icons_for_push(session.admitted)
-        .await
-    {
+    let read = tokio::time::timeout(
+        super::refresh::OPTIONAL_READ,
+        authority.observe_party_icons_for_push(session.admitted),
+    )
+    .await
+    .unwrap_or(Err(crate::durability::DurabilityError::RootNotReady));
+    let mut icons = match read {
         Ok(icons) => {
             session.party_icons_retry_at = None;
             icons
