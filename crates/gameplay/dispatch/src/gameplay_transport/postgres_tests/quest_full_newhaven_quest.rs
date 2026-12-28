@@ -277,9 +277,14 @@ async fn play(h: &Harness) -> TestResult {
                             .disposition,
                         StepDisposition::Moved
                     );
+                    let hunting_fence = owner
+                        .current_quest_fence(session)
+                        .await
+                        .map_err(debug)?
+                        .ok_or("hunting fence")?;
                     assert!(
                         !owner
-                            .tutorial_progress(fence)
+                            .tutorial_progress(hunting_fence)
                             .await
                             .map_err(debug)?
                             .ok_or("hunting")?
