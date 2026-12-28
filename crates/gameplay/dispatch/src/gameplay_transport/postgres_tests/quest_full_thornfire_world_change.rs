@@ -84,6 +84,9 @@ async fn play(h: &Harness) -> TestResult {
     };
     let bog = stations(true).next().ok_or("published bog")?;
     let fires = stations(false);
+    let craft: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/items/thornfire-craft.json"
+    ))?;
     let origin = local(bog.0);
     let cells = world
         .movement_cells(activated.qualified_room().movement_cells())
@@ -268,10 +271,7 @@ async fn play(h: &Harness) -> TestResult {
         );
         assert_eq!(quantity(h, &owner, filled).await?, 1);
         assert_eq!(quantity(h, &owner, empty).await?, 0);
-        let lifetime:i64 = sqlx::query_scalar("SELECT duration_millis FROM game_spell_item_temporal_schedules WHERE definition_production_key=$1").bind(format!("oteryn:item.tibia.i{filled}")).fetch_one(&h.pool).await?;
-        let craft: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../../../content/items/thornfire-craft.json"
-        ))?;
+        let lifetime:i64 = sqlx::query_scalar("SELECT duration_millis FROM game_spell_item_temporal_schedules WHERE definition_production_key=$1 AND EXISTS (SELECT 1 FROM game_item_instances i WHERE i.item_instance_id=game_spell_item_temporal_schedules.item_instance_id AND i.lifecycle=1)").bind(format!("oteryn:item.tibia.i{filled}")).fetch_one(&h.pool).await?;
         assert_eq!(craft["decay_ms"], lifetime);
         assert_eq!(
             interact_from(&mut owner, &mut admitted, filled, fire.0, fire.1, fire.2).await?,
