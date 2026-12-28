@@ -57,14 +57,14 @@ def archive(root):
 
 class RoutingTests(unittest.TestCase):
     def test_all_24_partitions_keep_every_original_test_exactly_once(self):
-        producers = [(replay.SERVER, 'actual::module::' + case.producer) for case in replay.CASES]
-        ordinary = [(replay.SERVER, f'other::case_{n}') for n in range(100)]
+        producers = [(replay.SERVERS[0], 'actual::module::' + case.producer) for case in replay.CASES]
+        ordinary = [(replay.SERVERS[0], f'other::case_{n}') for n in range(100)]
         rows = producers + ordinary
         observed, captures = [], []
         for index in range(24):
             assigned = rows[index::24]
             normal, selected = replay.partition([replay.test_filter(*row) for row in assigned], listing(rows))
-            observed += normal + [replay.test_filter(replay.SERVER, case.producer) for case in selected]
+            observed += normal + [replay.test_filter(replay.SERVERS[0], case.producer) for case in selected]
             captures += [case.name for case in selected]
         self.assertCountEqual(observed, [replay.test_filter(*row) for row in rows])
         self.assertEqual(len(observed), len(set(observed)))
@@ -77,12 +77,12 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(replay.partition([], listing([row])), ([], []))
 
     def test_missing_ambiguous_or_unassigned_identity_cannot_silently_skip(self):
-        rows = [(replay.SERVER, 'real::' + case.producer) for case in replay.CASES]
-        for changed in (rows[:-1], rows + [(replay.SERVER, 'wrong::' + replay.CASES[0].producer)]):
+        rows = [(replay.SERVERS[0], 'real::' + case.producer) for case in replay.CASES]
+        for changed in (rows[:-1], rows + [(replay.SERVERS[0], 'wrong::' + replay.CASES[0].producer)]):
             with self.subTest(rows=changed), self.assertRaisesRegex(ValueError, 'exactly one'):
                 replay.partition([], listing(changed))
         line = replay.test_filter(*rows[0])
-        for filters in ([line, line], ['--filterset=test(postgres)'], [replay.test_filter(replay.SERVER, 'absent')]):
+        for filters in ([line, line], ['--filterset=test(postgres)'], [replay.test_filter(replay.SERVERS[0], 'absent')]):
             with self.subTest(filters=filters), self.assertRaises(ValueError):
                 replay.partition(filters, listing(rows))
 
@@ -101,8 +101,8 @@ class RoutingTests(unittest.TestCase):
     def test_ordinary_failure_still_runs_every_assigned_producer_and_fails_receipt(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            rows = [(replay.SERVER, 'real::' + case.producer) for case in replay.CASES]
-            rows.append((replay.SERVER, 'ordinary::postgres_case'))
+            rows = [(replay.SERVERS[0], 'real::' + case.producer) for case in replay.CASES]
+            rows.append((replay.SERVERS[0], 'ordinary::postgres_case'))
             (root / 'listing.json').write_text(json.dumps(listing(rows)))
             (root / 'filters').write_text('\n'.join(replay.test_filter(*row) for row in rows) + '\n')
             (root / 'pg.tar.zst').write_bytes(b'unit PG archive fixture')
@@ -210,7 +210,7 @@ class ReceiptTests(unittest.TestCase):
             result, calls, captures = self.run_case(case)
             self.assertEqual(result['state'], 'PASS')
             self.assertEqual(len(calls), 2)
-            self.assertIn(replay.test_filter(replay.SERVER, case.producer), calls[0])
+            self.assertIn(replay.test_filter(case.server, case.producer), calls[0])
             paths.append(captures[0])
         self.assertEqual(len(paths), len(set(paths)))
 

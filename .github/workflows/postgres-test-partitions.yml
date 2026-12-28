@@ -396,9 +396,17 @@ jobs:
                 && ! echo "$build_pid" | sudo tee "$OTERYN_BUILD_CGROUP/cgroup.procs" > /dev/null; then
                 echo "::warning title=Library build memory cap unavailable::could not enter $OTERYN_BUILD_CGROUP"
               fi
-              timeout --kill-after=60s 32m cargo +1.100.1 nextest archive --locked \
-                --config profile.dev.package.oteryn-gameplay-dispatch.debug=0 \
-                -p oteryn-gameplay-dispatch --features test-support --lib \
+              selected=(--config profile.dev.package.oteryn-gameplay-dispatch.debug=0
+                -p oteryn-gameplay-dispatch --features test-support --lib)
+              # The scenario package links the opened dispatch library, so no rustc compiles the
+              # library and its tests together. Older heads have only the library harness.
+              if [[ -f crates/gameplay/dispatch-scenarios/Cargo.toml ]]; then
+                selected=(--config profile.dev.package.oteryn-gameplay-dispatch-open.debug=0
+                  --config profile.dev.package.oteryn-gameplay-dispatch-scenarios.debug=0
+                  -p oteryn-gameplay-dispatch-scenarios --features scenarios
+                  --test oteryn-gameplay-dispatch-scenarios)
+              fi
+              timeout --kill-after=60s 32m cargo +1.100.1 nextest archive --locked "${selected[@]}" \
                 --archive-file "$RUNNER_TEMP/pg-archives/pg-$ARCHIVE.tar.zst"
             ) || status=$?
             if [[ "$status" == 124 || "$status" == 137 ]]; then

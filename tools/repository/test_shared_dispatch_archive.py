@@ -612,7 +612,7 @@ class SharedDispatchArchiveTests(unittest.TestCase):
             self.assertEqual(command[:4], ["cargo", "+1.100.1", "nextest", "list"])
             self.assertIn(str(output / "unit-tests.tar.zst"), command)
             extracted = Path(command[command.index("--extract-to") + 1])
-            binary = extracted / "target/debug/deps/oteryn_gameplay_dispatch"
+            binary = extracted / "target/debug/deps/oteryn_gameplay_dispatch_scenarios"
             binary.parent.mkdir(parents=True)
             binary.write_bytes(b"the archived executable")
             binary.chmod(0o755)
@@ -687,6 +687,19 @@ class SharedDispatchArchiveTests(unittest.TestCase):
             '#![cfg(not(all(test, oteryn_dispatch_test_archive = "common")))]\n' + body)
         target = dispatch / "src/ci_unit_archive.rs"
         target.write_text('#![cfg(all(test, oteryn_dispatch_test_archive = "dedicated"))]\n' + body)
+        with self.assertRaisesRegex(shared.Unavailable, "predates the Dispatch scenario package"):
+            shared.entrypoints(self.root)
+        scenarios = self.root / "crates/gameplay/dispatch-scenarios/Cargo.toml"
+        scenarios.parent.mkdir()
+        registered = ('[[test]]\nname = "oteryn-gameplay-dispatch-scenarios"\npath = "src/scenarios.rs"\n'
+                      'test = false\nrequired-features = ["scenarios"]\n')
+        for changed in ("", registered.replace("src/scenarios.rs", "src/lib.rs"),
+                        registered.replace("test = false", "test = true"),
+                        registered.replace('["scenarios"]', "[]")):
+            scenarios.write_text(changed)
+            with self.assertRaisesRegex(shared.Unavailable, "scenario target is not registered"):
+                shared.entrypoints(self.root)
+        scenarios.write_text(registered)
         shared.entrypoints(self.root)
         limit = '#![recursion_limit = "256"]\n'
         library = dispatch / "src/lib.rs"

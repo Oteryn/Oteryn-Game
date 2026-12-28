@@ -343,6 +343,19 @@ class Ledger(CliAndMarker):
                 self.invoke("junit-passed", "--junit", str(self.root / "junit.xml"), "--packages", str(self.packages), "--out", str(out))
                 self.assertEqual(out.read_text().split(), ["a"])
 
+    def test_scenario_suite_decides_the_dispatch_package(self):
+        self.set_packages(["oteryn-gameplay-dispatch"])
+        out = self.root / "passed.txt"
+        for case, passed in (('<testcase name="t"/>', ["oteryn-gameplay-dispatch"]),
+                             ('<testcase name="t"><failure/></testcase>', [])):
+            with self.subTest(passed=passed):
+                (self.root / "junit.xml").write_text(
+                    '<testsuites><testsuite name="oteryn-gameplay-dispatch" tests="0"/>'
+                    '<testsuite name="oteryn-gameplay-dispatch-scenarios::oteryn-gameplay-dispatch-scenarios" '
+                    f'tests="1">{case}</testsuite></testsuites>')
+                self.invoke("junit-passed", "--junit", str(self.root / "junit.xml"), "--packages", str(self.packages), "--out", str(out))
+                self.assertEqual(out.read_text().split(), passed)
+
 
 class RepositoryGuards(unittest.TestCase):
     """The unread prefixes must stay unread by Rust, or the relaxed fallback is unsound."""
