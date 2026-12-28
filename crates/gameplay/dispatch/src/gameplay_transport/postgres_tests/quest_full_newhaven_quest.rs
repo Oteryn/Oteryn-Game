@@ -19,7 +19,7 @@ use super::{
     questpc7_outfit_items_fixtures::quantity,
     questpc8_magic_sword_fixtures::raise_level,
 };
-use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+
 use oteryn_gameplay_quests::{
     quest::world_callbacks::Position,
     tutorial::{FORCEFIELD_ARRIVAL, ISLET_TEMPLE, TutorialStep},
@@ -205,9 +205,7 @@ async fn play(h: &Harness) -> TestResult {
         1
     );
     owner.admit_quest_session(&admitted).await;
-    native
-        .install_companion_policies(&mut *owner.runtime.lock().await)
-        .map_err(debug)?;
+    super::questpc7_native_deaths_fixtures::prepare_native_hunter(&owner, &admitted).await?;
     raise_level(&owner, &admitted, doc.level.ok_or("starting level")?, 201).await?;
     let guard = doc.talks_to().into_iter().next().ok_or("guard")?;
     let viola = crate::gameplay_transport::npc_command::VIOLA;
@@ -299,12 +297,17 @@ async fn play(h: &Harness) -> TestResult {
                         creature,
                         1000 + credit,
                     )
-                    .await?;
+                    .await
+                    .map_err(|error| format!("{creature} kill {credit}: {error}"))?;
                 }
             }
             _ => return Err("unexpected Newhaven action".into()),
         }
-        if let Some(tracks) = &step.tracks {
+        if let Some(tracks) = step
+            .tracks
+            .as_ref()
+            .or_else(|| reward_xp.map(|_| &doc.tracks))
+        {
             for (key, value) in tracks {
                 let held:i64=sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2").bind(id(41).as_slice()).bind(key).fetch_one(&h.pool).await?;
                 assert_eq!(held, *value, "{key}");
