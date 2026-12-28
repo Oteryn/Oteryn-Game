@@ -5,7 +5,7 @@ use full_row_a12::{at_locker, buy, claim, coin_call, quotes, require, store_inbo
 use full_row_a14::{Steps, logout, until};
 use full_row_e08::carried_count;
 use full_row_s06 as s06;
-use oteryn_dev_client::{DevClientSession, SessionEvent};
+use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::{appearance, coin_market, coin_transfer, store};
 use serde_json::Value;
 
@@ -136,12 +136,16 @@ async fn purchase(client: &mut DevClientSession, offer: &Offer) -> TestResult {
 }
 
 /// The same request must be refused before any coin moves.
-async fn refused_purchase(client: &mut DevClientSession, offer: &Offer) -> TestResult {
+async fn refused_purchase(
+    client: &mut DevClientSession,
+    offer: &Offer,
+    code: store::StorePurchaseCode,
+) -> TestResult {
     let page = quotes(client, offer.category).await?;
     let refused = buy(client, offer.key, page.catalog_revision, offer.price).await?;
     let after = quotes(client, offer.category).await?.total_coins;
     require(
-        refused.code == store::StorePurchaseCode::OfferUnavailable
+        refused.code == code
             && refused.order_id.is_none()
             && refused.operation_id.is_none()
             && page.total_coins == after,
@@ -152,10 +156,9 @@ async fn refused_purchase(client: &mut DevClientSession, offer: &Offer) -> TestR
 const GOODS_STEPS: &[&str] = &[
     "goods-admission",
     "unowned-look-refused",
-    "buy-mount",
-    "second-mount-costs-nothing",
-    "buy-outfit-with-addons",
-    "wear-outfit-addons-and-mount",
+    "mount-sale-disabled",
+    "outfit-sale-disabled",
+    "look-still-refused",
     "buy-and-claim-furniture",
     "buy-prey-wildcards",
     "goods-after-relog",
@@ -173,30 +176,7 @@ fn owns_outfit(state: &appearance::Snapshot) -> bool {
         .any(|outfit| outfit.key == CHAMPION_KEY && outfit.permitted_addons == BOTH_ADDONS)
 }
 
-/// Fold the pushed appearance deltas until the bought look can be chosen.
-async fn await_look(
-    client: &mut DevClientSession,
-    state: &mut appearance::Snapshot,
-    owned: impl Fn(&appearance::Snapshot) -> bool,
-) -> TestResult {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
-    loop {
-        for event in client.take_events() {
-            if let SessionEvent::Appearance(delta) = event {
-                s06::apply_appearance(state, delta.value);
-            }
-        }
-        if owned(state) {
-            return Ok(());
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return Err("the bought look did not become selectable".into());
-        }
-        client.service_liveness(Duration::from_millis(100)).await?;
-    }
-}
-
-fn bought_look() -> appearance::Selection {
+fn wanted_look() -> appearance::Selection {
     appearance::Selection {
         outfit_key: CHAMPION_KEY.into(),
         colours: [7, 8, 9, 10],
@@ -213,11 +193,19 @@ async fn choose_look(
         context: state.catalogue.context,
         expected_root_revision: state.catalogue.root_revision,
         prior: state.catalogue.selected.clone(),
-        selection: bought_look(),
+        selection: wanted_look(),
         content_revision: s06::content_revision()?,
     };
     let (status, result, _) = s06::change(client, &request).await?;
     Ok((status, result))
+}
+
+async fn look_refused(client: &mut DevClientSession, state: &appearance::Snapshot) -> TestResult {
+    let answer = choose_look(client, state).await?;
+    require(
+        answer == (CommandStatus::Rejected, appearance::ChangeResult::Rejected),
+        answer,
+    )
 }
 
 async fn goods(steps: &mut Steps, clients: &SeamClients<'_>) {
@@ -228,64 +216,39 @@ async fn goods(steps: &mut Steps, clients: &SeamClients<'_>) {
             Ok((buyer, state))
         })
         .await;
-    let Some((mut buyer, mut state)) = admitted else {
+    let Some((mut buyer, state)) = admitted else {
         steps.blocked(&GOODS_STEPS[1..], "goods-admission");
         return;
     };
-    // The cosmetics come first: the later steps drain the events that carry the look.
     steps
         .check("unowned-look-refused", 10, async {
             require(
                 !owns_mount(&state) && !owns_outfit(&state),
                 "the buyer already owns the look",
             )?;
-            let answer = choose_look(&mut buyer, &state).await?;
-            require(
-                answer == (CommandStatus::Rejected, appearance::ChangeResult::Rejected),
-                answer,
-            )
+            look_refused(&mut buyer, &state).await
         })
         .await;
-    let mount = steps
-        .check("buy-mount", 30, async {
-            purchase(&mut buyer, &LION).await?;
-            await_look(&mut buyer, &mut state, owns_mount).await
-        })
-        .await;
-    if mount.is_some() {
+    // Owner rule: the Store lists mounts and outfits but does not sell them yet.
+    for (name, offer) in [
+        ("mount-sale-disabled", &LION),
+        ("outfit-sale-disabled", &CHAMPION),
+    ] {
         steps
             .check(
-                "second-mount-costs-nothing",
-                12,
-                refused_purchase(&mut buyer, &LION),
+                name,
+                15,
+                refused_purchase(
+                    &mut buyer,
+                    offer,
+                    store::StorePurchaseCode::PurchaseDisabled,
+                ),
             )
             .await;
-    } else {
-        steps.blocked(&["second-mount-costs-nothing"], "buy-mount");
     }
-    let outfit = steps
-        .check("buy-outfit-with-addons", 30, async {
-            purchase(&mut buyer, &CHAMPION).await?;
-            await_look(&mut buyer, &mut state, owns_outfit).await
-        })
+    steps
+        .check("look-still-refused", 10, look_refused(&mut buyer, &state))
         .await;
-    let worn = if mount.is_some() && outfit.is_some() {
-        steps
-            .check("wear-outfit-addons-and-mount", 15, async {
-                let (status, result) = choose_look(&mut buyer, &state).await?;
-                let appearance::ChangeResult::Committed(revision) = result else {
-                    return Err(format!("the bought look was refused: {status:?}").into());
-                };
-                s06::wait_for_selection(&mut buyer, &mut state, revision, &bought_look()).await
-            })
-            .await
-    } else {
-        steps.blocked(
-            &["wear-outfit-addons-and-mount"],
-            "buy-mount-and-buy-outfit-with-addons",
-        );
-        None
-    };
     let kits = steps
         .check("buy-and-claim-furniture", 25, claim_chair(&mut buyer))
         .await;
@@ -298,7 +261,7 @@ async fn goods(steps: &mut Steps, clients: &SeamClients<'_>) {
             Ok(after)
         })
         .await;
-    let (Some(()), Some(kits), Some(cards)) = (worn, kits, cards) else {
+    let (Some(kits), Some(cards)) = (kits, cards) else {
         steps.blocked(&["goods-after-relog"], "an-earlier-purchase");
         steps
             .check("goods-logout", 12, logout(&mut buyer, clients))
@@ -311,14 +274,9 @@ async fn goods(steps: &mut Steps, clients: &SeamClients<'_>) {
             logout(&mut buyer, clients).await?;
             let mut fresh = connect_world(clients, 0xa8).await?;
             let state = s06::snapshot(&mut fresh)?;
-            let worn = state
-                .catalogue
-                .selected
-                .as_ref()
-                .map(|look| &look.selection);
             require(
-                owns_mount(&state) && owns_outfit(&state) && worn == Some(&bought_look()),
-                (worn, &state.catalogue.mounts),
+                !owns_mount(&state) && !owns_outfit(&state),
+                "a refused purchase granted the look",
             )?;
             let kit = provisioning::item_reference(&provisioning::item_index()?, KIT)?;
             let kept = (
@@ -404,7 +362,12 @@ async fn full_inbox(steps: &mut Steps, clients: &SeamClients<'_>) {
     steps
         .check("full-inbox-refuses-purchase", 15, async {
             let before = store_inbox(&mut buyer).await?;
-            refused_purchase(&mut buyer, &CONVERTER).await?;
+            refused_purchase(
+                &mut buyer,
+                &CONVERTER,
+                store::StorePurchaseCode::OfferUnavailable,
+            )
+            .await?;
             let after = store_inbox(&mut buyer).await?;
             require(before == after && after.len() <= INBOX_SLOTS, after)
         })
@@ -425,7 +388,12 @@ async fn full_inbox(steps: &mut Steps, clients: &SeamClients<'_>) {
             })
             .await?;
             purchase(&mut buyer, &CONVERTER).await?;
-            refused_purchase(&mut buyer, &CONVERTER).await
+            refused_purchase(
+                &mut buyer,
+                &CONVERTER,
+                store::StorePurchaseCode::OfferUnavailable,
+            )
+            .await
         })
         .await;
     steps
@@ -902,7 +870,11 @@ async fn boost(steps: &mut Steps, clients: &SeamClients<'_>) {
         .check(
             "second-xp-boost-refused",
             12,
-            refused_purchase(&mut hunter, &BOOST),
+            refused_purchase(
+                &mut hunter,
+                &BOOST,
+                store::StorePurchaseCode::OfferUnavailable,
+            ),
         )
         .await;
     steps

@@ -618,6 +618,29 @@ if [[ "$NODE_BOOT_LIFECYCLE" == native_reference && "$NODE_BOOT_WORLD" == 1 && "
     "OTERYN_PREMIUM_CLIENT_IDENTITY_PEM=$BASE/node/secrets/premium.pem"
     "OTERYN_PREMIUM_PLATFORM_CA_PEM=$BASE/node/secrets/platform-roots.pem"
   )
+  # The coin market and gifts use their own purpose identity; the node reads DER files.
+  openssl x509 -in "$WP5_PKI/server-ca.crt" -outform DER \
+    | install_owned "$SERVICE_UID" -m 0600 /dev/stdin "$BASE/node/secrets/coins-roots.der"
+  openssl x509 -in "$PORTAL_E2E_OUT/certs/clients/coins.pem" -outform DER \
+    | install_owned "$SERVICE_UID" -m 0600 /dev/stdin "$BASE/node/secrets/coins.der"
+  openssl pkey -in "$PORTAL_E2E_OUT/certs/clients/coins.key" -outform DER \
+    | install_owned "$SERVICE_UID" -m 0600 /dev/stdin "$BASE/node/secrets/coins-key.der"
+  python3 - "$BASE/node/secrets" "$WP5_SOURCE_AUTHORITY" "$PORTAL_E2E_INTERNAL_PORT" "$WP5_SERVER_NAME" <<'PY' \
+    | install_owned "$SERVICE_UID" -m 0600 /dev/stdin "$BASE/node/secrets/coin-source.json"
+import json, sys
+secrets, authority, port, peer = sys.argv[1:]
+print(json.dumps({
+    "source_authority": authority,
+    "endpoint": f"127.0.0.1:{port}",
+    "peer_name": peer,
+    "trust_roots_der": [f"{secrets}/coins-roots.der"],
+    "client_certificate_der": f"{secrets}/coins.der",
+    "client_key_der": f"{secrets}/coins-key.der",
+    "market_enabled": True,
+    "transfers_enabled": True,
+}))
+PY
+  NODE_GAMEPLAY_ENV+=("OTERYN_COIN_SOURCE_CONFIG=$BASE/node/secrets/coin-source.json")
 fi
 secret_to "$SERVICE_UID" "$WP5_PKI/client.crt" "$BASE/node/secrets/platform-client.crt"
 secret_to "$SERVICE_UID" "$WP5_PKI/client.key" "$BASE/node/secrets/platform-client.key"
