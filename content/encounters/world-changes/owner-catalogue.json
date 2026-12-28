@@ -2111,8 +2111,20 @@
       "key": "warpath",
       "title": "Warpath Mini World Change",
       "quest": "oteryn:quest.authored.warpath_mini_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
+        {
+          "path": "content/encounters/bosses/death-achievements.json",
+          "locator": "listed:oteryn:creature.bibby_bloodbath"
+        },
+        {
+          "path": "content/encounters/world-changes/variant-recipes.json",
+          "locator": "warpath/east_femor_hills"
+        },
+        {
+          "path": "content/encounters/world-changes/variant-rules.json",
+          "locator": "warpath_ms"
+        },
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
           "locator": "oteryn:quest.authored.warpath_mini_world_change"
@@ -2148,10 +2160,7 @@
           "url": "https://tibia.fandom.com/index.php?curid=76270&oldid=944151"
         }
       ],
-      "reason": "W 15 fixes 373 permille. Native camp/guard/Bibby kill-to-spawn progression, entrance and cooldown binding are absent.",
-      "missing_facts": [
-        "W 15 fixes 373 permille. Native camp/guard/Bibby kill-to-spawn progression, entrance and cooldown binding are absent."
-      ],
+      "reason": "W15 gives the camp east of Femor Hills a 373 permille chance at reset. Defeating all six distinct guards unlocks Bibby Bloodbath. A credited kill awards Bibby's Bloodbath. Early re-entry attempts restart the 24-hour personal cooldown. The exit remains open.",
       "trigger": {
         "kind": "at_reset",
         "chance_permille": 373,
