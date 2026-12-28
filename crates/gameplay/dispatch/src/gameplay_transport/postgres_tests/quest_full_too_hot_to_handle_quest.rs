@@ -1,4 +1,8 @@
-//! Fandom, Cursed Crypt. Stop at the missing discovery of the Diremaw room.
+//! The crypt journey stops before the missing Diremaw discovery.
+//! Journal sources for Cursed Crypt and Ruined Columns:
+//! https://tibia.fandom.com/wiki/Too_Hot_to_Handle_Quest/Spoiler#Cursed_Crypt
+//! Crystal Shield and The Brainstealer follow the live too-hot-finale.json callbacks
+//! and https://tibia.fandom.com/wiki/Too_Hot_to_Handle_Quest/Spoiler#Shield_Level_6.
 use super::classic_quests_fixtures::{install_positions, progress, talk, travel};
 use super::fixture::{Harness, debug, id};
 use super::m39_bone_journey_fixtures::carried;
@@ -16,11 +20,13 @@ use crate::gameplay_transport::connection::{
 };
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use crate::gameplay_transport::last_position::AdmissionPosition;
+use crate::gameplay_transport::quest_log::{QuestLogLines, QuestLogObservation};
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
 };
 use oteryn_gameplay_quests::quest::{
     loader::load_embedded_quest_state,
+    log::loader::load_embedded_quest_log,
     world_callbacks::{self, Position},
 };
 use oteryn_protocol_oteryn::world_object::UseDisposition::{Committed, Rejected};
@@ -140,6 +146,16 @@ async fn play(h: &Harness) -> TestResult {
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(generation);
     owner.movement_cells = (&cells).into();
+    let journal = load_embedded_quest_log(&lowered)?.content;
+    let journal_index = u32::try_from(
+        journal
+            .active()
+            .quests()
+            .iter()
+            .position(|entry| entry.key == coffin.quest && entry.shown_in_quest_log)
+            .ok_or("missing crypt journal")?,
+    )?;
+    owner.quest_log_content = Some(QuestLogLines::new(journal.clone()).ok_or("journal bounds")?);
     owner.quest_catalogue = Some(Arc::new(lowered.catalogue().clone()));
 
     let mut admitted = deps.admitted;
@@ -395,5 +411,18 @@ async fn play(h: &Harness) -> TestResult {
         use_object(&mut owner, &mut admitted, coffin, 1).await?,
         Rejected
     );
+    let QuestLogObservation::Changed(source) =
+        owner.quest_log_observation(deps.actor, session, None).await
+    else {
+        return Err("crypt journal unavailable".into());
+    };
+    let line = journal
+        .line(&*source.copy, journal_index)
+        .ok_or("crypt entry after repairs")?;
+    assert!(!line.completed);
+    assert_eq!(line.missions.len(), 2);
+    assert!(line.missions.iter().all(|mission| mission.done));
+    assert!(line.missions[0].text.contains("white gem"));
+    assert!(line.missions[1].text.contains("3/3"));
     Ok(())
 }
