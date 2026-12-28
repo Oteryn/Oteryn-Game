@@ -3,6 +3,7 @@
 use super::classic_quest_native_fixtures::{use_object, use_tool, walkable};
 use super::classic_quests_fixtures::{install_published, progress, travel};
 use super::fixture::{Harness, debug, id, run};
+use super::qengine_rewards_fixtures::wire_conversation;
 use super::qm48_mammoth_fixtures::{AT, BARREL, BEAR, horn_start};
 use super::quest_world_callbacks_fixtures::input_item;
 use super::shards_research_fixtures::speak_quest_wire as speak;
@@ -25,7 +26,8 @@ use oteryn_gameplay_quests::quest::{
     world_callbacks::{self, NativeSelector, Offering, Position},
 };
 use oteryn_protocol_oteryn::{
-    npc_service::CAPABILITY_NPC_SERVICE_V1, world_object::UseDisposition,
+    npc_service::{CAPABILITY_NPC_SERVICE_V1, NpcIntentDisposition},
+    world_object::UseDisposition,
     world_spatial_entities::EntityRef,
 };
 use std::sync::Arc;
@@ -240,6 +242,7 @@ async fn scenario(admin: String) -> TestResult {
     deps.initialize(&owner).await;
 
     assert!(owner.session_premium_gate(session).await.premium_current());
+    eprintln!("SINATUKI_BEGIN barbarian");
     Box::pin(barbarian(
         &mut owner,
         &mut admitted,
@@ -249,6 +252,7 @@ async fn scenario(admin: String) -> TestResult {
         positions[1],
     ))
     .await?;
+    eprintln!("SINATUKI_BEGIN nibelor");
     Box::pin(nibelor(
         &mut owner,
         &mut admitted,
@@ -258,6 +262,7 @@ async fn scenario(admin: String) -> TestResult {
     ))
     .await?;
     let at = approach(&owner, &admitted, positions[5]).await?;
+    eprintln!("SINATUKI_BEGIN feeding");
     Box::pin(feed(&mut owner, &mut admitted, &h, host, at, &rules)).await?;
     drop(seal);
     h.cleanup().await
@@ -325,13 +330,29 @@ async fn barbarian(
         .await?;
     }
 
-    speak(
-        owner,
-        admitted,
-        sven,
-        &["hi", "barbarian", "test", "yes", "yes"],
-    )
-    .await?;
+    let rewards = reward_callbacks::offered_for(
+        owner
+            .quest_catalogue
+            .as_ref()
+            .ok_or("Sven quest catalogue")?,
+    )?;
+    let briefing = rewards
+        .iter()
+        .find(|callback| callback.key == "oteryn:quest-reward/sven-start")
+        .ok_or("Sven's native briefing")?;
+    assert_eq!(
+        wire_conversation(
+            owner,
+            admitted,
+            sven,
+            briefing,
+            false,
+            vec!["hi", "barbarian", "test", "yes", "yes"],
+        )
+        .await?
+        .0,
+        NpcIntentDisposition::Ok
+    );
     assert_eq!(progress(owner, admitted, owner.character, story).await?, 1);
     // Spend another honeycomb only when native barrel use has exhausted the round.
     for _ in 0..64 {
