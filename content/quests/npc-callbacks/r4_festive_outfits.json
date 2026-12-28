@@ -1,0 +1,120 @@
+{
+  "schema": 1,
+  "tracks": [],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/l2-festive-mask-outfit",
+      "quest": "oteryn:quest.festive_outfits_quest",
+      "npc": "oteryn:npc.muriel",
+      "keywords": [
+        "mask",
+        "masks"
+      ],
+      "topic": 4,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/festive_outfits/addon1",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i25088",
+          "count": 3
+        }
+      ],
+      "give": null,
+      "outfit": {
+        "outfit": "oteryn:outfit.festive",
+        "addons": 1
+      },
+      "achievement": null,
+      "reply": [
+        "Very good! You gained the first addon to the festive outfit."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Festive_Outfits_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Festive_Outfits_Quest",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/muriel.lua:97-150"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/feathers",
+          "minimum": 2,
+          "maximum": 2
+        }
+      ],
+      "requires_outfits": [
+        "oteryn:outfit.festive"
+      ],
+      "achievement_progress": [
+        {
+          "key": "oteryn:achievement/reason_to_celebrate",
+          "target": 2
+        }
+      ],
+      "minimum_level": 40,
+      "requires_premium": true
+    },
+    {
+      "key": "oteryn:quest-reward/l2-festive-feather-outfit",
+      "quest": "oteryn:quest.festive_outfits_quest",
+      "npc": "oteryn:npc.muriel",
+      "keywords": [
+        "feather",
+        "feathers"
+      ],
+      "topic": 4,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/festive_outfits/addon2",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i25089",
+          "count": 50
+        }
+      ],
+      "give": null,
+      "outfit": {
+        "outfit": "oteryn:outfit.festive",
+        "addons": 2
+      },
+      "achievement": null,
+      "reply": [
+        "Very good! You gained the second addon to the festive outfit."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Festive_Outfits_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Festive_Outfits_Quest",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/muriel.lua:97-150"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/feathers",
+          "minimum": 2,
+          "maximum": 2
+        }
+      ],
+      "requires_outfits": [
+        "oteryn:outfit.festive"
+      ],
+      "achievement_progress": [
+        {
+          "key": "oteryn:achievement/reason_to_celebrate",
+          "target": 2
+        }
+      ],
+      "minimum_level": 40,
+      "requires_premium": true
+    }
+  ]
+}

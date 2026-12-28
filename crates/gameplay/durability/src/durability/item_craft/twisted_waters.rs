@@ -117,8 +117,6 @@ pub(super) async fn record(
     Ok(())
 }
 
-pub(super) const DEPOSIT_RECIPE: &str = "oteryn:world-contribution.corpses";
-
 fn is_lake_placement(gathering: &GatheringCraft) -> Option<bool> {
     let key = u64::from_be_bytes(gathering.mutation.placement.get(32..)?.try_into().ok()?);
     if key >> 48 != 0 {

@@ -38,7 +38,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
             ));
             (
                 "MISSING-SERVER",
-                "source:crates/gameplay/dispatch/src/gameplay_transport/item_craft.rs:154".to_owned(),
+                "source:crates/gameplay/dispatch-core/src/gameplay_transport/item_craft.rs:47".to_owned(),
             )
         }
         Ok(Err(error)) => (

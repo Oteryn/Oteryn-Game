@@ -49,7 +49,7 @@ const RAW_CHECKOUTS: &[(&str, usize)] = &[
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/drome_cube_use/kooldown_aid.rs",
+        "crates/gameplay/dispatch-items/src/gameplay_transport/item_use/drome_cube/ports/kooldown_aid.rs",
         1,
     ),
     ("crates/gameplay/durability/src/durability/db.rs", 1),
@@ -67,55 +67,55 @@ const REPEATABLE_READ_WRITERS: &[(&str, usize)] = &[
 /// A pass whose closure takes a lock of live memory while its transaction is open.
 const MEMORY_LOCKS_IN_A_PASS: &[(&str, usize)] = &[
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs",
+        "crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/native_combat_cast.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/parameter_cast.rs",
+        "crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/parameter_cast.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/primal_callbacks.rs",
+        "crates/gameplay/dispatch-quests/src/gameplay_transport/primal_callbacks.rs",
         2,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/primal_callbacks/normal.rs",
+        "crates/gameplay/dispatch-quests/src/gameplay_transport/primal_callbacks/normal.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/raid_live_world.rs",
+        "crates/gameplay/dispatch-quests/src/gameplay_transport/raid_live_world.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/raid_live_world/cake.rs",
+        "crates/gameplay/dispatch-quests/src/gameplay_transport/raid_live_world/cake.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/raid_live_world/feroxa_map.rs",
+        "crates/gameplay/dispatch-quests/src/gameplay_transport/raid_live_world/feroxa_map.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/raid_live_world/feroxa_spectators.rs",
+        "crates/gameplay/dispatch-quests/src/gameplay_transport/raid_live_world/feroxa_spectators.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/soul_war_callbacks/entry.rs",
+        "crates/gameplay/dispatch-quests/src/gameplay_transport/soul_war_callbacks/entry.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/soul_war_callbacks/megalomania/phases/timer.rs",
+        "crates/gameplay/dispatch-monsters/src/gameplay_transport/soul_war_callbacks/megalomania/phases/timer.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/soul_war_world_raid.rs",
+        "crates/gameplay/dispatch-quests/src/gameplay_transport/soul_war_world_raid.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/source_death.rs",
+        "crates/gameplay/dispatch-monsters/src/gameplay_transport/source_death.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/world_item_cast.rs",
+        "crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/world_item_cast.rs",
         1,
     ),
 ];

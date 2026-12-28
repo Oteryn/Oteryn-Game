@@ -685,13 +685,29 @@ async fn shop(row: &mut Row, client: &mut DevClientSession, actor: EntityRef) ->
         }),
     )
     .await?;
-    if !result
-        .result
-        .is_some_and(|r| r.disposition == wire::NpcIntentDisposition::Ok && !r.look_text.is_empty())
+    let looked = result.result.ok_or("shop look returned no result")?;
+    let definitions = provisioning::item_index()?;
+    let (key, revision) = definitions
+        .definition_at(std::num::NonZeroU32::new(offer.item_definition_ref).ok_or("empty item definition")?)
+        .ok_or("shop item missing from the pinned index")?;
+    let profiles: crate::content::native_gameplay::ItemProfilesDocument = serde_json::from_slice(
+        &native_input()?.item_profiles.as_ref().ok_or("pinned item profiles absent")?.bytes,
+    )?;
+    let profile = profiles.records.iter().find(|record| {
+        record.production_definition.production_key == key
+            && record.production_definition.revision_ref == revision
+    }).ok_or("shop item profile absent")?;
+    // NPC Shop Look describes an item at distance one (npc_shop.rs).
+    let count = std::num::NonZeroU32::new(offer.count).ok_or("empty shop offer")?;
+    let expected = oteryn_gameplay_items::look::item_text(&profile.semantics, count, 1)
+        .ok_or("pinned item profile has no look description")?;
+    if looked.disposition != wire::NpcIntentDisposition::Ok
+        || looked.look_text.is_empty()
+        || looked.look_text != expected
     {
-        return Err("shop look did not return a description".into());
+        return Err(format!("shop look for {key}: expected {expected:?}, got {looked:?}").into());
     }
-    row.pass("look", "native-offer-description-nonempty");
+    row.pass("look", "native-offer-description-matches-pinned-item");
     let sell = window.offers.iter().enumerate().find(|(_, candidate)| {
         candidate.side == wire::NpcTradeSide::Sell
             && candidate.item_definition_ref == offer.item_definition_ref
@@ -740,7 +756,7 @@ async fn shop(row: &mut Row, client: &mut DevClientSession, actor: EntityRef) ->
     .await?;
     row.pass("buy", "exact-item-increase-and-gold-debit");
     let Some((sell_index, sell)) = sell else {
-        return Err("sell: Sam has no purchase quote for the bought item; need a reachable buyer for this definition; source:crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:185".into());
+        return Err("sell: Sam has no purchase quote for the bought item; need a reachable buyer for this definition; source:crates/gameplay/dispatch-npc/src/gameplay_transport/npc_trade_command.rs:150".into());
     };
     let result = runtime::buy(
         client.session_mut(),
@@ -797,6 +813,29 @@ async fn shop(row: &mut Row, client: &mut DevClientSession, actor: EntityRef) ->
     )
     .await?;
     row.pass("sell-all", "all-carried-units-sold-and-exact-gold-credit");
+    let entities = client
+        .world_entities()
+        .ok_or("farewell: own entity snapshot absent")?;
+    let player = entities
+        .iter()
+        .find(|entry| &entry.entity.identity == entities.own_identity())
+        .and_then(|entry| entry.display_name.as_ref())
+        .ok_or("farewell: own display name absent")?
+        .as_str()
+        .map_err(|error| format!("farewell player name: {error:?}"))?;
+    let content = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content");
+    let book = npc_sweep::talk_book(&content)?;
+    let sam = book
+        .get("oteryn:npc.sam")
+        .ok_or("farewell: Sam's authored dialogue absent")?;
+    let expected = sam.render_source_text(sam.farewell(), player);
+    let farewell = npc_lookup::say_goodbye(client, actor).await?;
+    if farewell != [expected.as_str()] {
+        return Err(
+            format!("farewell after trade: expected {expected:?}, got {farewell:?}").into(),
+        );
+    }
+
     Ok(())
 }
 
@@ -1347,7 +1386,7 @@ async fn magic_converter(
         if tokio::time::Instant::now() >= deadline {
             // Charges already spent mean the upgrade committed and this client was not told.
             let stored = converter_charges(clients, MAGIC_CONVERTER_ACTIVE).await?;
-            return Err(format!("magic-tick: {pending} stacks of 100 still shown: before={before:?} shown={coins:?} stored-converter={stored:02x?}; source:crates/gameplay/dispatch/src/gameplay_transport/coin_use.rs:230").into());
+            return Err(format!("magic-tick: {pending} stacks of 100 still shown: before={before:?} shown={coins:?} stored-converter={stored:02x?}; source:crates/gameplay/dispatch-items/src/gameplay_transport/coin_use.rs:235").into());
         }
         client.service_liveness(Duration::from_millis(25)).await?;
         client.take_events();
@@ -1725,13 +1764,28 @@ async fn fund_market(
     npcs: &oteryn_world_bundle::npc::Table,
     required: u64,
 ) -> TestResult {
+    if fund_market_bank(client, clients, world, npcs, required, "E05/E07/S03", true).await? {
+        locker(client, world).await?;
+    }
+    Ok(())
+}
+
+pub(super) async fn fund_market_bank(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+    required: u64,
+    row: &str,
+    reapproach_on_range_refusal: bool,
+) -> TestResult<bool> {
     use super::client_row_e02::{backpack_coins, coin_refs, wait_coins};
     use super::full_row_e06::bank_balance;
 
     let before = bank_balance(clients, 1).await?;
     let needed = required.saturating_sub(before);
     if needed == 0 {
-        return Ok(());
+        return Ok(false);
     }
     let gap = "market-funding: no reachable authored Thais banker Naji for the gold deposit; source:content/world/npc-placements/placements-00500-00999.json";
     let banker = npcs
@@ -1754,7 +1808,7 @@ async fn fund_market(
     let mut held = backpack_coins(client, refs)?;
     if held[0] < needed {
         character_prep::declare_seeded(
-            "E05/E07/S03",
+            row,
             "gold-coins-for-the-banker",
             "rat loot is random; the deposit and every later payment are played",
         );
@@ -1768,7 +1822,13 @@ async fn fund_market(
     town(client, world)
         .await
         .map_err(|error| format!("market-funding: {error}"))?;
-    let actor = greet_banker(client, world, banker).await?;
+    let actor = if reapproach_on_range_refusal {
+        greet_banker(client, world, banker).await?
+    } else {
+        let actor = super::client_row_e02::approach(client, world, banker).await?;
+        super::client_row_e01::talk(client, actor, "hi", None).await?;
+        actor
+    };
     let text = format!("deposit {needed} gold");
     let quote = super::client_row_e01::talk(client, actor, &text, None).await?;
     if !quote
@@ -1788,7 +1848,7 @@ async fn fund_market(
             "market-funding: accepted dialogue did not credit exact required bank gold".into(),
         );
     }
-    locker(client, world).await
+    Ok(true)
 }
 
 /// The Market refuses with action 0 and code 15 while its book is busy, and nothing changed
@@ -3859,14 +3919,48 @@ async fn logout_peer(
     row.pass("relog-position", "fresh-session-at-the-saved-PZ-tile");
 
     let probes: TestResult = async {
-        let from = tile(peer.world_spatial().actor_position)?;
-        // On foot only: a quest teleport puts back a character without its level.
-        let mut no_logout = route_with_landings(
-            from,
-            |at| is_no_logout(world, at),
-            |_| true,
-            |at, direction| on_foot(world, at, direction),
-        );
+        // On foot only: a quest teleport puts back a character without its level. Any other tile
+        // that puts the character back is closed to it too, and the next way leads around it.
+        let mut refused = std::collections::BTreeSet::new();
+        let mut no_logout = loop {
+            let from = tile(peer.world_spatial().actor_position)?;
+            let Some(path) = route_with_landings(
+                from,
+                |at| is_no_logout(world, at),
+                |at| !refused.contains(&at),
+                |at, direction| on_foot(world, at, direction),
+            ) else {
+                break None;
+            };
+            let Err(error) = walk(&mut peer, world, &path).await else {
+                break Some(Vec::new());
+            };
+            let here = tile(peer.world_spatial().actor_position)?;
+            let mut at = from;
+            let mut put_back = None;
+            for step in &path {
+                let Some(next) = on_foot(world, at, *step) else {
+                    break;
+                };
+                if at == here {
+                    put_back = Some(next);
+                    break;
+                }
+                at = next;
+            }
+            match put_back {
+                Some(tile)
+                    if error.is::<WalkLandingRedirect>()
+                        && refused.len() < 8
+                        && refused.insert(tile) =>
+                {
+                    evidence(&format!(
+                        "E2EF4_OBSERVATION S09 put-back at={here:?} refused={tile:?}"
+                    ));
+                }
+                _ => return Err(error),
+            }
+        };
         let placed = no_logout.is_none();
         if placed {
             fixture_logout_retrying_busy(&mut peer).await?;
