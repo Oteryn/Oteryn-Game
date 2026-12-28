@@ -1102,7 +1102,7 @@ def unnatural_selection_journey():
     # Offer rejects source metadata, so keep the transcript references beside the inputs.
     # https://tibia.fandom.com/wiki/Unnatural_Selection_Quest/Spoiler#Mission_2:_All_Around_the_World
     thanita = [
-        {'npc': 'oteryn:npc.thanita', 'keywords': [word], 'msg_contains': True,
+        {'npc': 'oteryn:npc.thanita', 'keywords': [word],
          'topic': 0, 'next_topic': 0, 'storage': [storage('questline', 3, 3)], 'reply': [reply]}
         for word, reply in (
             # Fandom, Mission 2, Thanita / skull

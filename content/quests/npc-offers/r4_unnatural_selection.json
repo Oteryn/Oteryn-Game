@@ -6,7 +6,6 @@
       "keywords": [
         "skull"
       ],
-      "msg_contains": true,
       "topic": 0,
       "next_topic": 0,
       "storage": [
@@ -27,7 +26,6 @@
       "keywords": [
         "zao"
       ],
-      "msg_contains": true,
       "topic": 0,
       "next_topic": 0,
       "storage": [
