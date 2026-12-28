@@ -2,10 +2,10 @@
   "schema": 1,
   "journals": [
     {
-      "key": "oteryn:quest.the_scatterbrained_sorcerer_quest",
+      "key": "oteryn:quest.the_scatterbrained_sorcerer_quest.assistant",
       "title": "The Scatterbrained Sorcerer Quest",
       "kind": "storyline",
-      "replaces_source": true,
+      "parent_quest": "oteryn:quest.the_scatterbrained_sorcerer_quest",
       "start": {
         "track": "oteryn:quest-progress/scatterbrained/stage",
         "at_least": 1
