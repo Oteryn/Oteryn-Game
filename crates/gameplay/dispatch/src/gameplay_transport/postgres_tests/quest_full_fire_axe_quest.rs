@@ -334,6 +334,16 @@ async fn play(h: &Harness) -> TestResult {
         heal_at,
     )
     .await?;
+    // The lone guardian precedes the pick hole on the playable route.
+    let guardian = "oteryn:quest-progress/chosen-source/fire_axe_quest/s3";
+    let passage = "oteryn:quest-progress/chosen-source/fire_axe_quest/s2";
+    let state = h
+        .root
+        .read_character_quest_state(&authority, fence.character_id)
+        .await
+        .map_err(debug)?;
+    assert_eq!(state.tracks().get(guardian), Some(&1));
+    assert!(!state.tracks().contains_key(passage));
     walk_to(&mut owner, &mut admitted, gate, 1).await?;
     assert_eq!(
         use_object(&mut owner, &mut admitted, gate, 1).await?,
@@ -383,6 +393,20 @@ async fn play(h: &Harness) -> TestResult {
     assert_eq!(
         use_tool(&mut owner, &mut admitted, 3456, hole, 0, 0).await?,
         UseDisposition::Committed
+    );
+    let state = h
+        .root
+        .read_character_quest_state(&authority, fence.character_id)
+        .await
+        .map_err(debug)?;
+    assert_eq!(state.tracks().get(passage), Some(&1));
+    assert_eq!(state.tracks().get(guardian), Some(&1));
+    assert!(
+        !state
+            .states()
+            .get(&entry.quest)
+            .ok_or("pick progress")?
+            .completed
     );
     expect_step(&mut owner, &mut admitted, North, StepDisposition::Moved).await?;
     assert_eq!(
