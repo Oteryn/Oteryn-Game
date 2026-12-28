@@ -4183,6 +4183,23 @@
           "any_topic": true
         },
         {
+          "npc": "oteryn:npc.gnomally",
+          "keywords": [
+            "supply"
+          ],
+          "topic": 0,
+          "next_topic": 105,
+          "storage": [],
+          "reply": [
+            "Do you want to trade a gnomish supply package for 2 minor tokens?"
+          ],
+          "any_topic": true,
+          "sources": [
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:76-123:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1",
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:33637:sha256:8a4a526c6e45b5a282679334eb1e1e25a5b72af13aa92c8a0d409755ebdbc509"
+          ]
+        },
+        {
           "npc": "oteryn:npc.hugo",
           "keywords": [
             "10 bat wings"

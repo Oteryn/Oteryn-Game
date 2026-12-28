@@ -579,6 +579,10 @@ def apply_corrections(generated):
             target = document[name]
             positions = {correction_key(row): i for i, row in enumerate(target)}
             for row in rows:
+                # Offer provenance belongs to the authoring row. The runtime
+                # Offer schema rejects extra fields, unlike RewardCallback.
+                if name == "offers":
+                    row.pop("sources", None)
                 position = positions.get(correction_key(row))
                 if position is None:
                     target.append(row)
