@@ -19,7 +19,15 @@
       "lever": null,
       "reversible": false,
       "passages": [],
-      "storage": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/royal-bounacean-advisor/forest",
+          "minimum": -1,
+          "maximum": 2,
+          "set": 0,
+          "at_least": true
+        }
+      ],
       "offerings": [],
       "teleport": {
         "x": 32405,
@@ -33,8 +41,11 @@
         "teleport_effect": 11
       },
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/adventures_of_galthen/actions_yselda_entrances.lua:1-30"
-      ]
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/adventures_of_galthen/actions_yselda_entrances.lua:1-30",
+        "https://tibia.fandom.com/wiki/Royal_Bounacean_Advisor_Outfits_Quest"
+      ],
+      "requires_world_admission": true,
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-callback/royal-bounacean-advisor/forest-return",
