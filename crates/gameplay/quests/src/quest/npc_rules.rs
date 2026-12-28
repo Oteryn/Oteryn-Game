@@ -10,6 +10,7 @@ pub(super) mod calendar;
 mod equipped_storage;
 pub use calendar::NpcUtcCalendar;
 mod evaluate;
+pub use evaluate::remaining_time;
 mod hidden_threats;
 pub(in crate::quest) mod item_exchange;
 mod keyword;
