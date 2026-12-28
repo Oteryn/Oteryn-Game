@@ -337,7 +337,8 @@
       "quest": "oteryn:quest.the_ice_islands_quest",
       "npc": "oteryn:npc.nor",
       "keywords": [
-        "crystal"
+        "crystal",
+        "memory crystal"
       ],
       "topic": 0,
       "next_topic": 0,
@@ -367,7 +368,8 @@
         "Here, take the memory crystal and leave immediately."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/nor.lua:62-68"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/nor.lua:61-68",
+        "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714#The_Contact_/_The_Contactman"
       ]
     }
   ]
