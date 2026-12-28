@@ -1188,9 +1188,14 @@ def build():
         "navigator",
         ["yes"],
         [storage("oteryn:quest-progress/navigator", -1, 4, 0)],
+        take=[(14019, 1)],
         outfit=("deepling", 2),
         topic=8,
     )
+    callbacks[-1]["sources"].extend([
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/deeplings_worldchange/actions_golden_anchor.lua:1-19",
+        "https://tibia.fandom.com/wiki/Liquid_Black_Quest/Spoiler#Anchor_(for_addon_2)",
+    ])
     add(
         "hallowed-holy-water",
         "tibia_tales",

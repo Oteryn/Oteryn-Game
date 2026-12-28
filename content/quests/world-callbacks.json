@@ -12486,7 +12486,8 @@
       ],
       "offerings": [],
       "return_on_failure": false,
-      "failure_message": "The chest is empty.",
+      "failure_message": "Empty.",
+      "success_message": "You have found notes and coordinates.",
       "item_reward": {
         "item": "oteryn:item.tibia.i14176",
         "count": 1,
