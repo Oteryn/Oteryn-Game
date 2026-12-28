@@ -109,7 +109,11 @@ impl SpellLane {
             let done = receipt.done.notified();
             tokio::pin!(done);
             done.as_mut().enable();
-            let parked = receipt.parked.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+            let parked = receipt
+                .parked
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take();
             if let Some(parked) = parked {
                 *guard.unresolved() = Some(parked);
                 guard.detached = None;
@@ -175,7 +179,10 @@ impl SpellLane {
     }
 
     /// Publish a read-only response without invalidating other observations.
-    pub fn try_observe_unchanged(&self, fence: &SpellLaneReadFence) -> Option<SpellLaneObservation> {
+    pub fn try_observe_unchanged(
+        &self,
+        fence: &SpellLaneReadFence,
+    ) -> Option<SpellLaneObservation> {
         if !fence.lane.ptr_eq(&Arc::downgrade(&self.state)) {
             return None;
         }
@@ -199,15 +206,6 @@ impl SpellLane {
         }
         permit.guard.acquisitions = permit.guard.acquisitions.wrapping_add(1);
         Some(permit)
-    }
-
-    /// Read under an idle lane without intervening in pending writes or invalidating readers.
-    pub fn try_acquire_for_observation(&self) -> Option<SpellLanePermit> {
-        let guard = Arc::clone(&self.state).try_lock_owned().ok()?;
-        if guard.detached.is_some() || guard.unresolved.lock().ok()?.is_some() {
-            return None;
-        }
-        Some(SpellLanePermit::new(self.scope, guard))
     }
 
     /// A Channel reload from durable truth (§1.6): the in-memory attempt is dropped with the
@@ -485,8 +483,11 @@ impl<T: Send + 'static> DetachedSpellReceipt<T> {
 impl<T: Send + 'static> Drop for DetachedSpellReceipt<T> {
     fn drop(&mut self) {
         if let Some(attempt) = self.attempt.take() {
-            *self.marker.parked.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
-                Some((self.park)(attempt));
+            *self
+                .marker
+                .parked
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((self.park)(attempt));
             self.marker.done.notify_waiters();
         }
     }
