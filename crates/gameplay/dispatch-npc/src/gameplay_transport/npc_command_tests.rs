@@ -1925,3 +1925,17 @@ fn cr1_lootmonger_send_trade() {
 
 #[path = "npc_command/crowded_talk_tests.rs"]
 mod crowded_talk_tests;
+
+#[test]
+fn only_a_paid_bank_visit_moves_the_balance() {
+    use crate::durability::bank::{BankOperationKind, BankResult};
+    use oteryn_gameplay_quests::quest::quest_scripts::BalanceMove;
+    for (kind, moved) in [
+        (BankOperationKind::Deposit, BalanceMove::Raised),
+        (BankOperationKind::Withdraw, BalanceMove::Lowered),
+        (BankOperationKind::Transfer, BalanceMove::Lowered),
+    ] {
+        assert_eq!(balance_move(kind, BankResult::Ok), Some(moved));
+        assert_eq!(balance_move(kind, BankResult::InsufficientBalance), None);
+    }
+}

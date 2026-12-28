@@ -37,7 +37,6 @@ use tokio::sync::{Mutex, MutexGuard};
 
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::{flag_busy, operator_event, report_checkout_failure};
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::{SpellCastOutcome, qualified_protection_zone};
-pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::battle_instinct_status::actor_is_current;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::combat_lock_fact::PvpLockSource;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::{database_unreadable, record_committed, record_unresolved};
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::pinned_index;
@@ -187,7 +186,11 @@ pub trait SocialHost: Sync {
 
     fn leveled_character(&self, outcome: &ExperienceCommitOutcome) -> Option<CharacterId>;
 
-    fn local_iriana_greeting(
+    /// Whether `npc` greets by quest state (`local_quest_greeting`). Called under the
+    /// runtime lock once per opened conversation.
+    fn has_quest_greeting(&self, npc: &str) -> bool;
+
+    fn local_quest_greeting(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,

@@ -65,6 +65,31 @@ mod tests {
     }
 
     #[test]
+    fn a_later_action_is_stored_only_when_it_changes_a_raid_check() {
+        use oteryn_gameplay_dispatch_core::gameplay_transport::gameplay_idle_presence::activity_is_covered as covered;
+        let since = Instant::now();
+        let after = |ms| since + Duration::from_millis(ms);
+        // Window 60_000..120_000; the stored action counts until 70_000 + 300_000.
+        assert!(covered(Some(since), Some(since), since, 70_000));
+        assert!(covered(
+            Some(since),
+            Some(after(5_000)),
+            after(5_000),
+            75_000
+        ));
+        // The stored action would run out before the next window: the new one is stored.
+        assert!(!covered(
+            Some(since),
+            Some(after(290_000)),
+            after(290_000),
+            70_000
+        ));
+        assert!(!covered(Some(after(5)), Some(since), after(5), 70_000));
+        assert!(!covered(None, Some(since), since, 70_000));
+        assert!(!covered(Some(since), None, since, 70_000));
+    }
+
+    #[test]
     fn projection_rejects_utc_overflow() {
         let since = Instant::now();
         assert_eq!(active_until(since, since, i64::MAX), Err(()));

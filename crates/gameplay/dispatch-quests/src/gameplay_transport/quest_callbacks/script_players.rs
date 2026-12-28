@@ -45,9 +45,23 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         worn_keys(&self.states.owner_copies, session)
     }
 
-    /// Reads the bags before the Channel guards are taken, and only for a script that asks. A
-    /// read that fails leaves the check unanswered, so its condition fails.
-    pub async fn with_carried(&self, mut turn: Turn, scripts: &[&'static Script]) -> Turn {
+    /// Reads the Premium time before the Channel guards are taken, and only for a script that
+    /// asks. A Premium that cannot be proved now counts as none.
+    pub async fn with_premium(&self, mut turn: Turn, scripts: &[&'static Script]) -> Turn {
+        if let Some(session) = turn.session
+            && scripts.iter().any(|script| script.asks_premium())
+        {
+            let gate = self.host.session_premium_gate(session).await;
+            turn.premium = Some(gate.premium_current());
+        }
+        turn
+    }
+
+    /// Reads the bags, and the Premium time, before the Channel guards are taken, and only for a
+    /// script that asks. A read of the bags that fails leaves the check unanswered, so its
+    /// condition fails.
+    pub async fn with_carried(&self, turn: Turn, scripts: &[&'static Script]) -> Turn {
+        let mut turn = self.with_premium(turn, scripts).await;
         if !scripts.iter().any(|script| script.asks_carried()) {
             return turn;
         }
@@ -302,6 +316,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let at = place_of(&*self.runtime.lock().await, actor)?;
         let mut turn = Turn::of_player(actor, command, at);
         turn.carried = script.asks_carried().then(|| carried_keys(inventory));
+        let turn = self.with_premium(turn, &[script]).await;
         let waits = self.boss_waits(&turn, &[script]).await;
         let (mut runtime, mut states) = self.lock_callback_guards().await;
         if states.is_dead(actor)
@@ -315,6 +330,18 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             disposition: UseDisposition::Committed,
             ..UseOutcome::rejected()
         })
+    }
+
+    /// The scripts that follow a visit to this banker, once the bank has committed.
+    pub async fn run_bank_scripts(
+        &self,
+        (npc, balance): (&str, quest_scripts::BalanceMove),
+        actor: ExactActorRef,
+        command: CommandRef,
+    ) {
+        let scripts = quest_scripts::after_bank(npc, balance);
+        self.run_own_scripts((actor, command.game_session_id()), command, &scripts)
+            .await;
     }
 
     /// The scripts that follow a write for this player, under the player's own command.

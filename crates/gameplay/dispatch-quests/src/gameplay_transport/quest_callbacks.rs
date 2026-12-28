@@ -93,6 +93,7 @@ pub mod scheduler;
 pub mod script_actors;
 pub mod script_debts;
 pub mod script_players;
+pub mod script_wave;
 pub mod scripts;
 pub mod serpentine_lever;
 pub mod shared_gate;
@@ -1431,6 +1432,12 @@ impl crate::map::floor::CellBlocker for CallbackPortals<'_> {
         }) else {
             return false;
         };
+        // A daily variant's passage is settled on its own tile, even when that is a hole.
+        if map.overlay.base().layer_epoch().is_some()
+            && map.facts.daily_variant_passage((at.x, at.y, at.floor))
+        {
+            return true;
+        }
         let guarded = |c: &Callback| {
             c.return_on_failure
                 && (c.has_state() || !c.world_requirements.is_empty() || c.step_any().is_some())
@@ -3159,6 +3166,17 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             } else {
                 None
             };
+            if let Some(turned) = self
+                .turn_idle_lever(
+                    (actor, command.game_session_id, expected),
+                    map,
+                    callback,
+                    (resolved.placement_key, target.expected_revision),
+                )
+                .await
+            {
+                return turned;
+            }
             let scene_items = match self
                 .prepare_scene_items(
                     &permit,
@@ -3475,6 +3493,10 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     })
             });
         }
+        let had_callbacks = !selected.is_empty();
+        if selected.len() > 1 {
+            self.retain_pending_step(&mut selected, actor, session, entered, &cause);
+        }
         if selected.len() > 1
             && selected.iter().enumerate().all(|(i, (left, _))| {
                 selected[..i]
@@ -3635,7 +3657,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 }
             }
         }
-        let had_callbacks = !selected.is_empty();
         self.select_step_phase(&mut selected, actor, session, entered, &cause);
         // Ambiguous content never chooses one action by incidental registration order.
         if selected.is_empty() {

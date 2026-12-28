@@ -1,32 +1,63 @@
-//! The hints that a party icon of an observer changed.
+//! The hints that a party icon of an observer changed, and the Channel's one copy of what its
+//! observers' icons are drawn from.
 use crate::durability::world_party;
 use sha2::{Digest, Sha256};
 use sqlx::postgres::{PgConnectOptions, PgListener, PgPoolOptions};
 use std::collections::BTreeMap;
 use std::time::Duration;
 use tokio::sync::watch;
+use tokio::time::Instant;
+
+mod scene;
+pub use scene::{IconTurn, PartyIconPeer, PartyIconScene, ReadTurn, SceneKey};
+
+/// One observer's subscription, and when it was last told that its icons changed.
+#[derive(Default)]
+struct Recipient {
+    sender: watch::Sender<()>,
+    told: Option<Instant>,
+}
+
+impl Recipient {
+    fn tell(&mut self) {
+        self.told = Some(Instant::now());
+        self.sender.send_replace(());
+    }
+}
 
 /// Transient hints keyed by the opaque tokens of live observers.
 /// A subscription lives with the serving connection.
 #[derive(Default)]
-pub struct PartyIconUpdates(std::sync::Mutex<BTreeMap<String, watch::Sender<()>>>);
+pub struct PartyIconUpdates {
+    recipients: std::sync::Mutex<BTreeMap<String, Recipient>>,
+    scene: std::sync::Mutex<scene::Board>,
+}
+
+fn token(character: [u8; 16]) -> String {
+    Sha256::digest(character)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
 
 impl PartyIconUpdates {
     pub fn subscribe(&self, character: [u8; 16]) -> Option<watch::Receiver<()>> {
-        let mut recipients = self.0.lock().ok()?;
-        recipients.retain(|_, sender| sender.receiver_count() != 0);
-        let token: String = Sha256::digest(character)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        Some(recipients.entry(token).or_default().subscribe())
+        let mut recipients = self.recipients.lock().ok()?;
+        recipients.retain(|_, recipient| recipient.sender.receiver_count() != 0);
+        Some(
+            recipients
+                .entry(token(character))
+                .or_default()
+                .sender
+                .subscribe(),
+        )
     }
 
     pub fn publish(&self, tokens: &str) {
-        if let Ok(recipients) = self.0.lock() {
+        if let Ok(mut recipients) = self.recipients.lock() {
             for token in tokens.split(',') {
-                if let Some(recipient) = recipients.get(token) {
-                    recipient.send_replace(());
+                if let Some(recipient) = recipients.get_mut(token) {
+                    recipient.tell();
                 }
             }
         }
@@ -57,9 +88,9 @@ impl PartyIconUpdates {
             });
             if let Ok(Ok(mut listener)) = subscription.await {
                 // Catch a change committed while the listener was disconnected.
-                if let Ok(recipients) = self.0.lock() {
-                    for recipient in recipients.values() {
-                        recipient.send_replace(());
+                if let Ok(mut recipients) = self.recipients.lock() {
+                    for recipient in recipients.values_mut() {
+                        recipient.tell();
                     }
                 }
                 while matches!(self.receive(&mut listener).await, Ok(true)) {}

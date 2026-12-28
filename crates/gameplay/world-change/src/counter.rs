@@ -250,6 +250,11 @@ impl CounterState {
             _ => self.stage > 0,
         }
     }
+    /// Whether the gobble that led to this state called the first servant wave. Crystal
+    /// their_masters_voice.lua starts it at the hundredth removed fungus of a period.
+    pub fn voice_wave_called(self) -> bool {
+        self.stage == 2 && self.counts[0] == FACTS.voice_goal
+    }
     fn finish(self, mut next: Self, kind: CounterKind) -> Result<Self, CounterError> {
         if next.stage != self.stage
             || (kind == CounterKind::TheirMastersVoice && next.counts[1] != self.counts[1])
@@ -893,6 +898,25 @@ pub struct SpawnSourceCell {
 #[cfg(test)]
 mod tests {
     use super::{CounterError, CounterKind, CounterState, Parameters};
+
+    #[test]
+    fn only_the_hundredth_gobble_of_a_period_calls_the_servants()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let bindings: super::Bindings = serde_json::from_str(super::BINDINGS_JSON)?;
+        let kind = CounterKind::TheirMastersVoice;
+        let mut state = CounterState::new(kind, 1, false);
+        let mut called = Vec::new();
+        for gobble in 1..=super::FACTS.voice_goal + 5 {
+            state = state
+                .credit(kind, super::Credit::Task(0), &bindings.parameters, 1)
+                .map_err(|error| format!("{error:?}"))?;
+            if state.voice_wave_called() {
+                called.push(gobble);
+            }
+        }
+        assert_eq!(called, [super::FACTS.voice_goal]);
+        Ok(())
+    }
 
     #[test]
     fn poacher_caves_advances_only_at_save_after_credited_deaths()

@@ -613,11 +613,8 @@ async fn merchants(
     );
     for (n, &(p, _)) in (1..).zip(&sites) {
         travel(owner, &admitted, p).await?;
-        let entries = owner
-            .bundle_map()
-            .ok_or("captured merchant map")?
-            .facts
-            .movement_items(tile(p));
+        let map = owner.bundle_map().ok_or("entrance")?;
+        let entries = map.facts.movement_items(tile(p));
         let captured = entries
             .iter()
             .find(|e| e.facts.appearance_id == 12189)

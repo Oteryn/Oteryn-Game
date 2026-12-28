@@ -40,6 +40,43 @@ pub fn matches_carried_site(
         .is_none_or(|site| position.is_some_and(|at| site.contains(at.x, at.y, at.floor)))
 }
 
+/// What an item says when none of its rows applies now, such as a reward taken before. A corpse
+/// row has an own text only for its closed values, which the commit names.
+pub fn carried_refusal<'a>(
+    bound: &[&'a oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback],
+) -> &'a [String] {
+    bound
+        .iter()
+        .filter(|callback| callback.corpse_target.is_none())
+        .map(|callback| callback.failure_reply.as_slice())
+        .find(|lines| !lines.is_empty())
+        .unwrap_or_default()
+}
+
+#[test]
+fn an_item_without_a_fitting_row_says_its_refusal_unless_it_works_on_a_corpse()
+-> Result<(), serde_json::Error> {
+    use oteryn_gameplay_quests::quest::reward_callbacks::{CorpseTarget, RewardCallback};
+    let mut silent: RewardCallback = serde_json::from_value(serde_json::json!({
+        "key": "oteryn:quest-reward/test", "quest": "oteryn:quest.test", "npc": "oteryn:npc.test",
+        "carried_item": "oteryn:item.test", "keywords": [], "topic": 0, "next_topic": 0,
+        "storage": [], "take": [], "give": null, "outfit": null, "achievement": null,
+        "reply": ["You have received the test outfit!"], "sources": []
+    }))?;
+    let mut speaking = silent.clone();
+    speaking.failure_reply = vec!["You have already obtained this outfit!".into()];
+    assert_eq!(
+        carried_refusal(&[&silent, &speaking]),
+        speaking.failure_reply.as_slice()
+    );
+    silent.failure_reply = vec!["Wait before you take another sample.".into()];
+    silent.corpse_target = Some(serde_json::from_value::<CorpseTarget>(
+        serde_json::json!({"appearance": 4240, "maximum_age_ms": 1000}),
+    )?);
+    assert!(carried_refusal(&[&silent]).is_empty());
+    Ok(())
+}
+
 pub struct CarriedQuestUseRead<'a> {
     pub command: CommandRef,
     pub encoded: Vec<u8>,
@@ -135,12 +172,23 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         map.facts.emit_movement_speech(farewell);
     }
 
-    /// The authored effects of a corpse that gave something appear at the player.
-    pub async fn show_corpse_cues(
-        &self,
-        actor: ExactActorRef,
-        cues: &[oteryn_gameplay_quests::quest::npc_magic::Cue],
-    ) {
+    pub fn say_use_lines(&self, command: UseCommand, lines: &[String]) {
+        for line in lines {
+            self.states
+                .chat
+                .push_quest_feedback(command.game_session_id, line);
+        }
+    }
+
+    /// The authored effects of a committed carried use appear at the player. A cue at the
+    /// creature belongs to `show_driven_out`.
+    pub async fn show_use_cues(&self, actor: ExactActorRef, cues: &[npc_magic::Cue]) {
+        if cues
+            .iter()
+            .all(|cue| cue.target == npc_magic::Target::Creature)
+        {
+            return;
+        }
         let runtime = self.runtime.lock().await;
         if let Some(map) = self.bundle_map()
             && let Ok(position) = runtime.read_actor_position(actor)
@@ -149,7 +197,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     position.position(),
                 )
         {
-            for effect in cues.iter().filter_map(|cue| cue.effect_id()) {
+            for effect in cues
+                .iter()
+                .filter(|cue| cue.target != npc_magic::Target::Creature)
+                .filter_map(npc_magic::Cue::effect_id)
+            {
                 map.facts.emit_movement_effect(tile, effect);
             }
         }
@@ -685,6 +737,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         };
         let survey_position = self.carried_survey_position(actor, &bound).await?;
+        let refused = carried_refusal(&bound);
         let callback = {
             let sessions = self.states.quest_sessions.lock().map_err(|_| ())?;
             let tracks = sessions
@@ -741,6 +794,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             {
                 return use_selected().await;
             }
+            self.say_use_lines(command, refused);
             return Ok(Some(outcome(UseDisposition::Rejected)));
         };
         let Some(permit) = self.host.optional_spell_lane_permit().await else {
@@ -793,6 +847,12 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             }
         } else {
             None
+        };
+        let Some(scripted) = self
+            .admit_reward_scripts(&callback.key, actor, command_ref, intent)
+            .await
+        else {
+            return Ok(Some(outcome(UseDisposition::Rejected)));
         };
         // Some of these tools take the corpse with what is in it. The lane is held, so the use is
         // tried again while loot from it is unsaved.
@@ -950,11 +1010,12 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .await;
         }
         drop(revision);
+        if matches!(result, QuestTransitionOutcome::Committed(_)) {
+            self.say_use_lines(command, &callback.reply);
+            self.show_use_cues(actor, &callback.magic_effects).await;
+        }
         if matches!(result, QuestTransitionOutcome::Committed(_)) && callback.survey.is_some() {
             let session = command.game_session_id;
-            for line in &callback.reply {
-                self.states.chat.push_quest_feedback(session, line);
-            }
             if callback.carried_item.as_deref() == Some(TOOL_BINDINGS.thermometer) {
                 self.states
                     .chat
@@ -980,17 +1041,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             result,
             QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)
         ) {
-            if matches!(result, QuestTransitionOutcome::Committed(_)) {
-                for line in &callback.reply {
-                    self.states
-                        .chat
-                        .push_quest_feedback(command.game_session_id, line);
-                }
-            }
             if samples_corpse {
-                if matches!(result, QuestTransitionOutcome::Committed(_)) {
-                    self.show_corpse_cues(actor, &callback.magic_effects).await;
-                }
                 self.states.loop_ground.invalidate();
             }
             self.refresh_quest_session(command.game_session_id, false)
@@ -998,23 +1049,19 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             UseDisposition::Committed
         } else {
             // Of a corpse only the closed values, such as its waiting time, have an own text.
-            if callback.mount.is_some()
-                || (samples_corpse
-                    && matches!(
-                        result,
-                        QuestTransitionOutcome::Refused(
-                            oteryn_gameplay_quests::quest::QuestRefusal::StageMismatch
-                        )
-                    ))
+            if !samples_corpse
+                || matches!(
+                    result,
+                    QuestTransitionOutcome::Refused(
+                        oteryn_gameplay_quests::quest::QuestRefusal::StageMismatch
+                    )
+                )
             {
-                for line in &callback.failure_reply {
-                    self.states
-                        .chat
-                        .push_quest_feedback(command.game_session_id, line);
-                }
+                self.say_use_lines(command, &callback.failure_reply);
             }
             UseDisposition::Rejected
         };
+        self.settle_reward_scripts(scripted, disposition).await;
         Ok(Some(outcome(disposition)))
     }
 }

@@ -75,6 +75,13 @@ pub fn classify_read_error(
     })
 }
 
+/// Whether `fence` names a House. The runtime of a Channel or of an activity (a boss room)
+/// is bound to the scope of its players; a House resident stays on the Channel's runtime.
+pub fn names_house(runtime: &ChannelRuntimeV1, fence: &CurrentCharacterGameplayFence) -> bool {
+    matches!(fence.runtime_scope, RuntimeScopeRefV1::Instance { .. })
+        && fence.runtime_scope != runtime.binding().runtime_scope()
+}
+
 pub fn current_runtime_for_read(
     runtime: &ChannelRuntimeV1,
     actor: ExactActorRef,
@@ -82,7 +89,7 @@ pub fn current_runtime_for_read(
     fence: &CurrentCharacterGameplayFence,
     content: &NativeCosmeticsView,
 ) -> bool {
-    if matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. }) {
+    if !names_house(runtime, fence) {
         return current_runtime(runtime, actor, session, fence, content);
     }
     runtime

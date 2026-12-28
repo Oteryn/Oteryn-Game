@@ -130,6 +130,21 @@ mod tests {
     }
 
     #[test]
+    fn a_greeting_calls_at_most_nine_guards() -> Result<(), String> {
+        let mut greeting = super::embedded_callbacks()?
+            .iter()
+            .find(|row| !row.greeting_encounter.is_empty())
+            .cloned()
+            .ok_or("greeting with guards")?;
+        let guard = greeting.greeting_encounter[0].clone();
+        greeting.greeting_encounter = vec![guard.clone(); super::MAX_GREETING_ENCOUNTER];
+        super::validate_callbacks(std::slice::from_ref(&greeting))?;
+        greeting.greeting_encounter.push(guard);
+        assert!(super::validate_callbacks(&[greeting]).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn rookie_guard_confirmation_limits_only_new_questlines() -> Result<(), String> {
         let callbacks = super::embedded_callbacks()?;
         for (key, topic, maximum) in [
@@ -962,6 +977,40 @@ mod tests {
                 "invalid carried tool {edit}"
             );
         }
+        Ok(())
+    }
+    #[test]
+    fn two_carried_items_may_break_each_other_for_progress_alone() -> Result<(), String> {
+        let recipe = load()?
+            .into_iter()
+            .find(|c| c.key == "oteryn:quest-reward/m20/cursed-crystal-final-oil")
+            .ok_or("carried recipe with progress")?;
+        let mut row = serde_json::to_value(&recipe).map_err(|e| e.to_string())?;
+        let admitted = |row: &serde_json::Value| {
+            parse(&serde_json::json!({"schema":1,"callbacks":[row]}).to_string())
+        };
+        assert!(admitted(&row).is_ok());
+        row["give"] = serde_json::Value::Null;
+        assert!(
+            admitted(&row).is_err(),
+            "a track that may stay in its range would break items again and again"
+        );
+        let state = row["storage"][0].as_object_mut().ok_or("storage")?;
+        state.remove("at_least");
+        for (field, value) in [("minimum", 2), ("maximum", 2), ("set", 3)] {
+            state.insert(field.into(), value.into());
+        }
+        let broken = admitted(&row)?.remove(0);
+        assert!(!broken.is_paid_exchange(), "it pays once, by its stage");
+        let plan = super::durable_plan(&broken)?;
+        assert!(plan["give"].is_null() && plan["recipe_source"].is_string());
+        for state in row["storage"].as_array_mut().ok_or("storage")? {
+            state["preserve"] = true.into();
+            state["set"] = state["minimum"].clone();
+        }
+        assert!(admitted(&row).is_err(), "nothing would come of it");
+        row["storage"] = serde_json::json!([]);
+        assert!(admitted(&row).is_err(), "nothing would come of it");
         Ok(())
     }
     #[test]

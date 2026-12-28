@@ -93,32 +93,6 @@ impl ChannelRuntimeV1 {
         self.carrier.remove(&self.continuity, actor.0).map(|_| ())
     }
 
-    /// Realize one domestic Horse Station actor during Channel boot. A
-    /// one-shot source has no native home-spawn or automatic respawn entry.
-    pub fn place_horse_station_boot_creature(
-        &mut self,
-        creature: &str,
-        at: MovementLocalPosition,
-        map_admits: impl FnOnce(&ChannelRuntimeV1, MovementLocalPosition) -> Option<bool>,
-    ) -> Result<ExactActorRef, EncounterSpawnError> {
-        use EncounterSpawnError as E;
-        self.owner_fence().map_err(E::Native)?;
-        if !HORSE_SPAWNS
-            .as_ref()
-            .is_ok_and(|data| data.keys.iter().any(|key| key == creature))
-        {
-            return Err(E::Native(CarrierError::InvalidSpawnDefinition));
-        }
-        let policy = self.companion_policy(creature).map_err(E::Native)?;
-        self.admit_native_masterless_at(
-            creature,
-            policy.definition_revision.as_str(),
-            self.content_pin().server_artifact_digest(),
-            at,
-            map_admits,
-        )
-    }
-
     /// Immediate masterless source spawn, through the same physical admission/position/policy
     /// owner as native creatures. No static respawn source, master, intrinsic link or reward override.
     /// Current map proof is independently resolved under this same exclusive owner turn.
@@ -464,25 +438,4 @@ impl ChannelRuntimeV1 {
         self.preflight_native_masterless_removal_with_liveness(actor, key, content, death)?;
         self.carrier.remove(&self.continuity, actor.0).map(|_| ())
     }
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct HorseSpawns {
-    keys: Vec<String>,
-}
-
-static HORSE_SPAWNS: std::sync::LazyLock<Result<HorseSpawns, serde_json::Error>> =
-    std::sync::LazyLock::new(|| {
-        serde_json::from_str(include_str!(
-            "../../../../../content/creatures/horse-spawns.json"
-        ))
-    });
-
-#[test]
-fn horse_spawns_loads() -> Result<(), &'static serde_json::Error> {
-    let data = HORSE_SPAWNS.as_ref()?;
-    assert!(!data.keys.is_empty());
-    assert!(data.keys.iter().all(|key| !key.is_empty()));
-    Ok(())
 }

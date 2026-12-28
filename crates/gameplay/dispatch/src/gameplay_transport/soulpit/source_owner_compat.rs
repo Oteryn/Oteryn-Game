@@ -5,7 +5,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         &self,
         now: u64,
         global: bool,
-    ) -> Result<Option<u64>, ()> {
+    ) -> Result<Option<u64>, String> {
         match super::handoff_owner::NativeSoulpitHandoff
             .drive_soulpit(self, now, global)
             .await
@@ -15,7 +15,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 now.max(self.owner_now().get())
                     .saturating_add(oteryn_gameplay_dispatch_activities::gameplay_transport::soulpit::handoff_owner::READ_RETRY_MICROS),
             )),
-            Err(_) => Err(()),
+            Err(failure) => Err(failure.error_token()),
         }
     }
     pub(in crate::gameplay_transport) async fn drive_one_soulpit(

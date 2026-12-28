@@ -5,7 +5,9 @@ use super::*;
 use crate::durability::DurabilityError;
 use crate::gameplay_transport::npc_command::dialogue::events::TEXT as LINES;
 use oteryn_gameplay_quests::quest::hive_access::BUY;
-use oteryn_gameplay_quests::quest::shared_world_progress::{BINDINGS, SharedAction};
+use oteryn_gameplay_quests::quest::shared_world_progress::{
+    BINDINGS, CHITIN_TASK, HATCHLING_COUNT, SharedAction,
+};
 use oteryn_gameplay_world_change::{counter::CounterKind, owner::is_active};
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::hive_shared::NPC;
@@ -118,7 +120,7 @@ pub(super) fn prepare<H: NpcHost>(
             let completed = BINDINGS.iter().find(|binding| {
                 matches!(binding.action, SharedAction::HiveTask(task) if tracks.get(oteryn_gameplay_quests::quest::shared_world_progress::ACTIVE_TRACKS[usize::from(task)]).copied().unwrap_or(0)==1)
                     && tracks.get(binding.track).copied().unwrap_or(0) == binding.required
-                    && (binding.action!=SharedAction::HiveTask(2) || tracks.get(oteryn_gameplay_quests::quest::shared_world_progress::HATCHLINGS_TRACK).copied().unwrap_or(0)==8)
+                    && (binding.action!=SharedAction::HiveTask(CHITIN_TASK) || tracks.get(oteryn_gameplay_quests::quest::shared_world_progress::HATCHLINGS_TRACK).copied().unwrap_or(0)==HATCHLING_COUNT)
             });
             Some(Choice{transition:completed.map(|binding|binding.key.into()),next_topic:None,reply:vec![if completed.is_some(){LINES.hive_shared_completed}else{LINES.hive_shared_incomplete}.into()]})
         },

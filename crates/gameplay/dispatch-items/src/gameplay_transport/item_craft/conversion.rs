@@ -4,8 +4,8 @@ use super::thornfire;
 #[cfg(any(test, feature = "test-support"))]
 use super::{CRAFT_RECEIPT_BARRIER, FISHING_CHECKOUT_BARRIER, test_event_craft_writer};
 use super::{
-    CraftAttempt, carried_ingredient_action_allowed, dirty_loot_roll, fishing_rolls, item_id,
-    retry_busy, retry_item_use_holder, sacred_antler_feedback, sculpture_tile, write_disposition,
+    CraftAttempt, carried_craft_feedback, carried_ingredient_action_allowed, dirty_loot_roll,
+    fishing_rolls, item_id, retry_busy, retry_item_use_holder, sculpture_tile, write_disposition,
 };
 use crate::durability::CheckoutOutcome;
 use crate::durability::item_craft::{
@@ -229,7 +229,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         };
         request.source = source;
         let mut sculpture_ground = None;
-        let mut consecration_feedback = None;
+        let mut craft_feedback = None;
         // Crystal 201189f8 data-global/scripts/actions/other/baking.lua:8-37,49-51 uses a
         // second carried ingredient for dough, chocolate/garlic dough, trays and sugar oat.
         // Resolve its exact current definition here; the durable owner locks and consumes it.
@@ -291,11 +291,12 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     request.tool = Some(source);
                     request.station = Some(tool.item.definition.clone());
                 } else {
-                    consecration_feedback = used.and_then(|used| {
-                        sacred_antler_feedback(
+                    craft_feedback = used.and_then(|used| {
+                        carried_craft_feedback(
                             native,
                             &used.item.definition,
                             &entry.item.definition,
+                            entry.item.quantity,
                         )
                     });
                     request.ingredient = Some(ingredient);
@@ -378,6 +379,8 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 request.station = Some(definition);
             }
         }
+        // Whether a tile beyond the next one is in sight; only a cast rod may use it.
+        let mut afar = None;
         let (station, map_target) = {
             if let Some(station) = request.station.clone() {
                 (Some(station), None)
@@ -415,11 +418,30 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 let Some((pos, key)) = resolved else {
                     return disposition(UseDisposition::StaleState);
                 };
+                let (columns, rows) = (
+                    at.at.x.abs_diff(i32::from(pos.x)),
+                    at.at.y.abs_diff(i32::from(pos.y)),
+                );
                 if i16::from(pos.floor) != at.at.floor
-                    || at.at.x.abs_diff(i32::from(pos.x)) > 1
-                    || at.at.y.abs_diff(i32::from(pos.y)) > 1
+                    || !oteryn_gameplay_items::fishing::cast_reaches(columns, rows)
                 {
                     return disposition(UseDisposition::TooFar);
+                }
+                if columns > 1 || rows > 1 {
+                    afar = Some(crate::movement::relocate::creature_sight_clear(
+                        self.movement_cells(),
+                        &crate::map::floor::BundleDoors(&at.map.facts),
+                        crate::foundation::MovementLocalPosition {
+                            x: at.at.x,
+                            y: at.at.y,
+                            floor: -at.at.floor,
+                        },
+                        crate::foundation::MovementLocalPosition {
+                            x: i32::from(pos.x),
+                            y: i32::from(pos.y),
+                            floor: -i16::from(pos.floor),
+                        },
+                    ));
                 }
                 let Ok(Some(tile)) = view::compose_tile(&at.map.overlay, &facts, pos) else {
                     return disposition(UseDisposition::Rejected);
@@ -487,6 +509,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                         })
                     }
                     _ if site.is_some() => None,
+                    _ if afar.is_some() => return disposition(UseDisposition::TooFar),
                     _ => return disposition(UseDisposition::NothingToUse),
                 };
                 (definition, Some(map_target))
@@ -516,14 +539,18 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         let mut water_fishing = None;
         // Fishing is the same durable consume/mint owner as cooking, but keeps the rod and
         // consumes a worm only after the skill-scaled catch succeeds.
+        let fishable = fishing_site.is_some()
+            || dirty_water
+            || sewer_water
+            || request
+                .station
+                .as_ref()
+                .is_some_and(|s| fishing::is_water(&s.production_key));
+        if afar.is_some() && !fishable {
+            return disposition(UseDisposition::TooFar);
+        }
         if let Some((MapEntryKey::Base(key), revision, invalid, target_pos, site)) = map_target
-            && (site.is_some()
-                || dirty_water
-                || sewer_water
-                || request
-                    .station
-                    .as_ref()
-                    .is_some_and(|s| oteryn_gameplay_items::fishing::is_water(&s.production_key)))
+            && fishable
         {
             let inventory = match attempt.inventory(
                 self.root
@@ -544,6 +571,20 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     entry.item.item_instance_id == source
                         && entry.item.definition.production_key == CORPSE
                 });
+            if let Some(in_sight) = afar {
+                if deposit
+                    || !entries
+                        .clone()
+                        .find(|entry| entry.item.item_instance_id == source)
+                        .and_then(|entry| item_id(&entry.item.definition.production_key))
+                        .is_some_and(fishing::casts_afar)
+                {
+                    return disposition(UseDisposition::TooFar);
+                }
+                if !in_sight {
+                    return disposition(UseDisposition::NotPossible);
+                }
+            }
             if !deposit {
                 if invalid || (in_lake && lake_target == Some(LakeState::Clean.water())) {
                     return disposition(UseDisposition::NothingToUse);
@@ -1048,7 +1089,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
             {
                 map.facts.emit_movement_effect(target_pos, 2); // CONST_ME_LOSEENERGY
             }
-            if let Some((line, effect)) = consecration_feedback {
+            if let Some((line, effect)) = craft_feedback {
                 self.states
                     .chat
                     .push_quest_feedback(command.game_session_id, line);

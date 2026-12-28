@@ -378,10 +378,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             use oteryn_protocol_oteryn::task_board as task_wire;
 
             let (action, legacy) = super::task_board::decode_action(&wire)?;
-            let programme_acceptance = matches!(
-                action,
-                oteryn_gameplay_quests::quest::task_board::full::TaskBoardAction::StartWeekly { .. }
-            );
+            let taken = action.clone();
             let gameplay_fence = self
                 .current_quest_fence_durable(reference.game_session_id())
                 .await
@@ -405,8 +402,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(result) = result else {
                 return ingress.complete_task_board(reference, true, &[]);
             };
-            if programme_acceptance
-                && result.refusal.is_none()
+            if crate::durability::task_board::proves_quest_step(&taken, result.refusal.as_ref())
                 && let Some(actor) = lost.runtime_actor
             {
                 self.refresh_quest_session(lost.game_session_id, false)
@@ -419,6 +415,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         command_id: reference.command_id().get(),
                         item_fence: Some(fence),
                     },
+                    &taken,
                 )
                 .await;
                 if !super::task_board::quest_entries::recovery_can_complete(quest_entry_committed) {

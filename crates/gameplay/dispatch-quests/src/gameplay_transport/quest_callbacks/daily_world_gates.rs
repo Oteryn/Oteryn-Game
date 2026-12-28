@@ -20,7 +20,8 @@ pub enum Gate {
     To(u16, u16, i16),
     Rotating {
         destination: (u16, u16, i8),
-        premium: bool,
+        /// The refusal for a player without Premium, where the entrance asks for it.
+        premium: Option<&'static str>,
     },
 }
 
@@ -119,7 +120,8 @@ pub fn rotating_gate(map: &BundleMap, at: MovementLocalPosition, epoch: u64) -> 
         markers.next()?;
         markers.next().is_none().then_some(Gate::Rotating {
             destination,
-            premium: entering && passage.requires_premium,
+            premium: (entering && passage.requires_premium)
+                .then_some(passage.premium_message.as_str()),
         })
     });
     let selected = matches.next()?;
@@ -181,7 +183,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             return entered;
         };
         let rotating = matches!(selected, Gate::Rotating { .. });
-        let needs_premium = matches!(selected, Gate::Rotating { premium: true, .. });
+        let premium_refusal = match selected {
+            Gate::Rotating { premium, .. } => premium,
+            _ => None,
+        };
+        let needs_premium = premium_refusal.is_some();
         // Resolve current durable owners before taking Channel guards; the movement snapshot
         // and the current state are checked again under the mutation owner lock below.
         let access = if selected == Gate::FuryEntry || needs_premium {
@@ -360,10 +366,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .chat
                 .push_quest_feedback(session, PORTALS.refusal);
         }
-        if needs_premium && !premium {
-            self.states
-                .chat
-                .push_quest_feedback(session, "This entrance requires Premium.");
+        if let Some(refusal) = premium_refusal.filter(|_| !premium) {
+            self.states.chat.push_quest_feedback(session, refusal);
         }
         snapshot
     }

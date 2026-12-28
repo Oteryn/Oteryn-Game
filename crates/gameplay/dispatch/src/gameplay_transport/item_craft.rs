@@ -25,7 +25,7 @@ mod planting;
 pub(super) mod rope;
 mod skinning;
 #[cfg(test)]
-use oteryn_gameplay_dispatch_items::gameplay_transport::item_craft::sacred_antler_feedback;
+use oteryn_gameplay_dispatch_items::gameplay_transport::item_craft::carried_craft_feedback;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::item_craft::{
     CRAFT_RECEIPT_BARRIER, FISHING_CHECKOUT_BARRIER, HARVEST_INITIAL_READ_BARRIER,

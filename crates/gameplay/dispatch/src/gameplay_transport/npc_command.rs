@@ -295,6 +295,41 @@ impl NpcHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::spawn_quest_creatures(self, runtime, origin, keys)
     }
 
+    async fn admit_talk_scripts(
+        &self,
+        callback: &str,
+        actor: ExactActorRef,
+        command: CommandRef,
+    ) -> bool {
+        self.quests()
+            .admit_talk_scripts(callback, actor, command)
+            .await
+    }
+
+    async fn run_bank_scripts(
+        &self,
+        visit: (
+            &str,
+            oteryn_gameplay_quests::quest::quest_scripts::BalanceMove,
+        ),
+        actor: ExactActorRef,
+        command: CommandRef,
+    ) {
+        self.quests().run_bank_scripts(visit, actor, command).await;
+    }
+
+    async fn settle_talk_scripts(
+        &self,
+        callback: &str,
+        actor: ExactActorRef,
+        command: CommandRef,
+        result: UseDisposition,
+    ) {
+        self.quests()
+            .settle_talk_scripts(callback, actor, command, result)
+            .await;
+    }
+
     async fn deliver_grizzly_reward(
         &self,
         actor: ExactActorRef,
@@ -541,16 +576,28 @@ pub(super) mod jimmy {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
 pub(super) mod reward_callbacks {
-    use crate::foundation::{ExactActorRef, GameSessionId};
-    use crate::gameplay_transport::ComposedFreshAdmission;
     #[cfg(test)]
     pub use oteryn_gameplay_dispatch_npc::gameplay_transport::npc_command::reward_callbacks::dice;
     #[cfg(any(test, feature = "test-support"))]
     pub use oteryn_gameplay_dispatch_npc::gameplay_transport::npc_command::reward_callbacks::fixture_rafzan_resume;
+}
+
+pub(super) mod local_greeting {
+    use crate::foundation::{ExactActorRef, GameSessionId};
+    use crate::gameplay_transport::ComposedFreshAdmission;
+    use oteryn_gameplay_dispatch_npc::gameplay_transport::npc_command::local_greeting as owner;
     use oteryn_protocol_oteryn::npc_service::NpcTalkIntent;
 
-    pub(in crate::gameplay_transport) async fn local_iriana_greeting(
+    pub(in crate::gameplay_transport) fn has_quest_greeting(
+        admission: &ComposedFreshAdmission<'_, '_, '_>,
+        npc: &str,
+    ) -> bool {
+        owner::has_quest_greeting(&admission.npc(), npc)
+    }
+
+    pub(in crate::gameplay_transport) async fn local_quest_greeting(
         admission: &ComposedFreshAdmission<'_, '_, '_>,
         actor: ExactActorRef,
         session: GameSessionId,
@@ -558,7 +605,8 @@ pub(super) mod reward_callbacks {
         joined: u64,
         intent: NpcTalkIntent,
     ) -> Result<Option<Vec<String>>, ()> {
-        oteryn_gameplay_dispatch_npc::gameplay_transport::npc_command::reward_callbacks::local_iriana_greeting(&admission.npc(), actor, session, command_id, joined, intent).await
+        owner::local_quest_greeting(&admission.npc(), actor, session, command_id, joined, intent)
+            .await
     }
 }
 

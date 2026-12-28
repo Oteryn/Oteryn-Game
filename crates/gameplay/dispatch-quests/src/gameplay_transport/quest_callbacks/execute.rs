@@ -3347,6 +3347,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     if fresh && let Some(spawn) = &callback.effects.actor_relative_spawn {
                         self.spawn_relative_quest_creature(runtime, map, actor, spawn);
                     }
+                    if fresh && let QuestCause::Use(command) = cause {
+                        self.spawn_quest_ambush(runtime, map, actor, command, &callback.effects.ambush);
+                    }
                     if fresh_effects
                         && let Some(oteryn_gameplay_quests::quest::native_rules::NativeRule::MakeBelieveGong { interaction }) = callback.native_rule
                         && let Some(pattern) = interaction.commit_pattern(&committed.changes)
@@ -4079,6 +4082,17 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             actor,
             session,
             crate::foundation::owner_timer::SemanticTimeMicros::from_micros(self.owner_now().get()),
+        );
+        self.cry_callback_wave(
+            runtime,
+            (actor, session),
+            callback,
+            wave.cry,
+            Position {
+                x: pos.x,
+                y: pos.y,
+                floor: pos.floor,
+            },
         );
         if callback.effects.loot_merchant {
             map.facts.emit_movement_effect(pos, EFFECTS.loot_effect);
