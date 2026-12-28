@@ -595,7 +595,14 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
                 "boosted-spawn-start",
                 "the World draws the boosted creature, and its spawns can be beyond a town walk",
             );
-            let start = character_prep::spawn_start(world, spawns, &key, |_| true)
+            // The hunter must also reach a protection zone, or the hunt never lets it log out.
+            let leads_out = |at: TilePos| {
+                town_action_route(world, at, |to| {
+                    world.base().tile(to.x, to.y, to.floor).is_some_and(|tile| tile.protection_zone())
+                }, true).is_some()
+            };
+            let start = character_prep::spawn_start(world, spawns, &key, leads_out)
+                .or_else(|| character_prep::spawn_start(world, spawns, &key, |_| true))
                 .ok_or_else(|| format!("daily boost selects {key}; no walkable tile near a spawn"))?;
             character_prep::place_released_character(clients, HUNTER, "W22b", start, &key).await?;
             let admitted = connect_character(clients, 0xd5, HUNTER).await;

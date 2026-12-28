@@ -253,7 +253,18 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let disposition = crate::qualification::decode_use_reply(&reply.payload).map_err(|error| format!("variant reply decode status={:?} payload={:?}: {error:?}", reply.status, reply.payload))?;
     if disposition != UseDisposition::NothingToUse || quantities(&client)? != before_missing { return Err(format!("missing variant USE status={:?} reply={disposition:?}", reply.status).into()); }
     row.pass("missing-variant-refusal", format!("status={:?} reply={disposition:?} no-delta", reply.status));
-    let refill = refill_keg(&mut client, world, flask, potion).await;
+    // No seller of the keg stands in this world, so the keg itself is prepared.
+    character_prep::declare_seeded(
+        "I14.full",
+        "ordinary-health-potion-keg",
+        "its seller is not in the qualification world; the refill is played",
+    );
+    character_prep::grant_item(&client, HEALTH_KEG, 1).await?;
+    logout(&mut client).await?;
+    drop(client);
+    wait_character_released(clients, 1).await?;
+    client = connect_world(clients, 0xb5).await?;
+    let refill = refill_keg(&mut client, flask, potion).await;
     let released = logout(&mut client).await;
     refill?;
     row.pass("cask-keg-refill", "accepted-flask-debit-and-potion-credit");
@@ -298,9 +309,10 @@ async fn special_food(row: &mut Row, client: &mut DevClientSession) -> TestResul
     Ok(())
 }
 
+const HEALTH_KEG: u32 = 25903;
+
 async fn refill_keg(
     client: &mut DevClientSession,
-    world: &BundleWorld,
     flask: std::num::NonZeroU32,
     potion: std::num::NonZeroU32,
 ) -> TestResult {
@@ -308,13 +320,7 @@ async fn refill_keg(
         MapUseTarget, UseIntent, UseTarget, encode_item_use_intent,
     };
 
-    let keg_id = 25903;
-    acquire(client, world, keg_id, 1).await.map_err(|error| {
-        verdict::context(format!(
-            "missing=ordinary-health-potion-keg-{keg_id}-acquisition observed={error} owner=crates/gameplay/dispatch/src/gameplay_transport/item_craft/dispenser.rs:8"
-        ), error)
-    })?;
-    let keg = provisioning::item_reference(&provisioning::item_index()?, keg_id)?;
+    let keg = provisioning::item_reference(&provisioning::item_index()?, HEALTH_KEG)?;
     let inventory = client.inventory().ok_or("keg-use inventory missing")?;
     let handle = |definition| inventory.entries.iter()
         .find(|item| item.item_definition_ref == definition).map(|item| item.handle);
@@ -322,7 +328,7 @@ async fn refill_keg(
         target: UseTarget::Item(handle(flask).ok_or("keg-use flask handle missing")?),
         use_with: None,
         use_with_position: None,
-        use_with_map_item: Some(MapUseTarget::Item(handle(keg).ok_or("keg-use purchased keg handle missing")?)),
+        use_with_map_item: Some(MapUseTarget::Item(handle(keg).ok_or("keg-use keg handle missing")?)),
     };
     let flask_before = quantity(client, flask)?;
     let potion_before = quantity(client, potion)?;

@@ -341,6 +341,7 @@ pub(super) async fn authored_target(
         a.floor == b.floor && a.x.abs_diff(b.x).max(a.y.abs_diff(b.y)) == 1
     };
     let mut detours = 0;
+    let closed_until = tokio::time::Instant::now() + Duration::from_secs(30);
     let goal = loop {
         let from = tile(client.world_spatial().actor_position)?;
         let occupied = client_row_p01::occupied_rat_route_tiles(client);
@@ -356,8 +357,19 @@ pub(super) async fn authored_target(
                     .is_some_and(|tile| !tile.protection_zone())
             },
             |at| !occupied.contains(&at) && !reserved.contains(&at),
-        )
-        .ok_or_else(|| format!("no first-attempt route to an authored {key} spawn"))?;
+        );
+        // A creature can stand in the only way out for a moment; it moves on.
+        let Some(path) = path else {
+            if tokio::time::Instant::now() >= closed_until {
+                return Err(format!(
+                    "no route to an authored {key} spawn from={from:?} required={required_spawn:?} occupied={occupied:?}"
+                )
+                .into());
+            }
+            client.service_liveness(Duration::from_millis(500)).await?;
+            client.take_events();
+            continue;
+        };
         let goal = path
             .iter()
             .try_fold(from, |at, &direction| destination(world, at, direction))
