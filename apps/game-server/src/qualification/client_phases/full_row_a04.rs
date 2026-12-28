@@ -610,6 +610,23 @@ async fn simultaneous_views(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
+/// Opens one bag. It may still settle after a move, so the player clicks it again.
+async fn open_settled(
+    client: &mut DevClientSession,
+    bag: items::ItemHandle,
+) -> TestResult<oteryn_protocol_oteryn::container_tree::ContainerView> {
+    let mut clicks = 1;
+    loop {
+        match full_e2ef3::e2ei_a::open_container(client, bag).await {
+            Err(error) if clicks < 5 && error.to_string().contains("Stale") => {
+                clicks += 1;
+                client.service_liveness(Duration::from_millis(500)).await?;
+            }
+            opened => return opened,
+        }
+    }
+}
+
 async fn nested_food(client: &mut DevClientSession) -> TestResult {
     let present = carried(client, reference(2856)?)?.handle;
     let basket = carried(client, reference(2855)?)?.handle;
@@ -631,17 +648,12 @@ async fn nested_food(client: &mut DevClientSession) -> TestResult {
             return Err(format!("move {source} into {parent} for nested meal: {moved:?}").into());
         }
     }
-    // The bag may still settle after the move, so the player clicks it again.
-    let mut clicks = 1;
-    let view = loop {
-        match full_e2ef3::e2ei_a::open_container(client, basket).await {
-            Err(error) if clicks < 5 && error.to_string().contains("Stale") => {
-                clicks += 1;
-                client.service_liveness(Duration::from_millis(500)).await?;
-            }
-            opened => break opened?,
-        }
-    };
+    // The player opens the present first and then the basket seen inside it.
+    let outer = open_settled(client, present).await?;
+    if !outer.entries.iter().any(|entry| entry.handle == basket) {
+        return Err(format!("the opened present should show the basket: {outer:?}").into());
+    }
+    let view = open_settled(client, basket).await?;
     if view.parent_handle != Some(present) || !view.entries.contains(&stack) {
         return Err(
             format!("two-deep basket should contain the staged meat stack: {view:?}").into(),

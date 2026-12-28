@@ -887,7 +887,7 @@ pub(super) async fn hunt_exact_creature(
         .entries
         .clone();
     // The Rat hunt proves the loot transfer; a Troll may drop nothing.
-    if entries.is_empty() && !assigned {
+    if entries.is_empty() && key == "oteryn:creature.rat" {
         return Err("Selected corpse is empty; strict loot transfer cannot be proved".into());
     }
     let items = provisioning::item_index()?;
