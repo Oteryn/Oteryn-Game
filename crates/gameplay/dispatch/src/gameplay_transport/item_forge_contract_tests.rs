@@ -15,7 +15,7 @@ fn forge_occurrence_receipt_precedes_live_checks() -> Result<(), &'static str> {
         .ok_or("legacy deduplication")?;
     assert!(occurrence < legacy);
 
-    let owner = include_str!("item_forge.rs");
+    let owner = include_str!("../../../dispatch-items/src/gameplay_transport/item_forge.rs");
     let (_, execute) = owner.split_once("async fn execute(").ok_or("Forge owner")?;
     let probe = execute
         .find("probe_owner_receipt(")
@@ -29,7 +29,7 @@ fn forge_occurrence_receipt_precedes_live_checks() -> Result<(), &'static str> {
 
 #[test]
 fn forge_unknown_commit_can_only_exit_through_receipt_or_recovery() -> Result<(), &'static str> {
-    let owner = include_str!("item_forge.rs");
+    let owner = include_str!("../../../dispatch-items/src/gameplay_transport/item_forge.rs");
     assert!(!owner.contains("RefusalReason::Uncertain"));
     let (_, issued_read) = owner
         .split_once("drop(permit);")
@@ -76,7 +76,7 @@ fn forge_guard_keeps_ambiguous_input_pending() -> Result<(), &'static str> {
     assert!(guard.contains("DurabilityError::RootPassDeadlineExceeded"));
     assert!(!guard.contains("DurabilityError::InvalidStoredState"));
 
-    let dispatch = include_str!("mod.rs");
+    let dispatch = include_str!("../../../dispatch-core/src/gameplay_transport/mod.rs");
     let (_, retry) = dispatch
         .split_once("async fn retry_input_guard")
         .ok_or("input guard retry")?;

@@ -3,8 +3,7 @@ use crate::{durability, foundation};
 use crate::bestiary_postgres_harness as fixture;
 
 // Execute the production queue directly without compiling dispatch's unrelated lib-test suite.
-#[path = "../../../../../crates/gameplay/dispatch/src/gameplay_transport/quest_hits/queue.rs"]
-mod dispatcher_hit_queue;
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_hits::queue as dispatcher_hit_queue;
 
 use durability::character_progression::ExperienceRewardOccurrence;
 use durability::quest_state::encounter_deaths::EncounterDeathContext;

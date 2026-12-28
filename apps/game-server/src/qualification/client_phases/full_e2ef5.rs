@@ -1439,7 +1439,8 @@ async fn admit_with_runes(
     let runes: &[(u32, u32)] = match row {
         "C16b" => &[(3165, GRANTED_RUNES)],
         "C16c" => &[(3203, GRANTED_RUNES)],
-        "C16d" => &[(3197, GRANTED_RUNES)],
+        // The backpack is the item that Chameleon copies and Disintegrate removes.
+        "C16d" => &[(2854, 1), (3197, GRANTED_RUNES)],
         _ => &[(3180, GRANTED_RUNES), (3156, GRANTED_RUNES)],
     };
     let mut seed = admit_row(clients, tag, 1).await?;
@@ -1789,7 +1790,7 @@ async fn acquire_units(
     let selected = reached.and_then(|_| found.get());
     let Some(npc) = selected else {
         let balances = runtime::balances(client.session_mut()).await?;
-        return Err(format!("rune {id} acquisition blocked: no player-walk route within the admitted town window to a compiled-world seller; eligible_sellers={sellers:?}; observed_balances={balances:?}; carried_quantity={}; no item mint or remote vendor interaction; source:crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:1", rune_quantity(client, reference)?).into());
+        return Err(format!("rune {id} acquisition blocked: no player-walk route within the admitted town window to a compiled-world seller; eligible_sellers={sellers:?}; observed_balances={balances:?}; carried_quantity={}; no item mint or remote vendor interaction; source:crates/gameplay/dispatch-npc/src/gameplay_transport/npc_trade_command.rs:1", rune_quantity(client, reference)?).into());
     };
     let deadline = tokio::time::Instant::now() + Duration::from_secs(125);
     loop {
@@ -1856,15 +1857,15 @@ async fn acquire_units(
                 match tokio::time::timeout_at(deadline, hunt).await {
                     Ok(Ok(())) => continue,
                     Ok(Err(error)) => {
-                        return Err(format!("rune {id} funds: real hunt/loot failed: {error}; vendor={} price={price} observed_balances={balances:?}; source:crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:385", npc.key).into());
+                        return Err(format!("rune {id} funds: real hunt/loot failed: {error}; vendor={} price={price} observed_balances={balances:?}; source:crates/gameplay/dispatch-npc/src/gameplay_transport/npc_trade_command.rs:342", npc.key).into());
                     }
                     Err(_) => {
-                        return Err(format!("rune {id} funds: hunt budget exhausted; vendor={} price={price} observed_balances={balances:?}; source:crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:385", npc.key).into());
+                        return Err(format!("rune {id} funds: hunt budget exhausted; vendor={} price={price} observed_balances={balances:?}; source:crates/gameplay/dispatch-npc/src/gameplay_transport/npc_trade_command.rs:342", npc.key).into());
                     }
                 }
             }
             let room = carried_room(client).await?;
-            return Err(format!("rune {id} player purchase refused by {}: {reply:?}; quantity={quantity} unit_price={} observed_balances={balances:?} carried_quantity={before} {room}; no earned funds or rune were granted by this journey; source:crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:1", npc.key, offer.unit_price).into());
+            return Err(format!("rune {id} player purchase refused by {}: {reply:?}; quantity={quantity} unit_price={} observed_balances={balances:?} carried_quantity={before} {room}; no earned funds or rune were granted by this journey; source:crates/gameplay/dispatch-npc/src/gameplay_transport/npc_trade_command.rs:1", npc.key, offer.unit_price).into());
         }
         let expected = before
             .checked_add(u64::from(offer.count) * u64::from(quantity))
@@ -2125,7 +2126,7 @@ pub(super) async fn cast_rune(
     client.take_events();
     let (reply, sequence) = rune_use(client, reference, creature, position).await?;
     if reply != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
-        return Err(format!("rune {} player USE refused: {reply:?}; observed_level={player_level} required_level={} observed_mana={} required_mana={mana} required_vocations={:?} premium_required={}; current player eligibility/PvP legality was not bypassed; source:crates/gameplay/dispatch/src/gameplay_transport/rune_use_bridge.rs:231", spell.key, spell.level, vitals.mana, spell.vocations, spell.premium).into());
+        return Err(format!("rune {} player USE refused: {reply:?}; observed_level={player_level} required_level={} observed_mana={} required_mana={mana} required_vocations={:?} premium_required={}; current player eligibility/PvP legality was not bypassed; source:crates/gameplay/dispatch-core/src/gameplay_transport/rune_use_bridge.rs:48", spell.key, spell.level, vitals.mana, spell.vocations, spell.premium).into());
     }
     let remaining = before
         .checked_sub(1)
@@ -2606,7 +2607,7 @@ async fn barriers(
             paid_rune(client, reference, remaining, vitals, spell).await?,
         );
         if definition == Some(references[1]) {
-            return Err(format!("C16a rune {id} produced Optional-PvP safe item {}; current world permits traversal/collapse, so this row's blocked-traversal requirement cannot be asserted without changing world policy; source:crates/gameplay/dispatch/src/gameplay_transport/native_world_item_cast.rs:716", ids[1]).into());
+            return Err(format!("C16a rune {id} produced Optional-PvP safe item {}; current world permits traversal/collapse, so this row's blocked-traversal requirement cannot be asserted without changing world policy; source:crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/native_combat_cast/native_world_item_cast.rs:812", ids[1]).into());
         }
         let blocked = client.step_retrying(direction).await?;
         if blocked.disposition != StepDisposition::Blocked
@@ -2861,7 +2862,7 @@ async fn player_spell(
     };
     if result.status != CommandStatus::Accepted || result.disposition != SpellCastDisposition::Cast
     {
-        return Err(format!("{words} native player cast refused: {:?} status={:?} payload={:?} answered_ms={}; observed_level={observed_level} required_level={} observed_mana={} required_mana={cost} required_vocations={:?} premium_required={}; the fixture grants level and vocation only; source:crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs:2520", result.disposition, reply.status, reply.payload, answered.as_millis(), spell.level, before.mana, spell.vocations, spell.premium).into());
+        return Err(format!("{words} native player cast refused: {:?} status={:?} payload={:?} answered_ms={}; observed_level={observed_level} required_level={} observed_mana={} required_mana={cost} required_vocations={:?} premium_required={}; the fixture grants level and vocation only; source:crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/native_combat_cast.rs:927", result.disposition, reply.status, reply.payload, answered.as_millis(), spell.level, before.mana, spell.vocations, spell.premium).into());
     }
     if result.actor_vitals_delta.as_ref().is_none_or(|delta| {
         delta.server_sequence == 0
@@ -4696,7 +4697,7 @@ async fn summon_rat(
     let reply = say(client, words).await?;
     if reply.status != CommandStatus::Accepted || reply.disposition != ChatDisposition::Ok {
         return Err(format!(
-            "Summon Creature refused: {:?}; required_level={} observed_mana={} creature_type_mana={mana} vocations={:?}; source:crates/gameplay/dispatch/src/gameplay_transport/native_companion_item_cast.rs:77",
+            "Summon Creature refused: {:?}; required_level={} observed_mana={} creature_type_mana={mana} vocations={:?}; source:crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/native_combat_cast/native_companion_item_cast.rs:108",
             reply.disposition, spell.level, vitals.mana, spell.vocations
         ).into());
     }
@@ -5883,7 +5884,7 @@ mod companion_death_tests {
 const TILE_ITEM_ACTIONS: &[&str] = &[
     "buy-chameleon",
     "carried-disintegrate",
-    "buy-movable-target",
+    "carried-movable-target",
     "player-drop-target",
     "chameleon-floor-refusal",
     "chameleon-creature-refusal",
@@ -5900,8 +5901,8 @@ const TILE_ITEM_ACTIONS: &[&str] = &[
 async fn tile_item_row(clients: &SeamClients<'_>, world: &BundleWorld) {
     character_prep::declare_seeded(
         "C16d",
-        "carried-runes",
-        "the Disintegrate runes are a fixture: no reachable vendor sells them; the player buys the rest and casts every rune",
+        "carried-runes,one-backpack",
+        "no reachable vendor sells the Disintegrate runes, and the walk to a backpack seller leaves no time for the 200 s illusion to end; the player buys the Chameleon runes and casts every rune",
     );
     let mut row = Row::new("C16d", TILE_ITEM_ACTIONS);
     let watch = row.0.watch();
@@ -6103,7 +6104,7 @@ pub(super) async fn drop_single_item(
                 .find(|entry| entry.item_definition_ref == target_ref && entry.count.get() == 1)
         })
         .map(|entry| entry.handle)
-        .ok_or("C16d purchased single backpack handle absent")?;
+        .ok_or("C16d carried single backpack handle absent")?;
     client.take_events();
     let after = client.last_server_sequence();
     let moved = client
@@ -6140,10 +6141,13 @@ async fn tile_items(
     row.pass("buy-chameleon", sequence);
     let (disintegrate_ref, sequence) = granted_rune(client, 3197).await?;
     row.pass("carried-disintegrate", sequence);
-    // Ordinary shop purchase, never a provisioned object or a pre-existing map
-    // item whose disappearance could be decay. Backpacks have no decay clock.
-    let (target_ref, sequence) = acquire_units(client, world, 2854, 1).await?;
-    row.pass("buy-movable-target", sequence);
+    // The player's own backpack, never a pre-existing map item whose disappearance could be
+    // decay. Backpacks have no decay clock.
+    let target_ref = provisioning::item_reference(&provisioning::item_index()?, 2854)?;
+    if rune_quantity(client, target_ref)? == 0 {
+        return Err("C16d fixture backpack not served".into());
+    }
+    row.pass("carried-movable-target", sequence);
     // Shop travel changes the live viewport; obtain a current join map before
     // choosing a tile. Session::world_map_snapshot exposes only that join map.
     let purchased = [
