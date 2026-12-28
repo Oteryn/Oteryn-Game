@@ -932,6 +932,18 @@
       "note": "Registered by the q115 integration: retry warning when a projection or poll step fails; state is retry."
     },
     {
+      "event": "world_encounter_geometry",
+      "level": "error",
+      "span": false,
+      "fields": [
+        "reset_epoch",
+        "encounter",
+        "layer"
+      ],
+      "codes": [],
+      "note": "The Channel refuses to start: the day's map does not match the layer selected for this encounter."
+    },
+    {
       "event": "world_epoch_mismatch",
       "level": "error",
       "span": false,

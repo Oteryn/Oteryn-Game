@@ -88,6 +88,7 @@ async fn scenario(h: &Harness) -> TestResult {
     let end = callback("oramond/survey-detector")?
         .effects
         .survey
+        .clone()
         .ok_or("detector")?
         .areas[1]
         .max;
@@ -228,6 +229,7 @@ async fn scenario(h: &Harness) -> TestResult {
     let encounter = callback("boss-fight-death-priest-shargon")?
         .effects
         .encounter
+        .clone()
         .ok_or("encounter")?;
     super::creature_death_fixtures::death(o, a, &encounter.monsters[0].creature, 70_000).await?;
     assert_eq!(track(h, &base.requires[0].track).await?, 1);
@@ -427,6 +429,7 @@ async fn survey(
         &callback("oramond/survey-probe")?
             .effects
             .survey
+            .clone()
             .ok_or("probe")?
             .item,
     )

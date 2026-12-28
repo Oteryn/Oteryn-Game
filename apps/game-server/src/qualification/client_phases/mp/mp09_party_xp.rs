@@ -119,8 +119,8 @@ pub(super) async fn run(
     let enabled = if prepared {
         check("enable-shared-xp", async {
             let reply = bots[0].client()?.chat(&oteryn_dev_client::ChatIntent::Say { mode: oteryn_protocol_oteryn::chat::ChatSpeechMode::Say, text: "/sharedxp on".into() }).await?;
-            if reply.disposition != oteryn_dev_client::ChatDisposition::Ok { return Err(format!("reply={reply:?};source:crates/gameplay/dispatch/src/gameplay_transport/party_xp_command.rs:18").into()); }
-            for bot in &mut bots { let view = party(bot, None).await?; if !view.shared_xp_enabled { return Err(format!("reply={view:?};source:crates/gameplay/dispatch/src/gameplay_transport/party_command.rs:56").into()); } }
+            if reply.disposition != oteryn_dev_client::ChatDisposition::Ok { return Err(format!("reply={reply:?};source:crates/gameplay/dispatch-social/src/gameplay_transport/party_xp_command.rs:17").into()); }
+            for bot in &mut bots { let view = party(bot, None).await?; if !view.shared_xp_enabled { return Err(format!("reply={view:?};source:crates/gameplay/dispatch-social/src/gameplay_transport/party_command.rs:1001").into()); } }
             Ok(format!("leader chat reply={reply:?};A/B/C shared_xp_enabled=true"))
         }.await, &mut failures)
     } else {
@@ -135,7 +135,7 @@ pub(super) async fn run(
     if enabled {
         let encounter =
             tokio::time::timeout(Duration::from_secs(240), encounter(&mut bots, world)).await;
-        let result = match encounter { Ok(result) => result, Err(_) => Err("encounter deadline;source:crates/gameplay/dispatch/src/gameplay_transport/attack/drain.rs:1905".into()) };
+        let result = match encounter { Ok(result) => result, Err(_) => Err("encounter deadline;source:crates/gameplay/dispatch-combat/src/gameplay_transport/attack/drain.rs:3104".into()) };
         match result {
             Ok(HuntResult {
                 start,
@@ -342,7 +342,7 @@ fn native_three_vocation_share(pool: u64) -> u64 {
 
 async fn stats(bot: &mut Bot<'_, '_>) -> TestResult<(u64, u32, Option<u8>)> {
     tokio::time::timeout(Duration::from_secs(15), read_stats(bot)).await
-        .map_err(|_| "GeneralStats/durable observation deadline;source:crates/gameplay/dispatch/src/gameplay_transport/party_kill_settlement.rs:485")?
+        .map_err(|_| "GeneralStats/durable observation deadline;source:crates/gameplay/dispatch-social/src/gameplay_transport/party_kill_settlement.rs:500")?
 }
 
 async fn read_stats(bot: &mut Bot<'_, '_>) -> TestResult<(u64, u32, Option<u8>)> {
@@ -378,7 +378,7 @@ async fn read_stats(bot: &mut Bot<'_, '_>) -> TestResult<(u64, u32, Option<u8>)>
         .bind(bot.character.as_slice()).fetch_one(&mut database).await?;
     database.close().await?;
     if u64::try_from(durable)? != stats.experience {
-        return Err(format!("GeneralStats reply={reply:?};durable_xp={durable};source:crates/gameplay/dispatch/src/gameplay_transport/party_kill_settlement.rs:485").into());
+        return Err(format!("GeneralStats reply={reply:?};durable_xp={durable};source:crates/gameplay/dispatch-social/src/gameplay_transport/party_kill_settlement.rs:500").into());
     }
     Ok((stats.experience, stats.level, view.vocation_id))
 }
@@ -446,7 +446,7 @@ async fn out_of_range(
         .iter()
         .any(|icon| icon.entity == own && icon.shield == 6)
     {
-        return Err(format!("need active shared leader before distance transition;reply={active:?};source:crates/gameplay/dispatch/src/gameplay_transport/party_skull.rs:27").into());
+        return Err(format!("need active shared leader before distance transition;reply={active:?};source:crates/gameplay/dispatch-core/src/gameplay_transport/party_skull.rs:21").into());
     }
     let leader = tile(bots[0].client()?.world_spatial().actor_position)?;
     let path = distance_route(bots, world, leader)?;
@@ -456,7 +456,7 @@ async fn out_of_range(
         .iter()
         .any(|icon| icon.entity == own && icon.shield == 10)
     {
-        return Err(format!("inactive leader shield absent;reply={reply:?};source:crates/gameplay/dispatch/src/gameplay_transport/party_skull.rs:31;Crystal party.cpp:562").into());
+        return Err(format!("inactive leader shield absent;reply={reply:?};source:crates/gameplay/dispatch-core/src/gameplay_transport/party_skull.rs:25;Crystal party.cpp:562").into());
     }
     let peer = bots[2].own()?;
     let peer_reply = bots::party_icons(&mut bots[2]).await?;
@@ -464,7 +464,7 @@ async fn out_of_range(
         .iter()
         .any(|icon| icon.entity == peer && icon.shield == 7)
     {
-        return Err(format!("distant C own inactive shield absent;reply={peer_reply:?};source:crates/gameplay/dispatch/src/gameplay_transport/party_skull.rs:28").into());
+        return Err(format!("distant C own inactive shield absent;reply={peer_reply:?};source:crates/gameplay/dispatch-core/src/gameplay_transport/party_skull.rs:22").into());
     }
     let (award, after) = solo_hunt_award(bots, activity_started_at_ms, after_shared_kill).await?;
     Ok((

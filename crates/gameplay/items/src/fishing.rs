@@ -409,6 +409,16 @@ const TOOLS: ToolIds<'static> = {
 const ROD: u16 = TOOLS.rods[0];
 const MECHANICAL_ROD: u16 = TOOLS.rods[1];
 
+/// Crystal's `fishing:allowFarUse(true)`: both rods reach the water without standing at it.
+pub fn casts_afar(tool: u16) -> bool {
+    matches!(tool, ROD | MECHANICAL_ROD)
+}
+
+/// `Actions::canUseFar`: seven columns and five rows; the caller checks floor and sight.
+pub fn cast_reaches(columns: u32, rows: u32) -> bool {
+    columns <= 7 && rows <= 5
+}
+
 const fn includes(ids: &[u16], id: u16) -> bool {
     let mut i = 0;
     while i < ids.len() {
@@ -675,6 +685,14 @@ fn fishing_catalogue_invariants() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_rods_cast_seven_by_five_tiles_away() {
+        assert!(casts_afar(3483) && casts_afar(9306));
+        assert!(!casts_afar(3457));
+        assert!(cast_reaches(7, 5));
+        assert!(!cast_reaches(8, 0) && !cast_reaches(0, 6));
+    }
 
     #[test]
     fn wcontrib_dirty_water_uses_source_yields_and_spent_tiles() {
@@ -1196,6 +1214,33 @@ pub fn is_fishing_corpse(tool: u16, target: u16) -> bool {
     matches!(tool, ROD | MECHANICAL_ROD) && target == FISHING_SITES.corpse
 }
 
+/// Tier shares of the ordinary rod. A module, because this file already has a `PROFILE`.
+mod corpse_tiers {
+    oteryn_gameplay_domain::content_profile!(include_str!("../../../../content/items/corpse-fishing-tiers.json"),
+        draws: u64,
+        tiers: [(u64, u64); 4],
+    );
+
+    pub(super) const DRAWS: u64 = PROFILE.draws;
+    /// End of the tier and the draws of each of its items.
+    pub(super) const TIERS: [(u64, u64); 4] = PROFILE.tiers;
+
+    #[test]
+    fn loads_corpse_fishing_tiers() -> Result<(), serde_json::Error> {
+        let json: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../content/items/corpse-fishing-tiers.json"
+        ))?;
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "draws": PROFILE.draws,
+                "tiers": PROFILE.tiers,
+            })
+        );
+        Ok(())
+    }
+}
+
 /// Crystal data-crystal/scripts/actions/tools/fishing.lua:3-7,17-38 and
 /// data-global/scripts/actions/other/mechanical_fishing.lua:62-71,272-295.
 pub fn corpse_fishing_yield(tool: u16, draw: u64) -> Option<u16> {
@@ -1203,13 +1248,22 @@ pub fn corpse_fishing_yield(tool: u16, draw: u64) -> Option<u16> {
         ROD => {
             // The donor first chooses a rarity, then an equiprobable item from that tier.
             // Each tier is represented exactly on a common 6,000-outcome denominator.
-            let roll = usize::try_from(draw % 6000).ok()?;
-            Some(match roll {
-                0..=59 => CATALOGUE.rare[roll / 15],
-                60..=179 => CATALOGUE.uncommon[(roll - 60) / 24],
-                180..=599 => CATALOGUE.common[(roll - 180) / 70],
-                _ => CATALOGUE.trash[(roll - 600) / 1080],
-            })
+            let roll = draw % corpse_tiers::DRAWS;
+            let tables: [&[u16]; 4] = [
+                &CATALOGUE.rare,
+                &CATALOGUE.uncommon,
+                &CATALOGUE.common,
+                &CATALOGUE.trash,
+            ];
+            let mut first = 0;
+            for ((end, width), items) in corpse_tiers::TIERS.into_iter().zip(tables) {
+                if roll < end {
+                    let index = usize::try_from((roll - first) / width).ok()?;
+                    return items.get(index).copied();
+                }
+                first = end;
+            }
+            None
         }
         MECHANICAL_ROD => rolled_item(&CATALOGUE.mechanical_corpse, (draw % 10_000 + 1) as u32),
         _ => None,
