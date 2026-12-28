@@ -1,4 +1,4 @@
-//! Druid route through the Earth altar. No quest progress or boss drops are seeded.
+//! Druid through the Earth altar and Monk through all four gem charges. No quest progress or boss drops are seeded.
 use super::{
     Dependencies, TestResult,
     classic_quests_fixtures::{install_positions, talk},
@@ -16,6 +16,7 @@ use crate::{
         connection::{FirstEntryOutcome, FreshAdmissionAuthority},
     },
     map::overlay::TilePos,
+    spell::Vocation,
 };
 use oteryn_gameplay_quests::quest::{
     elemental_spheres,
@@ -34,25 +35,35 @@ use oteryn_protocol_oteryn::{
 };
 use std::time::{Duration, Instant};
 
-const NAME: &str = "elemental_spheres_druid";
-
 #[test]
 fn arkulius_to_earth_sphere() -> TestResult {
+    journey("elemental_spheres_druid", "druid", Vocation::Druid)
+}
+
+#[test]
+fn arkulius_monk_charges_five_of_each_gem() -> TestResult {
+    journey("elemental_spheres_monk", "monk", Vocation::Monk)
+}
+
+fn journey(name: &'static str, vocation: &'static str, class: Vocation) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     let start = Instant::now();
-    let result =
-        super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(NAME, 256 << 20, || {
-            run(async |admin| {
-                let h = Harness::create_with_admission_seed(admin, NAME, false, false).await?;
-                let result = exercise(&h).await;
+    let result = super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        name,
+        256 << 20,
+        move || {
+            run(async move |admin| {
+                let h = Harness::create_with_admission_seed(admin, name, false, false).await?;
+                let result = exercise(&h, vocation, class).await;
                 h.cleanup().await?;
                 result
             })
-        });
+        },
+    );
     eprintln!(
-        "POSTGRES_CASE_COMPLETED {NAME} duration={:?} success={}",
+        "POSTGRES_CASE_COMPLETED {name} duration={:?} success={}",
         start.elapsed(),
         result.is_ok()
     );
@@ -66,7 +77,7 @@ fn tile(p: Position) -> TilePos {
     }
 }
 
-async fn exercise(h: &Harness) -> TestResult {
+async fn exercise(h: &Harness, vocation: &str, class: Vocation) -> TestResult {
     let mut deps = Dependencies::new()?;
     let (controller, activated) =
         super::death_ml_loss_composed_fixtures::production_generation_with_pin(
@@ -84,10 +95,11 @@ async fn exercise(h: &Harness) -> TestResult {
         .program(elemental_spheres::QUEST)
         .ok_or("quest")?
         .document;
+    let offer_key = format!("/{vocation}-offer");
     let offer = rules
         .rules
         .iter()
-        .find(|r| r.key.ends_with("/druid-offer"))
+        .find(|r| r.key.ends_with(&offer_key))
         .ok_or("offer")?;
     let level = offer
         .guards
@@ -107,15 +119,19 @@ async fn exercise(h: &Harness) -> TestResult {
             .find(|c| c.quest == elemental_spheres::QUEST && c.key.ends_with(suffix))
             .ok_or("machine callback")
     };
-    let charge = route("/charge-1-druid")?;
     let machine = route("/enter-1-druid")?;
     let counter = machine.storage.first().ok_or("counter")?;
-    let gem = charge.item_on_target.as_ref().ok_or("gem")?;
-    let gem_id = gem
-        .item
-        .strip_prefix("oteryn:item.tibia.i")
-        .ok_or("item key")?
-        .parse::<u32>()?;
+    let charges = if class == Vocation::Monk {
+        vec![
+            route("/charge-1-monk-amethyst")?,
+            route("/charge-1-monk-emerald")?,
+            route("/charge-1-monk-ruby")?,
+            route("/charge-1-monk-sapphire")?,
+        ]
+    } else {
+        vec![route("/charge-1-druid")?]
+    };
+    let charge = *charges.first().ok_or("charge")?;
     let binding = charge.selector.native.as_ref().ok_or("machine")?;
     let pos = binding.position;
     let beside = Position {
@@ -269,12 +285,12 @@ async fn exercise(h: &Harness) -> TestResult {
             &owner,
             &mut admitted,
             required,
-            "druid",
+            vocation,
             fresh.operation(),
         ),
     )
     .await?;
-    let fence = admitted.item_fence.ok_or("Druid fence")?;
+    let fence = admitted.item_fence.ok_or("character fence")?;
     let template = crate::durability::starter_grant::StarterTemplate {
         definition: crate::durability::item_mint::TypedDefinitionRef {
             family: "Item".into(),
@@ -303,10 +319,10 @@ async fn exercise(h: &Harness) -> TestResult {
         let states = owner.states.spell_states.lock().await;
         let facts = states
             .get(&runtime, deps.actor, admitted.game_session_id)
-            .ok_or("live Druid")?
+            .ok_or("live character")?
             .character_facts();
         assert_eq!(facts.level, required);
-        assert_eq!(facts.vocation, crate::spell::Vocation::Druid);
+        assert_eq!(facts.vocation, class);
     }
     super::fresh_session_fixtures::publish_open_world_policy(h).await?;
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
@@ -320,23 +336,43 @@ async fn exercise(h: &Harness) -> TestResult {
         ],
     )
     .ok_or("item capabilities")?;
-    eprintln!("Elemental Spheres: admitted Druid at {approach:?}");
+    eprintln!("Elemental Spheres: admitted {vocation} at {approach:?}");
     let [npc] = install_positions(&owner, &admitted, [&offer.npc], [npc_pos]).await?;
-    // Purchased enchanted emeralds plus one to exercise the overcharge refusal.
-    let bought = counter.minimum + 1;
-    input_item(
-        &owner,
-        admitted.item_fence.ok_or("fence")?,
-        &Offering {
-            position: approach,
-            item: gem.item.clone(),
-            count: u16::try_from(bought)?,
-        },
-        1,
-        true,
-    )
-    .await?;
-    assert_eq!(carried(h, gem_id).await?, bought);
+    // One extra gem of each type exercises the refusal at its individual cap.
+    let limit = if class == Vocation::Monk {
+        5
+    } else {
+        counter.minimum
+    };
+    let bought = limit + 1;
+    let mut inputs = Vec::new();
+    for (occurrence, charge) in (1..).zip(charges) {
+        let gem = charge.item_on_target.as_ref().ok_or("gem")?;
+        let gem_id = gem
+            .item
+            .strip_prefix("oteryn:item.tibia.i")
+            .ok_or("item key")?
+            .parse::<u32>()?;
+        let count = charge.storage.first().ok_or("gem counter")?;
+        assert_eq!(count.maximum + 1, limit);
+        if class == Vocation::Druid {
+            assert_eq!(count.track, counter.track);
+        }
+        input_item(
+            &owner,
+            admitted.item_fence.ok_or("fence")?,
+            &Offering {
+                position: approach,
+                item: gem.item.clone(),
+                count: u16::try_from(bought)?,
+            },
+            occurrence,
+            true,
+        )
+        .await?;
+        assert_eq!(carried(h, gem_id).await?, bought);
+        inputs.push((gem, gem_id, count));
+    }
     for (command, word) in (1..).zip([
         "hi", "alverus", "shrines", "sphere", "mission", "yes", "mission",
     ]) {
@@ -348,7 +384,7 @@ async fn exercise(h: &Harness) -> TestResult {
         if command == 5 {
             assert_eq!(lines, offer.reply);
         }
-        // The second mission request lacks Mother Soil.
+        // The second mission request lacks the Overlord drop.
         assert_eq!(
             stage(h, track).await?,
             (command >= 6).then_some(1),
@@ -356,41 +392,48 @@ async fn exercise(h: &Harness) -> TestResult {
         );
     }
     super::questpc8_mystery_geometry_fixtures::arrive(&owner, &admitted, tile(beside)).await?;
-    let definition = native
-        .item_index()
-        .and_then(|i| i.definition_ref("Item", &gem.item, "definition-r1"))
-        .ok_or("enchanted emerald")?;
-    for n in 1..=bought {
-        let target = object_target(&owner, tile(pos), binding.ordinal)?;
-        let payload = encode_item_use_intent(&UseIntent {
-            target: UseTarget::ItemByDefinition(definition),
-            use_with: None,
-            use_with_position: None,
-            use_with_map_item: Some(MapUseTarget::Object(target)),
-        })
-        .map_err(debug)?;
-        owner.clock_origin -= Duration::from_secs(2);
-        let command = admitted.continuity.next_command_id;
-        let response = wire(
-            &owner,
-            &mut admitted,
-            command,
-            COMMAND_TYPE_USE_INTENT,
-            payload,
-        )
-        .await?;
-        let outcome = decode_use_result(&response).map_err(debug)?;
-        if n == bought {
-            assert!(matches!(
-                outcome,
-                UseDisposition::Rejected | UseDisposition::NotPossible
-            ));
-        } else {
-            assert_eq!(outcome, UseDisposition::Committed, "gem {n}");
+    for (gem, gem_id, count) in inputs {
+        let definition = native
+            .item_index()
+            .and_then(|i| i.definition_ref("Item", &gem.item, "definition-r1"))
+            .ok_or("enchanted gem")?;
+        for n in 1..=bought {
+            let target = object_target(&owner, tile(pos), binding.ordinal)?;
+            let payload = encode_item_use_intent(&UseIntent {
+                target: UseTarget::ItemByDefinition(definition),
+                use_with: None,
+                use_with_position: None,
+                use_with_map_item: Some(MapUseTarget::Object(target)),
+            })
+            .map_err(debug)?;
+            owner.clock_origin -= Duration::from_secs(2);
+            let command = admitted.continuity.next_command_id;
+            let response = wire(
+                &owner,
+                &mut admitted,
+                command,
+                COMMAND_TYPE_USE_INTENT,
+                payload,
+            )
+            .await?;
+            let outcome = decode_use_result(&response).map_err(debug)?;
+            if n == bought {
+                assert!(matches!(
+                    outcome,
+                    UseDisposition::Rejected | UseDisposition::NotPossible
+                ));
+            } else {
+                assert_eq!(outcome, UseDisposition::Committed, "gem {n}");
+            }
+            let used = n.min(limit);
+            assert_eq!(stage(h, &count.track).await?, Some(used));
+            assert_eq!(carried(h, gem_id).await?, bought - used);
         }
-        let used = n.min(counter.minimum);
-        assert_eq!(stage(h, &counter.track).await?, Some(used));
-        assert_eq!(carried(h, gem_id).await?, bought - used);
+    }
+    if class == Vocation::Monk {
+        // No sourced Spirit Sphere landing yet. Do not substitute an Earth teleport.
+        assert_eq!(stage(h, track).await?, Some(1));
+        return Ok(());
     }
     let target = object_target(&owner, tile(pos), binding.ordinal)?;
     let command = admitted.continuity.next_command_id;
