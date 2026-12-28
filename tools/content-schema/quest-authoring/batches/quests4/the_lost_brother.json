@@ -37,9 +37,20 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_lost_brother/movement-find-remains.lua:9",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_lost_brother/movement-find-remains.lua:10",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_lost_brother/movement-find-remains.lua:11",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_lost_brother/movement-find-remains.lua:12",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_lost_brother/movement-find-remains.lua:18"
       ],
-      "success_message": "You stumble over some old bones. Something is carved into the stone wall here: 'Tarun, my brother, you were right. She's evil.'"
+      "success_message": "You stumble over some old bones. Something is carved into the stone wall here: 'Tarun, my brother, you were right. She's evil.'",
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32959,
+            "y": 32674,
+            "floor": -4
+          },
+          "effect": 15
+        }
+      }
     }
   ],
   "runtime_exclusions": [],

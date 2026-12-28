@@ -354,7 +354,7 @@ async fn rest_outside_protection_zone(
     Ok(())
 }
 
-async fn damage_and_spend_mana(
+pub(super) async fn damage_and_spend_mana(
     client: &mut DevClientSession,
     world: &BundleWorld,
 ) -> TestResult<(u32, u32, u32, u32)> {

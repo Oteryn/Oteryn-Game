@@ -49,7 +49,10 @@ fn cycle_reward_requires_a_preserved_nonnegative_local_epoch() -> Result<(), Str
 fn oramond_five_native_roots_reopen_only_on_daily_epoch() -> Result<(), String> {
     let callbacks: Vec<_> = load()?
         .into_iter()
-        .filter(|c| c.quest == "oteryn:quest.oramond_quest" && c.effects.survey.is_none())
+        .filter(|c| {
+            c.key
+                .starts_with("oteryn:quest-callback/oramond/native-roots-")
+        })
         .collect();
     assert_eq!(callbacks.len(), 5);
     let lowered = crate::quest::loader::load_embedded_quest_state("content-1")

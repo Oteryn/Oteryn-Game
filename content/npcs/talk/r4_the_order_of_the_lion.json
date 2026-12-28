@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "npcs": [
+    {
+      "npc": "oteryn:npc.evrard_the_miller",
+      "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/evrard_the_miller.lua:113",
+      "roles": ["native_quest_speaker"]
+    }
+  ]
+}

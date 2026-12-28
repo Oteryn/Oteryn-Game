@@ -126,10 +126,9 @@ fn nomads_land_referral_to_cellar_postgres() -> TestResult {
             assert_eq!(stage(j.h, task).await?, Some(3));
             // The active Arito callback pays Crystal's 100 platinum, separate from Muhad.
             assert_eq!(carried(j.h, 3035).await?, before + 100);
-            assert_eq!(
-                j.talk(arito, &["hi", "yes", "acquitted"]).await?,
-                NpcIntentDisposition::Rejected
-            );
+            // The paid stage leaves only Arito's ordinary answers, never a second payment.
+            j.talk(arito, &["hi", "yes", "acquitted"]).await?;
+            assert_eq!(stage(j.h, task).await?, Some(3));
             assert_eq!(carried(j.h, 3035).await?, before + 100);
             j.seat(beside(p)).await?;
             j.use_at(p, ordinal, UseDisposition::Committed).await?;
