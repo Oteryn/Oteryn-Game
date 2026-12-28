@@ -25,7 +25,8 @@ DEFAULT_BUDGET = 4 << 30
 # normalize_cargo_mtimes --record runs after trimming. Its tracked-path snapshot
 # needs a little room; the subsequent --check-only measures its actual size.
 SNAPSHOT_RESERVE = 16 << 20
-EVICT_PACKAGES = {"oteryn-gameplay-dispatch"}
+EVICT_PACKAGES = {"oteryn-gameplay-dispatch", "oteryn-gameplay-dispatch-open",
+                  "oteryn-gameplay-dispatch-scenarios"}
 MARKERS = {".oteryn-cargo-source-snapshot-v1.json", ".rustc_info.json", "CACHEDIR.TAG"}
 LIBRARY_SUFFIXES = {".rlib", ".rmeta", ".so", ".dylib", ".dll", ".a", ".lib", ".d"}
 HASHED = re.compile(r"(.+)-([0-9a-f]{16})")

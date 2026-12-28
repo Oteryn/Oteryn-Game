@@ -951,16 +951,14 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
 
     /// Carries out what a step that was recovered without a connection does to the World.
     async fn settle_owed(&self, session: GameSessionId) {
-        let owed = |take: bool| {
+        let owed = |change: fn(&mut Option<Pending>)| {
             let mut sessions = self.host.npc_conversations().sessions.lock().ok()?;
-            let state = &mut sessions.get_mut(&session)?.quest_dialogue;
-            if take {
-                state.owed.take()
-            } else {
-                state.owed.clone()
-            }
+            let owed = &mut sessions.get_mut(&session)?.quest_dialogue.owed;
+            let pending = owed.clone();
+            change(owed);
+            pending
         };
-        let Some(actor) = owed(false).map(|pending| pending.actor) else {
+        let Some(actor) = owed(|_| {}).map(|pending| pending.actor) else {
             return;
         };
         let pending = {
@@ -971,13 +969,20 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
             {
                 return;
             }
-            let Some(pending) = owed(true) else {
+            // The greeting's wave comes once; the scripts stay owed until they ran, because the
+            // resume that waits for them has a time limit.
+            let Some(pending) = owed(|owed| {
+                if let Some(owed) = owed {
+                    owed.greeting = None;
+                }
+            }) else {
                 return;
             };
             super::greeting_encounter::recover(self, &mut runtime, session, &pending);
             pending
         };
         settle_recovered(self, &pending, true).await;
+        owed(|owed| *owed = None);
     }
 
     async fn recover_quest_dialogue(&self, session: GameSessionId) -> bool {

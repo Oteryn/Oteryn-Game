@@ -143,14 +143,17 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
         &self,
         admitted: AdmittedSession,
     ) -> Result<Option<Vec<u8>>, ()> {
+        use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::repeat_cancelled_read;
         let expected = current_fence(&admitted).ok_or(())?;
         let budget =
             oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget::for_command(
                 self.root,
             );
         let current = budget
-            .retry_durability("cyclopedia_tracker_fence", || {
+            .retry_durability("cyclopedia_tracker_fence", || async {
                 self.observed_quest_fence(admitted.game_session_id)
+                    .await
+                    .map_err(repeat_cancelled_read)
             })
             .await
             .map_err(|_| ())?
@@ -164,8 +167,10 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
             barrier.1.notified().await;
         }
         budget
-            .retry_durability("cyclopedia_tracker_join", || {
+            .retry_durability("cyclopedia_tracker_join", || async {
                 self.read_cyclopedia_domains(expected)
+                    .await
+                    .map_err(repeat_cancelled_read)
             })
             .await
             .map(Some)

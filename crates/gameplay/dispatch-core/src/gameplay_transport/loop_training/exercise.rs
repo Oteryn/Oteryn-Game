@@ -118,12 +118,16 @@ impl Advance {
         error: &crate::durability::DurabilityError,
         stop: bool,
     ) -> Option<Self> {
-        let progress = if stop {
+        defer_exercise_commit(error).then_some(Self::deferred(stop))
+    }
+
+    /// The run is unchanged and its next pass repeats the work.
+    pub fn deferred(stop: bool) -> Self {
+        if stop {
             Self::StopDeferred
         } else {
             Self::Running
-        };
-        defer_exercise_commit(error).then_some(progress)
+        }
     }
 }
 
@@ -237,5 +241,8 @@ pub fn defer_exercise_commit(error: &crate::durability::DurabilityError) -> bool
         || matches!(
             error,
             crate::durability::DurabilityError::RootPassDeadlineExceeded
+                | crate::durability::DurabilityError::Database(
+                    crate::durability::SqlxFailureClass::RetryableStatement
+                )
         )
 }

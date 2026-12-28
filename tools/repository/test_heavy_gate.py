@@ -64,7 +64,8 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
         server = "oteryn-game-server"
         durability = "oteryn-gameplay-durability"
         layouts = (("unsharded", 3), ("three-shard", 3), ("separate", 4),
-                   ("five-shard", 5), ("seven-shard", 7), ("seven-shard-with-dispatch-helper", 7))
+                   ("five-shard", 5), ("seven-shard", 7), ("seven-shard-with-dispatch-helper", 7),
+                   ("seven-shard-with-scenario-package", 7))
         for mode, shard_count in layouts:
             split = mode != "unsharded"
             for packages in ([dispatch], [durability], [server, dispatch, durability]):
@@ -84,6 +85,11 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
                         helper.parent.mkdir(parents=True)
                         # A lib-k build must never call the dispatch-k helper.
                         helper.write_text('raise SystemExit("dispatch-k archive must not be reused")\n')
+                    scenarios = mode == "seven-shard-with-scenario-package"
+                    if scenarios:
+                        manifest = root / "crates/gameplay/dispatch-scenarios/Cargo.toml"
+                        manifest.parent.mkdir(parents=True)
+                        manifest.write_text("[package]\n")
                     layout_output = root / "layout"
                     subprocess.run(
                         ["bash", "-c", layout], cwd=root, check=True,
@@ -137,16 +143,25 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
                             shard = f"{archive[-1]}/{shard_count}"
                             units = "separate" if shard_count >= 4 else "unset"
                             jobs = "1"
-                            selected = [dispatch]
+                            selected = [f"{dispatch}-scenarios" if scenarios else dispatch]
                         actual_shard, actual_units, actual_jobs, *args = actual.splitlines()
                         self.assertEqual((actual_shard, actual_units, actual_jobs), (shard, units, jobs))
                         self.assertEqual(args[:3], ["+1.100.1", "nextest", "archive"])
                         self.assertEqual([args[i + 1] for i, arg in enumerate(args) if arg == "-p"], selected)
                         features = [args[i + 1] for i, arg in enumerate(args) if arg == "--features"]
-                        self.assertEqual(features, [] if archive == "lib" else ["test-support"])
-                        for flag in ("--locked", "--lib", "--config", "--archive-file"):
+                        package = scenarios and archive != "lib"
+                        self.assertEqual(features, [] if archive == "lib" else
+                                         ["scenarios"] if package else ["test-support"])
+                        for flag in ("--locked", "--archive-file"):
                             self.assertEqual(args.count(flag), 1)
-                        self.assertEqual(args[args.index("--config") + 1], "profile.dev.package.oteryn-gameplay-dispatch.debug=0")
+                        self.assertEqual(args.count("--lib"), int(not package))
+                        self.assertEqual([args[i + 1] for i, arg in enumerate(args) if arg == "--test"],
+                                         [f"{dispatch}-scenarios"] if package else [])
+                        self.assertEqual(
+                            [args[i + 1] for i, arg in enumerate(args) if arg == "--config"],
+                            [f"profile.dev.package.{name}.debug=0" for name in
+                             ((f"{dispatch}-open", f"{dispatch}-scenarios") if package else (dispatch,))],
+                        )
                         self.assertEqual(args[args.index("--archive-file") + 1], f"{directory}/pg-archives/pg-{archive}.tar.zst")
 
     def worker_outputs(self, archives, calibrated=True):

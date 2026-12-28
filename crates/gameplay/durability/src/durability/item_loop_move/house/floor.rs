@@ -1,9 +1,10 @@
 //! One drag that leaves or reaches the floor of a named House. The House interior writer owns
 //! floor custody; this module finds the item, applies the drag rules and names the refusal.
 use super::*;
+use oteryn_gameplay_domain::domain::item_definition::ItemStackClass;
 use crate::durability::house_interior::{
     HouseBackpackFacts, HouseCharacterSource, HouseInteriorLoadError, HouseInteriorLoadedItem,
-    HouseItemAction, HouseItemRequest, HouseWriterError, cause_lock, hex,
+    HouseItemAction, HouseItemRequest, HouseWriterError, ViewSlot, cause_lock, hex,
     load_house_interior_in_transaction,
 };
 
@@ -19,6 +20,8 @@ pub enum HouseFloorTarget {
         position: [i32; 3],
         /// How many stored items the tile may already hold.
         stored_max: usize,
+        /// Somebody stands there, so nothing that blocks a step may be put down.
+        occupied: bool,
     },
 }
 
@@ -29,6 +32,8 @@ pub struct HouseFloorMove<'a> {
     pub target: HouseFloorTarget,
     pub binding: Option<HouseMoveBinding<'a>>,
     pub equipped_slot: Option<u8>,
+    /// The place in the backpack's view order that a picked up item takes (capability 510).
+    pub slot: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -298,25 +303,48 @@ async fn plan<C: ItemLoopContent>(
         Some(_) => return refuse(LoopMoveRefusal::NotSupported),
     }
     if let Some(placed) = placed {
+        // The client dragged it out of a container or a worn slot that it has left since.
+        if request.source_parent.is_some() || request.equipped_slot.is_some() {
+            return refuse(LoopMoveRefusal::Stale);
+        }
         let at = HouseActionContext::decode_spatial_position(&placed.spatial_position)
             .ok_or(DurabilityError::InvalidStoredState)?;
         if !HouseActionContext::within_reach(context.position(), at) {
             return Ok(Plan::Done(HouseFloorOutcome::TooFar));
         }
     }
-    let portable = content.loop_facts(&definition).is_some();
+    // An item without a stack class is not admitted to this kind of move, as outdoors.
+    let admitted = |facts: Option<ItemDefinitionFacts>| {
+        facts.is_some_and(|facts| facts.stack != ItemStackClass::Unknown)
+    };
+    let tile = matches!(request.target, HouseFloorTarget::Tile { .. });
     // Furniture that nobody can carry may still be pushed over the floor.
-    let pushed = placed.is_some()
-        && matches!(request.target, HouseFloorTarget::Tile { .. })
-        && content.loop_ground_facts(&definition).is_some();
-    if !portable && !pushed {
+    if !admitted(if placed.is_some() && tile {
+        content.loop_ground_facts(&definition)
+    } else {
+        content.loop_facts(&definition)
+    }) {
         return refuse(LoopMoveRefusal::NotPickupable);
+    }
+    // Outdoors it shatters. The House writer retires nothing, and an intact one must not lie here.
+    if placed.is_none()
+        && definition.family == "Item"
+        && oteryn_gameplay_quests::quest::reward_callbacks::breaks_on_drop(
+            &definition.production_key,
+            &definition.revision_ref,
+        )
+    {
+        return refuse(LoopMoveRefusal::NotSupported);
     }
     let (action, backpack) = match request.target {
         HouseFloorTarget::Tile {
             position,
             stored_max,
+            occupied,
         } => {
+            if occupied && content.blocks_step(&definition) {
+                return refuse(LoopMoveRefusal::Blocked);
+            }
             let position = spatial_position(position);
             let lying = floor
                 .iter()
@@ -458,6 +486,7 @@ impl DurabilityRoot {
     ) -> Result<HouseFloorOutcome, DurabilityError> {
         let fence = context.fence();
         let wire = request.binding.map(|binding| binding.wire.to_vec());
+        let slot = request.slot;
         let request = Request {
             context: context.clone(),
             item: request.item,
@@ -467,6 +496,10 @@ impl DurabilityRoot {
             source_parent: request.binding.and_then(|binding| binding.source_parent),
             equipped_slot: request.equipped_slot,
         };
+        let slot = slot.map(|slot| ViewSlot {
+            slot,
+            content_digest: content.loop_content_digest(),
+        });
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
@@ -506,7 +539,7 @@ impl DurabilityRoot {
             Err(error) => return refusal(error, bound).map(HouseFloorOutcome::Refused),
         };
         match self
-            .commit_house_item(recovery, node, fence, &candidate)
+            .commit_house_item_at(recovery, node, fence, &candidate, slot)
             .await
         {
             Ok(_) => Ok(HouseFloorOutcome::Moved),

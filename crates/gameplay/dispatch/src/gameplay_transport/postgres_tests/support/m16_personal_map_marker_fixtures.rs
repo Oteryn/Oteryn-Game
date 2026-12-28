@@ -165,6 +165,19 @@ async fn counts(h: &Harness) -> TestResult<(i64, i64)> {
         .fetch_one(&h.pool).await?)
 }
 
+/// The quest log of a delta that carries a map marker.
+fn marked_log(envelope: &oteryn_protocol_oteryn::WireEnvelopeView<'_>) -> TestResult<Option<QuestLog>> {
+    if envelope.message_type() != oteryn_protocol_oteryn::MessageType::StateDelta {
+        return Ok(None);
+    }
+    let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload()).map_err(debug)?;
+    if delta.domain_id != 16 {
+        return Ok(None);
+    }
+    let log = decode_quest_log(delta.payload).map_err(debug)?;
+    Ok((!log.map_marks.is_empty()).then_some(log))
+}
+
 async fn conversation(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -178,7 +191,7 @@ async fn conversation(
     use oteryn_protocol_oteryn::npc_service::{NpcTalkIntent, encode_npc_talk_intent};
     use oteryn_protocol_oteryn::{
         ClientCommandValue, CommandStatus, MessageType, decode_command_result,
-        decode_snapshot_chunk, decode_state_delta, decode_wire_envelope, encode_client_command,
+        decode_snapshot_chunk, decode_wire_envelope, encode_client_command,
     };
     use tokio::io::AsyncWriteExt;
     owner.clock_origin = owner
@@ -232,6 +245,10 @@ async fn conversation(
             loop {
                 let frame = read_frame(&mut client).await?;
                 let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                // The cadence can publish the committed marker before the command is answered.
+                if let Some(log) = marked_log(&envelope)? {
+                    marker_delta = Some(log);
+                }
                 if envelope.message_type() == MessageType::CommandResult {
                     let result = decode_command_result(envelope.payload()).map_err(debug)?;
                     assert_eq!(result.command_id, command_id);
@@ -254,14 +271,8 @@ async fn conversation(
         while wait_marker && marker_delta.is_none() {
             let frame = read_frame(&mut client).await?;
             let envelope = decode_wire_envelope(&frame).map_err(debug)?;
-            if envelope.message_type() == MessageType::StateDelta {
-                let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
-                if delta.domain_id == 16 {
-                    let log = decode_quest_log(delta.payload).map_err(debug)?;
-                    if !log.map_marks.is_empty() {
-                        marker_delta = Some(log);
-                    }
-                }
+            if let Some(log) = marked_log(&envelope)? {
+                marker_delta = Some(log);
             }
         }
         client.shutdown().await?;

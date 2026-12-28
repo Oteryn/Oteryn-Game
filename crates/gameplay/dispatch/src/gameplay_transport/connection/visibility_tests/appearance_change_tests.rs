@@ -16,6 +16,8 @@ enum AppearanceRead {
     Busy,
     InFlight,
     Slow,
+    /// The looks do not belong to the entities that were read before them.
+    Mismatched,
     Unavailable,
 }
 
@@ -77,7 +79,12 @@ impl FreshAdmissionAuthority for AppearanceChannel {
         match self.names_read.get() {
             NamesRead::Ready => {}
             NamesRead::Busy => return Err(AdmissionRefusal::Unavailable),
-            NamesRead::InFlight => return std::future::pending().await,
+            // The step waits half a second for names. The periodic refresh may ask the same read
+            // first and has no limit of its own: a real read ends at its deadline.
+            NamesRead::InFlight => {
+                tokio::time::sleep(std::time::Duration::from_millis(750)).await;
+                return Err(AdmissionRefusal::Unavailable);
+            }
             NamesRead::PeerLeft => return Err(AdmissionRefusal::Rejected),
         }
         let mut channel = self
@@ -199,6 +206,12 @@ impl FreshAdmissionAuthority for AppearanceChannel {
             AppearanceRead::Slow => {
                 self.calls.set(self.calls.get() + 1);
                 Err(ObservationError::SlowReads)
+            }
+            AppearanceRead::Mismatched => {
+                self.calls.set(self.calls.get() + 1);
+                self.appearance_observation(actor, session, Vec::new())
+                    .await
+                    .ok_or(ObservationError::Unavailable)
             }
             AppearanceRead::Unavailable => Err(ObservationError::Unavailable),
         }
@@ -335,7 +348,17 @@ fn externally_committed_movement_reaches_mover_and_viewers_during_busy_projectio
 /// A few slow refreshes keep the view. Storage that stays slow ends the session as a lost read.
 #[test]
 fn slow_appearance_refreshes_are_deferred_only_up_to_their_limit() -> TestResult {
-    run(async {
+    refreshes_are_deferred_up_to_their_limit(AppearanceRead::Slow)
+}
+
+/// A refresh that cannot be composed sent nothing: the next one reads again, up to the limit.
+#[test]
+fn uncomposed_appearance_refreshes_are_deferred_only_up_to_their_limit() -> TestResult {
+    refreshes_are_deferred_up_to_their_limit(AppearanceRead::Mismatched)
+}
+
+fn refreshes_are_deferred_up_to_their_limit(failing: AppearanceRead) -> TestResult {
+    run(async move {
         let authority = AppearanceChannel {
             channel: Channel::new(Vec::new()),
             outcome: None,
@@ -362,7 +385,7 @@ fn slow_appearance_refreshes_are_deferred_only_up_to_their_limit() -> TestResult
             while decode_wire_envelope(&read_one(&mut client).await?)?.message_type()
                 != MessageType::SnapshotCommit
             {}
-            authority.appearance_read.set(AppearanceRead::Slow);
+            authority.appearance_read.set(failing);
             while authority.calls.get() < 4 {
                 tokio::time::sleep(std::time::Duration::from_millis(1)).await;
             }
@@ -370,7 +393,7 @@ fn slow_appearance_refreshes_are_deferred_only_up_to_their_limit() -> TestResult
             authority.appearance_read.set(AppearanceRead::Ready);
             tokio::time::sleep(std::time::Duration::from_millis(500)).await;
             authority.calls.set(0);
-            authority.appearance_read.set(AppearanceRead::Slow);
+            authority.appearance_read.set(failing);
             while read_one(&mut client).await.is_ok() {}
             TestResult::Ok(())
         };

@@ -920,26 +920,38 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         if scripts.is_empty() {
             return;
         }
-        let run = {
-            let Ok(mut registry) = self.states.quest_callbacks.scripts.lock() else {
-                return;
-            };
-            match result {
-                UseDisposition::Committed => registry.first_run(callback, turn),
-                // The row may still commit when the client repeats the command.
-                UseDisposition::StaleState => false,
-                _ => {
+        let registry = &self.states.quest_callbacks.scripts;
+        match result {
+            UseDisposition::Committed => {}
+            // The row may still commit when the client repeats the command.
+            UseDisposition::StaleState => return,
+            _ => {
+                if let Ok(mut registry) = registry.lock() {
                     registry.fail(callback, turn);
-                    false
                 }
+                return;
             }
+        }
+        if registry
+            .lock()
+            .map_or(true, |registry| registry.has_run(callback, turn))
+        {
+            return;
+        }
+        let Some(map) = self.bundle_map() else {
+            return;
         };
-        if run && let Some(map) = self.bundle_map() {
-            let turn = self.with_carried(turn.clone(), scripts).await;
-            let (mut runtime, mut states) = self.lock_callback_guards().await;
-            for script in scripts {
-                self.start_script((&mut runtime, &mut states), map, script, turn.clone());
-            }
+        let carried = self.with_carried(turn.clone(), scripts).await;
+        let (mut runtime, mut states) = self.lock_callback_guards().await;
+        // From here nothing waits: a caller that gives up before has run nothing.
+        if !registry
+            .lock()
+            .is_ok_and(|mut registry| registry.first_run(callback, turn))
+        {
+            return;
+        }
+        for script in scripts {
+            self.start_script((&mut runtime, &mut states), map, script, carried.clone());
         }
     }
 

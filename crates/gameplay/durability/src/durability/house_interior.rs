@@ -32,6 +32,7 @@ use super::db::{
     lock_admission_relations,
 };
 use super::house_interior_audit as event;
+use super::item_loop_move::LoopError;
 use super::item_mint::{TypedDefinitionRef, uuid_text};
 use super::item_mint_audit::{self as audit, OneItemStateV1, OneItemTypedDefinitionRevisionV1};
 use super::item_transfer::CurrentCharacterItemFence;
@@ -537,6 +538,20 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         candidate: &HouseItemCandidate,
     ) -> WriterResult<HouseItemOutcome> {
+        self.commit_house_item_at(authority, node, fence, candidate, None)
+            .await
+    }
+
+    /// As [`Self::commit_house_item`]; an item taken into the backpack also gets its place in the
+    /// view order, in the same transaction.
+    pub(super) async fn commit_house_item_at(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        candidate: &HouseItemCandidate,
+        slot: Option<ViewSlot>,
+    ) -> WriterResult<HouseItemOutcome> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| HouseWriterError::NotCurrent)?;
@@ -589,6 +604,17 @@ impl DurabilityRoot {
                 .bind(frozen.event.as_slice()).bind(frozen.transaction.as_slice()).bind(i64::from(tuple.schema_revision())).bind(tuple.retention_profile_id()).bind(frozen.request.item_instance_id.as_slice()).bind(frozen.occurred_at).bind(audit::AUDIT_RETENTION_P90D_MS).bind(&envelope).execute(&mut **tx).await?;
             sqlx::query("INSERT INTO game_item_transfer_receipts(game_session_id,command_id,character_id,intent_binding,transaction_id,event_id,shape,source_item_instance_id,source_quantity_before,source_quantity_after,destination_parent_item_instance_id,destination_ordinal,occurred_at,envelope_sha256,committed_at) VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,$4,encode($5,'hex')::uuid,encode($6,'hex')::uuid,$7,encode($8,'hex')::uuid,$9,$9,$10::text::uuid,$11::text::numeric,$12,sha256($13),floor(extract(epoch FROM statement_timestamp())*1000)::bigint)")
                 .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).bind(frozen.character.as_bytes().as_slice()).bind(&frozen.binding).bind(frozen.transaction.as_slice()).bind(frozen.event.as_slice()).bind(frozen.request.action.shape()).bind(frozen.request.item_instance_id.as_slice()).bind(number(&facts,"quantity_before")? as i64).bind(facts["destination_parent"].as_str()).bind(optional_number(&facts,"destination_ordinal")?.map(|v|v.to_string())).bind(frozen.occurred_at).bind(&envelope).execute(&mut **tx).await?;
+            if let Some(ViewSlot{slot,content_digest})=slot && let Some(parent)=facts["destination_parent"].as_str() {
+                let parent=uuid_text(parent)?;
+                // The proofs of the move read the ordinal it wrote, so they run before the rotation.
+                sqlx::query("SET CONSTRAINTS ALL IMMEDIATE").execute(&mut **tx).await?;
+                match super::item_loop_move::container_sort::place_at_slot(&mut tx,&fence,command,content_digest,parent,frozen.transaction,slot).await {
+                    Ok(())=>{}
+                    Err(LoopError::Refused(_))=>return Ok(Err(HouseWriterError::SourceChanged)),
+                    Err(LoopError::Durability(error))=>return Err(error),
+                    Err(LoopError::Database(error))=>return Err(error.into()),
+                }
+            }
             tx.commit(deadline).await?;Ok(Ok(HouseItemOutcome::Committed(HouseItemReceipt{transaction_id:frozen.transaction,event_id:frozen.event,occurred_at_unix_ms:frozen.occurred_at,envelope_sha256:Sha256::digest(&envelope).into(),envelope:Some(envelope)})))
         })).await?
     }
@@ -623,6 +649,13 @@ impl DurabilityRoot {
             })
             .await?
     }
+}
+
+/// The place of a taken item in the backpack's view order, newest first (capability 510).
+#[derive(Clone, Copy)]
+pub(super) struct ViewSlot {
+    pub slot: u32,
+    pub content_digest: [u8; 32],
 }
 
 fn typed_sql_refusal(error: &sqlx::Error) -> Option<HouseWriterError> {
