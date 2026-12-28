@@ -281,6 +281,36 @@ impl DurabilityRoot {
         admission: QuestRewardAdmission<'_>,
         callback: oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback,
     ) -> Result<QuestTransitionOutcome> {
+        self.commit_fixture_quest_reward_with_premium(
+            authority,
+            node,
+            fence,
+            request,
+            catalogue,
+            admission,
+            callback,
+            &grizzly::NoGrizzlyPremium,
+        )
+        .await
+    }
+
+    /// The same, for an account whose Premium `premium` answers.
+    #[cfg(feature = "test-support")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "fixture preserves every production authority and reward admission input"
+    )]
+    pub async fn commit_fixture_quest_reward_with_premium<G: grizzly::GrizzlyPremiumGate>(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
+        request: QuestTransitionRequest,
+        catalogue: Arc<QuestStateCatalogue>,
+        admission: QuestRewardAdmission<'_>,
+        callback: oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback,
+        premium: &G,
+    ) -> Result<QuestTransitionOutcome> {
         self.commit_quest_inner_resolved::<_, 0>(
             authority,
             node,
@@ -291,7 +321,7 @@ impl DurabilityRoot {
             None,
             None,
             None,
-            &grizzly::NoGrizzlyPremium,
+            premium,
             None,
             None,
             Some(admission),

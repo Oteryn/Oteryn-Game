@@ -288,10 +288,17 @@ fn with_player_and_reads(
         h.root = h.root.clone().with_test_read_connections(read_connections);
         prepare_current_session(&h).await?;
         let deps = Dependencies::new()?;
+        // Looks at carried things weigh them, which needs the active content.
+        let content = if read_connections > 0 {
+            Some(super::death_ml_loss_composed::production_generation_with_pin(deps.admitted.world_id, "content-1")?.0)
+        } else {
+            None
+        };
         let result = {
             let seal = h.recovery.seal_current().map_err(debug)?;
             let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
-            let owner = deps.owner(&h, &authority);
+            let mut owner = deps.owner(&h, &authority);
+            owner.active_generation = content.as_ref().and_then(|content| content.active());
             let mut admitted = deps.admitted;
             let current = FreshAdmissionStore::from_root(h.root.clone())
                 .current_session(admitted.game_session_id)

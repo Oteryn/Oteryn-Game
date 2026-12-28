@@ -244,12 +244,14 @@ pub struct HouseItemCandidate {
 struct FrozenHouseItem {
     request: HouseItemRequest,
     character: DurableCharacterId,
+    /// The player's command bytes, so a repeated command can be told from a new one.
+    wire: Option<Vec<u8>>,
     binding: Vec<u8>,
     transaction: [u8; 16],
     event: [u8; 16],
     occurred_at: i64,
 }
-fn hex(bytes: &[u8]) -> String {
+pub(in crate::durability) fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write;
     let mut text = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
@@ -351,7 +353,25 @@ fn intent_binding(p: &Value) -> Vec<u8> {
     );
     bytes
 }
-async fn cause_lock(tx: &mut Transaction<'_, Postgres>, command: CommandRef) -> DbResult<()> {
+/// The reserved intent. Callers without a command payload keep their earlier bytes.
+fn intent(
+    request: &HouseItemRequest,
+    character: DurableCharacterId,
+    wire: Option<&[u8]>,
+) -> WriterResult<Value> {
+    let mut p = context(request, character)?;
+    if let Some(wire) = wire {
+        p["wire"] = hex(wire).into();
+        if p.to_string().len() > 12_000 {
+            return Err(HouseWriterError::InvalidInput);
+        }
+    }
+    Ok(p)
+}
+pub(in crate::durability) async fn cause_lock(
+    tx: &mut Transaction<'_, Postgres>,
+    command: CommandRef,
+) -> DbResult<()> {
     let mut key = command.game_session_id().as_bytes().to_vec();
     key.extend_from_slice(&command.command_id().get().to_be_bytes());
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:item-transfer:'||encode($1,'hex'),0))")
@@ -468,7 +488,20 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         request: HouseItemRequest,
     ) -> WriterResult<HouseItemCandidate> {
-        let p = context(&request, fence.character_id)?;
+        self.freeze_house_item_from_wire(authority, node, fence, request, None)
+            .await
+    }
+
+    /// [`Self::freeze_house_item`] bound to the player's command payload.
+    pub(in crate::durability) async fn freeze_house_item_from_wire(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        request: HouseItemRequest,
+        wire: Option<Vec<u8>>,
+    ) -> WriterResult<HouseItemCandidate> {
+        let p = intent(&request, fence.character_id, wire.as_deref())?;
         let binding = intent_binding(&p);
         let recovery = authority
             .record_for(self)
@@ -481,13 +514,13 @@ impl DurabilityRoot {
                 if row.try_get::<Vec<u8>,_>("intent_binding")? != binding {return Ok(Err(HouseWriterError::ConflictingOccurrence));}
                 let historical=match receipt(&mut tx,request.command,&binding).await? {Ok(v)=>v.is_some(),Err(e)=>return Ok(Err(e))};
                 if !historical && !named_house_current(&mut tx,&node,fence,&request).await? {return Ok(Err(HouseWriterError::NotCurrent));}
-                let frozen=FrozenHouseItem{request,character:fence.character_id,binding,transaction:uuid_text(row.try_get("transaction_id")?)?,event:uuid_text(row.try_get("event_id")?)?,occurred_at:row.try_get("occurred_at")?};
+                let frozen=FrozenHouseItem{request,character:fence.character_id,wire,binding,transaction:uuid_text(row.try_get("transaction_id")?)?,event:uuid_text(row.try_get("event_id")?)?,occurred_at:row.try_get("occurred_at")?};
                 if !historical && let Err(error)=run_shape(&mut tx,&node,fence,&frozen,true).await? {return Ok(Err(error));}
                 commit_semantic_transaction(tx,deadline).await?;return Ok(Ok(HouseItemCandidate{frozen}));
             }
             if !named_house_current(&mut tx,&node,fence,&request).await? {return Ok(Err(HouseWriterError::NotCurrent));}
             let row=sqlx::query("SELECT game_character_uuid_v7()::text transaction_id,game_character_uuid_v7()::text event_id,floor(extract(epoch FROM statement_timestamp())*1000)::bigint occurred_at").fetch_one(&mut *tx).await?;
-            let frozen=FrozenHouseItem{request,character:fence.character_id,binding,transaction:uuid_text(row.try_get("transaction_id")?)?,event:uuid_text(row.try_get("event_id")?)?,occurred_at:row.try_get("occurred_at")?};
+            let frozen=FrozenHouseItem{request,character:fence.character_id,wire,binding,transaction:uuid_text(row.try_get("transaction_id")?)?,event:uuid_text(row.try_get("event_id")?)?,occurred_at:row.try_get("occurred_at")?};
             sqlx::query("INSERT INTO game_item_transfer_reservations(game_session_id,command_id,character_id,world_id,channel_id,source_item_instance_id,destination_kind,intent_binding,transaction_id,event_id,occurred_at,work_units_used,reserved_at,source_kind,house_key,house_scope_generation,house_intent) VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,encode($4,'hex')::uuid,NULL,encode($5,'hex')::uuid,$6,$7,encode($8,'hex')::uuid,encode($9,'hex')::uuid,$10,0,floor(extract(epoch FROM statement_timestamp())*1000)::bigint,$11,$12,$13::text::numeric,$14)")
                 .bind(frozen.request.command.game_session_id().as_bytes().as_slice()).bind(frozen.request.command.command_id().get().to_string()).bind(frozen.character.as_bytes().as_slice()).bind(frozen.request.house.world_id().as_bytes().as_slice()).bind(frozen.request.item_instance_id.as_slice()).bind(frozen.request.action.shape()-2).bind(&frozen.binding).bind(frozen.transaction.as_slice()).bind(frozen.event.as_slice()).bind(frozen.occurred_at).bind(frozen.request.action.source_kind()).bind(frozen.request.house.house_key()).bind(fence.scope_ownership_generation.get().to_string()).bind(p).execute(&mut *tx).await?;
             if let Err(error)=run_shape(&mut tx,&node,fence,&frozen,true).await? {return Ok(Err(error));}
@@ -791,7 +824,7 @@ async fn run_shape(
     frozen: &FrozenHouseItem,
     preflight: bool,
 ) -> DbResult<WriterResult<Value>> {
-    let mut p = match context(&frozen.request, frozen.character) {
+    let mut p = match intent(&frozen.request, frozen.character, frozen.wire.as_deref()) {
         Ok(p) => p,
         Err(e) => return Ok(Err(e)),
     };
@@ -819,12 +852,26 @@ async fn run_shape(
         .fetch_one(&mut **tx)
         .await
     {
-        Ok(v) => Ok(Ok(v)),
+        // The shape owner locked this House's items. A bag filled since the caller looked must
+        // not leave its place, because its contents have their own reclaim subjects.
+        Ok(v) => Ok(if has_nested_contents(tx, &frozen.request).await? {
+            Err(HouseWriterError::ItemHasContents)
+        } else {
+            Ok(v)
+        }),
         Err(error) => match typed_sql_refusal(&error) {
             Some(e) => Ok(Err(e)),
             None => Err(error.into()),
         },
     }
+}
+
+async fn has_nested_contents(
+    tx: &mut Transaction<'_, Postgres>,
+    request: &HouseItemRequest,
+) -> DbResult<bool> {
+    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_item_nested_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid)")
+        .bind(request.item_instance_id.as_slice()).fetch_one(&mut **tx).await?)
 }
 
 // Both a new apply attempt and a not-yet-committed reconciliation consume the

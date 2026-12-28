@@ -16,6 +16,17 @@ enum AppearanceRead {
     Busy,
     InFlight,
     Slow,
+    Unavailable,
+}
+
+/// What the read of the visible names answers.
+#[derive(Clone, Copy)]
+enum NamesRead {
+    Ready,
+    Busy,
+    InFlight,
+    /// A peer left between the look at the Channel and the read of its name.
+    PeerLeft,
 }
 
 struct AppearanceChannel {
@@ -25,7 +36,7 @@ struct AppearanceChannel {
     calls: Cell<usize>,
     defer_input: bool,
     appearance_read: Cell<AppearanceRead>,
-    names_busy: Cell<bool>,
+    names_read: Cell<NamesRead>,
 }
 impl FreshAdmissionAuthority for AppearanceChannel {
     async fn admit(
@@ -63,8 +74,11 @@ impl FreshAdmissionAuthority for AppearanceChannel {
         &self,
         actor: ExactActorRef,
     ) -> Result<ChannelEntities, AdmissionRefusal> {
-        if self.names_busy.get() {
-            return Err(AdmissionRefusal::Unavailable);
+        match self.names_read.get() {
+            NamesRead::Ready => {}
+            NamesRead::Busy => return Err(AdmissionRefusal::Unavailable),
+            NamesRead::InFlight => return std::future::pending().await,
+            NamesRead::PeerLeft => return Err(AdmissionRefusal::Rejected),
         }
         let mut channel = self
             .observe_visible_entities(actor)
@@ -186,6 +200,7 @@ impl FreshAdmissionAuthority for AppearanceChannel {
                 self.calls.set(self.calls.get() + 1);
                 Err(ObservationError::SlowReads)
             }
+            AppearanceRead::Unavailable => Err(ObservationError::Unavailable),
         }
     }
 }
@@ -209,22 +224,37 @@ fn appearance_change_rejected_unresolved_and_downgraded_clients_publish_nothing(
 
 #[test]
 fn busy_appearance_keeps_committed_step_and_defers_new_player() -> TestResult {
-    committed_step_during_busy_projection(false, AppearanceRead::Busy)
+    committed_step_during_busy_projection(None, AppearanceRead::Busy)
 }
 
 #[test]
 fn in_flight_appearance_keeps_committed_step_and_defers_new_player() -> TestResult {
-    committed_step_during_busy_projection(false, AppearanceRead::InFlight)
+    committed_step_during_busy_projection(None, AppearanceRead::InFlight)
 }
 
 #[test]
 fn busy_names_keep_committed_step_and_published_identity() -> TestResult {
-    committed_step_during_busy_projection(true, AppearanceRead::Busy)
+    committed_step_during_busy_projection(Some(NamesRead::Busy), AppearanceRead::Busy)
 }
 
 #[test]
 fn busy_names_alone_keep_committed_step_and_defer_new_player() -> TestResult {
-    committed_step_during_busy_projection(true, AppearanceRead::Ready)
+    committed_step_during_busy_projection(Some(NamesRead::Busy), AppearanceRead::Ready)
+}
+
+#[test]
+fn unanswered_names_and_appearances_keep_committed_step() -> TestResult {
+    committed_step_during_busy_projection(Some(NamesRead::InFlight), AppearanceRead::InFlight)
+}
+
+#[test]
+fn a_peer_leaving_while_it_is_named_keeps_committed_step() -> TestResult {
+    committed_step_during_busy_projection(Some(NamesRead::PeerLeft), AppearanceRead::Ready)
+}
+
+#[test]
+fn an_unavailable_appearance_read_keeps_committed_step() -> TestResult {
+    committed_step_during_busy_projection(None, AppearanceRead::Unavailable)
 }
 
 #[test]
@@ -243,7 +273,7 @@ fn externally_committed_movement_reaches_mover_and_viewers_during_busy_projectio
             calls: Cell::new(0),
             defer_input: false,
             appearance_read: Cell::new(AppearanceRead::Ready),
-            names_busy: Cell::new(false),
+            names_read: Cell::new(NamesRead::Ready),
         };
         let offers = crate::gameplay_transport::appearance_change::offer::offered(
             BUNDLE_WORLD_OFFERED_CAPABILITIES,
@@ -271,7 +301,7 @@ fn externally_committed_movement_reaches_mover_and_viewers_during_busy_projectio
             while decode_wire_envelope(&read_one(&mut client).await?)?.message_type()
                 != MessageType::SnapshotCommit
             {}
-            authority.names_busy.set(true);
+            authority.names_read.set(NamesRead::Busy);
             authority.appearance_read.set(AppearanceRead::Busy);
             authority.channel.own.set(at(108, 101));
             authority.channel.others.borrow_mut()[0] = ChannelEntity {
@@ -313,7 +343,7 @@ fn slow_appearance_refreshes_are_deferred_only_up_to_their_limit() -> TestResult
             calls: Cell::new(0),
             defer_input: false,
             appearance_read: Cell::new(AppearanceRead::Ready),
-            names_busy: Cell::new(false),
+            names_read: Cell::new(NamesRead::Ready),
         };
         let mut admitted = session(&[6], SessionContinuity::FRESH);
         let offers = crate::gameplay_transport::appearance_change::offer::offered(
@@ -354,9 +384,10 @@ fn slow_appearance_refreshes_are_deferred_only_up_to_their_limit() -> TestResult
 }
 
 fn committed_step_during_busy_projection(
-    named: bool,
+    names: Option<NamesRead>,
     appearance_read: AppearanceRead,
 ) -> TestResult {
+    let named = names.is_some();
     use oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2;
     use oteryn_protocol_oteryn::world_spatial_entities::{
         EntityFields, decode_world_spatial_entities_delta_with_fields,
@@ -369,7 +400,7 @@ fn committed_step_during_busy_projection(
             calls: Cell::new(0),
             defer_input: false,
             appearance_read: Cell::new(AppearanceRead::Ready),
-            names_busy: Cell::new(false),
+            names_read: Cell::new(NamesRead::Ready),
         };
         let mut admitted = session(&[6], SessionContinuity::FRESH);
         let offered = crate::gameplay_transport::appearance_change::offer::offered(
@@ -408,7 +439,7 @@ fn committed_step_during_busy_projection(
             entrant.kind = VisibleKind::Player;
             authority.channel.others.borrow_mut().push(entrant);
             authority.appearance_read.set(appearance_read);
-            authority.names_busy.set(named);
+            authority.names_read.set(names.unwrap_or(NamesRead::Ready));
             let step = encode_client_command(
                 1,
                 &ClientCommandValue {
@@ -442,7 +473,7 @@ fn committed_step_during_busy_projection(
             }
 
             authority.appearance_read.set(AppearanceRead::Ready);
-            authority.names_busy.set(false);
+            authority.names_read.set(NamesRead::Ready);
             let mapping = read_one(&mut client).await?;
             let delta = decode_state_delta(decode_wire_envelope(&mapping)?.payload())?;
             assert_eq!(delta.domain_id, appearance::STATE_DOMAIN_APPEARANCE);
@@ -495,7 +526,7 @@ async fn scenario_actor(
         calls: Cell::new(0),
         defer_input: false,
         appearance_read: Cell::new(AppearanceRead::Ready),
-        names_busy: Cell::new(false),
+        names_read: Cell::new(NamesRead::Ready),
     };
     let mut admitted = session(&[6], SessionContinuity::FRESH);
     let offered = crate::gameplay_transport::appearance_change::offer::offered(
@@ -735,7 +766,7 @@ fn qualification_session_decodes_served_visibility_and_guarded_step() -> TestRes
                     calls: Cell::new(0),
                     defer_input: true,
                     appearance_read: Cell::new(AppearanceRead::Ready),
-                    names_busy: Cell::new(false),
+                    names_read: Cell::new(NamesRead::Ready),
                 };
                 let bundle_appearance =
                     crate::gameplay_transport::appearance_change::offer::offered(

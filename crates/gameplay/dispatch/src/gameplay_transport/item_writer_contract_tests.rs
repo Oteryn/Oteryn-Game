@@ -53,7 +53,7 @@ const WRITERS: &[(&str, usize, usize, Unsaved)] = &[
     ("character_inbox/reward_claim.rs", 0, 1, Elsewhere),
     ("character_inbox/reward_claim/mint.rs", 0, 1, Elsewhere),
     ("character_stash.rs", 5, 0, Command),
-    ("coin_exchange.rs", 10, 0, Command),
+    ("coin_exchange.rs", 10, 0, Started(&["coin_use.rs"])),
     ("consume_transform.rs", 10, 1, Command),
     ("consume_transform/cake.rs", 4, 0, Started(&["cake_event.rs"])),
     ("consume_transform_house.rs", 0, 1, Command),

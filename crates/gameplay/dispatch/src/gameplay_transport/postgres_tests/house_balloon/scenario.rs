@@ -68,7 +68,10 @@ pub(super) async fn scenario(h: &Harness, case: Case, replay_decoration: bool) -
             "oteryn:item.tibia.i10210".to_owned(),
             "oteryn:item.tibia.i10210".to_owned(),
         ),
-        Case::Container | Case::ContainerAccess(..) | Case::ContainerMove(..) => (
+        Case::Container
+        | Case::ContainerAccess(..)
+        | Case::ContainerMove(..)
+        | Case::Floor { .. } => (
             "oteryn:item.tibia.i34276".to_owned(),
             "oteryn:item.tibia.i34276".to_owned(),
         ),
@@ -101,6 +104,7 @@ pub(super) async fn scenario(h: &Harness, case: Case, replay_decoration: bool) -
             | Case::ContainerAccess(..)
             | Case::ContainerMove(..)
             | Case::ContainerCapacity
+            | Case::Floor { .. }
             | Case::CarpetTile { .. }
             | Case::CarpetWire { .. }
     );
@@ -344,13 +348,10 @@ pub(super) async fn scenario(h: &Harness, case: Case, replay_decoration: bool) -
     sqlx::query("INSERT INTO game_character_roots(character_id,account_id,world_id,lifecycle,character_revision,profile_revision,ruleset_revision,content_revision,starter_template_revision,name,sex) SELECT encode($1,'hex')::uuid,r.account_id,r.world_id,r.lifecycle,r.character_revision,r.profile_revision,r.ruleset_revision,r.content_revision,r.starter_template_revision,'Balloon House Owner',r.sex FROM game_character_roots r WHERE r.character_id=encode($2,'hex')::uuid")
         .bind(id(101).as_slice()).bind(id(41).as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
-    // Timed wrapping exercises the actual owner-only wrap contract; every
+    // Timed wrapping exercises the actual owner-only wrap contract; every other
     // ordinary decoration case continues to enter as a separately authorized guest.
-    let house_owner = if case == Case::TimedWrap {
-        id(41)
-    } else {
-        id(101)
-    };
+    let owned = matches!(case, Case::TimedWrap | Case::Floor { owner: true });
+    let house_owner = if owned { id(41) } else { id(101) };
     sqlx::query(include_str!(
         "../../../../../../../apps/game-server/tests/support/owned_house_fixture.sql"
     ))
@@ -363,7 +364,7 @@ pub(super) async fn scenario(h: &Harness, case: Case, replay_decoration: bool) -
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    if case != Case::TimedWrap {
+    if !owned {
         sqlx::query("INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id) SELECT encode($1,'hex')::uuid,$2,entry,encode($3,'hex')::uuid FROM unnest(ARRAY['guest','door:32309:32804:-7']) AS lists(entry)")
         .bind(id(42).as_slice()).bind(HOUSE).bind(id(41).as_slice()).execute(&mut *tx).await?;
     }
@@ -376,14 +377,7 @@ pub(super) async fn scenario(h: &Harness, case: Case, replay_decoration: bool) -
     .bind(id(41).as_slice())
     .fetch_one(&h.pool)
     .await?;
-    assert_eq!(
-        role,
-        if case == Case::TimedWrap {
-            "OWNER"
-        } else {
-            "GUEST"
-        }
-    );
+    assert_eq!(role, if owned { "OWNER" } else { "GUEST" });
     sqlx::query("INSERT INTO game_control_house_scope_grants SELECT session_user,encode($1,'hex')::uuid,$2,1")
         .bind(id(42).as_slice()).bind(HOUSE).execute(&h.pool).await?;
     h.root
@@ -431,6 +425,7 @@ pub(super) async fn scenario(h: &Harness, case: Case, replay_decoration: bool) -
             oteryn_protocol_oteryn::refusal_detail::CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1,
         ],
         Case::ContainerMove(Some(_), _) => &[4, 6, 11, 12, 14, 15, 18, 49, 86, 510],
+        Case::Floor { .. } => &[4, 6, 11, 12, 14, 15, 18, 49, 86],
         Case::ContainerCapacity => &[4, 6, 11, 12, 14, 15, 18, 49, 86, 446],
         Case::BedKit(_) => &[4, 6, 11, 15, 18, 49, 86],
         Case::Placed
@@ -479,6 +474,7 @@ pub(super) async fn scenario(h: &Harness, case: Case, replay_decoration: bool) -
             | Case::ContainerAccess(..)
             | Case::ContainerMove(..)
             | Case::ContainerCapacity
+            | Case::Floor { .. }
             | Case::Decoration(34278, _)
     ) {
         vec![(before_key, 1), (INNER, 1), ("oteryn:item.tibia.i3031", 10)]
@@ -494,6 +490,7 @@ pub(super) async fn scenario(h: &Harness, case: Case, replay_decoration: bool) -
             | Case::ContainerAccess(..)
             | Case::ContainerMove(..)
             | Case::ContainerCapacity
+            | Case::Floor { .. }
             | Case::TimedRotation
     ) {
         // Capability 12 reads the existing equipment owner even with no worn items.
@@ -536,6 +533,7 @@ pub(super) async fn scenario(h: &Harness, case: Case, replay_decoration: bool) -
             | Case::ContainerAccess(..)
             | Case::ContainerMove(..)
             | Case::ContainerCapacity
+            | Case::Floor { .. }
             | Case::StaticAqueduct
             | Case::TimedRotation
             | Case::TimedNearExpiry
@@ -960,6 +958,9 @@ pub(super) async fn scenario(h: &Harness, case: Case, replay_decoration: bool) -
             &owner, h, admitted, before_ref, inner_ref, fault, check,
         )
         .await;
+    }
+    if let Case::Floor { owner: owned } = case {
+        return super::floor::scenario(&owner, h, admitted, owned).await;
     }
     if case == Case::ContainerCapacity {
         return super::container::capacity_scenario(&owner, h, admitted).await;

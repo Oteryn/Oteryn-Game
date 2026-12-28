@@ -210,6 +210,7 @@ pub(super) async fn test_move_with_container_views<A: FreshAdmissionAuthority>(
         moved,
     )
     .await
+    .ok()
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
@@ -1577,7 +1578,19 @@ async fn world_map_frames<A: FreshAdmissionAuthority>(
     items: &mut SessionItemView,
 ) -> Option<Option<(u64, Vec<Vec<u8>>)>> {
     let open = items.open_map_corpse();
-    let (mut sequence, mut frames) = match authority.observe_world_map(actor, view, items).await? {
+    let update = authority.observe_world_map(actor, view, items).await?;
+    world_map_update_frames(update, open, generation, sequence, items)
+}
+
+/// The frames of one map observation; `open` is the map corpse that was open before it.
+fn world_map_update_frames(
+    update: Result<Option<MapUpdate>, super::world_map::MapViewError>,
+    open: Option<super::item_view::ItemKey>,
+    generation: u64,
+    sequence: u64,
+    items: &mut SessionItemView,
+) -> Option<Option<(u64, Vec<Vec<u8>>)>> {
+    let (mut sequence, mut frames) = match update {
         Ok(None) => return Some(None),
         Ok(Some(MapUpdate::Delta(delta))) => {
             let (sequence, frame) = item_view_delta(generation, sequence, &delta)?;
