@@ -315,9 +315,7 @@ impl DurabilityRoot {
     ) -> Result<Vec<u8>, CharacterProgressionError> {
         let command = request.cause.command();
         if command.game_session_id() != fence.game_session_id
-            || (matches!(request.cause, MatchCause::Step { .. })
-                && oteryn_protocol_oteryn::arena::decode_match_request(&request.payload).ok()
-                    != Some(oteryn_protocol_oteryn::arena::ArenaAction::Advance))
+            || (matches!(request.cause, MatchCause::Step { .. }) && !step_may_ask(&request.payload))
         {
             return Err(CharacterProgressionError::AuthorityRejected);
         }
@@ -615,6 +613,30 @@ async fn save_receipt(
         .bind(fence.character_id.as_bytes().as_slice()).bind(session.as_bytes().as_slice()).bind(&ordinal).bind(payload).bind(before).bind(&after).bind(reply).bind(origin).execute(&mut **tx).await?;
     sqlx::query("INSERT INTO game_character_arena_matches(character_id,body,game_session_id,command_id) VALUES(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid,$4::text::numeric) ON CONFLICT(character_id) DO UPDATE SET body=EXCLUDED.body,game_session_id=EXCLUDED.game_session_id,command_id=EXCLUDED.command_id")
         .bind(fence.character_id.as_bytes().as_slice()).bind(after).bind(session.as_bytes().as_slice()).bind(ordinal).execute(&mut **tx).await?;
+    Ok(())
+}
+
+/// A step reaches only the two doors of a pit: the pillar to the next one, and the portal of
+/// those who give up.
+fn step_may_ask(payload: &[u8]) -> bool {
+    use oteryn_protocol_oteryn::arena::{ArenaAction as A, decode_match_request};
+    matches!(decode_match_request(payload), Ok(A::Advance | A::Leave))
+}
+
+#[cfg(test)]
+#[test]
+fn a_step_asks_only_to_go_on_or_to_give_up() -> Result<(), String> {
+    use oteryn_protocol_oteryn::arena::{ArenaAction as A, encode_match_request};
+    for (action, allowed) in [
+        (A::Advance, true),
+        (A::Leave, true),
+        (A::Enter, false),
+        (A::Status, false),
+    ] {
+        let payload = encode_match_request(action).map_err(|error| format!("{error:?}"))?;
+        assert_eq!(step_may_ask(&payload), allowed, "{action:?}");
+    }
+    assert!(!step_may_ask(&[]));
     Ok(())
 }
 

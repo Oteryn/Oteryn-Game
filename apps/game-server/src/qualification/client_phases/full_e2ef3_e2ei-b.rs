@@ -120,7 +120,7 @@ pub(super) async fn run(
     Ok(client)
 }
 
-pub(super) fn position(at: TilePos) -> ActorPosition {
+pub(in crate::qualification) fn position(at: TilePos) -> ActorPosition {
     ActorPosition {
         x: i32::from(at.x),
         y: i32::from(at.y),
@@ -146,7 +146,7 @@ async fn approach(
     walk(client, world, &path).await
 }
 
-pub(super) async fn visible_item(
+pub(in crate::qualification) async fn visible_item(
     client: &mut DevClientSession,
     at: TilePos,
     appearance: u16,

@@ -1,0 +1,125 @@
+{
+  "schema": 1,
+  "tracks": [],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/bloody-tusks-entity",
+      "quest": "oteryn:quest.bloody_tusks_quest",
+      "npc": "oteryn:npc.anaztassja_moroia_init",
+      "keywords": [
+        "entity"
+      ],
+      "msg_contains": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/into_the_grave",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/through_the_mist",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "They used the blood to turn themselves into vampires. From the initial five, only two survived the process. The tribe's shaman, Gloutorok, was turned into an abominable creature, cursed with eternal hunger. The chieftain, Vladrukh, however, did indeed usurp vampiric powers. Yet, due to the method of his turning, or his orcish biology, he retained his ... virility. He has fathered a new generation of orcs, not fully orcs, not fully vampires either. ...",
+        "They are strong, resilient, full of orcish rage, yet free from the usual vampiric weaknesses. Especially, they can withstand that accursed sunlight. Over time, he raised an entire army of these half-breeds, turning his whole clan into such abominations. Now, he even invites other despicable orcs to join him, to become vampires themselves and sire more warriors for the empire he dreams to build. ...",
+        "My ... master is not pleased by this prospect and cannot allow it to happen. Of course, it's beneath him to deal with orcish rabble personally. But as luck would have it, there are always aspiring heroes and world-savers like you to do the dirty work. So be good little puppies and get rid of that despicable orc. He hides in his lair on Vengoth ... ah, that insolence alone should earn him a painful death. He believes himself safe behind primitive wards, powered by orcish magic. ...",
+        "The fool is mistaken! Orcish magic is no match for someone who has studied the arcane arts for centuries ... like me. And lucky for you, as your temporary ally, I will grant you my magic to pierce his protection and enter his vile lair. There, I shall meet you again with further instructions. Now be gone and do as your better commands you, puppy. Do what you're best at ... some slaughtering, some looting, and all that brutish nonsense you mortals are so fond of. ...",
+        "And hurry, for you mortals, the clock is always ticking. I'd hate for my puppy to die of old age before the job is done."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/anaztassja_moroia_init.lua:90",
+        "https://tibia.fandom.com/index.php?curid=108482&oldid=1204827"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/bloody-tusks-appease",
+      "quest": "oteryn:quest.bloody_tusks_quest",
+      "npc": "oteryn:npc.an_orchish_ancestor_spirit",
+      "keywords": [
+        "appease"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/the_wrath_of_the_ancestorst",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/dance_of_death",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Long have our bones rested beneath crimson soil, our spirits watching as bloodlines thinned, purpose faded, our legacy defiled and our bloodline corrupted. ....",
+        "But now, the red full moon shall rises once more. and with it, the call of the old ways. If you seek our favor, outsiders, you must honor the rites of our kin. ....",
+        "Dance for us! Not with feet alone, but with fire in your blood and rhythm in your soul. Step into the circle, feel the pulse of the earth, and sway with the echo of ages past. ...",
+        "Only through the Ritual Dance of the Red Moon shall you earn our blessing. Gain our approval! Dance for us!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/an_orchish_ancestor_spirit.lua:86",
+        "https://tibia.fandom.com/index.php?curid=108482&oldid=1204827"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/bloody-tusks-lair-step",
+      "quest": "oteryn:quest.bloody_tusks_quest",
+      "npc": "oteryn:npc.anaztassja_moroia_vampires_lair",
+      "keywords": [
+        "step"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/into_the_vampires_lair",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/the_blood_ritual",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I will break the final seals that protect the heads of this despicable, orcish cabal. I need you to protect me while I concentrate on the incantation. ...",
+        "They will for sure send their minions to destroy us and have them protected with magic of their own. But I have prepared weaponry and powerful magic to help you protecting me. ...",
+        "Get the weapons from the chests and step on the magic symbols I prepared to receive the power of the spells that I prepared. ...",
+        "Look out for the leaders amongst their ranks. If you kill them you can use my enchantments to empower my spells even more. Use that power to smite our enemies. ...",
+        "Ah, and occasionally I might be able to summon a bat to assist you a little."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/anaztassja_moroia_vampires_lair.lua:88",
+        "https://tibia.fandom.com/index.php?curid=108482&oldid=1204827"
+      ]
+    }
+  ]
+}
