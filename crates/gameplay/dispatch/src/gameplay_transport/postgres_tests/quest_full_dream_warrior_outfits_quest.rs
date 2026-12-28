@@ -1,4 +1,4 @@
-//! Earn the Summer Court prerequisite on the same character as the outfit.
+//! Earn each Court prerequisite on the same character as the outfit.
 //! Only travel, Premium, level and externally sourced materials are arranged.
 use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult,
@@ -23,7 +23,6 @@ use oteryn_protocol_oteryn::{
 };
 use std::time::Instant;
 
-const NAME: &str = "dream_warrior_outfits";
 const QUEST: &str = "oteryn:quest.dream_warrior_outfits_quest";
 const STEPS: &[&str] = &[
     "ward-calassa",
@@ -53,17 +52,28 @@ const STEPS: &[&str] = &[
 
 #[test]
 fn dream_warrior_outfits_journey() -> TestResult {
+    journey("dream_warrior_outfits", "-task-base")
+}
+
+#[test]
+fn dream_warrior_winter_court_journey() -> TestResult {
+    journey("dream_warrior_winter", "-undal-base")
+}
+
+fn journey(name: &'static str, suffix: &'static str) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     let start = Instant::now();
-    let result =
-        scenario_thread::run_async_with_stack(scenario_thread::LARGE_STACK_BYTES, async |admin| {
-            let h = Harness::create_appearance(admin, NAME).await?;
-            scenario_thread::with_fixture(h, scenario).await
-        });
+    let result = scenario_thread::run_async_with_stack(
+        scenario_thread::LARGE_STACK_BYTES,
+        async move |admin| {
+            let h = Harness::create_appearance(admin, name).await?;
+            scenario_thread::with_fixture(h, async |h| scenario(h, suffix).await).await
+        },
+    );
     eprintln!(
-        "POSTGRES_CASE_COMPLETED {NAME} duration={:?} success={}",
+        "POSTGRES_CASE_COMPLETED {name} duration={:?} success={}",
         start.elapsed(),
         result.is_ok()
     );
@@ -77,7 +87,7 @@ fn placement(npc: &str) -> TestResult<Position> {
     Ok(p)
 }
 
-async fn scenario(h: &Harness) -> TestResult {
+async fn scenario(h: &Harness, suffix: &str) -> TestResult {
     prepare_current_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -96,8 +106,8 @@ async fn scenario(h: &Harness) -> TestResult {
     let rewards = reward_callbacks::load()?;
     let base = rewards
         .iter()
-        .find(|r| r.quest == QUEST && r.key.ends_with("-task-base"))
-        .ok_or("Summer task")?;
+        .find(|r| r.quest == QUEST && r.key.ends_with(suffix))
+        .ok_or("Court task")?;
     let keys = [
         base.npc.as_str(),
         "oteryn:npc.stricken_soul",
@@ -236,14 +246,14 @@ async fn scenario(h: &Harness) -> TestResult {
         base.minimum_level.ok_or("quest minimum level")?,
     )
     .await?;
-    let [vanys, soul, andrew] = install_positions(&owner, &admitted, keys, positions).await?;
+    let [contact, soul, andrew] = install_positions(&owner, &admitted, keys, positions).await?;
     let o = &mut owner;
     let a = &mut admitted;
     let mut command = 80000;
     let mut ordinal = 800;
     for word in ["hi", "talk", "task"] {
         command += 1;
-        talk(o, a, vanys, command, word).await?;
+        talk(o, a, contact, command, word).await?;
     }
     let ward = &base
         .requires
@@ -253,16 +263,32 @@ async fn scenario(h: &Harness) -> TestResult {
         .track;
     assert_eq!(track(h, ward).await?, 1);
     assert_eq!(quantity(h, 30132).await?, 1);
+    let court = base
+        .requires
+        .iter()
+        .find(|r| r.track.ends_with("_court"))
+        .ok_or("court gate")?;
+    assert_eq!(track(h, &court.track).await?, 1);
+    let premature = if suffix == "-undal-base" {
+        for word in ["addon", "yes", "yes"] {
+            command += 1;
+            talk(o, a, contact, command, word).await?;
+        }
+        "pomegranate"
+    } else {
+        "dream warrior outfit"
+    };
     command += 1;
     talk_expecting(
         o,
         a,
-        vanys,
+        contact,
         command,
-        "dream warrior outfit",
+        premature,
         NpcIntentDisposition::Rejected,
     )
     .await?;
+    assert_eq!(grants(h).await?, 0);
     let count = ward.replace("/questline", "/count");
     let mut stones = 0;
     for (name, c) in STEPS.iter().zip(route) {
@@ -332,7 +358,7 @@ async fn scenario(h: &Harness) -> TestResult {
     approach(o, a, positions[0]).await?;
     for word in ["hi", "talk", "task"] {
         command += 1;
-        talk(o, a, vanys, command, word).await?;
+        talk(o, a, contact, command, word).await?;
     }
     assert_eq!(track(h, ward).await?, 2);
     command += 1;
@@ -340,7 +366,7 @@ async fn scenario(h: &Harness) -> TestResult {
     assert_eq!(track(h, ward).await?, 3);
     for word in ["talk", "task"] {
         command += 1;
-        talk(o, a, vanys, command, word).await?;
+        talk(o, a, contact, command, word).await?;
     }
     let outfit = "oteryn:outfit.dream_warrior";
     mask(o, a, outfit, 0).await?;
@@ -353,13 +379,13 @@ async fn scenario(h: &Harness) -> TestResult {
         mint_at(o, a, id, amount, &mut ordinal, start).await?;
         for prompt in ["addon", "yes", "yes"] {
             command += 1;
-            talk(o, a, vanys, command, prompt).await?;
+            talk(o, a, contact, command, prompt).await?;
         }
         command += 1;
         talk_expecting(
             o,
             a,
-            vanys,
+            contact,
             command,
             word,
             if replay {

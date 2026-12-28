@@ -3994,48 +3994,52 @@ def build():
 
     dream = prefix + "u12_00/the_dream_courts/"
     court = "the_dream_courts_quest"
-    vanys = "Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vanys.lua:"
-    add(
-        "dream-courts-join-summer",
-        court,
-        "vanys",
-        ["task"],
-        [
-            storage(dream + "main/questline", 0, 1, 1),
-            storage(dream + "main/the_summer_court", 0, 1),
-            storage(dream + "main/the_winter_court", 0, 0, preserve=True),
-            storage(dream + "ward_stones/questline", 0, 1),
-        ],
-        give=(30132, 1),
-        topic=2,
-        source=vanys + "98-113",
-    )
-    callbacks[-1].update(
-        minimum_level=250,
-        requires_premium=True,
-        reply=["Take this dream talisman and empower the eight ward stones."],
-    )
-    add(
-        "dream-courts-report-ward-stones",
-        court,
-        "vanys",
-        ["task"],
-        [
-            storage(dream + "main/the_summer_court", 1, 1, preserve=True),
-            storage(dream + "ward_stones/count", 8, 8, 2147483647, preserve=True),
-            storage(dream + "ward_stones/questline", 1, 2),
-            storage(dream + "the_seven_keys/questline", 0, 1, 1),
-        ],
-        topic=2,
-        source=vanys + "90-97",
-    )
-    callbacks[-1].update(
-        minimum_level=250,
-        requires_premium=True,
-        reply=[
-            "The ward stones are empowered. Find the seven keys in the Dream Labyrinth."
-        ],
-    )
+    for npc, side, other, suffix in (
+        ("vanys", "summer", "winter", ""),
+        ("undal", "winter", "summer", "-winter"),
+    ):
+        source = f"Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/{npc}.lua:"
+        add(
+            f"dream-courts-join-{side}",
+            court,
+            npc,
+            ["task"],
+            [
+                storage(dream + "main/questline", 0, 1, 1),
+                storage(dream + f"main/the_{side}_court", 0, 1),
+                storage(dream + f"main/the_{other}_court", 0, 0, preserve=True),
+                storage(dream + "ward_stones/questline", 0, 1),
+            ],
+            give=(30132, 1),
+            topic=2,
+            source=source + "98-113",
+        )
+        callbacks[-1].update(
+            minimum_level=250,
+            requires_premium=True,
+            reply=["Take this dream talisman and empower the eight ward stones."],
+        )
+        add(
+            "dream-courts-report-ward-stones" + suffix,
+            court,
+            npc,
+            ["task"],
+            [
+                storage(dream + f"main/the_{side}_court", 1, 1, preserve=True),
+                storage(dream + "ward_stones/count", 8, 8, 2147483647, preserve=True),
+                storage(dream + "ward_stones/questline", 1, 2),
+                storage(dream + "the_seven_keys/questline", 0, 1, 1),
+            ],
+            topic=2,
+            source=source + "90-97",
+        )
+        callbacks[-1].update(
+            minimum_level=250,
+            requires_premium=True,
+            reply=[
+                "The ward stones are empowered. Find the seven keys in the Dream Labyrinth."
+            ],
+        )
 
     ice = prefix + "u8_0/the_ice_islands/"
     ice_quest = "the_ice_islands_quest"
