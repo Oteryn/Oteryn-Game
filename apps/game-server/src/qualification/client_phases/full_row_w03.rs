@@ -96,7 +96,7 @@ async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::Positio
     });
 }
 
-async fn open(client: &mut DevClientSession) -> TestResult<boss_encounter::RewardChest> {
+pub(super) async fn open(client: &mut DevClientSession) -> TestResult<boss_encounter::RewardChest> {
     let reply = client
         .session_mut()
         .settled_reply(
@@ -113,7 +113,7 @@ async fn open(client: &mut DevClientSession) -> TestResult<boss_encounter::Rewar
         .ok_or_else(|| "step=open observed=missing-or-malformed-reward-chest-frame".into())
 }
 
-fn earned_group<'a>(
+pub(super) fn earned_group<'a>(
     prior: &boss_encounter::RewardChest,
     opened: &'a boss_encounter::RewardChest,
 ) -> Option<&'a oteryn_protocol_oteryn::boss_encounter::BossRewardChestEntry> {
@@ -124,7 +124,7 @@ fn earned_group<'a>(
     })
 }
 
-async fn approach_chest(
+pub(super) async fn approach_chest(
     clients: &SeamClients<'_>,
     fixture: &mut character_prep::PositionFixture,
     client: &mut DevClientSession,
@@ -333,7 +333,7 @@ async fn journey(
     .into())
 }
 
-fn inventory_quantities(client: &DevClientSession) -> TestResult<BTreeMap<u32, u64>> {
+pub(super) fn inventory_quantities(client: &DevClientSession) -> TestResult<BTreeMap<u32, u64>> {
     let mut quantities = BTreeMap::new();
     for entry in &client
         .inventory()

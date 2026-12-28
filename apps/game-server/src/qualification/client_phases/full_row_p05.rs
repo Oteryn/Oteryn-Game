@@ -456,7 +456,7 @@ pub(super) struct KillSample {
     pub fire_damage: bool,
 }
 
-fn corpse_handle(detail: oteryn_dev_client::EntityDetail) -> Option<oteryn_dev_client::ItemHandle> {
+pub(super) fn corpse_handle(detail: oteryn_dev_client::EntityDetail) -> Option<oteryn_dev_client::ItemHandle> {
     use oteryn_dev_client::EntityDetail;
     match detail {
         EntityDetail::Object { item_handle, .. }

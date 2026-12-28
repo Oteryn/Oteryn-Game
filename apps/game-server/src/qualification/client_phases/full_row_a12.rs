@@ -117,7 +117,7 @@ async fn market_ok(
     Ok(reply)
 }
 
-async fn search(client: &mut DevClientSession, item: u32) -> TestResult<depot_search::Reply> {
+pub(super) async fn search(client: &mut DevClientSession, item: u32) -> TestResult<depot_search::Reply> {
     let request = depot_search::encode_request(depot_search::Request::Search { client_id: item })
         .map_err(|error| format!("depot search input: {error:?}"))?;
     let reply = command(
@@ -130,7 +130,7 @@ async fn search(client: &mut DevClientSession, item: u32) -> TestResult<depot_se
     depot_search::decode_reply(&reply).map_err(|error| format!("depot search: {error:?}").into())
 }
 
-fn inbox(reply: &depot_search::Reply, item: u32) -> u32 {
+pub(super) fn inbox(reply: &depot_search::Reply, item: u32) -> u32 {
     reply
         .results
         .iter()
@@ -139,7 +139,7 @@ fn inbox(reply: &depot_search::Reply, item: u32) -> u32 {
         .sum()
 }
 
-async fn at_locker(
+pub(super) async fn at_locker(
     client: &mut DevClientSession,
     world: &BundleWorld,
     occupied: Option<TilePos>,

@@ -80,7 +80,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
 }
 
-fn own_name(client: &DevClientSession) -> TestResult<String> {
+pub(super) fn own_name(client: &DevClientSession) -> TestResult<String> {
     let entities = client.world_entities().ok_or("world entities missing")?;
     let name = entities
         .iter()
@@ -551,7 +551,7 @@ async fn communication_steps(
         .await;
 }
 
-fn own_actor(client: &DevClientSession) -> TestResult<oteryn_dev_client::EntityRef> {
+pub(super) fn own_actor(client: &DevClientSession) -> TestResult<oteryn_dev_client::EntityRef> {
     let entities = client.world_entities().ok_or("entity snapshot missing")?;
     entities
         .iter()
@@ -831,7 +831,7 @@ async fn character_look_denied(client: &mut DevClientSession, character: [u8; 16
     Ok(())
 }
 
-async fn party_command(
+pub(super) async fn party_command(
     client: &mut DevClientSession,
     intent: Option<oteryn_protocol_oteryn::party::PartyIntent>,
     expected: oteryn_protocol_oteryn::party::PartyDisposition,

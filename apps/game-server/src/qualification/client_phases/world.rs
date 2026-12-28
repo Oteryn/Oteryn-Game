@@ -202,6 +202,10 @@ include!("full_row_w24_mount.rs");
 include!("full_row_w25_mount.rs");
 include!("full_row_a01_mount.rs");
 include!("full_row_a13_mount.rs");
+include!("full_row_a17_mount.rs");
+include!("full_row_a18_mount.rs");
+include!("full_row_a19_mount.rs");
+include!("full_row_a20_mount.rs");
 include!("full_row_a12_mount.rs");
 include!("full_row_a10_mount.rs");
 include!("full_row_a03_mount.rs");
@@ -3788,6 +3792,34 @@ pub(super) async fn journeys(
             if e2e_row_selected(319) {
                 verdict::indexed("A01.full", async {
                     full_row_a01::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(323) {
+                verdict::indexed("A17.full", async {
+                    full_row_a17::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(324) {
+                verdict::indexed("A18.full", async {
+                    full_row_a18::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(325) {
+                verdict::indexed("A19.full", async {
+                    full_row_a19::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(326) {
+                verdict::indexed("A20.full", async {
+                    full_row_a20::run_packet(clients).await;
                     release_row_characters(clients).await
                 })
                 .await;
