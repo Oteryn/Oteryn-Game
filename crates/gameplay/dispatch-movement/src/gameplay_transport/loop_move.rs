@@ -76,10 +76,11 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::GroundChange;
 
 /// [`projection_read`] for a player's view: background passes yield the holder to it while it
-/// waits, as they do for every other foreground owner.
+/// waits, as they do for every other foreground owner. A background caller takes a new turn for
+/// every attempt: its first turn ends after a fixed time, and a spent one refuses each retry.
 pub async fn foreground_projection_read<T, E, F, Fut>(
     root: &crate::durability::DurabilityRoot,
-    read: F,
+    mut read: F,
     busy: impl Fn(&E) -> Option<super::HolderBusy>,
 ) -> Option<T>
 where
@@ -87,7 +88,7 @@ where
     Fut: std::future::Future<Output = Result<T, E>>,
 {
     let _foreground = root.foreground_demand().ok();
-    projection_read(read, busy).await
+    projection_read(|| root.with_own_background_operation(read()), busy).await
 }
 
 /// A view may overlap the same connection's inventory refresh on the bounded

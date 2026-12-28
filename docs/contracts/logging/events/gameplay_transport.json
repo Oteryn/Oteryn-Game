@@ -712,6 +712,17 @@
       "note": "S7-1 port: a daily reward command could not read its reward view or run its returner reward. Phase is reward_view or returner; error is the typed claim error debug form; command_id correlates the refusal. No player identity."
     },
     {
+      "event": "depot_command_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "step",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A depot command ended without an answer of the depot. Step is the closed set session, replay, spell_lane, page, commit or final_session; reason is the typed durability error, or no_permit. No player identity."
+    },
+    {
       "event": "dispenser_cask_collision_failed",
       "level": "warn",
       "span": false,

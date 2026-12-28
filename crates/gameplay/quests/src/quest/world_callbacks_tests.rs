@@ -879,19 +879,24 @@ mod tests {
         assert!(
             validate_registry(&[phase_zero.clone(), phase_one.clone(), repeated_zero,]).is_err()
         );
-        for case in 0..5 {
+        for case in 0..4 {
             let mut invalid = phase_one.clone();
             match case {
                 0 => invalid.storage[0].minimum = 0,
                 1 => invalid.quest.push_str("-other"),
-                2 => invalid.storage[0].at_least = true,
-                3 => invalid.storage.clear(),
+                2 => invalid.storage.clear(),
                 _ => invalid.actor_kind = ActorKind::Monster,
             }
             assert!(validate_entry_ownership(&invalid, peers.iter()).is_err());
             assert!(validate_registry(&[phase_zero.clone(), invalid]).is_err());
         }
+        // The range alone admits a phase, so a phase that raises its stage stays disjoint
+        // (the Demon Oak entrance), and one whose range reaches into the other does not.
+        phase_one.storage[0].at_least = true;
+        validate_registry(&[phase_zero.clone(), phase_one.clone()])?;
         phase_zero.storage[0].at_least = true;
+        validate_registry(&[phase_zero.clone(), phase_one.clone()])?;
+        phase_zero.storage[0].maximum = 1;
         assert!(validate_registry(&[phase_zero, phase_one]).is_err());
         Ok(())
     }

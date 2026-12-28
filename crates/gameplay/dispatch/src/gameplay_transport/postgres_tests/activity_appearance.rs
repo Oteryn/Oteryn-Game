@@ -5,7 +5,6 @@ use super::fixture::{Harness, debug, run};
 use crate::durability::character_appearance::{
     AppearancePredecessor, AppearancePredecessorState, AppearanceWriteError,
 };
-use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::RuntimeScopeRefV1;
 
 #[test]
@@ -56,7 +55,8 @@ async fn case(h: &Harness) -> TestResult {
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
-    let fence = FreshAdmissionStore::from_root(h.root.clone())
+    let fence = h
+        .root
         .read_current_gameplay_fence(&authority, entered.fence.game_session_id)
         .await
         .map_err(debug)?

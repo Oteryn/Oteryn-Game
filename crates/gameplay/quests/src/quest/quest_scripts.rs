@@ -695,7 +695,7 @@ pub struct ToolOnOther {
     #[serde(default)]
     pub area: Option<Area>,
     /// The item answers only while it holds this fluid. None means full or empty.
-    #[serde(default, deserialize_with = "written")]
+    #[serde(default)]
     pub fluid: Option<u8>,
 }
 
