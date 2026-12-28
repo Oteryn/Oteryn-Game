@@ -46,6 +46,7 @@ impl PlayView {
             now.saturating_duration_since(*received)
                 < oteryn_client_ui::analyser_hit_attribution::HIT_FLASH_LIFETIME
         });
+        self.attack_squares.retain(|_, hit| attack_square_visible(*hit, now));
         self.visuals
             .retain(|cue| numbers::alive(cue, now));
         Ok(())
@@ -110,7 +111,30 @@ impl PlayView {
         let opponent = self.combat_target.current.and_then(|target| self.entities.iter().find(|held| held.entity == target && held.position.floor == self.floor));
         let opponent = opponent.map(|e| (TileCoord::new(e.position.x, e.position.y), self.scene.actor_offset(e.entity)));
         let hit_flash = self.hit_flash;
+        // The square around whoever hit the player glides with it, like the target frame.
+        let attackers: Vec<_> = self
+            .entities
+            .iter()
+            .filter(|held| {
+                game_window.attack_animation
+                    && held.position.floor == self.floor
+                    && self.attack_squares.get(&held.entity).is_some_and(|hit| attack_square_visible(*hit, now))
+            })
+            .map(|held| (TileCoord::new(held.position.x, held.position.y), self.scene.actor_offset(held.entity)))
+            .collect();
         let (view, atlas, batch) = self.scene.presentation_base()?;
+        for (tile, offset) in attackers {
+            if !view.contains(tile) { continue; }
+            // Two of 32 pixels wide and inside the target frame, which stays visible around it.
+            let [x, y] = view.tile_to_screen(tile);
+            let side = view.tile_px() as f32;
+            let edge = (side / 16.).max(2.);
+            let [x, y] = [x + offset[0] + edge, y + offset[1] + edge];
+            let side = side - 2. * edge;
+            for (at, size) in [([x,y], [side,edge]), ([x,y+side-edge], [side,edge]), ([x,y], [edge,side]), ([x+side-edge,y], [edge,side])] {
+                pixel_rgb(batch, view, atlas, at, size, [0; 3])?;
+            }
+        }
         if let Some((tile, offset)) = opponent && view.contains(tile) {
             let [x, y] = view.tile_to_screen(tile);
             let [x, y] = [x + offset[0], y + offset[1]];

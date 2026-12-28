@@ -7,7 +7,7 @@ use oteryn_session::{Admission, Session, read_frame, test_support::wire, write_f
 use std::time::Duration;
 use tokio::io::DuplexStream;
 use wire::{
-    actor_motion, appearance, refusal_detail, world_object, world_spatial,
+    actor_motion, analyser, appearance, refusal_detail, world_object, world_spatial,
     world_spatial_entities as entities,
 };
 
@@ -128,31 +128,35 @@ pub(super) async fn send_join(
     }
     .encode()
     .map_err(|error| format!("appearance: {error:?}"))?;
-    for frame in wire::encode_single_chunk_snapshot(
-        1,
-        1,
-        0,
-        &[
-            wire::DomainSnapshot {
-                domain_id: world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
-                revision: 1,
-                snapshot_type: entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
-                payload: &visibility,
-            },
-            wire::DomainSnapshot {
-                domain_id: world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
-                revision: 1,
-                snapshot_type: world_object::SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
-                payload: &overlay,
-            },
-            wire::DomainSnapshot {
-                domain_id: appearance::STATE_DOMAIN_APPEARANCE,
-                revision: 1,
-                snapshot_type: appearance::SNAPSHOT_TYPE_APPEARANCE,
-                payload: &appearance,
-            },
-        ],
-    )? {
+    let mut domains = vec![
+        wire::DomainSnapshot {
+            domain_id: world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+            revision: 1,
+            snapshot_type: entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+            payload: &visibility,
+        },
+        wire::DomainSnapshot {
+            domain_id: world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
+            revision: 1,
+            snapshot_type: world_object::SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
+            payload: &overlay,
+        },
+        wire::DomainSnapshot {
+            domain_id: appearance::STATE_DOMAIN_APPEARANCE,
+            revision: 1,
+            snapshot_type: appearance::SNAPSHOT_TYPE_APPEARANCE,
+            payload: &appearance,
+        },
+    ];
+    if caps.contains(&analyser::CAPABILITY_ANALYSER_V1) {
+        domains.push(wire::DomainSnapshot {
+            domain_id: analyser::STATE_DOMAIN_ACTOR_ANALYSER,
+            revision: 1,
+            snapshot_type: analyser::SNAPSHOT_TYPE_ANALYSER_V1,
+            payload: &[],
+        });
+    }
+    for frame in wire::encode_single_chunk_snapshot(1, 1, 0, &domains)? {
         write_frame(peer, &frame).await?;
     }
     Ok(())
