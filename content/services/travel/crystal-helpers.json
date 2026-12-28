@@ -16,6 +16,26 @@
     "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_bluebear.lua:59-68,83-85 https://tibia.fandom.com/wiki/Wyrdin%27s_Apprentice/Transcripts#Access_to_Yalahar https://tibia.fandom.com/wiki/In_Service_of_Yalahar_Quest/Spoiler"
   },
   {
+    "key": "oteryn:service.travel.buddel/tyrsung",
+    "keyword": "tyrsung",
+    "price": 50,
+    "premium": false,
+    "use_authored_fare_and_premium": true,
+    "x": 32333,
+    "y": 31227,
+    "floor": 7,
+    "postman": false,
+    "held": false,
+    "carpet": false,
+    "quest_tracks": [
+      {
+        "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+        "minimum": 6
+      }
+    ],
+    "source": "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714#Nibelor_2:_Ecological_Terrorism (ice-islands/siflind-termites), route zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/buddel.lua:53-126"
+  },
+  {
     "key": "oteryn:service.travel.captain_jack/tibia",
     "keyword": "tibia",
     "price": 0,
