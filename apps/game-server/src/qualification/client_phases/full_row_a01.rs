@@ -150,11 +150,28 @@ async fn use_level_door(
     open_and_enter(client, world, door.at, door.ordinal, door.open).await
 }
 
+/// The wrong lanes in content/quests/authored-bindings/top_of_the_city_quest.json. One step on
+/// them loses the pursuit, and a shortest diagonal path between two correct lanes can cross one.
+fn loses_pursuit(at: TilePos) -> bool {
+    matches!(
+        (at.x, at.y, at.floor),
+        (32832..=32836, 31314, -6)
+            | (32826, 31322..=31325, -6)
+            | (32821, 31345..=31346, -5)
+            | (32822, 31351..=31352, -5)
+            | (32825..=32830, 31362, -5)
+            | (32835, 31360..=31361, -5)
+            | (32836..=32839, 31356, -5)
+            | (32844, 31359..=31360, -5)
+            | (32847..=32850, 31362 | 31364, -5)
+    )
+}
+
 async fn walk_to(client: &mut DevClientSession, world: &BundleWorld, at: TilePos) -> TestResult {
     let mut hidden = 0;
     loop {
         let from = tile(client.world_spatial().actor_position)?;
-        let path = route(world, from, |tile| tile == at)
+        let path = route_avoiding(world, from, |tile| tile == at, |tile| !loses_pursuit(tile))
             .ok_or_else(|| format!("A01 no route from {from:?} to {at:?}"))?;
         match walk(client, world, &path).await {
             // An Assassin of the roofs that turned invisible holds the way unseen for a while;
