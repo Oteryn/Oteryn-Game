@@ -1773,7 +1773,7 @@ async fn select_fists_damage_perks(
         };
         let reply = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 perks::CAPABILITY_WEAPON_PROFICIENCY_V1,
                 perks::COMMAND_TYPE_PROFICIENCY_SELECT_PERK,
                 &request.encode(),
@@ -2260,7 +2260,7 @@ pub(super) async fn require_current_premium<S: oteryn_dev_client::native_session
 ) -> TestResult {
     use oteryn_protocol_oteryn::{character_info, premium_overview};
     let reply = session
-        .gated_command(
+        .settled_reply(
             character_info::CAPABILITY_CHARACTER_INFO_V1,
             character_info::COMMAND_TYPE_CHARACTER_INFO,
             &[premium_overview::OPERATION],

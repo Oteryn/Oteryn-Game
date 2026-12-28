@@ -144,7 +144,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Outcome> {
         .cloned();
     let refusal = client
         .session_mut()
-        .gated_command(CAPABILITY_SERVER_SAVE_COUNTDOWN_V1, 1, &[])
+        .settled_reply(CAPABILITY_SERVER_SAVE_COUNTDOWN_V1, 1, &[])
         .await;
     if !matches!(refusal, Err(oteryn_dev_client::SessionError::CapabilityNotSelected { capability })
         if capability == CAPABILITY_SERVER_SAVE_COUNTDOWN_V1)

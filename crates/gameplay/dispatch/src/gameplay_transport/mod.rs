@@ -718,6 +718,8 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::{
     ProgressionSessions, SAME_SESSION_GRACE_SECONDS, SecureIdentifiers, SessionProgressionBinding,
 };
 
+/// The Item weights of one admitted native generation, for the weighed mint of a container.
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::NativeItemWeights;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::repeatable_read_refusal;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::{

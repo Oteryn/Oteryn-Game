@@ -111,7 +111,7 @@ async fn command(
         .map_err(|error| format!("arena request encoding: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(wire::CAPABILITY_ARENA_V1, wire::COMMAND_TYPE_ARENA_MATCH, &payload)
+        .settled_reply(wire::CAPABILITY_ARENA_V1, wire::COMMAND_TYPE_ARENA_MATCH, &payload)
         .await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("native command {action:?} status={:?} payload={:?}", reply.status, reply.payload).into());
@@ -128,7 +128,7 @@ async fn drome(
         .map_err(|error| format!("Tibiadrome request encoding: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(wire::CAPABILITY_ARENA_V1, wire::COMMAND_TYPE_ARENA_MATCH, &payload)
+        .settled_reply(wire::CAPABILITY_ARENA_V1, wire::COMMAND_TYPE_ARENA_MATCH, &payload)
         .await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("native Tibiadrome {action:?} status={:?} payload={:?}", reply.status, reply.payload).into());
@@ -157,7 +157,7 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
 
     let catalogue = client
         .session_mut()
-        .gated_command(wire::CAPABILITY_ARENA_V1, wire::COMMAND_TYPE_ARENA_CATALOGUE, &[])
+        .settled_reply(wire::CAPABILITY_ARENA_V1, wire::COMMAND_TYPE_ARENA_CATALOGUE, &[])
         .await?;
     if catalogue.status != CommandStatus::Accepted {
         return Err(format!("step-1 catalogue status={:?} payload={:?}", catalogue.status, catalogue.payload).into());

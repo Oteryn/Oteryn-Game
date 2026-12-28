@@ -24,7 +24,7 @@ async fn send(client: &mut DevClientSession, action: u8) -> TestResult<(Reply, V
     .map_err(|error| format!("request encoder: {error:?}"))?;
     let result = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             task_board::task_board::CAPABILITY_TASK_BOARD_V1,
             task_board::task_board::COMMAND_TYPE_TASK_BOARD,
             &payload,

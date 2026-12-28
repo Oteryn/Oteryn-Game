@@ -256,7 +256,7 @@ fn gone(client: &DevClientSession, target: oteryn_dev_client::EntityRef) -> bool
 }
 
 /// Cast at a rat in melee range. A rat that dies or walks off before the cast answers
-/// TargetRequired and costs nothing, so the player picks the next one.
+/// TargetRequired or TargetIllegal and costs nothing, so the player picks the next one.
 async fn cast_at_rat(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -277,7 +277,10 @@ async fn cast_at_rat(
         client.session_mut().attack_target(None).await?;
         if attempt < TARGETS
             && outcome.status == CommandStatus::Accepted
-            && outcome.disposition == SpellCastDisposition::TargetRequired
+            && matches!(
+                outcome.disposition,
+                SpellCastDisposition::TargetRequired | SpellCastDisposition::TargetIllegal
+            )
             && outcome.actor_vitals_delta.is_none()
         {
             evidence(&format!(
@@ -358,7 +361,7 @@ async fn wait_spell(
 
 async fn battle_queries(row: &mut Row, client: &mut DevClientSession) {
     use oteryn_protocol_oteryn::battle_instinct_status as wire;
-    match client.session_mut().gated_command(wire::CAPABILITY_BATTLE_INSTINCT_STATUS_V1, wire::COMMAND_TYPE_BATTLE_INSTINCT_STATUS_QUERY, &[]).await {
+    match client.session_mut().settled_reply(wire::CAPABILITY_BATTLE_INSTINCT_STATUS_V1, wire::COMMAND_TYPE_BATTLE_INSTINCT_STATUS_QUERY, &[]).await {
         Ok(reply) if reply.status == CommandStatus::Accepted => match wire::BattleInstinctStatus::decode(&reply.payload) {
             Some(status) if monk_battle_instinct_inactive(status) => row.pass("monk-battle-instinct-ineligible", status),
             Some(status) => row.fail("monk-battle-instinct-ineligible", format!("Monk received Knight perk: {status:?} {}", battle_instinct_gap(status.active))),
@@ -368,7 +371,7 @@ async fn battle_queries(row: &mut Row, client: &mut DevClientSession) {
     }
     match client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_BATTLE_INSTINCT_STATUS_V1,
             wire::COMMAND_TYPE_BATTLE_INSTINCT_STATUS_QUERY,
             &[0],
@@ -412,7 +415,7 @@ fn gap(action: &str, failures: &[String]) -> String {
 
 async fn admitted_vocation(client: &mut DevClientSession) -> TestResult<(u8, u32)> {
     use oteryn_protocol_oteryn::cyclopedia_character as wire;
-    let reply = client.session_mut().gated_command(wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+    let reply = client.session_mut().settled_reply(wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
         wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB, &[1, 0, 0, 1]).await?;
     if reply.status != CommandStatus::Accepted || reply.payload.first() != Some(&1) {
         return Err(format!("step=player-monk-choice observed={reply:?} need=admitted-vocation-and-level").into());

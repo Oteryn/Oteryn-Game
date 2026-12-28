@@ -355,7 +355,7 @@ pub(super) async fn finish(
     .map_err(|e| format!("encode carrot pie retrieval: {e:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             depot::CAPABILITY_DEPOT_SEARCH_V1,
             depot::COMMAND_TYPE_DEPOT_SEARCH,
             &payload,
@@ -564,7 +564,7 @@ impl Distance {
 async fn live_distance(client: &mut DevClientSession) -> TestResult<Distance> {
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             skill_display::CAPABILITY_SKILL_DISPLAY_V1,
             skill_display::COMMAND_TYPE_SKILL_DISPLAY_QUERY,
             &[],

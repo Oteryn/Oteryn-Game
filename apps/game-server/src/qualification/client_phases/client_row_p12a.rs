@@ -18,7 +18,7 @@ async fn send(
 ) -> TestResult<oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse> {
     Ok(client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             info::CAPABILITY_CHARACTER_INFO_V1,
             info::COMMAND_TYPE_CHARACTER_INFO,
             &info::encode_operation(operation),

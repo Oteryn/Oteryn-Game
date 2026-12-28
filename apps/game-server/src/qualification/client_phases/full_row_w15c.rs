@@ -221,7 +221,7 @@ async fn say_with_speaker(
     .map_err(|error| format!("step=say-{text} encode={error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_NPC_SERVICE_V1,
             wire::COMMAND_TYPE_NPC_TALK_INTENT,
             &payload,
@@ -497,7 +497,7 @@ async fn sail_to_port_hope(
     use oteryn_protocol_oteryn::{character_info, premium_overview};
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             character_info::CAPABILITY_CHARACTER_INFO_V1,
             character_info::COMMAND_TYPE_CHARACTER_INFO,
             &[premium_overview::OPERATION],

@@ -77,7 +77,7 @@ async fn command(
     })?;
     let response = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_TASK_BOARD_V1,
             wire::COMMAND_TYPE_TASK_BOARD,
             &payload,

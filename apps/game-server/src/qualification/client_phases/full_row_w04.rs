@@ -96,7 +96,7 @@ async fn exchange(
 ) -> TestResult<oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse> {
     Ok(client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             CAPABILITY_RAID_SCHEDULE_V1,
             COMMAND_TYPE_RAID_SCHEDULE_QUERY,
             payload,

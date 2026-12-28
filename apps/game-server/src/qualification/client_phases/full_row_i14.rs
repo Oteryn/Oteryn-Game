@@ -180,7 +180,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let (food_reply, _) = use_one(&mut client, meat).await?;
     if food_reply != UseDisposition::Committed { return Err(format!("food USE reply={food_reply:?}").into()); }
     row.pass("food-consume", format!("reply={food_reply:?} remaining={}", quantity(&client, meat)?));
-    full_row_c09::damage_and_spend_mana(&mut client, world).await?;
+    full_row_c09::damage_and_spend_mana(&mut client, world, full_row_c09::POISON_SPIDER)
+        .await?;
     // The protection zone stops food regeneration and prevents a monster hit from
     // obscuring the potion effect. The character must still be injured on arrival.
     full_row_s15b::retreat_to_protection_zone(&mut client, world).await?;

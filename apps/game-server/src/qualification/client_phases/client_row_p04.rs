@@ -723,7 +723,7 @@ async fn stash_command(
         .map_err(|error| format!("P04 Stash encoder: {error:?}"))?;
     let result = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             stash::CAPABILITY_STASH_V1,
             stash::COMMAND_TYPE_STASH_INTENT,
             &payload,
@@ -911,7 +911,7 @@ async fn observe_depot_then_market_inbox(
     .map_err(|error| format!("P04 Inbox retrieval input: {error:?}"))?;
     let result = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             depot_search::CAPABILITY_DEPOT_SEARCH_V1,
             depot_search::COMMAND_TYPE_DEPOT_SEARCH,
             &payload,
@@ -1421,7 +1421,7 @@ async fn verify_boundary_transcript(
             }
             let tab =
                 oteryn_protocol_oteryn::cyclopedia_character::CharacterTab::GeneralStats as u8;
-            let stats = session.gated_command(
+            let stats = session.settled_reply(
                 oteryn_protocol_oteryn::cyclopedia_character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
                 oteryn_protocol_oteryn::cyclopedia_character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
                 &[tab, 0, 0, 50],

@@ -211,7 +211,7 @@ async fn set_typing(
     let command_id = client.next_command_id();
     let sequence = client.last_server_sequence();
     let reply = client
-        .gated_command(
+        .settled_reply(
             CAPABILITY_PLAYER_TYPING_V1,
             COMMAND_TYPE_PLAYER_TYPING,
             &encode_intent(typing),

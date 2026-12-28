@@ -32,7 +32,7 @@ async fn query(
     .map_err(|error| format!("request encoder: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(CAPABILITY_IMBUE_V1, COMMAND_TYPE_IMBUEMENT, &payload)
+        .settled_reply(CAPABILITY_IMBUE_V1, COMMAND_TYPE_IMBUEMENT, &payload)
         .await?;
     Ok((reply.status, reply.payload))
 }

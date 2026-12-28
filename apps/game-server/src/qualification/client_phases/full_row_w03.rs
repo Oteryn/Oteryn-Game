@@ -99,7 +99,7 @@ async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::Positio
 async fn open(client: &mut DevClientSession) -> TestResult<boss_encounter::RewardChest> {
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
             boss_encounter::COMMAND_TYPE_BOSS_REWARD_OPEN,
             &boss_encounter::encode_reward_chest_query(None)

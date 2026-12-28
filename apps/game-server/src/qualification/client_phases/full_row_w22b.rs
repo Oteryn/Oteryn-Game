@@ -17,7 +17,11 @@
 //! 7. Logout, make a fresh admission, and re-query Prey, charms, stamina, and modifier status;
 //!    require the committed selections/timers and prior loot custody to survive the new session.
 //!
-//! The row seeds, and declares, only what it cannot reach by playing: the random Prey offer and
+//! The proof of a further roll is the server's own loot line, which names its reason ("active prey
+//! bonus", "active wealth duplex", "boosted loot"). The line never names Gut (`loot_notice.rs`).
+//!
+//! The row seeds, and declares, only what it cannot reach by playing: a level-100 knight that
+//! survives the hunts, the random Prey offer and
 //! bonus kind, the Bestiary entries that fund the Charms, one Wealth Duplex, the stamina value
 //! and a start near the boosted creature. Every action under test stays a player command.
 //! Step 3 runs last: it needs the stamina back, and the World draws a creature of any strength.
@@ -74,7 +78,18 @@ impl Row {
 
 fn sanitize(value: &str) -> String { value.chars().map(|c| if c.is_whitespace() { '_' } else { c }).collect() }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+/// Runs as its own character: a starting character dies among the rats before the last hunts.
+pub(super) async fn run_packet(name: &'static str, clients: &SeamClients<'_>) {
+    character_prep::indexed_with_dedicated_character(
+        name,
+        clients,
+        "NODE_BOOT_W22B_ACCOUNT",
+        async |clients, _| report(clients).await,
+    )
+    .await;
+}
+
+async fn report(clients: &SeamClients<'_>) {
     let mut row = Row::new();
     let result = verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(&mut row, clients))).await;
     match result {
@@ -270,7 +285,7 @@ async fn seed_prey_offer(clients: &SeamClients<'_>, slot: u8) -> TestResult {
 }
 
 async fn command(client: &mut DevClientSession, capability: u32, kind: u32, payload: &[u8]) -> TestResult<oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse> {
-    Ok(client.session_mut().gated_command(capability, kind, payload).await?)
+    Ok(client.session_mut().settled_reply(capability, kind, payload).await?)
 }
 
 async fn prey_request(client: &mut DevClientSession, request: &prey::Request) -> TestResult<prey::Reply> {
@@ -324,6 +339,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let spawns = &metadata.spawns;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
+    character_prep::declare_seeded(
+        "W22b",
+        "level-100-knight",
+        "a starting character dies among the rats before the last hunts",
+    );
+    character_prep::prepare_build(clients, HUNTER, 100, "knight").await?;
     if let Err(error) = seed_charm_funds(clients).await {
         evidence(&format!("W22B_FIXTURE bestiary-entries error={error}"));
     }
@@ -367,18 +388,38 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
     let mut looted = false;
     let step2 = async {
-        let count = hunt_rat(&mut client, clients, world, spawns).await?;
-        let after = prey_request(&mut client, &prey::Request::Query).await?;
         let (id, epoch, seconds) = selected.ok_or("step 1 produced no selected prey state")?;
-        let slot = after.slots.iter().find(|slot| {
-            slot.slot == id && slot.selection_epoch == epoch
-        }).ok_or("prey selection was not retained through kill")?;
-        if slot.hunting_seconds >= seconds {
-            return Err("prey hunting clock did not decrease after credited kill".into());
+        // The clock takes off whole minutes of hunting, and the bonus gives its roll to four of
+        // ten kills, so one short fight proves neither.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(150);
+        verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
+        let mut kills = 0;
+        let mut bonus = false;
+        loop {
+            let (count, words) = match hunt_rat(&mut client, clients, world, spawns).await {
+                // The rats of the last kills are not back yet.
+                Err(error) if kills > 0 && tokio::time::Instant::now() < deadline
+                    && error.to_string().contains("has no visible") => {
+                    client.service_liveness(Duration::from_secs(1)).await?;
+                    continue;
+                }
+                hunted => hunted?,
+            };
+            kills += 1;
+            looted |= count > 0;
+            bonus |= names_modifier(&words, "active prey bonus");
+            evidence(&format!("W22B_LOOT prey kill={kills} corpse_entries={count} report={words:?}"));
+            let after = prey_request(&mut client, &prey::Request::Query).await?;
+            let left = after.slots.iter().find(|slot| {
+                slot.slot == id && slot.selection_epoch == epoch
+            }).ok_or("prey selection was not retained through kill")?.hunting_seconds;
+            if bonus && left < seconds {
+                return Ok(());
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Err(format!("{kills} rat kills: a loot report with the prey bonus={bonus}, hunting clock {seconds}->{left}").into());
+            }
         }
-        looted |= count > 0;
-        evidence(&format!("W22B_LOOT prey corpse_entries={count}"));
-        Err(modifier_gap("Prey", count).into())
     }.await;
     row.observed(2, step2);
 
@@ -433,9 +474,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
                 unlock.outcome, assign.outcome
             ).into());
         }
-        let count = hunt_rat(&mut client, clients, world, spawns).await?;
+        let (count, words) = hunt_rat(&mut client, clients, world, spawns).await?;
         looted |= count > 0;
-        evidence(&format!("W22B_LOOT gut corpse_entries={count}"));
+        evidence(&format!("W22B_LOOT gut corpse_entries={count} report={words:?}"));
         Err(modifier_gap("Gut", count).into())
     }.await;
     row.observed(4, step4);
@@ -453,10 +494,13 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             }
             let timer = wealth_timer(&mut client).await?
                 .ok_or("Wealth Duplex USE did not expose an active online timer")?;
-            let count = hunt_rat(&mut client, clients, world, spawns).await?;
+            let (count, words) = hunt_rat(&mut client, clients, world, spawns).await?;
             looted |= count > 0;
-        evidence(&format!("W22B_LOOT wealth_duplex active_ms={} corpse_entries={count}", timer));
-            Err(modifier_gap("Wealth Duplex", count).into())
+            evidence(&format!("W22B_LOOT wealth_duplex active_ms={timer} corpse_entries={count} report={words:?}"));
+            if !names_modifier(&words, "active wealth duplex") {
+                return Err(format!("the loot report does not name the active Wealth Duplex: {words:?}").into());
+            }
+            Ok(())
         }.await;
         row.observed(5, step5);
     } else {
@@ -476,7 +520,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }.await;
     // A failed seed still leaves the released character to the next steps.
     let admitted = connect_character(clients, 0xd4, HUNTER).await;
-    let step6 = async { client = admitted?; lowered?; let stamina = stamina(&mut client).await?; let count = hunt_rat(&mut client, clients, world, spawns).await?; if stamina > 840 { return Err(format!("low-stamina kill executed at served stamina={stamina}, corpse_entries={count}; need <=840 obtained through ordinary hunting").into()); } else if count != 0 { return Err(format!("low-stamina corpse was not empty: stamina={stamina} entries={count}").into()); } Ok(()) }.await;
+    let step6 = async { client = admitted?; lowered?; let stamina = stamina(&mut client).await?; let (count, _) = hunt_rat(&mut client, clients, world, spawns).await?; if stamina > 840 { return Err(format!("low-stamina kill executed at served stamina={stamina}, corpse_entries={count}; need <=840 obtained through ordinary hunting").into()); } else if count != 0 { return Err(format!("low-stamina corpse was not empty: stamina={stamina} entries={count}").into()); } Ok(()) }.await;
     row.observed(6, step6);
 
     let step7 = async {
@@ -544,11 +588,13 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         }
         super::full_row_w22a::travel_to_named_spawn(&mut client, world, spawns, &key, name).await
             .map_err(|error| format!("daily boost selects {key}; authored spawn route failed: {error}"))?;
-        let entries = super::full_row_w22a::kill_and_open(&mut client, clients, &key, name).await?;
+        let (entries, words) = reported_kill(&mut client, clients, &key, name).await?;
         super::full_row_w22a::move_loot(&mut client, &entries).await?;
-        let count = entries.len();
-        evidence(&format!("W22B_LOOT daily-boost creature={key} corpse_entries={count}"));
-        Err(modifier_gap("daily boost", count).into())
+        evidence(&format!("W22B_LOOT daily-boost creature={key} corpse_entries={} report={words:?}", entries.len()));
+        if !names_modifier(&words, "boosted loot") {
+            return Err(format!("the loot report does not name the boost of {key}: {words:?}").into());
+        }
+        Ok(())
     }.await;
     row.observed(3, step3);
     // A dropped fight would hold the shared character against the next rows.
@@ -560,6 +606,26 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
 fn modifier_gap(modifier: &str, count: usize) -> String {
     format!("{modifier} corpse_entries={count}; need modifier-attributable loot evidence, native corpse view exposes only merged item stacks")
+}
+
+/// The reasons stand in the parentheses that end the loot report.
+fn names_modifier(report: &str, modifier: &str) -> bool {
+    report
+        .strip_suffix(").")
+        .and_then(|report| report.rsplit_once(" ("))
+        .is_some_and(|(_, reasons)| reasons.split(", ").any(|reason| reason == modifier))
+}
+
+/// Kills the adjacent creature; returns its open corpse and the server's whole loot report.
+async fn reported_kill(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    key: &str,
+    name: &str,
+) -> TestResult<(Vec<oteryn_protocol_oteryn::item_view::ItemEntry>, String)> {
+    let mut report = String::new();
+    let entries = super::full_row_w22a::kill_and_open_reported(client, clients, key, name, &mut report).await?;
+    Ok((entries, report))
 }
 
 fn retained_timer(before: Option<u64>, after: Option<u64>) -> bool {
@@ -607,11 +673,11 @@ async fn hunt_rat(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
-) -> TestResult<usize> {
+) -> TestResult<(usize, String)> {
     super::full_row_w22a::travel_to_named_spawn(client, world, spawns, "oteryn:creature.rat", "Rat").await?;
-    let entries = super::full_row_w22a::kill_and_open(client, clients, "oteryn:creature.rat", "Rat").await?;
+    let (entries, report) = reported_kill(client, clients, RAT, "Rat").await?;
     super::full_row_w22a::move_loot(client, &entries).await?;
-    Ok(entries.len())
+    Ok((entries.len(), report))
 }
 
 // The fight lock of the last kill can outlast 30 s, and its pushed deltas must be drained.
@@ -630,6 +696,15 @@ mod tests {
     }
 
     use super::*;
+    #[test]
+    fn a_loot_report_names_its_modifiers_only_at_its_end() {
+        let both = "Loot of a rat: a cheese (active prey bonus, active wealth duplex).";
+        assert!(names_modifier(both, "active prey bonus"));
+        assert!(names_modifier(both, "active wealth duplex"));
+        assert!(!names_modifier(both, "boosted loot"));
+        assert!(!names_modifier("Loot of a rat: nothing.", "active prey bonus"));
+    }
+
     #[test]
     fn review_regression_unavailable_concoction_is_not_executed() {
         let mut row = Row::new();

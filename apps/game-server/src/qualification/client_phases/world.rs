@@ -359,7 +359,7 @@ mod map_journey;
 include!("native_content.rs");
 #[path = "character_prep.rs"]
 mod character_prep;
-pub(super) use character_prep::move_item_unless_busy;
+pub(super) use character_prep::{SettledReply, move_item_unless_busy, take_busy_answers};
 #[path = "full_e2ef1.rs"]
 mod provisioning;
 #[path = "pvp_fixture.rs"]
@@ -915,11 +915,15 @@ async fn walk(
 }
 
 #[derive(Debug)]
-struct WalkLandingRedirect(String);
+struct WalkLandingRedirect {
+    message: String,
+    /// The tile the last step should have reached.
+    expected: Option<TilePos>,
+}
 
 impl std::fmt::Display for WalkLandingRedirect {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.0)
+        formatter.write_str(&self.message)
     }
 }
 
@@ -1199,9 +1203,13 @@ async fn walk_with_landing_budget(
             }
         }
         if Some(tile(after)?) != expected {
-            return Err(Box::new(WalkLandingRedirect(format!(
-                "town step changed position unexpectedly: {before:?} -> {after:?}"
-            ))));
+            return Err(Box::new(WalkLandingRedirect {
+                message: format!(
+                    "town step changed position unexpectedly: {before:?} -> {after:?} direction={direction:?} expected={expected:?} vitals={:?}",
+                    client.actor_vitals(),
+                ),
+                expected,
+            }));
         }
         for event in client.take_events() {
             observe(&event);
@@ -1567,11 +1575,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(7) {
-                verdict::indexed("W22b.full", async {
-                    full_row_w22b::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                full_row_w22b::run_packet("W22b.full", clients).await;
             }
             if e2e_row_selected(8) {
                 verdict::indexed("C05.full", async {

@@ -235,10 +235,15 @@ async fn check(
             3457,
         )
         .await?;
+        let dug_at = unix_ms()?;
+        let mut shown = shown_appearances(&client.take_events(), target);
         if tile(client.world_spatial().actor_position)? != *at {
             return Err("shovel use moved the character before stepping".into());
         }
         let result = client.step_retrying(*direction).await?;
+        let stepped_at = unix_ms()?;
+        shown.push(Vec::new());
+        shown.extend(shown_appearances(&client.take_events(), target));
         // The server can show the step onto the opened hole and the fall as two positions.
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         let landed = loop {
@@ -252,7 +257,7 @@ async fn check(
             || result.world_spatial_delta.is_none()
             || landed != expected
         {
-            return Err(format!("opened shovel hole expected lower landing {expected:?}, arrived at {landed:?}: {result:?}").into());
+            return Err(format!("opened shovel hole expected lower landing {expected:?}, arrived at {landed:?}: {result:?}; from={at:?} hole={target:?} use-answer-ms={dug_at} step-answer-ms={stepped_at} hole-appearances(empty=step)={shown:?}").into());
         }
         client.take_events();
         match exit {
@@ -306,6 +311,32 @@ async fn check(
             .await?;
     }
     Ok(None)
+}
+
+fn unix_ms() -> TestResult<u128> {
+    Ok(std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_millis())
+}
+
+/// The items that the server's map changes showed on `target`, one list for each change.
+fn shown_appearances(events: &[oteryn_dev_client::SessionEvent], target: TilePos) -> Vec<Vec<u16>> {
+    use oteryn_dev_client::SessionEvent;
+    events
+        .iter()
+        .filter_map(|event| match event {
+            SessionEvent::WorldMap(delta) => Some(&delta.value.tiles),
+            SessionEvent::WorldMapSnapshot(delta) => Some(&delta.value.tiles),
+            _ => None,
+        })
+        .flatten()
+        .filter(|shown| {
+            shown.position.x == i32::from(target.x)
+                && shown.position.y == i32::from(target.y)
+                && shown.position.floor == -i16::from(target.floor)
+        })
+        .map(|shown| shown.items.iter().map(|item| item.appearance_id).collect())
+        .collect()
 }
 
 async fn use_map_tool(

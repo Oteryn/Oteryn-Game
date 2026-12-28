@@ -730,7 +730,7 @@ async fn shop(row: &mut Row, client: &mut DevClientSession, actor: EntityRef) ->
     for unit in 1..=quantity {
         let reply = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 wire::CAPABILITY_NPC_SERVICE_V1,
                 wire::COMMAND_TYPE_NPC_TRADE_INTENT,
                 &payload,
@@ -2515,7 +2515,7 @@ async fn inbox_retrieval(
     .map_err(|error| format!("inbox: retrieval input: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             search::CAPABILITY_DEPOT_SEARCH_V1,
             search::COMMAND_TYPE_DEPOT_SEARCH,
             &payload,
@@ -2797,10 +2797,15 @@ async fn party(
         let started = tokio::time::Instant::now();
         let reply = loop {
             let reply = runtime::send(client.session_mut(), &command).await?;
-            let busy = character_prep::is_busy_refusal(reply.status, &reply.operation);
+            // The client empties a busy body; every other refusal names its disposition.
+            let busy = reply.status == CommandStatus::Rejected && reply.operation.is_empty();
+            character_prep::note_busy_answer(busy);
             if !busy || started.elapsed() >= Duration::from_secs(15) {
                 let operation = runtime::party::decode_party_result(&reply.operation)
-                    .map_err(|e| format!("party operation: {:?} {e:?}", reply.status))?;
+                    .map_err(|e| {
+                        let (status, payload) = (reply.status, &reply.operation);
+                        format!("party operation: {status:?} {e:?} payload={payload:?}")
+                    })?;
                 match operation.disposition {
                     PartyDisposition::Ok => break reply,
                     PartyDisposition::LogoutBlocked
@@ -3648,14 +3653,40 @@ fn own_name(client: &DevClientSession) -> TestResult<String> {
         .map_err(|error| format!("invalid display name: {error:?}").into())
 }
 
+/// Sends one guild command. A refusal without a typed result is the busy answer, whose body the
+/// client empties: nothing changed, so the command is sent again within the usual bound.
+async fn guild_send(
+    client: &mut DevClientSession,
+    command: &oteryn_dev_client::client_runtime::guild::GuildCommand,
+) -> TestResult<oteryn_dev_client::client_runtime::guild::GuildReply> {
+    use oteryn_dev_client::client_runtime::guild::{self as runtime, GuildReply};
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        let reply = runtime::send(client.session_mut(), command).await?;
+        let busy = matches!(
+            &reply,
+            GuildReply::Intent { status: CommandStatus::Rejected, result: None }
+                | GuildReply::Query { status: CommandStatus::Rejected, result: None }
+        );
+        character_prep::note_busy_answer(busy);
+        if !busy {
+            return Ok(reply);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("guild command still answered busy after 15 s".into());
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    }
+}
+
 /// Sends one guild edit and requires its committed receipt (code 1).
 async fn guild_act(
     client: &mut DevClientSession,
     step: &str,
     command: oteryn_dev_client::client_runtime::guild::GuildCommand,
 ) -> TestResult<oteryn_dev_client::client_runtime::guild::guild::GuildIntentResult> {
-    use oteryn_dev_client::client_runtime::guild::{self as runtime, GuildReply};
-    match runtime::send(client.session_mut(), &command).await? {
+    use oteryn_dev_client::client_runtime::guild::GuildReply;
+    match guild_send(client, &command).await? {
         GuildReply::Intent {
             status: CommandStatus::Accepted,
             result: Some(result),
@@ -3669,7 +3700,7 @@ async fn own_guild(
 ) -> TestResult<Option<oteryn_dev_client::client_runtime::guild::guild::GuildSummary>> {
     use oteryn_dev_client::client_runtime::guild::{self as runtime, GuildReply, guild as wire};
     let query = runtime::GuildCommand::Query(wire::GuildQuery::Own);
-    match runtime::send(client.session_mut(), &query).await? {
+    match guild_send(client, &query).await? {
         GuildReply::Query {
             status: CommandStatus::Accepted,
             result: Some(wire::GuildQueryResult::Own(summary)),
@@ -3697,7 +3728,7 @@ async fn guild_roster(
 ) -> TestResult<[u8; 16]> {
     use oteryn_dev_client::client_runtime::guild::{self as runtime, GuildReply, guild as wire};
     let query = runtime::GuildCommand::Query(wire::GuildQuery::Roster { guild, after: None });
-    let reply = runtime::send(client.session_mut(), &query).await?;
+    let reply = guild_send(client, &query).await?;
     if let GuildReply::Query {
         status: CommandStatus::Accepted,
         result: Some(wire::GuildQueryResult::Roster { members, .. }),
@@ -3936,26 +3967,13 @@ async fn logout_peer(
                 break Some(Vec::new());
             };
             let here = tile(peer.world_spatial().actor_position)?;
-            let mut at = from;
-            let mut put_back = None;
-            for step in &path {
-                let Some(next) = on_foot(world, at, *step) else {
-                    break;
-                };
-                if at == here {
-                    put_back = Some(next);
-                    break;
-                }
-                at = next;
-            }
-            match put_back {
-                Some(tile)
-                    if error.is::<WalkLandingRedirect>()
-                        && refused.len() < 8
-                        && refused.insert(tile) =>
-                {
+            let entered = error
+                .downcast_ref::<WalkLandingRedirect>()
+                .and_then(|redirect| redirect.expected);
+            match entered {
+                Some(tile) if refused.len() < 8 && refused.insert(tile) => {
                     evidence(&format!(
-                        "E2EF4_OBSERVATION S09 put-back at={here:?} refused={tile:?}"
+                        "E2EF4_OBSERVATION S09 put-back at={here:?} refused={tile:?} error={error}"
                     ));
                 }
                 _ => return Err(error),
@@ -3982,6 +4000,19 @@ async fn logout_peer(
         }
         if let Some(path) = no_logout {
             walk(&mut peer, world, &path).await?;
+            // A tile that puts the character back can do so after the step itself was accepted.
+            let settled = tokio::time::Instant::now() + Duration::from_secs(1);
+            while tokio::time::Instant::now() < settled {
+                peer.service_liveness(Duration::from_millis(25)).await?;
+            }
+            let stood = tile(peer.world_spatial().actor_position)?;
+            evidence(&format!(
+                "E2EF4_OBSERVATION S09 logout-tile at={stood:?} no_logout={}",
+                is_no_logout(world, stood)
+            ));
+            if !is_no_logout(world, stood) {
+                return Err(format!("nologout: the character does not stand on a NOLOGOUT tile but on {stood:?}").into());
+            }
             use oteryn_protocol_oteryn::{
                 logout::LogoutResult,
                 zones_nologout::{CAPABILITY_ZONES_NOLOGOUT_V1, NO_LOGOUT_MESSAGE, ServerMessage},

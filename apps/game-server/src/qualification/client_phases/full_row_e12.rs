@@ -55,7 +55,7 @@ async fn management_command(
 ) -> Result<(u64, CommandStatus, Option<management::Reply>), StepFailure> {
     let response = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             management::CAPABILITY_HIRELING_MANAGEMENT_V1,
             management::COMMAND_TYPE_HIRELING_MANAGEMENT,
             &request.encode(),
@@ -87,7 +87,7 @@ async fn talk(
     .map_err(|error| format!("encode {text} talk: {error:?}"))?;
     let result = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_NPC_SERVICE_V1,
             wire::COMMAND_TYPE_NPC_TALK_INTENT,
             &payload,

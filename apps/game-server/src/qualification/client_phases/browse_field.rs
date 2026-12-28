@@ -73,7 +73,7 @@ pub(super) async fn browse_field(
     .map_err(|error| format!("browse close encoding: {error:?}"))?;
     let closed = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             tree::CAPABILITY_CONTAINER_TREE_V1,
             tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
             &close,

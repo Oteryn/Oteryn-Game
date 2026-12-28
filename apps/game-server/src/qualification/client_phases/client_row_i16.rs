@@ -32,7 +32,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult<inspect::InspectedItem
             .map_err(|error| format!("I16 inspection request encode: {error:?}"))?;
         let response = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 inspect::CAPABILITY_INSPECTION_V1,
                 inspect::COMMAND_TYPE_INSPECTION,
                 &request,
