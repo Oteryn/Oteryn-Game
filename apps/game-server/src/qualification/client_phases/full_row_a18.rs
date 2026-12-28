@@ -3,7 +3,7 @@
 use super::full_row_a17::{Steps, leave_hunt, require, within};
 use super::*;
 use crate::map::view::{RoofFacts, compose_tile};
-use oteryn_dev_client::{DevClientSession, EntityDetail, EntityKind, EntityRef, SessionEvent};
+use oteryn_dev_client::{DevClientSession, EntityDetail, EntityRef, SessionEvent};
 use oteryn_protocol_oteryn::{
     attack::AttackIntentDisposition,
     chat::{ChatIntent, ChatSpeechMode},
@@ -798,7 +798,7 @@ async fn wall(
                 let from = tile(shooter.world_spatial().actor_position)?;
                 let taken = visible_blocking_tiles(shooter);
                 let site = site(world, from, &taken, |steps, free| {
-                    steps <= BOW_RANGE - 1 && !free
+                    steps < BOW_RANGE && !free
                 })?;
                 walk_to(shooter, world, site.near).await?;
                 let cart = place(shooter, DEATH_IMMUNE, site.target).await?;

@@ -298,7 +298,7 @@ async fn party_kill(
         .session_mut()
         .attack_target(Some(&target.entity))
         .await?;
-    require(attack.disposition == AttackIntentDisposition::Ok, &attack)?;
+    require(attack.disposition == AttackIntentDisposition::Ok, attack)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(45);
     let mut notice = String::new();
     let mut found: Option<(WorldSpatialEntity, tokio::time::Instant)> = None;

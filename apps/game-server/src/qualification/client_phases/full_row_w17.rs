@@ -5,29 +5,27 @@
 //!    it and returns Greenhorn, Scrapper, and Warlord with their fees, ten pits,
 //!    and the authoritative 600-second pit limit.
 //! 2. The player requests Svargrond status and observes the durable idle state.
-//! 3. Before entering, the player sends Advance; the server refuses it with
-//!    WrongState and leaves the complete arena state unchanged.
-//! 4. The player sends Enter. The server must either apply the entry (charging
-//!    player-earned carried money, moving the player into pit one, and spawning
-//!    its opponent) or return an explicit refusal whose unchanged state is
-//!    asserted. An environmental refusal is reported as the failed step, not
-//!    converted into a pass.
-//! 5. After an applied entry the player fights each server-spawned opponent with
-//!    ordinary combat commands, observes the lethal/result deltas, and sends
-//!    Advance after each kill; ten accepted advances end in the reward room.
-//! 6. The player claims a reward, observes its custody delta, repeats the claim
-//!    and expects AlreadyClaimed without another item, then Leaves successfully.
-//! 7. The player requests Tibiadrome status, attempts Enter, and asserts either
-//!    an applied arena state or the native eligibility refusal without mutation.
-//! 8. The player logs out, obtains a fresh admission, requests both statuses,
-//!    and re-checks completed rank, claim masks, and Tibiadrome progress.
-//!
-//! The provisioned character is never edited or repositioned out of band. This
-//! phase intentionally stops at the first failed player step and prints that
-//! observed native reply; later steps therefore cannot be mistaken for proven.
+//! 3. Away from Svargrond the player sends Advance and Enter; both are refused
+//!    with WrongState and the arena state stays unchanged.
+//! 4. A strong Knight (declared fixture) stands at the arena entrance and sends
+//!    Enter: ten platinum pay the 1,000 gold fee, the player stands in pit one and
+//!    Advance is refused while the opponent lives.
+//! 5. The Knight kills the authored opponent of each of the ten pits. Advance moves
+//!    to the next pit and after the tenth to the reward room.
+//! 6. The player claims the backpack and the trophy, sees both items, and gets
+//!    AlreadyClaimed without another item for a repeat and for a second chest
+//!    prize. Leave puts the player back at the entrance.
+//! 7. The Tibiadrome Enter is applied and left again, or refused by the native
+//!    eligibility rule without mutation.
+//! 8. A fresh admission shows the completed rank, the claims, the items and the
+//!    Tibiadrome state again.
 
 use super::*;
-use oteryn_dev_client::DevClientSession;
+use full_row_w07::{FIGHTER, fighter_slots, prepare_fighter};
+use full_row_w19b::{await_carried, carried, changed};
+use oteryn_dev_client::{DevClientSession, EntityKind, SessionEvent};
+use oteryn_gameplay_durability::durability::arena_match::donor;
+use oteryn_protocol_oteryn::analyser::AnalyserFact;
 use oteryn_protocol_oteryn::arena::{
     self as wire, ArenaAction, ArenaDisposition, ArenaState, DromeAction, DromeResult,
 };
@@ -47,10 +45,16 @@ impl Journey {
 
     fn pass(&mut self, step: usize, observed: impl std::fmt::Debug) -> TestResult {
         if step != self.completed + 1 {
-            return Err(format!("W17 step order invalid: expected {}, got {step}", self.completed + 1).into());
+            return Err(format!(
+                "W17 step order invalid: expected {}, got {step}",
+                self.completed + 1
+            )
+            .into());
         }
         self.completed = step;
-        evidence(&format!("W17_CHECK step={step} status=PASS observed={observed:?}"));
+        evidence(&format!(
+            "W17_CHECK step={step} status=PASS observed={observed:?}"
+        ));
         Ok(())
     }
 
@@ -97,9 +101,15 @@ fn compact(detail: &str) -> String {
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut journey = Journey::new();
-    let result = verdict::indexed_timeout(Duration::from_secs(240), run(&mut journey, clients))
+    let result = verdict::indexed_timeout(Duration::from_secs(900), run(&mut journey, clients))
         .await
-        .unwrap_or_else(|_| Err(format!("step-{}-timeout waiting for native arena reply", journey.completed + 1).into()));
+        .unwrap_or_else(|_| {
+            Err(format!(
+                "step-{}-timeout waiting for native arena reply",
+                journey.completed + 1
+            )
+            .into())
+        });
     journey.finish(result);
 }
 
@@ -111,30 +121,53 @@ async fn command(
         .map_err(|error| format!("arena request encoding: {error:?}"))?;
     let reply = client
         .session_mut()
-        .settled_reply(wire::CAPABILITY_ARENA_V1, wire::COMMAND_TYPE_ARENA_MATCH, &payload)
+        .settled_reply(
+            wire::CAPABILITY_ARENA_V1,
+            wire::COMMAND_TYPE_ARENA_MATCH,
+            &payload,
+        )
         .await?;
     if reply.status != CommandStatus::Accepted {
-        return Err(format!("native command {action:?} status={:?} payload={:?}", reply.status, reply.payload).into());
+        return Err(format!(
+            "native command {action:?} status={:?} payload={:?}",
+            reply.status, reply.payload
+        )
+        .into());
     }
-    wire::decode_match_result(&reply.payload)
-        .map_err(|error| format!("native command {action:?} malformed reply={:?}: {error:?}", reply.payload).into())
+    wire::decode_match_result(&reply.payload).map_err(|error| {
+        format!(
+            "native command {action:?} malformed reply={:?}: {error:?}",
+            reply.payload
+        )
+        .into()
+    })
 }
 
-async fn drome(
-    client: &mut DevClientSession,
-    action: DromeAction,
-) -> TestResult<DromeResult> {
+async fn drome(client: &mut DevClientSession, action: DromeAction) -> TestResult<DromeResult> {
     let payload = wire::encode_match_request(ArenaAction::Drome(action))
         .map_err(|error| format!("Tibiadrome request encoding: {error:?}"))?;
     let reply = client
         .session_mut()
-        .settled_reply(wire::CAPABILITY_ARENA_V1, wire::COMMAND_TYPE_ARENA_MATCH, &payload)
+        .settled_reply(
+            wire::CAPABILITY_ARENA_V1,
+            wire::COMMAND_TYPE_ARENA_MATCH,
+            &payload,
+        )
         .await?;
     if reply.status != CommandStatus::Accepted {
-        return Err(format!("native Tibiadrome {action:?} status={:?} payload={:?}", reply.status, reply.payload).into());
+        return Err(format!(
+            "native Tibiadrome {action:?} status={:?} payload={:?}",
+            reply.status, reply.payload
+        )
+        .into());
     }
-    DromeResult::decode(&reply.payload)
-        .map_err(|error| format!("native Tibiadrome {action:?} malformed reply={:?}: {error:?}", reply.payload).into())
+    DromeResult::decode(&reply.payload).map_err(|error| {
+        format!(
+            "native Tibiadrome {action:?} malformed reply={:?}: {error:?}",
+            reply.payload
+        )
+        .into()
+    })
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
@@ -145,25 +178,36 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-fn arena_entrance(at: TilePos) -> bool {
-    at.floor == -6 && (32220..=32260).contains(&at.x) && (31080..=31105).contains(&at.y)
-}
-
 async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_world(clients, 0xb7).await?;
-    if !client.selected_capabilities().contains(&wire::CAPABILITY_ARENA_V1) {
+    if !client
+        .selected_capabilities()
+        .contains(&wire::CAPABILITY_ARENA_V1)
+    {
         return Err("step-1 selected-capabilities missing arena-v1".into());
     }
 
     let catalogue = client
         .session_mut()
-        .settled_reply(wire::CAPABILITY_ARENA_V1, wire::COMMAND_TYPE_ARENA_CATALOGUE, &[])
+        .settled_reply(
+            wire::CAPABILITY_ARENA_V1,
+            wire::COMMAND_TYPE_ARENA_CATALOGUE,
+            &[],
+        )
         .await?;
     if catalogue.status != CommandStatus::Accepted {
-        return Err(format!("step-1 catalogue status={:?} payload={:?}", catalogue.status, catalogue.payload).into());
+        return Err(format!(
+            "step-1 catalogue status={:?} payload={:?}",
+            catalogue.status, catalogue.payload
+        )
+        .into());
     }
-    let challenges = wire::decode_catalogue(&catalogue.payload)
-        .map_err(|error| format!("step-1 catalogue payload={:?} error={error:?}", catalogue.payload))?;
+    let challenges = wire::decode_catalogue(&catalogue.payload).map_err(|error| {
+        format!(
+            "step-1 catalogue payload={:?} error={error:?}",
+            catalogue.payload
+        )
+    })?;
     if challenges != wire::SVARGROND_CHALLENGES {
         return Err(format!("step-1 catalogue delta mismatch observed={challenges:?}").into());
     }
@@ -179,7 +223,9 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     if refused.disposition != ArenaDisposition::WrongState || refused.state != initial.state {
         return Err(format!("step-3 Advance expected WrongState with no delta observed={refused:?} before={initial:?}").into());
     }
-    journey.pass(3, refused)?;
+    let away = command(&mut client, ArenaAction::Enter).await?;
+    require_refused("step-3 off-site Enter", initial.state, away)?;
+    journey.pass(3, (refused, away))?;
 
     let drome_before = drome(&mut client, DromeAction::Status).await?;
     let drome_enter = drome(&mut client, DromeAction::Enter).await?;
@@ -213,81 +259,301 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
 
-    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let world = load_world(
-        bytes,
-        &pin,
-        WorldId::decode(&clients.world)?,
-        ChannelId::decode(&clients.channel)?,
-    )?;
-    let start = tile(client.world_spatial().actor_position)?;
-    let path = route(world, start, arena_entrance);
-    if let Some(path) = &path {
-        walk(&mut client, world, path).await?;
-    }
-    let entered = probe_entry(
-        path.is_some(),
-        after_relog.state,
-        command(&mut client, ArenaAction::Enter),
-    ).await?;
-    if entered.disposition != ArenaDisposition::Applied
-        || entered.state.active_rank == 0
-        || entered.state.pit != 1
-        || entered.state.phase != 1
-    {
-        return Err(format!(
-            "step-4 Enter observed={entered:?}; server-needs=reachable-Svargrond-entrance-and-player-earned-1000-gold"
-        ).into());
-    }
-    journey.pass(4, entered)?;
+    logout(&mut client).await?;
+    drop(client);
 
-    // Advance is also the protocol's negative proof that a client cannot forge
-    // a kill. Sending it here is a real first-pit attempt; do not infer victory
-    // merely because entry succeeded.
-    let premature = command(&mut client, ArenaAction::Advance).await?;
-    if premature.disposition == ArenaDisposition::WrongState && premature.state == entered.state {
-        return Err(format!(
-            "step-5 Advance-after-Enter observed={premature:?}; need=credited-arena-opponent-kill-before-Advance"
-        ).into());
-    }
-    Err(format!("step-5 unexpected Advance-after-Enter observed={premature:?}").into())
+    let (accounts, characters) = fighter_slots(clients).await?;
+    svargrond(
+        journey,
+        &SeamClients {
+            accounts: &accounts,
+            characters: &characters,
+            ..*clients
+        },
+        (drome_enter, drome_after),
+    )
+    .await
 }
 
-async fn probe_entry(
-    route_found: bool,
-    before: ArenaState,
-    send: impl std::future::Future<Output = TestResult<wire::ArenaResult>>,
-) -> TestResult<wire::ArenaResult> {
-    let reply = send.await?;
-    if !route_found {
-        if reply.disposition != ArenaDisposition::WrongState || reply.state != before {
-            return Err(format!("step-4 off-site Enter expected unchanged WrongState; observed={reply:?} before={before:?}").into());
-        }
-        return Err("step-4 Enter observed=WrongState with unchanged arena state; need=starter route to Svargrond entrance x=32220..32260,y=31080..31105,floor=6".into());
+const PLATINUM: u32 = 3035;
+const FEE_IN_PLATINUM: u32 = 10;
+const BACKPACK: ArenaAction = claim(2);
+const TROPHY: ArenaAction = claim(4);
+
+const fn claim(category: u8) -> ArenaAction {
+    ArenaAction::ClaimReward {
+        rank: 1,
+        category,
+        choice: 1,
     }
-    Ok(reply)
+}
+
+fn arena_tile((x, y, z): (i32, i32, i16)) -> TestResult<TilePos> {
+    Ok(TilePos {
+        x: u16::try_from(x)?,
+        y: u16::try_from(y)?,
+        floor: i8::try_from(-z)?,
+    })
+}
+
+/// The same run state; the pit clock may have moved on.
+fn same_run(left: ArenaState, right: ArenaState) -> bool {
+    ArenaState {
+        remaining_seconds: right.remaining_seconds,
+        ..left
+    } == right
+}
+
+fn require_refused(step: &str, before: ArenaState, reply: wire::ArenaResult) -> TestResult {
+    if reply.disposition != ArenaDisposition::WrongState || !same_run(reply.state, before) {
+        return Err(format!(
+            "{step} expected unchanged WrongState; observed={reply:?} before={before:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// Ask again while the server says Busy.
+async fn settled(
+    client: &mut DevClientSession,
+    action: ArenaAction,
+) -> TestResult<wire::ArenaResult> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let reply = command(client, action).await?;
+        if reply.disposition != ArenaDisposition::Busy || tokio::time::Instant::now() >= deadline {
+            return Ok(reply);
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    }
+}
+
+/// Wait until the player stands within `reach` tiles of `goal`.
+async fn await_near(
+    client: &mut DevClientSession,
+    step: &str,
+    goal: TilePos,
+    reach: u16,
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let at = tile(client.world_spatial().actor_position)?;
+        if at.floor == goal.floor && at.x.abs_diff(goal.x).max(at.y.abs_diff(goal.y)) <= reach {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("{step} observed=player-at-{at:?} need={goal:?}").into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
+}
+
+/// Kill the opponent of this pit; the server alone credits the victory.
+async fn win_pit(client: &mut DevClientSession, pit: u8) -> TestResult<ArenaState> {
+    let key = format!(
+        "oteryn:creature.{}",
+        donor::OPPONENTS[0][usize::from(pit) - 1]
+    );
+    let name = creature_sweep::display_name(&key)?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(80);
+    verdict::Harness::global().bounded_wait(deadline, "arena-opponent");
+    let (mut target, mut kills) = (None, 0_usize);
+    loop {
+        let next = client.world_entities().and_then(|entities| {
+            entities
+                .iter()
+                .find(|entity| entity.kind == EntityKind::Creature)
+                .copied()
+        });
+        match next {
+            Some(next) if target != Some(next.entity) => {
+                let shown = next
+                    .display_name
+                    .and_then(|label| label.as_str().ok().map(str::to_owned));
+                if !shown
+                    .as_deref()
+                    .is_some_and(|shown| shown.eq_ignore_ascii_case(name))
+                {
+                    return Err(format!("step-5 pit={pit} opponent={shown:?} need={name}").into());
+                }
+                let attack = client
+                    .session_mut()
+                    .attack_target(Some(&next.entity))
+                    .await?;
+                if attack.disposition == oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
+                {
+                    target = Some(next.entity);
+                }
+            }
+            _ => {}
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+        for event in client.take_events() {
+            let facts = match event {
+                SessionEvent::AnalyserFacts(delta) => delta.value,
+                SessionEvent::AnalyserAttributedFacts(delta) => {
+                    delta.value.into_iter().map(|fact| fact.fact).collect()
+                }
+                _ => continue,
+            };
+            kills += facts
+                .iter()
+                .filter(|fact| matches!(fact, AnalyserFact::Kill { .. }))
+                .count();
+        }
+        if kills > 0 {
+            let won = settled(client, ArenaAction::Status).await?;
+            if won.state.phase == 2 && won.state.pit == pit {
+                evidence(&format!("W17_PIT pit={pit} opponent={key} kills={kills}"));
+                return Ok(won.state);
+            }
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "step-5 pit={pit} opponent={key} observed=no-victory kills={kills} vitals={:?}",
+                client.actor_vitals()
+            )
+            .into());
+        }
+    }
+}
+
+async fn svargrond(
+    journey: &mut Journey,
+    clients: &SeamClients<'_>,
+    (drome_enter, drome_after): (DromeResult, DromeResult),
+) -> TestResult {
+    prepare_fighter(clients, "W17.full").await?;
+    let mut seed = connect_character(clients, 0xb9, FIGHTER).await?;
+    let earlier = carried(&seed)?;
+    character_prep::grant_items(&seed, &[(PLATINUM, FEE_IN_PLATINUM)]).await?;
+    harness_support::seed_logout(&mut seed).await?;
+    drop(seed);
+    let entrance = arena_tile(donor::KICK)?;
+    character_prep::place_released_character(
+        clients,
+        FIGHTER,
+        "W17.full",
+        entrance,
+        "svargrond-arena-entrance",
+    )
+    .await?;
+    let mut client = connect_character(clients, 0xb9, FIGHTER).await?;
+    let paid = changed(&earlier, &[(PLATINUM, i64::from(FEE_IN_PLATINUM))])?;
+    await_carried(&mut client, "step-4-seed", &paid).await?;
+
+    let entered = settled(&mut client, ArenaAction::Enter).await?;
+    let state = entered.state;
+    if entered.disposition != ArenaDisposition::Applied
+        || (state.active_rank, state.pit, state.phase) != (1, 1, 1)
+        || !(1..=u32::from(wire::SVARGROND_PIT_SECONDS)).contains(&state.remaining_seconds)
+    {
+        return Err(format!("step-4 Enter observed={entered:?}").into());
+    }
+    await_carried(&mut client, "step-4-fee", &earlier).await?;
+    let pit_center = |pit: u8| {
+        let (x, y) = donor::CENTERS[usize::from(pit) - 1];
+        arena_tile((x, y, 7))
+    };
+    await_near(&mut client, "step-4 pit=1", pit_center(1)?, 1).await?;
+    let premature = command(&mut client, ArenaAction::Advance).await?;
+    require_refused("step-4 Advance before the kill", state, premature)?;
+    journey.pass(4, entered)?;
+
+    let modes = oteryn_protocol_oteryn::attack::FightModes {
+        chase: oteryn_protocol_oteryn::attack::ChaseMode::Chase,
+        ..oteryn_protocol_oteryn::attack::FightModes::DEFAULT
+    };
+    client.session_mut().set_fight_modes(&modes).await?;
+    for pit in 1..=10_u8 {
+        win_pit(&mut client, pit).await?;
+        let next = settled(&mut client, ArenaAction::Advance).await?;
+        let state = next.state;
+        let expected = if pit == 10 {
+            (1, 0, 3)
+        } else {
+            (0, pit + 1, 1)
+        };
+        if next.disposition != ArenaDisposition::Applied
+            || (state.completed_rank, state.pit, state.phase) != expected
+        {
+            return Err(format!("step-5 Advance pit={pit} observed={next:?}").into());
+        }
+        let goal = if pit == 10 {
+            arena_tile(donor::REWARD_ROOM)?
+        } else {
+            pit_center(pit + 1)?
+        };
+        await_near(&mut client, &format!("step-5 after-pit={pit}"), goal, 1).await?;
+    }
+    journey.pass(5, "ten-pits-won")?;
+
+    let prize = |category| -> TestResult<u32> {
+        let reward = donor::reward(1, category, 1).ok_or("step-6 need=authored-reward")?;
+        Ok(u32::from(reward.root))
+    };
+    let mut items = carried(&client)?;
+    for (action, category) in [(BACKPACK, 2), (TROPHY, 4)] {
+        let claimed = settled(&mut client, action).await?;
+        if claimed.disposition != ArenaDisposition::Applied {
+            return Err(format!("step-6 claim category={category} observed={claimed:?}").into());
+        }
+        items = changed(&items, &[(prize(category)?, 1)])?;
+        await_carried(&mut client, "step-6-claim", &items).await?;
+    }
+    for action in [BACKPACK, claim(3), TROPHY] {
+        let repeat = settled(&mut client, action).await?;
+        if repeat.disposition != ArenaDisposition::AlreadyClaimed {
+            return Err(format!("step-6 repeat {action:?} observed={repeat:?}").into());
+        }
+        client.service_liveness(Duration::from_millis(300)).await?;
+        await_carried(&mut client, "step-6-repeat", &items).await?;
+    }
+    let left = settled(&mut client, ArenaAction::Leave).await?;
+    if left.disposition != ArenaDisposition::Applied || left.state.active_rank != 0 {
+        return Err(format!("step-6 Leave observed={left:?}").into());
+    }
+    await_near(&mut client, "step-6 Leave", entrance, 1).await?;
+    journey.pass(6, left)?;
+    journey.pass(7, drome_enter)?;
+
+    full_row_p05::logout_after_combat(&mut client).await?;
+    drop(client);
+    let mut fresh = connect_character(clients, 0xb9, FIGHTER).await?;
+    let kept = command(&mut fresh, ArenaAction::Status).await?;
+    if kept.state != left.state
+        || kept.state.completed_rank != 1
+        || kept.state.claimed_masks != [0b1010, 0, 0]
+    {
+        return Err(format!("step-8 arena state observed={kept:?} need={left:?}").into());
+    }
+    await_carried(&mut fresh, "step-8-items", &items).await?;
+    journey.pass(8, (kept, drome_after))?;
+    harness_support::seed_logout(&mut fresh).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn review_regression_missing_route_still_sends_enter() -> TestResult {
-        let mut sent = false;
-        let state = ArenaState::default();
-        let reply = wire::ArenaResult { disposition: ArenaDisposition::WrongState, state };
-        let result = probe_entry(false, state, async {
-            sent = true;
-            Ok(reply)
-        }).await;
-        assert!(sent);
-        assert!(result.err().is_some_and(|error| error.to_string().contains("observed=WrongState")));
-        assert_eq!(probe_entry(true, state, async { Ok(reply) }).await?, reply);
-        Ok(())
+    #[test]
+    fn only_an_unchanged_wrong_state_counts_as_a_refusal() {
+        let state = ArenaState {
+            pit: 1,
+            remaining_seconds: 300,
+            ..ArenaState::default()
+        };
+        let reply = |disposition, state| wire::ArenaResult { disposition, state };
+        let later = ArenaState {
+            remaining_seconds: 299,
+            ..state
+        };
+        let moved = ArenaState { pit: 2, ..state };
+        assert!(require_refused("t", state, reply(ArenaDisposition::WrongState, later)).is_ok());
+        assert!(require_refused("t", state, reply(ArenaDisposition::WrongState, moved)).is_err());
+        assert!(require_refused("t", state, reply(ArenaDisposition::Applied, state)).is_err());
     }
-
 
     #[test]
     fn journey_regression_names_the_first_unobserved_arena_step() {
