@@ -2142,12 +2142,13 @@
         ]
       },
       "outfit": null,
-      "achievement": "oteryn:achievement/nightmare_walker",
+      "achievement": null,
       "reply": [
         "You advanced to {Dreamer} rank!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_dream_master.lua:sha256:eac3bc09ddfe9b4fb83bb9751fc684f1687cc2f940365892cac5755ab50fe6f7"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_dream_master.lua:sha256:eac3bc09ddfe9b4fb83bb9751fc684f1687cc2f940365892cac5755ab50fe6f7",
+        "https://tibia.fandom.com/wiki/Nightmare_Walker"
       ],
       "requires": [
         {
@@ -2362,13 +2363,14 @@
         "outfit": "oteryn:outfit.nightmare",
         "addons": 2
       },
-      "achievement": null,
+      "achievement": "oteryn:achievement/nightmare_walker",
       "reply": [
         "Thank you for your help."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_dream_master.lua:sha256:eac3bc09ddfe9b4fb83bb9751fc684f1687cc2f940365892cac5755ab50fe6f7",
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16",
+        "https://tibia.fandom.com/wiki/Nightmare_Walker"
       ],
       "requires": [
         {
@@ -2392,7 +2394,9 @@
           "outfit": "oteryn:outfit.nightmare",
           "addons": 2
         }
-      ]
+      ],
+      "addon_only": true,
+      "achievement_requires_full_outfit": true
     },
     {
       "key": "oteryn:quest-reward/l10-nightmare-use-officer",
@@ -2429,13 +2433,14 @@
         "outfit": "oteryn:outfit.nightmare",
         "addons": 1
       },
-      "achievement": null,
+      "achievement": "oteryn:achievement/nightmare_walker",
       "reply": [
         "Thank you for your help."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_dream_master.lua:sha256:eac3bc09ddfe9b4fb83bb9751fc684f1687cc2f940365892cac5755ab50fe6f7",
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16",
+        "https://tibia.fandom.com/wiki/Nightmare_Walker"
       ],
       "requires": [
         {
@@ -2459,7 +2464,9 @@
           "outfit": "oteryn:outfit.nightmare",
           "addons": 1
         }
-      ]
+      ],
+      "addon_only": true,
+      "achievement_requires_full_outfit": true
     },
     {
       "key": "oteryn:quest-reward/l11-dream-warrior-base",
