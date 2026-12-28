@@ -7,6 +7,7 @@ fn rope_pull_clears_drowning_when_a_player_lands_on_dry_ground() -> TestResult {
         is_environment_drown, underwater,
     };
     use crate::gameplay_transport::world_map::MapViewSource;
+    use oteryn_gameplay_dispatch_movement::gameplay_transport::rope::pull;
 
     let owner = Owner::new();
     let origin = MovementLocalPosition {

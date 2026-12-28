@@ -22,6 +22,27 @@
         "<the bat just glares at you>"
       ],
       "reward_order": "before"
+    },
+    {
+      "npc": "oteryn:npc.anaztassja_moroia_init",
+      "keywords": [
+        "call"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 1,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/into_the_grave",
+          "minimum": 1,
+          "maximum": 2
+        }
+      ],
+      "reply": [
+        "The world is facing a new threat of .. rather peculiar origin. The vile orc Vladrukh and his brethren managed to obtain some preserved blood of an ancient {entity}."
+      ]
     }
   ]
 }

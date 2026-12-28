@@ -6,9 +6,8 @@ use std::sync::OnceLock;
 use std::time::Duration;
 use tokio::time::Instant;
 
-tokio::task_local! {
-    static LOGOUT_RELEASE: Cell<Option<Instant>>;
-}
+use oteryn_gameplay_dispatch_core::gameplay_transport::connection::serve::step_clock_trace::LOGOUT_RELEASE;
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::serve::step_clock_trace::record_logout_release;
 
 fn enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
@@ -60,15 +59,6 @@ pub(super) fn refused(
             deadline(session.pacer.next_due()),
         ));
     }
-}
-
-/// Sample the first acknowledgement of the commit or read proving the terminal state.
-pub(in crate::gameplay_transport) fn record_logout_release() {
-    let _ = LOGOUT_RELEASE.try_with(|release| {
-        if release.get().is_none() {
-            release.set(Some(Instant::now()));
-        }
-    });
 }
 
 /// The result sequence is assigned after any preceding cooldown frames.

@@ -1360,7 +1360,7 @@
       "outfit": null,
       "achievement": "oteryn:achievement/dread_lord",
       "reply": [
-        "You advanced to Dread Lord rank."
+        "You advanced to Dread Lord rank!"
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_bone_master.lua:78-80,123-128:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1"
@@ -1377,7 +1377,15 @@
           "maximum": 0
         }
       ],
-      "requires_premium": true
+      "requires_premium": true,
+      "failure_reply": [
+        "Come back when you gather all essences."
+      ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ]
     },
     {
       "key": "oteryn:quest-reward/l10-brotherhood-join",
@@ -1405,7 +1413,9 @@
       "outfit": null,
       "achievement": "oteryn:achievement/bone_brother",
       "reply": [
-        "Thank you for your help."
+        "Welcome to the Brotherhood! From now on you will walk the path of Bones. A life full of promises and power has just been offered to you ...",
+        "Take it, if you are up to that challenge ... or perish in agony if you deserve this fate ...",
+        "You can always ask me about your current rank and about the privileges the ranks grant to those who hold them."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1"
@@ -1477,12 +1487,13 @@
         ]
       },
       "outfit": null,
-      "achievement": "oteryn:achievement/skull_and_bones",
+      "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "You advanced to Death Dealer rank!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1",
+        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -1496,7 +1507,15 @@
           "maximum": 0
         }
       ],
-      "requires_premium": true
+      "requires_premium": true,
+      "failure_reply": [
+        "Come back when you gather all essences."
+      ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ]
     },
     {
       "key": "oteryn:quest-reward/l10-brotherhood-officer",
@@ -1529,7 +1548,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "You advanced to Hyaena rank!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1"
@@ -1546,7 +1565,15 @@
           "maximum": 0
         }
       ],
-      "requires_premium": true
+      "requires_premium": true,
+      "failure_reply": [
+        "Come back when you gather all essences."
+      ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ]
     },
     {
       "key": "oteryn:quest-reward/l10-brotherhood-use-follower",
@@ -1585,7 +1612,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "You have received the brotherhood outfit!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1",
@@ -1631,6 +1658,13 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/document_claim_1",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "take": [
@@ -1644,13 +1678,14 @@
         "outfit": "oteryn:outfit.brotherhood",
         "addons": 2
       },
-      "achievement": null,
+      "achievement": "oteryn:achievement/skull_and_bones",
       "reply": [
-        "Thank you for your help."
+        "You have received the second brotherhood addon!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1",
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16",
+        "https://tibia.fandom.com/wiki/Skull_and_Bones"
       ],
       "requires": [
         {
@@ -1674,7 +1709,9 @@
           "outfit": "oteryn:outfit.brotherhood",
           "addons": 2
         }
-      ]
+      ],
+      "addon_only": true,
+      "achievement_requires_full_outfit": true
     },
     {
       "key": "oteryn:quest-reward/l10-brotherhood-use-officer",
@@ -1698,6 +1735,13 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/document_claim_2",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "take": [
@@ -1711,13 +1755,14 @@
         "outfit": "oteryn:outfit.brotherhood",
         "addons": 1
       },
-      "achievement": null,
+      "achievement": "oteryn:achievement/skull_and_bones",
       "reply": [
-        "Thank you for your help."
+        "You have received the first brotherhood addon!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1",
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16",
+        "https://tibia.fandom.com/wiki/Skull_and_Bones"
       ],
       "requires": [
         {
@@ -1741,7 +1786,9 @@
           "outfit": "oteryn:outfit.brotherhood",
           "addons": 1
         }
-      ]
+      ],
+      "addon_only": true,
+      "achievement_requires_full_outfit": true
     },
     {
       "key": "oteryn:quest-reward/l10-golden-base",
@@ -2032,7 +2079,8 @@
       "outfit": null,
       "achievement": "oteryn:achievement/nightmare_knight",
       "reply": [
-        "Thank you for your help."
+        "So I welcome you as the latest member of the order of the Nightmare Knights. You entered this place as a stranger, butyou will leave this place as a friend ...",
+        "You can always ask me about your current rank and about the privileges the ranks grant to those who hold them."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_dream_master.lua:sha256:eac3bc09ddfe9b4fb83bb9751fc684f1687cc2f940365892cac5755ab50fe6f7"
@@ -2106,7 +2154,7 @@
       "outfit": null,
       "achievement": "oteryn:achievement/nightmare_walker",
       "reply": [
-        "Thank you for your help."
+        "You advanced to {Dreamer} rank!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_dream_master.lua:sha256:eac3bc09ddfe9b4fb83bb9751fc684f1687cc2f940365892cac5755ab50fe6f7"
@@ -2209,7 +2257,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "You advanced to {Initiate} rank! You are now able to use teleports of second floor of Knightwatch Tower."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_dream_master.lua:sha256:eac3bc09ddfe9b4fb83bb9751fc684f1687cc2f940365892cac5755ab50fe6f7"
@@ -3131,7 +3179,8 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Please. Wait. I. Can. Not. Han-Han-Han*chhhhhrrrchrk*Handle. *chhhhrchrk* This. Is. Enough. Material. *chrrrchhrk* ...",
+        "I. Have-ve-ve-veee*chrrrck*. Also. Cleaned. Your. Clothes. Master. It. Is. No-No-No*chhrrrrk*Now. Free. Of. Sample. Stains."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/broken_servant_sentry.lua:sha256:d46dec4a9ad615539e6e918d650770a9e7dbe86777e4e9c842bc94c2f8380796"
@@ -3175,7 +3224,8 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Yo-Yo-Your*chhhrk*. Cap. Is. Slimed. I. Can. Clean. It. *chhhhrrrkchrk* ...",
+        "Here. You. Are. chhhrrrrkchrk"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/broken_servant_sentry.lua:sha256:d46dec4a9ad615539e6e918d650770a9e7dbe86777e4e9c842bc94c2f8380796"
@@ -3226,7 +3276,8 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Yo-Yo-Your*chhhrk*. Cap. Is. Slimed. I. Can. Clean. It. *chhhhrrrkchrk* ...",
+        "Here. You. Are. *chhhrrrrkchrk*"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/broken_servant_sentry.lua:sha256:d46dec4a9ad615539e6e918d650770a9e7dbe86777e4e9c842bc94c2f8380796"
@@ -3267,11 +3318,14 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Thank. I. Will. Start. Analysing. No-No-No-No*chhrrrk*Now."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/broken_servant_sentry.lua:sha256:d46dec4a9ad615539e6e918d650770a9e7dbe86777e4e9c842bc94c2f8380796"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/broken_servant_sentry.lua:sha256:d46dec4a9ad615539e6e918d650770a9e7dbe86777e4e9c842bc94c2f8380796",
+        "https://tibia.fandom.com/wiki/Elementalist_Outfits_Quest"
+      ],
+      "requires_premium": true,
+      "minimum_level": 8
     },
     {
       "key": "oteryn:quest-reward/l2-festive-base",
@@ -4060,7 +4114,7 @@
       },
       "achievement": "oteryn:achievement/glooth_engineer",
       "reply": [
-        "Thank you for your help."
+        "Receive the first addon."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ezebeth.lua:sha256:280ef0cf3d3342ed33e7f156a029f096e32e7a593981099e522256fe47c14e82"
@@ -4118,7 +4172,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Receive the first addon."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ezebeth.lua:sha256:280ef0cf3d3342ed33e7f156a029f096e32e7a593981099e522256fe47c14e82"
@@ -4164,7 +4218,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Receive the second addon."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ezebeth.lua:sha256:280ef0cf3d3342ed33e7f156a029f096e32e7a593981099e522256fe47c14e82"
@@ -4221,7 +4275,7 @@
       },
       "achievement": "oteryn:achievement/glooth_engineer",
       "reply": [
-        "Thank you for your help."
+        "Receive the second addon."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ezebeth.lua:sha256:280ef0cf3d3342ed33e7f156a029f096e32e7a593981099e522256fe47c14e82"
@@ -4700,7 +4754,10 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Please accept this armor with my gratitude. Let us remember this day, my friend!"
+      ],
+      "failure_reply": [
+        "You do not have enough tokens for this donation."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/percybald.lua:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc"
@@ -4740,7 +4797,10 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Please accept this crown with my gratitude. Let us remember this day, my friend!"
+      ],
+      "failure_reply": [
+        "You do not have enough tokens for this donation."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/percybald.lua:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc"
@@ -4781,7 +4841,10 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Please accept this shield with my gratitude. Let us remember this day, my friend!"
+      ],
+      "failure_reply": [
+        "You do not have enough tokens for this donation."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/percybald.lua:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc"
@@ -5058,7 +5121,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Ahhh, this softness! I'm impressed. You're on the best way to earn that turban. Now, please retrieve 100 fish fins."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/miraia.lua:sha256:7114cc53c7119cd7a42947a5be07611956e11e7f7c8833f68197f136be5e353f"
@@ -5095,7 +5158,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Ah! Congratulations - I hope this veil will turn out as beautiful as you are. Here, I'll do it for you."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/miraia.lua:sha256:7114cc53c7119cd7a42947a5be07611956e11e7f7c8833f68197f136be5e353f"
@@ -5235,7 +5298,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "I never thought you'd make it. Now we only need two enchanted chicken wings to start our waterwalking test!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/miraia.lua:sha256:7114cc53c7119cd7a42947a5be07611956e11e7f7c8833f68197f136be5e353f"
@@ -5270,7 +5333,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Excellent! Come back to me once you have collected 100 pieces of ape fur."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/miraia.lua:sha256:7114cc53c7119cd7a42947a5be07611956e11e7f7c8833f68197f136be5e353f"
@@ -5304,7 +5367,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Great, thank you very much. Just bring me 100 pieces of blue cloth now and I will happily show you how to make a turban."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/miraia.lua:sha256:7114cc53c7119cd7a42947a5be07611956e11e7f7c8833f68197f136be5e353f"
@@ -5338,7 +5401,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Ahhh, this softness! I'm impressed. You're on the best way to earn that turban. Now, please retrieve 100 fish fins."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/razan.lua:sha256:c12e695654ada3a5f4b1775657835fa18e5957b0870e735803a5ead2e7483acb"
@@ -5375,7 +5438,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Ah! Congratulations - even if you are not a true weaponmaster, you surely deserve to wear this turban. Here, I'll tie it for you."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/razan.lua:sha256:c12e695654ada3a5f4b1775657835fa18e5957b0870e735803a5ead2e7483acb"
@@ -5515,7 +5578,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "I never thought you'd make it. Now we only need two enchanted chicken wings to start our waterwalking test!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/razan.lua:sha256:c12e695654ada3a5f4b1775657835fa18e5957b0870e735803a5ead2e7483acb"
@@ -5550,7 +5613,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Excellent! Come back to me once you have collected 100 pieces of ape fur."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/razan.lua:sha256:c12e695654ada3a5f4b1775657835fa18e5957b0870e735803a5ead2e7483acb"
@@ -5584,7 +5647,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Great, thank you very much. Just bring me 100 pieces of blue cloth now and I will happily show you how to make a turban."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/razan.lua:sha256:c12e695654ada3a5f4b1775657835fa18e5957b0870e735803a5ead2e7483acb"
@@ -5616,7 +5679,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Here you go. Maybe you enjoy if after all."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
@@ -5668,7 +5731,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Aha! I can see it! Now that you've waited patiently without shaving, your beard is perfect! All thanks to my, err, potion. Yes. Goodbye!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
@@ -5710,7 +5773,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Hmm, I'm not done yet with your potion. But here, let me sprinkle a few drops of my own potion on your face... there you go. Now you just have to wait."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
@@ -5755,7 +5818,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "This is it! I will immediately start to work on this outfit. Come back in a day or something... then my new creation will be born!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
@@ -5799,7 +5862,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Yes, yes, that's it! Very well, now I need 50 pieces of minotaur leather to continue."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
@@ -5836,7 +5899,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Oh, I'm sorry... I almost forgot! Okay, okay... here is your promised dress. I'm sure it will look so much better on you than on me- I mean, my, err, sister."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
@@ -5877,7 +5940,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Ahh! Very good. I will start mixing the potion immediately. Come back later. Bye bye."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
@@ -5921,7 +5984,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Great! Come back to me once you have the 100 pieces of ape fur and I'll do my part of the deal."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
@@ -5957,7 +6020,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Great! This leather will suffice. Now, please, the 10 bat wings."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
@@ -6000,7 +6063,7 @@
       },
       "achievement": "oteryn:achievement/life_on_the_streets",
       "reply": [
-        "Thank you for your help."
+        "Yes!! That's it! I'm so glad! Here, you can have my other one. Thanks!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74",
@@ -6036,7 +6099,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good! Come back to me once you have retrieved my staff. Good luck."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
@@ -6070,7 +6133,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Terrific! What are you waiting for?! Start right away gathering 20 pieces of brown cloth and come back once you have them!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
@@ -6104,7 +6167,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Hooray! These bat wings are ugly enough. Now the last thing: Please bring me 30 heaven blossoms to neutralise the ghoulish stench."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
@@ -6143,7 +6206,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Just in time! Your backpack is finished. Here you go, I hope you like it."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/amber.lua:sha256:00a81c0a699f019923ec1d906166c7dae13f7f60b4e3fcc321aff41c9b32a7f9"
@@ -6212,7 +6275,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Great! Alright, I need a while to finish this backpack for you. Come ask me later, okay?"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/amber.lua:sha256:00a81c0a699f019923ec1d906166c7dae13f7f60b4e3fcc321aff41c9b32a7f9"
@@ -6269,10 +6332,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Alright then, if you bring me 100 pieces of fine minotaur leather I will see what I can do for you. You probably have to kill really many minotaurs though... so good luck!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/amber.lua:sha256:00a81c0a699f019923ec1d906166c7dae13f7f60b4e3fcc321aff41c9b32a7f9"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/amber.lua:sha256:00a81c0a699f019923ec1d906166c7dae13f7f60b4e3fcc321aff41c9b32a7f9",
+        "https://tibia.fandom.com/wiki/Citizen_Outfits_Quest_on_Rook"
       ],
       "participants": [
         {
@@ -6293,7 +6357,8 @@
             }
           ]
         }
-      ]
+      ],
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l6-citizen-rook-hat",
@@ -6339,7 +6404,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Great job! That must have taken a lot of work. Okay, you put it like this... then glue like this... here!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/norma.lua:sha256:c1eb0cbfdf9520fe110dd90b07674729d70aeaf69926f8f40a5f65d2983e2105"
@@ -6379,11 +6444,13 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Okay, here we go, listen closely! I need a few things... a basic hat of course, maybe a legion helmet would do. Then about 100 chicken feathers... and 50 honeycombs as glue.That's it, come back to me once you gathered it!!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/norma.lua:sha256:c1eb0cbfdf9520fe110dd90b07674729d70aeaf69926f8f40a5f65d2983e2105"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/norma.lua:sha256:c1eb0cbfdf9520fe110dd90b07674729d70aeaf69926f8f40a5f65d2983e2105",
+        "https://tibia.fandom.com/wiki/Citizen_Outfits_Quest_on_Rook"
+      ],
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l6-druid-rook-body",
@@ -6419,7 +6486,16 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Excellent! Like promised, here are your bear paws."
+      ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "failure_topic": 0,
+      "failure_reply": [
+        "You don't have all items."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/tom.lua:sha256:5079fd40c677dcee45941eac3eb4961c1260c5889635585d9d3441829de800b4"
@@ -6447,7 +6523,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Would you like to wear bear paws like I do? No problem, just bring me 50 bear paws and 50 wolf paws and I'll fit them on."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/tom.lua:sha256:5079fd40c677dcee45941eac3eb4961c1260c5889635585d9d3441829de800b4"
@@ -9379,7 +9455,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Here you are"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ottokar.lua:61-78:sha256:fe8c4a6740a75448c3af035f27c3b2783b9fe91ecad7ba4d255544003370a951"
@@ -9389,6 +9465,9 @@
           "key": "oteryn:achievement/doctor_doctor",
           "target": 100
         }
+      ],
+      "failure_reply": [
+        "You do not have the required items."
       ]
     },
     {
@@ -9520,7 +9599,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Here have one of our gnomish voucher type MBs."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
@@ -9555,7 +9634,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Here have one of our gnomish voucher type MA1s."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
