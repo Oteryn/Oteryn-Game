@@ -342,7 +342,6 @@ async fn talk_once(
         text: text.into(),
     })
     .map_err(|error| format!("W09 NPC encode: {error:?}"))?;
-    let command_id = client.next_command_id();
     let reply = client
         .session_mut()
         .settled_reply(
@@ -351,6 +350,7 @@ async fn talk_once(
             &payload,
         )
         .await?;
+    let command_id = character_prep::last_command_id(client.session_mut());
     let disposition = npc_wire::decode_npc_intent_result(&reply.payload)
         .map_err(|error| format!("W09 NPC result: {error:?} {reply:?}"))?;
     if reply.command_id != command_id
@@ -1094,11 +1094,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "Do you want to be promoted for 20000 gold coins?",
     )
     .await?;
-    let promotion_command = client.next_command_id();
+    // `talk_once` has compared the id with the command that it sent last.
     let promotion = talk_once(&mut client, king, "yes", "You are now promoted.").await?;
     let mut promotion_weight = Some(harness_support::CapacityChange::from_gated_command(
         &promotion,
-        promotion_command,
+        promotion.command_id,
         -20,
     )?);
     let after = carried_gold(&mut client).await?;

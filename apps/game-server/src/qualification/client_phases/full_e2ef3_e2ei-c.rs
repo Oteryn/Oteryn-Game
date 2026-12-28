@@ -645,6 +645,35 @@ async fn committed_corpse(
     Ok(corpse)
 }
 
+/// The corpse Item that this Channel stored since `since` and retired again after the corpse's
+/// own lifetime: it can come and go between two looks of `committed_corpse`. No other creature
+/// here leaves a corpse of that lifetime.
+async fn retired_corpse(
+    clients: &SeamClients<'_>,
+    since: i64,
+) -> TestResult<Option<(Vec<u8>, i64)>> {
+    use sqlx::Connection as _;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let corpse = sqlx::query_as(
+        "SELECT decode(replace(m.item_instance_id::text,'-',''),'hex'), m.materialized_at
+         FROM game_item_mint_receipts m
+         JOIN game_item_decay_retire_receipts r USING (item_instance_id)
+         WHERE m.death_world_id=encode($1,'hex')::uuid AND m.death_channel_id=encode($2,'hex')::uuid
+         AND m.loot_purpose_key='CORPSE_MATERIALIZATION' AND m.draw_ordinal=0
+         AND m.materialized_at >= $3 AND r.corpse_item_instance_id=r.item_instance_id
+         AND r.deadline=m.materialized_at+$4
+         ORDER BY m.materialized_at LIMIT 1",
+    )
+    .bind(clients.world.as_slice())
+    .bind(clients.channel.as_slice())
+    .bind(since)
+    .bind(CORPSE_LIFETIME_MS)
+    .fetch_optional(&mut database)
+    .await?;
+    database.close().await?;
+    Ok(corpse)
+}
+
 async fn database_time_ms(clients: &SeamClients<'_>) -> TestResult<i64> {
     use sqlx::Connection as _;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
@@ -856,6 +885,9 @@ async fn decay(
             quantities(fresh)?
         )
         .into());
+    }
+    if committed.is_none() {
+        committed = retired_corpse(clients, since).await?;
     }
     let timing = match committed {
         Some((instance, materialized_at)) => Some(CorpseTiming {

@@ -162,18 +162,32 @@ pub(super) async fn kill_and_open(
     kill_and_open_reported(client, clients, key, name, &mut String::new()).await
 }
 
-/// Adds the served "Loot of ..." line, which can span several messages.
-fn note_loot_report(event: &SessionEvent, report: &mut String) {
+/// Adds the served "Loot of ..." line of the creature `name`, which can span several messages.
+fn note_loot_report(event: &SessionEvent, name: &str, report: &mut String) {
     use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
     if let SessionEvent::ServerMessage(delta) = event
         && let ServerMessage::StatusText(text) = &delta.value
-        && (text.starts_with("Loot of ") || (!report.is_empty() && !report.ends_with('.')))
+        && (names_loot_of(text, name) || (!report.is_empty() && !report.ends_with('.')))
     {
         if !report.is_empty() {
             report.push(' ');
         }
         report.push_str(text);
     }
+}
+
+/// Whether `text` starts the loot line of `name`, with or without an article: "Loot of a rat: ".
+fn names_loot_of(text: &str, name: &str) -> bool {
+    text.strip_prefix("Loot of ")
+        .and_then(|rest| rest.split_once(':'))
+        .is_some_and(|(creature, _)| {
+            let creature = creature.to_ascii_lowercase();
+            let name = name.to_ascii_lowercase();
+            creature == name
+                || ["a ", "an ", "the "]
+                    .iter()
+                    .any(|article| creature.strip_prefix(article) == Some(name.as_str()))
+        })
 }
 
 /// As `kill_and_open`; `report` receives the loot line that the server sent for the kill.
@@ -218,7 +232,7 @@ pub(super) async fn kill_and_open_reported(
     while !damaged || !removed {
         client.service_liveness(Duration::from_millis(100)).await?;
         for event in client.take_events() {
-            note_loot_report(&event, report);
+            note_loot_report(&event, name, report);
             // A lethal hit can skip the intermediate health update.
             damaged |= observes_attack_damage(&event, target.entity);
             if let SessionEvent::WorldSpatialEntities(delta) = event {
@@ -259,7 +273,7 @@ pub(super) async fn kill_and_open_reported(
         }
         client.service_liveness(Duration::from_millis(100)).await?;
         for event in client.take_events() {
-            note_loot_report(&event, report);
+            note_loot_report(&event, name, report);
         }
     };
     let (EntityDetail::Object { item_handle: Some(handle), .. } | EntityDetail::ObjectWithAppearance { item_handle: Some(handle), .. }) = corpse.detail else {
@@ -285,7 +299,7 @@ pub(super) async fn kill_and_open_reported(
         }
         client.service_liveness(Duration::from_millis(50)).await?;
         for event in client.take_events() {
-            note_loot_report(&event, report);
+            note_loot_report(&event, name, report);
         }
     }
 }
@@ -484,6 +498,14 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_loot_line_belongs_to_the_creature_that_it_names() {
+        assert!(names_loot_of("Loot of a rat: a cheese.", "Rat"));
+        assert!(names_loot_of("Loot of Rat: nothing.", "Rat"));
+        assert!(!names_loot_of("Loot of a cave rat: a cheese.", "Rat"));
+        assert!(!names_loot_of("a rat: a cheese.", "Rat"));
+    }
 
     #[test]
     fn named_rat_approach_uses_the_authored_sewer_entrance() -> TestResult {

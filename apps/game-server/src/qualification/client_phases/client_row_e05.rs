@@ -309,12 +309,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<&'static str> {
         price: PRICE,
         ..request(5)
     };
-    let cancel_command = buyer.next_command_id();
+    let placed = capture.market(&mut buyer, "create", create).await?.offer;
+    let cancel_command = character_prep::last_command_id(buyer.session_mut());
     let cancelled = offer_id(session.as_bytes(), cancel_command);
-    require(
-        capture.market(&mut buyer, "create", create).await?.offer == cancelled,
-        "cancel candidate placement identity",
-    )?;
+    require(placed == cancelled, "cancel candidate placement identity")?;
     require(
         capture.market(&mut buyer, "own", request(3)).await?.rows
             == [row(cancelled, definition.get(), 1)],
@@ -357,16 +355,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<&'static str> {
     provisioning::with_peer_liveness(&mut buyer, at_locker(&mut seller, world, Some(buyer_tile)))
         .await?;
     deposit_rope(&mut seller, definition).await?;
-    let settle_command = buyer.next_command_id();
+    let placed = capture
+        .market(&mut buyer, "create-settle", create)
+        .await?
+        .offer;
+    let settle_command = character_prep::last_command_id(buyer.session_mut());
     let settled = offer_id(session.as_bytes(), settle_command);
-    require(
-        capture
-            .market(&mut buyer, "create-settle", create)
-            .await?
-            .offer
-            == settled,
-        "settlement placement identity",
-    )?;
+    require(placed == settled, "settlement placement identity")?;
     let book = MarketRequest {
         definition: definition.get(),
         ..request(2)

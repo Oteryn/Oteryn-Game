@@ -296,10 +296,7 @@ async fn prey_request(client: &mut DevClientSession, request: &prey::Request) ->
 }
 
 async fn charm_request(client: &mut DevClientSession, action: charm::CharmProgressionAction) -> TestResult<charm::CharmProgressionReply> {
-    let payload = charm::encode_charm_progression_request(&action).map_err(|e| format!("charm encode:{e:?}"))?;
-    let reply = command(client, charm::CAPABILITY_BESTIARY_CHARM_PROGRESSION_V1, charm::COMMAND_TYPE_CHARM_PROGRESSION, &payload).await?;
-    if reply.status != CommandStatus::Accepted { return Err(format!("charm transport status={:?} payload={:?}", reply.status, reply.payload).into()); }
-    charm::decode_charm_progression_reply(&reply.payload).map_err(|e| format!("charm reply:{e:?}").into())
+    Ok(super::client_row_p01::charm_command(client, &action).await?.2)
 }
 
 fn rat_loot_bonus(creature: &str, bonus: u8, percent: u8, seconds: u32) -> bool {
