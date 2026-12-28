@@ -13,7 +13,9 @@
 //! 5. Log out, obtain a fresh admission, and require a new game session at the last reached cell;
 //!    NPC dialogue is static population, so no inventory, quest, or economy mutation is expected.
 //! 6. Follow the compiled Radiant spawn routes and require each live creature in the roster.
-//!    Report the missing player-facing boss encounters after the population checks.
+//! 7. Enter each Summer boss room as a player, by its lever or its entry tile, and require the
+//!    arrival tile, the living boss with its name, and an accepted attack on it. The quest steps
+//!    before the entries are declared seeds.
 
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
@@ -25,6 +27,76 @@ const SUMMER_ACTORS: &[(&str, &str)] = &[
     ("radiant_templar", "Radiant Templar"),
     ("radiant_warden", "Radiant Warden"),
     ("radiant_zealot", "Radiant Zealot"),
+];
+
+/// How the authored quest callback opens the boss room.
+enum Entry {
+    /// USE of the lever, a placement (tile, ordinal), from the first pad.
+    Lever(TilePos, u8, TilePos),
+    /// A STEP onto the entry tile.
+    Tile(TilePos),
+}
+
+struct SummerBoss {
+    name: &'static str,
+    quest: &'static str,
+    track: &'static str,
+    value: i64,
+    entry: Entry,
+    arrival: TilePos,
+}
+
+const fn at(x: u16, y: u16, floor: i8) -> TilePos {
+    TilePos { x, y, floor }
+}
+
+const MAKE_BELIEVE: &str = "oteryn:quest.authored.make_believe_quest";
+const THALASSARA: &str = "oteryn:quest-progress/make-believe/thalassara";
+const BROKEN_MOON: &str = "oteryn:quest.authored.shards_of_a_broken_moon_quest";
+const BROKEN_MOON_STORY: &str = "oteryn:quest-progress/authored/shards-of-a-broken-moon/story";
+
+/// content/quests/authored-bindings/{make_believe,shards_of_a_broken_moon}_journey.json
+const BOSSES: [SummerBoss; 5] = [
+    SummerBoss {
+        name: "Mimar Haffar",
+        quest: MAKE_BELIEVE,
+        track: THALASSARA,
+        value: 6,
+        entry: Entry::Lever(at(33810, 32690, -15), 1, at(33806, 32689, -15)),
+        arrival: at(33869, 32693, -15),
+    },
+    SummerBoss {
+        name: "Maior Domus",
+        quest: MAKE_BELIEVE,
+        track: THALASSARA,
+        value: 8,
+        entry: Entry::Lever(at(33679, 32686, -15), 2, at(33679, 32687, -15)),
+        arrival: at(33738, 32692, -15),
+    },
+    SummerBoss {
+        name: "Phosphorus",
+        quest: MAKE_BELIEVE,
+        track: THALASSARA,
+        value: 10,
+        entry: Entry::Lever(at(33679, 32749, -15), 2, at(33679, 32750, -15)),
+        arrival: at(33743, 32753, -15),
+    },
+    SummerBoss {
+        name: "Rakesh Moonfang",
+        quest: BROKEN_MOON,
+        track: BROKEN_MOON_STORY,
+        value: 12,
+        entry: Entry::Tile(at(33039, 32964, -8)),
+        arrival: at(33045, 32988, -8),
+    },
+    SummerBoss {
+        name: "The Moonsnow Magnolia",
+        quest: BROKEN_MOON,
+        track: BROKEN_MOON_STORY,
+        value: 17,
+        entry: Entry::Tile(at(33901, 32718, -9)),
+        arrival: at(33929, 32764, -9),
+    },
 ];
 
 const NPCS: [&str; 2] = ["oteryn:npc.mayor_pocaro", "oteryn:npc.wayland_smythers"];
@@ -39,8 +111,16 @@ pub(super) async fn run_packet(
 ) {
     let started = std::time::Instant::now();
     let result = verdict::indexed_timeout(
-        Duration::from_secs(180),
-        verdict::observe(journey(clients, fixture)),
+        Duration::from_secs(1_200),
+        verdict::observe(async {
+            let population = journey(clients, fixture).await;
+            // The rooms are entered whatever the population steps showed.
+            match (population, summer_bosses(clients).await) {
+                (Err(first), Err(second)) => Err(format!("{first};{second}").into()),
+                (Err(error), Ok(())) | (Ok(()), Err(error)) => Err(error),
+                (Ok(()), Ok(())) => Ok(()),
+            }
+        }),
     )
     .await;
     let (status, detail) = match result {
@@ -212,7 +292,142 @@ async fn journey(
     {
         return Err("step=final-logout observed=refused".into());
     }
-    Err("step=summer-boss-encounters observed=no-authored-player-entry need=Maior-Domus,Mimar-Haffar,Phosphorus,Rakesh-Moonfang,The-Moonsnow-Magnolia".into())
+    Ok(())
+}
+
+async fn summer_bosses(clients: &SeamClients<'_>) -> TestResult {
+    let world = full_e2ef7::qualification_world(clients)?;
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_W16_ACCOUNT")]).await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    character_prep::declare_seeded(
+        "W16.full",
+        "level 650 knight, the quest step before each boss, a start beside the entry",
+        "the boss entries are under test, not the quests that lead to them",
+    );
+    character_prep::prepare_build(clients, 1, 650, "p04-task-board").await?;
+    let mut failures = Vec::new();
+    for boss in &BOSSES {
+        let result = enter_boss(clients, world, boss).await;
+        evidence(&format!("W16_CHECK boss={:?} result={result:?}", boss.name));
+        if let Err(error) = result {
+            failures.push(format!("boss={}:{error}", boss.name));
+        }
+    }
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("step=summer-boss-encounters {}", failures.join(";")).into())
+    }
+}
+
+async fn enter_boss(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    boss: &SummerBoss,
+) -> TestResult {
+    character_prep::seed_quest_track(clients, 1, boss.quest, boss.track, boss.value).await?;
+    let start = match boss.entry {
+        Entry::Lever(_, _, pad) => pad,
+        Entry::Tile(target) => character_prep::nearby_start(world, target, |from| {
+            route(world, from, |here| here == target).is_some_and(|path| path.len() == 1)
+        })
+        .ok_or("no tile beside the entry")?,
+    };
+    character_prep::place_released_character(clients, 1, "W16.full", start, boss.name).await?;
+    let mut client = connect_character(clients, 0xb8, 1).await?;
+    let fought = fight(&mut client, world, boss, start).await;
+    let left = leave_boss(&mut client).await;
+    drop(client);
+    fought?;
+    left
+}
+
+async fn fight(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    boss: &SummerBoss,
+    start: TilePos,
+) -> TestResult {
+    let here = tile(client.world_spatial().actor_position)?;
+    if here != start {
+        return Err(format!("placed at {here:?} instead of {start:?}").into());
+    }
+    match boss.entry {
+        Entry::Lever(lever, ordinal, _) => {
+            let placement = crate::map::view::placement_key(lever, ordinal)
+                .ok_or("the lever has no placement key")?;
+            let mut key = world.base().digest().to_vec();
+            key.extend_from_slice(&placement.to_be_bytes());
+            let used = client.session_mut().use_object(&key, 0).await?.disposition;
+            if used != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
+                return Err(format!("lever USE answered {used:?}").into());
+            }
+        }
+        Entry::Tile(target) => {
+            let path = route(world, start, |here| here == target).ok_or("no step to the entry")?;
+            let [direction] = path.as_slice() else {
+                return Err("the entry is not one step away".into());
+            };
+            let stepped = client.step_retrying(*direction).await?.disposition;
+            if stepped != StepDisposition::Moved {
+                return Err(format!("entry STEP answered {stepped:?}").into());
+            }
+        }
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let mut arrived = false;
+    let actor = loop {
+        arrived |= tile(client.world_spatial().actor_position)? == boss.arrival;
+        let seen = client.world_entities().and_then(|entities| {
+            entities.iter().find(|entity| {
+                entity.kind == oteryn_dev_client::EntityKind::Creature
+                    && entity
+                        .display_name
+                        .as_ref()
+                        .and_then(|label| label.as_str().ok())
+                        .is_some_and(|shown| shown.eq_ignore_ascii_case(boss.name))
+            })
+        });
+        if let Some(entity) = seen.filter(|_| arrived) {
+            break entity.entity;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "after the entry: arrived={arrived} at={:?} boss-in-view={}",
+                client.world_spatial().actor_position,
+                seen.is_some()
+            )
+            .into());
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+    };
+    let answer = full_row_a18::attack(client, Some(&actor)).await?;
+    if answer != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
+        return Err(format!("attack on the boss answered {answer:?}").into());
+    }
+    Ok(())
+}
+
+/// The rooms have no exit during the fight: the knight leaves by a logout after the fight, or
+/// after the boss has killed it.
+async fn leave_boss(client: &mut DevClientSession) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
+    loop {
+        let result = client.session_mut().logout().await?.result;
+        if result == Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("the knight could not leave the room: {result:?}").into());
+        }
+        client.service_liveness(Duration::from_secs(2)).await?;
+        client.take_events();
+    }
 }
 
 fn npc_speech_range(at: TilePos, target: TilePos) -> bool {
