@@ -13,7 +13,10 @@ use oteryn_protocol_oteryn::{
         decode_npc_intent_result, encode_npc_talk_intent,
     },
     quest_log::{QuestLogQuery, QuestLogView},
-    world_object::UseDisposition::{Committed, Rejected},
+    world_object::{
+        UseDisposition::{Committed, Rejected},
+        UseIntent, UseTarget, encode_item_use_intent,
+    },
     world_spatial::StepDirection::{North, South},
 };
 
@@ -58,6 +61,35 @@ async fn stage(j: &Journey<'_, '_, '_>, value: i64) -> TestResult {
         !line.completed,
         "Visitor alone cannot complete Liquid Black"
     );
+    Ok(())
+}
+
+async fn read_notes(j: &mut Journey<'_, '_, '_>, item: &str) -> TestResult {
+    let notes = j
+        .owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .and_then(|n| n.item_index())
+        .and_then(|index| index.definition_ref("Item", item, "definition-r1"))
+        .ok_or("notes definition")?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::ItemByDefinition(notes),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    j.advance_clock(2)?;
+    let (next, disposition, _) = super::item_craft_fixtures::exchange(
+        &j.owner,
+        j.admitted,
+        j.admitted.continuity.next_command_id,
+        &payload,
+        Some(notes),
+    )
+    .await?;
+    j.admitted = next;
+    assert_eq!(disposition, Committed);
     Ok(())
 }
 
@@ -168,6 +200,9 @@ fn liquid_black_visitor_unlocks_the_fiehonja_shortcut() -> TestResult {
             stage(j, 2).await?;
             assert_eq!(j.inventory().await?, notes);
             j.use_at(chest.position, chest.ordinal, Rejected).await?;
+            assert_eq!(j.inventory().await?, notes);
+            stage(j, 2).await?;
+            read_notes(j, &notes[0].0).await?;
             assert_eq!(j.inventory().await?, notes);
             stage(j, 2).await?;
             j.use_at(chair.position, chair.ordinal, Committed).await?;
