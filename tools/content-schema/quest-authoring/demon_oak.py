@@ -65,6 +65,18 @@ def callbacks():
     bind(entry['selector'], pos(32716, 32344), 0, 918)
     entry['sources'].append(CRYSTAL + 'data-global/startup/tables/item.lua:4489-4493')
     yield entry
+    # Crystal movements_entrance.lua:22-40. The first entry consumes the
+    # task reward. Returning visitors use the existing, disjoint phase.
+    first = row('enter-first', 'movements_entrance.lua:22-40', unique=9000, trigger='step_in',
+                minimum_level=entry['minimum_level'], requires_premium=True,
+                return_on_failure=True, failure_teleport=kick, teleport=entry['teleport'],
+                storage=[state('done', -1, 0, preserve=True), state('progress', -1, 0, set=1)],
+                effects=dict(carried_inputs=[dict(item='oteryn:item.tibia.i9388', count=1)],
+                             wave=arena | dict(entrance=True, cries=dict(at=pos(32716, 32349),
+                                 lines=['I AWAITED YOU! COME HERE AND GET YOUR REWARD!']))))
+    first['selector'] = entry['selector']
+    first['sources'].extend([entry['sources'][1], 'https://tibia.fandom.com/wiki/The_Demon_Oak_Quest'])
+    yield first
     tool = dict(item='oteryn:item.tibia.i919', count=1, replacement=None,
                 target_replacement=None, reusable=True, selected_instance=True)
     names = [name for name, _, _ in STATIONS.values()]
