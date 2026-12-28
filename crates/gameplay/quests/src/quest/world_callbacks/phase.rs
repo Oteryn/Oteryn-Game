@@ -1,4 +1,6 @@
-//! M33: one physical STEP selector may serve provably disjoint read-only phases.
+//! M33: one physical STEP selector may serve provably disjoint phases. A phase may write its
+//! own stage: the first entry of the Demon Oak grave opens the stage that later entries only
+//! read (Crystal data-global/scripts/quests/demon_oak/movements_entrance.lua:22-40).
 //! Feaster chosen recipe s2/s6; retained questpc7 route at 2caf66704f73,
 //! content/quests/questpc7-world-callbacks.json, programme 0 versus 5.
 use super::{ActorKind, Callback, Storage, Trigger};
@@ -31,12 +33,10 @@ pub(super) fn disjoint(a: &Callback, b: &Callback) -> bool {
         && a.actor_kind == ActorKind::Player
         && b.actor_kind == ActorKind::Player
         && a.storage.iter().any(|left| {
-            (left.preserve || left.read_only)
-                && b.storage.iter().any(|right| {
-                    (right.preserve || right.read_only)
-                        && left.track == right.track
-                        && (left.maximum < right.minimum || right.maximum < left.minimum)
-                })
+            b.storage.iter().any(|right| {
+                left.track == right.track
+                    && (left.maximum < right.minimum || right.maximum < left.minimum)
+            })
         })
 }
 

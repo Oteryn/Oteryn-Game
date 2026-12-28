@@ -60,6 +60,7 @@
   "callbacks": [
     {
       "key": "oteryn:quest-reward/rottin-wood/bushwhacking",
+      "completes": true,
       "quest": "oteryn:quest.rottin_wood_and_the_married_men_quest",
       "npc": "oteryn:npc.rottin_wood",
       "keywords": [

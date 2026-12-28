@@ -137,7 +137,7 @@ mod quest_participants;
 pub mod quest_peer;
 mod whisper_moss;
 pub use quest::{QuestCarriedUse, QuestRewardAdmission, QuestRewardFeePayment};
-pub use quest_actor_conditions::QuestActorConditionProof;
+pub use quest_actor_conditions::{QuestActorConditionProof, active_conditions};
 mod santa;
 pub use santa::{
     SANTA_PRESENT_CLAIM, SantaPresentRequest, santa_present_items,
