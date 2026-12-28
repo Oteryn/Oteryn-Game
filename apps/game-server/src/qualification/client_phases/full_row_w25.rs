@@ -488,17 +488,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         hunted(&mut client, world, creature_sweep::display_name(HUNTER)?).await
     }
     .await;
-    let (logout, detail, _, _) = fixture_logout_retrying_busy(&mut client).await?;
-    let failures: Vec<_> = [npcs, animals, hunter]
+    // The hunter's blows leave a fight lock of a minute.
+    let logout = full_row_p05::logout_after_combat(&mut client).await;
+    let failures: Vec<_> = [npcs, animals, hunter, logout]
         .into_iter()
         .filter_map(Result::err)
         .map(|error| error.to_string())
         .collect();
     if !failures.is_empty() {
         return Err(failures.join(";").into());
-    }
-    if logout != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step=logout observed={detail} need=accepted").into());
     }
     Ok(())
 }
