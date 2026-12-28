@@ -555,7 +555,21 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let step3 = async {
         let reply = command(&mut client, daily_boost::CAPABILITY_DAILY_BOOST_V1, daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY, &[]).await?;
         if reply.status != CommandStatus::Accepted { return Err(format!("daily boost query status={:?} payload={:?}", reply.status, reply.payload).into()); }
-        let key = decode_boosted_creature(&reply.payload)?;
+        let drawn = decode_boosted_creature(&reply.payload)?;
+        character_prep::declare_seeded(
+            "W22b",
+            "boosted-creature-cave-rat",
+            "the World draws the boosted creature, and many are too strong for this hunter",
+        );
+        let key = client_daily_boost::seed_choice(
+            clients,
+            &mut client,
+            Some("oteryn:creature.cave_rat"),
+            None,
+        )
+        .await?
+        .creature_key;
+        evidence(&format!("W22B_FIXTURE boosted={drawn}->{key}"));
         let profiles: serde_json::Value = serde_json::from_slice(&native_input()?.creature_profiles.bytes)?;
         let name = profiles["records"].as_array().and_then(|records| {
             records.iter().find_map(|record| {

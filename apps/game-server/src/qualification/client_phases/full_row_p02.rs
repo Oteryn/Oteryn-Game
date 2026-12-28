@@ -129,31 +129,6 @@ fn bosses() -> TestResult<Vec<crate::domain::bosstiary::BosstiaryBoss>> {
 }
 /// A boss of the daily boost pool that a level 250 Knight can kill three times in town.
 const WEAK_DAILY_BOSS: &str = "oteryn:creature.ekatrix";
-/// Replace today's boosted boss. The daily query re-reads the stored choice.
-async fn seed_daily_boss(clients: &SeamClients<'_>, c: &mut DevClientSession) -> TestResult {
-    let chosen = client_daily_boost::reward_selection(c).await?;
-    let write = async {
-        let mut db = sqlx::PgConnection::connect(clients.url).await?;
-        sqlx::query(
-            "UPDATE game_world_daily_boosts SET boss_key=$1
-             WHERE world_id=encode($2,'hex')::uuid AND reset_epoch=$3::text::numeric",
-        )
-        .bind(WEAK_DAILY_BOSS)
-        .bind(clients.world.as_slice())
-        .bind(chosen.reset_epoch.to_string())
-        .execute(&mut db)
-        .await
-    };
-    let updated = within_fixture_database("P02 daily boss write", write).await??;
-    if updated.rows_affected() != 1 {
-        return Err("step=boosted-kill the daily boss fixture found no stored choice".into());
-    }
-    let seeded = client_daily_boost::reward_selection(c).await?;
-    if seeded.boss_key != WEAK_DAILY_BOSS || seeded.creature_key != chosen.creature_key {
-        return Err(format!("step=boosted-kill seeded daily choice not served: {seeded:?}").into());
-    }
-    Ok(())
-}
 async fn kill(c: &mut DevClientSession, w: &BundleWorld, key: &str) -> TestResult {
     let target = full_row_p05::spawn_beside(c, w, key, "P02.full").await?;
     let modes = oteryn_protocol_oteryn::attack::FightModes {
@@ -263,7 +238,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let catalog = bosses()?;
     let profiles = full_row_c12::creature_profiles()?;
     let mut c = connect_world(clients, 0xb2).await?;
-    seed_daily_boss(clients, &mut c).await?;
+    client_daily_boost::seed_choice(clients, &mut c, None, Some(WEAK_DAILY_BOSS)).await?;
     let mut before = snapshot(&mut c).await?;
     let initial_slot = slot(&mut c, BossSlotRequest::Query).await?;
     row.pass(
