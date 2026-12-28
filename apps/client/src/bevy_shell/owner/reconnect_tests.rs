@@ -183,6 +183,7 @@ fn only_a_reason_that_can_pass_keeps_the_reconnect_running() -> TestResult {
         for (again, error) in [
             (true, Error::DirectoryUnavailable),
             (true, Error::DirectoryRequestFailed),
+            (true, Error::TopologyUnavailable),
             (true, Error::ChannelFull),
             (true, Error::AccountCharacterConflict),
             (true, Error::Rejected(PublicClass::TemporarilyUnavailable)),
@@ -194,7 +195,6 @@ fn only_a_reason_that_can_pass_keeps_the_reconnect_running() -> TestResult {
             (false, Error::PreselectedCharacterUnavailable),
             (false, Error::CharacterWorldMismatch),
             (false, Error::WorldUnavailable),
-            (false, Error::TopologyUnavailable),
             (false, Error::TopologySelectionRequired),
             (false, Error::DirectoryEmpty),
             (false, Error::DirectoryDisabled),

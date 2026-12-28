@@ -109,6 +109,8 @@ const fn retryable(error: &GameplayEntryError) -> bool {
         // The Platform or its directory does not answer.
         GameplayEntryError::DirectoryUnavailable
         | GameplayEntryError::DirectoryRequestFailed
+        // A restarting World or Channel can be missing from the directory.
+        | GameplayEntryError::TopologyUnavailable
         // The network, Gateway or game server is not ready.
         | GameplayEntryError::Rejected(PublicClass::TemporarilyUnavailable)
         | GameplayEntryError::ChannelFull
@@ -125,11 +127,10 @@ const fn retryable(error: &GameplayEntryError) -> bool {
         | GameplayEntryError::ClientUpdateRequired { .. }
         | GameplayEntryError::Maintenance { .. }
         | GameplayEntryError::PremiumRequired { .. }
-        // The character, World or Channel is gone.
+        // The character or World is gone.
         | GameplayEntryError::PreselectedCharacterUnavailable
         | GameplayEntryError::CharacterWorldMismatch
         | GameplayEntryError::WorldUnavailable
-        | GameplayEntryError::TopologyUnavailable
         | GameplayEntryError::TopologySelectionRequired
         | GameplayEntryError::DirectoryEmpty
         // The other side or the configuration refuses this client.
