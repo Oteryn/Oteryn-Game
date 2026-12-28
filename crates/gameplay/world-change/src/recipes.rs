@@ -4,7 +4,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, sync::OnceLock};
 
-const RECIPES: &str = include_str!("variant-recipes.json");
+const RECIPES: &str =
+    include_str!("../../../../content/encounters/world-changes/variant-recipes.json");
 const CAPACITY: usize = 16;
 pub type Position = (u16, u16, i8);
 
