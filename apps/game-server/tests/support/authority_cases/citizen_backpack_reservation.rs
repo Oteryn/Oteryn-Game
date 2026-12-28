@@ -7,6 +7,7 @@ use crate::durability::item_mint::{
 use crate::durability::item_transfer::{
     ItemTransferDestination, ItemTransferOutcome, ItemTransferRequest,
 };
+use crate::durability::quest_state::grizzly::GrizzlyPremiumGate;
 use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
 use crate::durability::reward_claim_mint::QuestRewardAdmission;
 use crate::foundation::{CommandId, CommandRef, GameSessionId};
@@ -22,6 +23,18 @@ use super::engitem_reward_text::{Weights, definition, equip_backpack};
 const LUBO: &str = "oteryn:quest-reward/qb-citizen-backpack";
 const AMBER: &str = "oteryn:quest-reward/l6-citizen-rook-backpack";
 const AGE_TIMER: &str = "oteryn:quest-transition/citizen-backpack-fixture-age-timer";
+
+/// Amber serves Premium accounts only.
+struct Premium;
+impl GrizzlyPremiumGate for Premium {
+    async fn task_permitted(
+        &self,
+        _tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        account: [u8; 16],
+    ) -> Result<bool, crate::durability::DurabilityError> {
+        Ok(account == f::id(40))
+    }
+}
 
 #[test]
 fn citizen_backpack_first_payment_reserves_the_account_until_grant() -> f::TestResult {
@@ -131,7 +144,7 @@ async fn exercise(h: &f::Harness) -> f::TestResult {
             .iter()
             .find(|callback| callback.key == key)
             .ok_or("callback")?;
-        Ok(h.root.commit_fixture_quest_reward(
+        Ok(h.root.commit_fixture_quest_reward_with_premium(
             &authority,
             &h.node,
             fence,
@@ -154,6 +167,7 @@ async fn exercise(h: &f::Harness) -> f::TestResult {
                 peer_use: None,
             },
             callback.clone(),
+            &Premium,
         ))
     };
     let value = |key: &str| -> f::TestResult<_> {

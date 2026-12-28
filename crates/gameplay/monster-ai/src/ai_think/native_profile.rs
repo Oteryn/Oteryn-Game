@@ -186,9 +186,6 @@ impl CreatureAiTable {
             return Ok(false);
         }
         let profile = project_native(runtime, native, &creature)?;
-        if role.is_ordinary() && (!profile.targeting().hostile || !profile.targeting().can_target) {
-            return Err(ProfileRefusal::Invalid);
-        }
         self.entry_mut(actor)
             .ok_or(ProfileRefusal::Missing)?
             .state
@@ -215,15 +212,8 @@ impl CreatureAiTable {
             return Err(behaviour_profile::ProfileRefusal::Invalid);
         }
         let profile = project_native(runtime, native, creature)?;
-        // Crystal 201189f src/lua/functions/core/game/game_functions.cpp:288-310
-        // creates Soulpit variants without replacing the source type's passive targeting.
-        // Only this current actor's owner-verified Instance tag admits the passive profile.
-        if role.is_ordinary()
-            && runtime.soulpit_variant(actor).is_none()
-            && (!profile.targeting().hostile || !profile.targeting().can_target)
-        {
-            return Err(behaviour_profile::ProfileRefusal::Invalid);
-        }
+        // Crystal 201189f8 `monster.cpp:1010-1030,1049-1071`: a passive creature thinks and walks
+        // like any other; only its attack asks for hostility (`targeting::is_eligible`).
         if !runtime.matches_live_creature_identity(actor, creature.key.as_bytes()) {
             return Err(behaviour_profile::ProfileRefusal::Invalid);
         }
@@ -408,7 +398,7 @@ mod soulpit_preflight_tests {
     }
 
     #[test]
-    fn soulpit_passive_chocolate_blob_keeps_native_targeting_while_ordinary_admission_refuses()
+    fn passive_chocolate_blob_keeps_native_targeting_in_soulpit_and_in_the_world()
     -> Result<(), String> {
         std::thread::Builder::new()
             .name("soulpit-passive-profile".into())
@@ -498,9 +488,11 @@ mod soulpit_preflight_tests {
             .map_err(debug)?;
         assert!(runtime.matches_live_creature_identity(ordinary, creature.key.as_bytes()));
         let mut ai = CreatureAiTable::default();
-        assert_eq!(
-            ai.admit_native_creature(&runtime, native, ordinary, creature, 0),
-            Err(behaviour_profile::ProfileRefusal::Invalid)
+        ai.admit_native_creature(&runtime, native, ordinary, creature, 0)
+            .map_err(debug)?;
+        assert!(
+            ai.state(ordinary)
+                .is_some_and(|state| !state.profile().targeting().hostile)
         );
         let spawned = {
             let kernel = runtime.borrow_soulpit_kernel().map_err(debug)?;

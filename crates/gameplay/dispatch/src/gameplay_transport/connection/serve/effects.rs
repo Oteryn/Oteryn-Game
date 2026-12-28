@@ -49,7 +49,7 @@ pub(super) async fn publish_position<S: AsyncWrite + Unpin, A: FreshAdmissionAut
     session: &mut ServeState,
     observation: WorldSpatialObservation,
 ) -> Result<(), ServeEnd> {
-    if moved_step_frames(
+    moved_step_frames(
         stream,
         authority,
         session.actor,
@@ -65,10 +65,7 @@ pub(super) async fn publish_position<S: AsyncWrite + Unpin, A: FreshAdmissionAut
         observation,
     )
     .await
-    .is_none()
-    {
-        return Err(command::disconnected("effects.step.spatial", "none"));
-    }
+    .map_err(|cause| command::disconnected("effects.step.spatial", cause))?;
     session.own_spatial = observation;
     Ok(())
 }

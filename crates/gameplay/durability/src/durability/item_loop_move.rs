@@ -43,7 +43,7 @@ pub(in crate::durability) mod floor_transform;
 pub use floor_assembly::FloorAssemblyTarget;
 
 mod house;
-pub use house::HouseMoveBinding;
+pub use house::{HouseFloorMove, HouseFloorOutcome, HouseFloorTarget, HouseMoveBinding};
 mod mail_inbox;
 pub use mail_inbox::{MailInboxRead, MailInboxView};
 mod monster_item_push;

@@ -836,6 +836,37 @@ fn a_hostile_monster_that_sees_only_a_protected_player_still_steps() {
     assert_eq!(report.goal, MovementGoal::Stand);
 }
 
+/// A dog or a sheep walks after the player beside it, strolls when it may not, and runs when
+/// hurt; it never has a target to attack.
+#[test]
+fn a_passive_creature_follows_strolls_and_flees_but_never_attacks() {
+    let facts = Facts::new();
+    let profile = with_targeting(|targeting| targeting["hostile"] = json!(false));
+    let near = player(10, at(104, 100));
+    let mut protected = near;
+    protected.eligible = false;
+    let mut state = CreatureAiState::new(rat(), profile, at(100, 100));
+    let follows = think(&mut state, 1, &facts.at(at(100, 100), 20, &[near], 0));
+    let (actor, to) = (actor_n(10), at(104, 100));
+    assert_eq!(follows.goal, MovementGoal::Chase { actor, at: to });
+    let strolls = think(
+        &mut state,
+        2,
+        &facts.at(at(100, 100), 20, &[protected], 1_000_000),
+    );
+    assert!(matches!(strolls.goal, MovementGoal::Wander { .. }));
+    let runs = think(
+        &mut state,
+        3,
+        &facts.at(at(100, 100), 5, &[near], 2_000_000),
+    );
+    assert_eq!(runs.goal, MovementGoal::Flee { actor, at: to });
+    for report in [follows, strolls, runs] {
+        assert_eq!(report.target, None);
+        assert!(report.proposals.is_empty());
+    }
+}
+
 /// The published behaviours, not a fixture: no walking hostile monster stands still while a player
 /// it may not attack is near, and each one goes after a player it may attack.
 #[test]

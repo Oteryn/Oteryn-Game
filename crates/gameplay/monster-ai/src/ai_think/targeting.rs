@@ -129,8 +129,17 @@ pub fn is_eligible(
     creature: MovementLocalPosition,
     candidate: &TargetCandidate,
 ) -> bool {
-    targeting.hostile
-        && targeting.can_target
+    targeting.hostile && is_followable(targeting, creature, candidate)
+}
+
+/// Crystal 201189f8 `monster.cpp:1010-1030`: a passive creature follows, or flees from, whom a
+/// hostile one would attack.
+pub(super) fn is_followable(
+    targeting: &ProjectV2Targeting,
+    creature: MovementLocalPosition,
+    candidate: &TargetCandidate,
+) -> bool {
+    targeting.can_target
         && candidate.eligible
         && (!candidate.invisible || targeting.sense_invisible)
         && candidate.position.floor == creature.floor
