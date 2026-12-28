@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 
+from quest_native_witness import source_shard_digest
 from questpc_native_anchors import NativeAnchors
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -218,7 +219,14 @@ def build(root):
             rules[-1]['achievement'] = 'oteryn:achievement/beyonder'
 
     solo_rooms(worlds, rules, anchors)
-    worlds.extend(chapter_worlds(anchors))
+    path = 'content/quests/definitions/quests-00100-00199.json'
+    shard = (root / path).read_bytes()
+    index = next(i for i, row in enumerate(json.loads(shard)['records'])
+                 if row['definition']['identity']['key'] == QUEST)
+    canonical = f'canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(shard)}'
+    for row in chapter_worlds(anchors):
+        row['sources'].insert(0, canonical)
+        worlds.append(row)
     rules.append(dict(
         creature='oteryn:creature.thaian', transition='oteryn:quest-transition/native/feaster-thaian',
         room=None, define_transition=True, requires_damage=True, sources=[FANDOM],
