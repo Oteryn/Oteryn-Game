@@ -1010,6 +1010,12 @@ pub(super) async fn install_oven(
         .session_mut()
         .world_map_snapshot()
         .ok_or("missing house map")?;
+    // The server places furniture only on a walkable cell.
+    let here = tile(at)?;
+    let walkable: Vec<_> = town_actions::CARDINAL_STEPS
+        .into_iter()
+        .filter_map(|step| destination(world, here, step))
+        .collect();
     let position = map
         .tiles
         .iter()
@@ -1028,11 +1034,16 @@ pub(super) async fn install_oven(
         })
         .find(|cell| {
             tile(cell.position).ok().is_some_and(|cell| {
-                world.facts().house_id(cell) == Some(marker)
+                walkable.contains(&cell)
+                    && world.facts().house_id(cell) == Some(marker)
                     && world.facts().house_door(cell, marker).is_none()
             })
         })
-        .ok_or("no empty neighbouring house tile for the oven")?
+        .ok_or_else(|| {
+            format!(
+                "no empty neighbouring house tile for the oven at {here:?}; walkable={walkable:?}"
+            )
+        })?
         .position;
     // Handoff replaces session-local handles, so resolve the carried kit again.
     let handle = full_row_e09::item(owner, kit)?.handle;

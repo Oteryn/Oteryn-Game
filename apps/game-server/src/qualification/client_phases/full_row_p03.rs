@@ -309,7 +309,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         || checkpoint.selection_epoch != selected.selection_epoch
         || checkpoint.hunting_seconds >= selected.hunting_seconds
     {
-        return Err(format!("P03 step=effect-checkpoint observed={checkpoint:?}").into());
+        client.service_liveness(Duration::from_secs(5)).await?;
+        let later = query(&mut client, "effect-checkpoint-later").await?;
+        return Err(format!(
+            "P03 step=effect-checkpoint observed={checkpoint:?} later-hunting-seconds={} selected={selected:?} measured={measured:?}",
+            slot(&later, number)?.hunting_seconds
+        )
+        .into());
     }
 
     full_row_p05::logout_after_combat(&mut client).await?;

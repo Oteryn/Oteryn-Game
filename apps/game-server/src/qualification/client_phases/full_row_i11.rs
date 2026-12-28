@@ -251,6 +251,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    character_prep::declare_seeded(
+        "I11.full",
+        "one empty bucket",
+        "no bucket seller is within a town walk",
+    );
+    let mut seed = connect_character(clients, 0xb8, 0).await?;
+    character_prep::grant_item(&seed, BUCKET, 1).await?;
+    harness_support::seed_logout(&mut seed).await?;
+    drop(seed);
     let mut client = connect_character(clients, 0xb8, 0).await?;
     mill_wheat(&mut client, world, &bytes).await?;
     let index = provisioning::item_index()?;

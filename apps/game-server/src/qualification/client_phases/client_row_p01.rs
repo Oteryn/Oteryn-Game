@@ -260,6 +260,15 @@ pub(super) async fn walk_rat_route(
                     client.service_liveness(VISIBILITY_TICK).await?;
                     client.take_events().iter().for_each(&mut observe);
                 }
+                // A plain refusal names no obstacle and moved nobody: a player presses again.
+                Err(error)
+                    if error.to_string().contains("disposition: Rejected")
+                        && tokio::time::Instant::now() < deadline =>
+                {
+                    evidence(&format!("P01_ROUTE resend={error}"));
+                    client.service_liveness(Duration::from_millis(500)).await?;
+                    client.take_events().iter().for_each(&mut observe);
+                }
                 Err(error) => return Err(error),
             }
         };

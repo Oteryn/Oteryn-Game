@@ -479,12 +479,16 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         "fresh-query",
     )
     .await?;
-    // The target accepted the consent request after the last view, nothing else changed.
+    // The target accepted the consent request after the last view, nothing else changed. The
+    // acceptance takes one revision of the watcher's list (migration 0163).
     let mut durable_view = retained_view;
     durable_view["entries"][0]["confirmed"] = true.into();
-    if fresh.revision != duplicate.revision || view(&fresh, "fresh-query")? != durable_view {
+    if Some(fresh.revision) != duplicate.revision.checked_add(1)
+        || view(&fresh, "fresh-query")? != durable_view
+    {
         return Err(format!(
-            "step=fresh-admission-durability observed=reply:{fresh:?} need=identical-durable-view"
+            "step=fresh-admission-durability observed=reply:{fresh:?} need=revision:{}+1,view:{durable_view}",
+            duplicate.revision
         )
         .into());
     }

@@ -136,6 +136,17 @@ fn shows_damage(detail: EntityDetail) -> bool {
     )
 }
 
+pub(super) fn observes_kill(event: &SessionEvent) -> bool {
+    let kill = |fact: &AnalyserFact| matches!(fact, AnalyserFact::Kill { .. });
+    match event {
+        SessionEvent::AnalyserFacts(delta) => delta.value.iter().any(kill),
+        SessionEvent::AnalyserAttributedFacts(delta) => {
+            delta.value.iter().any(|entry| kill(&entry.fact))
+        }
+        _ => false,
+    }
+}
+
 fn observes_attack_damage(event: &SessionEvent, target: EntityRef) -> bool {
     let outgoing =
         |fact: &AnalyserFact| matches!(fact, AnalyserFact::Impact(AnalyserImpact::Damage { .. }));
@@ -229,19 +240,29 @@ pub(super) async fn kill_and_open_reported(
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
     let mut damaged = false;
     let mut removed = false;
-    while !damaged || !removed {
+    // A creature that leaves the view is not dead yet: only the credited kill says so.
+    let mut killed = false;
+    while !damaged || !removed || !killed {
         client.service_liveness(Duration::from_millis(100)).await?;
+        let mut returned = false;
         for event in client.take_events() {
             note_loot_report(&event, name, report);
             // A lethal hit can skip the intermediate health update.
             damaged |= observes_attack_damage(&event, target.entity);
+            killed |= observes_kill(&event);
             if let SessionEvent::WorldSpatialEntities(delta) = event {
                 removed |= delta.value.leave.contains(&target.entity);
+                let back = delta.value.enter.iter().any(|entry| entry.entity == target.entity);
+                returned |= back;
+                removed &= !back;
             }
         }
-        if (!damaged || !removed) && tokio::time::Instant::now() >= deadline {
+        if returned {
+            client.session_mut().attack_target(Some(&target.entity)).await?;
+        }
+        if (!damaged || !removed || !killed) && tokio::time::Instant::now() >= deadline {
             return Err(
-                format!("step-2-kill-deltas-timed-out damage={damaged} removal={removed}").into(),
+                format!("step-2-kill-deltas-timed-out damage={damaged} removal={removed} kill={killed}").into(),
             );
         }
     }

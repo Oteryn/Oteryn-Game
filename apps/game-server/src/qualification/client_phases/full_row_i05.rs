@@ -147,14 +147,10 @@ async fn wait_for_item(
     }
 }
 
-async fn buy_energy_ring(
-    client: &mut oteryn_dev_client::DevClientSession,
-    world: &BundleWorld,
-    npcs: &oteryn_world_bundle::npc::Table,
-) -> TestResult<items::ItemHandle> {
+fn energy_ring_sellers() -> TestResult<BTreeSet<String>> {
     let catalogue: serde_json::Value = crate::qualification::authored_trade_catalogue()?;
     let key = format!("oteryn:item.tibia.i{ENERGY_RING}");
-    let sellers: BTreeSet<String> = catalogue["records"].as_array().ok_or("trade-records-missing")?
+    Ok(catalogue["records"].as_array().ok_or("trade-records-missing")?
         .iter().filter_map(|record| {
             let declaration = &record["declaration"];
             declaration["offers"].as_array()?.iter().any(|offer| {
@@ -162,7 +158,15 @@ async fn buy_energy_ring(
             }).then(|| declaration["identity"]["key"].as_str()).flatten()
                 .and_then(|service| service.strip_prefix("oteryn:service.trade."))
                 .map(|name| format!("oteryn:npc.{name}"))
-        }).collect();
+        }).collect())
+}
+
+async fn buy_energy_ring(
+    client: &mut oteryn_dev_client::DevClientSession,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+) -> TestResult<items::ItemHandle> {
+    let sellers = energy_ring_sellers()?;
     let here = tile(client.world_spatial().actor_position)?;
     let placed: Vec<_> = npcs.npcs.iter().filter(|entry| sellers.contains(&entry.key)).collect();
     let (seller, path) = town_actions::nearest_town_goal(world, here, |at| {
@@ -228,11 +232,18 @@ async fn journey(row: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     // Rats drop far too little gold for the ring; the purchase is what this row checks.
     character_prep::declare_seeded(
         "I05.full",
-        "5000 gold in the bank",
-        "ordinary rat loot does not reach the ring price within the row budget",
+        "5000 gold in the bank and a start beside a ring seller",
+        "ordinary rat loot does not reach the ring price within the row budget, and no seller is within a town walk",
     );
     full_row_e06::deposit_bank_gold(clients, 1, "I05", i64::try_from(PRICE)?).await?;
-    let mut client = connect_world(clients, 0xb0).await?;
+    let sellers = energy_ring_sellers()?;
+    let (seller, start) = metadata.npcs.npcs.iter().filter(|entry| sellers.contains(&entry.key))
+        .find_map(|entry| Some((entry, character_prep::npc_fixture_tile(world, entry)?)))
+        .ok_or_else(|| format!("no-walkable-tile-beside-a-ring-seller:sellers={sellers:?}"))?;
+    character_prep::place_released_character(clients, 1, "I05", start, &seller.key).await?;
+    let admitted = connect_world(clients, 0xb0).await;
+    character_prep::owe_town_start(clients, 1);
+    let mut client = admitted?;
     let result: TestResult = async {
         if !client.selected_capabilities().contains(&timed::CAPABILITY_TIMED_ITEM_V1) {
             return Err("timed-item-capability-not-offered".into());

@@ -140,21 +140,48 @@ async fn kill(c: &mut DevClientSession, w: &BundleWorld, key: &str) -> TestResul
     }
     let until = tokio::time::Instant::now() + Duration::from_secs(90);
     verdict::Harness::global().bounded_wait(until, "bounded-observation");
+    // A boss that leaves the view is not dead yet: only the credited kill says so.
+    let mut killed = false;
+    let mut seen = true;
     loop {
         c.service_liveness(Duration::from_millis(50)).await?;
-        c.take_events();
-        if c.world_entities()
-            .is_some_and(|es| es.get(&target.entity).is_none())
-        {
+        for event in c.take_events() {
+            killed |= full_row_w22a::observes_kill(&event);
+        }
+        let visible = c
+            .world_entities()
+            .is_some_and(|es| es.get(&target.entity).is_some());
+        if visible && !seen {
+            c.session_mut().attack_target(Some(&target.entity)).await?;
+        }
+        seen = visible;
+        if killed && !visible {
             c.session_mut().attack_target(None).await?;
             return Ok(());
         }
         if tokio::time::Instant::now() >= until {
             c.session_mut().attack_target(None).await?;
             return Err(
-                format!("step boss-kill {key}: ATTACK accepted, death frame timeout").into(),
+                format!("step boss-kill {key}: ATTACK accepted, no credited death; kill={killed} visible={visible}").into(),
             );
         }
+    }
+}
+/// The Bosstiary credit commits after the kill is shown; wait up to ten seconds for it.
+async fn progressed(
+    c: &mut DevClientSession,
+    before: &boss_encounter::Snapshot,
+    boss: &str,
+) -> TestResult<boss_encounter::Snapshot> {
+    let until = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let after = snapshot(c).await?;
+        if counts(&after).get(boss) != counts(before).get(boss)
+            || tokio::time::Instant::now() >= until
+        {
+            return Ok(after);
+        }
+        c.service_liveness(Duration::from_millis(500)).await?;
     }
 }
 fn boosted_exclusion_slot(
@@ -239,7 +266,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let mut boosted = None;
     for b in [daily, *plain] {
         kill(&mut c, world, &b.key).await?;
-        let after = snapshot(&mut c).await?;
+        let after = progressed(&mut c, &before, &b.key).await?;
         let d = counts(&after)
             .get(&b.key)
             .copied()
@@ -283,7 +310,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             verdict::record_error(error.as_ref());
             verdict::context(format!("step=prowess boss={boss} kills={previous}/{prowess} need=another-live-boss {error}"), error)
         })?;
-        before = snapshot(&mut c).await?;
+        before = progressed(&mut c, &before, &boss).await?;
         let current = counts(&before).get(&boss).copied().unwrap_or(0);
         if previous.checked_add(1) != Some(current) {
             return Err(format!(
