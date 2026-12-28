@@ -352,10 +352,13 @@ async fn glow(client: &mut DevClientSession, (level, color): (u8, u8)) -> TestRe
                 .zip(at)
                 .all(|(a, b)| (a - b).abs() <= 1.)
     });
-    // Red is the full channel of both colours, and the night alone is far below it.
+    // Red is the full channel of both colours. One light level is one fifth of the full strength
+    // at the source, and the night alone (40 of 255) is far below even the mount's three levels.
+    let red = lighting.sample(at)[0];
+    let expected = (f32::from(level) * 0.2).min(1.);
     require(
-        lighting.ambient == [40; 3] && drawn && lighting.sample(at)[0] >= 0.97,
-        (lighting.ambient, rgb, at, &lighting.sources),
+        lighting.ambient == [40; 3] && drawn && (red - expected).abs() <= 0.03,
+        (lighting.ambient, rgb, at, red, &lighting.sources),
     )
 }
 

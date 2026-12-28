@@ -616,6 +616,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }.await;
     row.observed(3, step3);
     // A dropped fight would hold the shared character against the next rows.
+    // The rest of the spawn keeps hitting whoever stays there, so the player leaves it first.
+    if let Err(error) = leave_hunt(&mut client, world).await {
+        evidence(&format!("W22B_FIXTURE final-retreat error={error}"));
+    }
     if let Err(error) = release(&mut client).await {
         evidence(&format!("W22B_FIXTURE final-release error={error}"));
     }

@@ -124,10 +124,8 @@ async fn exchange_steps(steps: &mut Steps, clients: &SeamClients<'_>) {
                 require(carried_count(client, token) == 0, "tokens already carried")?;
                 greet(client, actor).await?;
                 ask(client, actor, "souvenir").await?;
-                pause(client).await?;
                 // The refusal is the NPC's own line: the reply is Rejected and Jorge says why.
-                let sequence = send_talk(client, actor, "abacus", Disposition::Rejected).await?;
-                let lines = conversation_after(client, sequence).await?.lines;
+                let lines = say(client, actor, "abacus", Disposition::Rejected).await?;
                 require(lines == [NO_TOKENS], &lines)?;
                 npc_sweep::balances(client).await?;
                 require(
@@ -483,10 +481,20 @@ pub(super) async fn ask(
     actor: EntityRef,
     text: &str,
 ) -> TestResult<Vec<String>> {
+    say(client, actor, text, Disposition::Ok).await
+}
+
+/// Say `text` to the NPC, whose answer must be `expected`.
+async fn say(
+    client: &mut DevClientSession,
+    actor: EntityRef,
+    text: &str,
+    expected: Disposition,
+) -> TestResult<Vec<String>> {
     let mut limited = 0;
     let sequence = loop {
         pause(client).await?;
-        match send_talk(client, actor, text, Disposition::Ok).await {
+        match send_talk(client, actor, text, expected).await {
             Ok(sequence) => break sequence,
             // The talk limit drops the phrase before the NPC hears it; a player says it again.
             Err(error) if limited < 5 && error.to_string().contains("RateLimited") => {
