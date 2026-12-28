@@ -291,6 +291,8 @@ async fn claim_staff(
             .await
             .map_err(|_| "staff fence")?
             .ok_or("staff fence")?;
+        // World uses share a one-second action clock.
+        owner.clock_origin -= std::time::Duration::from_secs(2);
         let claim = owner
             .use_world_object(
                 admitted.runtime_actor.ok_or("actor")?,
@@ -403,7 +405,7 @@ async fn play(
                     npc,
                     reward,
                     false,
-                    vec!["hi", "beard", "yes", "yes"],
+                    vec!["hi", "outfit", "yes", "yes"],
                 )
                 .await?
             }
@@ -414,7 +416,7 @@ async fn play(
                     npc,
                     reward,
                     false,
-                    vec!["hi", "ape fur", "yes"],
+                    vec!["hi", "100 ape fur", "yes"],
                 )
                 .await?
             }
