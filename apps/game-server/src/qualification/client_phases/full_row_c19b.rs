@@ -8,7 +8,9 @@ use std::collections::BTreeMap;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
+            .await;
     let (status, detail) = match result {
         Ok(Ok(detail)) => ("PASS", token(&detail)),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
@@ -103,7 +105,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let mut client = connect_character(clients, 0xc9, 0).await?;
     let faults = kit_faults(&client)?;
     if !faults.is_empty() {
-        return Err(format!("step=knight-kit observed={faults:?};needed=newhaven-knight-kit").into());
+        return Err(
+            format!("step=knight-kit observed={faults:?};needed=newhaven-knight-kit").into(),
+        );
     }
     let before = (worn(&client)?, quantities(&client)?);
     logout(&mut client).await?;
