@@ -142,7 +142,7 @@ async fn exercise(harness: &Harness) -> TestResult {
         runtime
             .relocate_arena_player(deps.actor, session, from, at)
             .map_err(debug)?;
-        Ok(runtime.read_actor_position(deps.actor).map_err(debug)?)
+        runtime.read_actor_position(deps.actor).map_err(debug)
     };
     let step = async |from, to| -> TestResult<_> {
         let permit = owner

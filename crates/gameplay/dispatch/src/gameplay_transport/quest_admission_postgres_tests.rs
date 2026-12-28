@@ -329,7 +329,11 @@ fn execute(case: Case) -> TestResult {
                 .await?;
                 result?;
                 let entries = owner.states.quest_sessions.lock().map_err(debug)?;
-                let retry = entries.get(&session).ok_or("entry")?.retry_at.ok_or("retry")?;
+                let retry = entries
+                    .get(&session)
+                    .ok_or("entry")?
+                    .retry_at
+                    .ok_or("retry")?;
                 assert!(
                     retry.saturating_duration_since(std::time::Instant::now())
                         <= oteryn_gameplay_dispatch_core::gameplay_transport::QUEST_UNREAD_RETRY
