@@ -1,5 +1,21 @@
 [
   {
+    "key": "oteryn:service.travel.captain_bluebear/whizzkid",
+    "keyword": "yalahar",
+    "price": 200,
+    "premium": false,
+    "x": 32816,
+    "y": 31272,
+    "floor": 6,
+    "postman": true,
+    "held": false,
+    "carpet": false,
+    "native_addition": true,
+    "crystal_callback": true,
+    "quest_gate": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/whizzkid",
+    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_bluebear.lua:59-68,83-85 https://tibia.fandom.com/wiki/Wyrdin%27s_Apprentice/Transcripts#Access_to_Yalahar https://tibia.fandom.com/wiki/In_Service_of_Yalahar_Quest/Spoiler"
+  },
+  {
     "key": "oteryn:service.travel.captain_jack/tibia",
     "keyword": "tibia",
     "price": 0,

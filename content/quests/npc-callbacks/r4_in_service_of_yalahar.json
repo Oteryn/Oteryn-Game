@@ -1,0 +1,124 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/whizzkid",
+      "quest": "oteryn:quest.in_service_of_yalahar_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Wyrdin%27s_Apprentice/Transcripts#Access_to_Yalahar",
+        "https://tibia.fandom.com/wiki/In_Service_of_Yalahar_Quest/Spoiler"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/in-service-of-yalahar/apprentice-access",
+      "quest": "oteryn:quest.in_service_of_yalahar_quest",
+      "npc": "oteryn:npc.wyrdins_apprentice",
+      "keywords": [
+        "yalahar"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/whizzkid",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "They discovered a new city to the far north. I've been there, it's huge and bustling, filled to the brim with exotic wares, magic and adventure. ...",
+        "I was an apprentice to the researcher Wyrdin in Edron, he sent me there. He wanted to retrieve some research from the explorer society's representative Timothy, who is stationed there. ...",
+        "However, after seeing what the city had to offer, I took matters in my own hands and started my own venture. Independence and stuff. ...",
+        "I am now translating scientific books from all kinds of sources in Yalahar and beyond. Once I have completed enough tracts, reports and encyclopedias, I will open a store. ...",
+        "I also cut Captain Bluebear a deal to provide passage to the city's harbour, a simple investment. He brings me there, he gets a cut of my published books. ...",
+        "And since I'm a man of business at heart, I could let you in, too - provided an appropriate sum of gold for my expenses of course. You in?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Wyrdin%27s_Apprentice/Transcripts#Access_to_Yalahar",
+        "https://tibia.fandom.com/wiki/In_Service_of_Yalahar_Quest/Spoiler"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/in-service-of-yalahar/apprentice-fee",
+      "quest": "oteryn:quest.in_service_of_yalahar_quest",
+      "npc": "oteryn:npc.wyrdins_apprentice",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/whizzkid",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Great. To cover my expenses, you will have to pay me a... one-time fee. Let's make it 250 gold and you're good to go. What do you say?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Wyrdin%27s_Apprentice/Transcripts#Access_to_Yalahar",
+        "https://tibia.fandom.com/wiki/In_Service_of_Yalahar_Quest/Spoiler"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/in-service-of-yalahar/apprentice-password",
+      "quest": "oteryn:quest.in_service_of_yalahar_quest",
+      "npc": "oteryn:npc.wyrdins_apprentice",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/whizzkid",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/the_way_to_yalahar",
+          "minimum": -1,
+          "maximum": 2147483647,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "fee": {
+        "gold": 250,
+        "include_bank": true
+      },
+      "reply": [
+        "Done deal! The password is 'whizzkid'. Say this to captain Bluebear in Thais and he will know. Please be on your way now, these books won't translate themselves."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Wyrdin%27s_Apprentice/Transcripts#Access_to_Yalahar",
+        "https://tibia.fandom.com/wiki/In_Service_of_Yalahar_Quest/Spoiler"
+      ]
+    }
+  ]
+}
