@@ -177,7 +177,7 @@ fn crosshair_plan(
 fn require_crosshair_casts(successful: usize, refusals: &[String]) -> TestResult {
     if !refusals.is_empty() {
         return Err(format!(
-            "POSITION cast coverage {successful}/{}; missing={}; source:crates/gameplay/dispatch/src/gameplay_transport/ordinary_combat/prepare.rs:282",
+            "POSITION cast coverage {successful}/{}; missing={}; source:crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/native_combat_cast/ordinary_combat/preparation.rs:831",
             SPELLS.len(),
             refusals.join(", ")
         ).into());
