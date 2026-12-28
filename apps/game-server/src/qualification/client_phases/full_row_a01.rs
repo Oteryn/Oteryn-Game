@@ -173,7 +173,11 @@ async fn walk_to(client: &mut DevClientSession, world: &BundleWorld, at: TilePos
         let from = tile(client.world_spatial().actor_position)?;
         let path = route_avoiding(world, from, |tile| tile == at, |tile| !loses_pursuit(tile))
             .ok_or_else(|| format!("A01 no route from {from:?} to {at:?}"))?;
-        match walk(client, world, &path).await {
+        // A detour around a visible creature keeps off the wrong lanes too.
+        let walked = walk_with_landings(client, &path, |at, direction| {
+            destination(world, at, direction).filter(|&next| !loses_pursuit(next))
+        });
+        match walked.await {
             // An Assassin of the roofs that turned invisible holds the way unseen for a while;
             // once it shows again, the walk fights it.
             Err(error) if hidden < 8 && error.to_string().contains("disposition: Blocked") => {
