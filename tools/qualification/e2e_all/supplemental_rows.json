@@ -87,7 +87,7 @@
     ["A17", "Party loot window, Task Board shop and a boss reward item"],
     ["A18", "Refused attacks and shots, protection zones and summoned children"],
     ["A19", "Refused pushes, floor changes seen by others and a new walk order"],
-    ["A20", "Mount glow, equipped torch light and the Perfect Shot label in the desktop scene"]
+    ["A20", "Equipped torch light, the Perfect Shot label and mount glow in the desktop scene"]
   ],
   "client": [
     ["N01", "House guest list capture"],
