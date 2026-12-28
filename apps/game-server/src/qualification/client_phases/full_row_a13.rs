@@ -164,7 +164,7 @@ fn weather_snapshot(client: &mut DevClientSession) -> TestResult<WorldWeather> {
         .map_err(|error| format!("WORLD_WEATHER snapshot: {error:?}").into())
 }
 
-fn view(client: &mut DevClientSession) -> TestResult<PlayView> {
+pub(super) fn view(client: &mut DevClientSession) -> TestResult<PlayView> {
     let mut view = PlayView::from_join(client.join_snapshot())?;
     let own = *client
         .world_entities()
@@ -197,11 +197,11 @@ fn refresh_scene(
     Ok(())
 }
 
-fn utc_ms() -> TestResult<u64> {
+pub(super) fn utc_ms() -> TestResult<u64> {
     crate::world_clock::now_utc_ms().ok_or_else(|| "qualification UTC clock unavailable".into())
 }
 
-fn advance_to(target: u64) -> TestResult {
+pub(super) fn advance_to(target: u64) -> TestResult {
     let now = utc_ms()?;
     full_e2ef7::advance_qualification_time(Duration::from_millis(
         target
@@ -210,7 +210,7 @@ fn advance_to(target: u64) -> TestResult {
     ))
 }
 
-fn require_clock_control() -> TestResult {
+pub(super) fn require_clock_control() -> TestResult {
     if std::env::var_os("OTERYN_QUALIFICATION_CLOCK_FILE").is_none() {
         return Err("A13 needs the disposable qualification clock".into());
     }
