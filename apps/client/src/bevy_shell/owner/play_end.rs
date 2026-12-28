@@ -75,7 +75,7 @@ impl HostOwner {
             self.phase = Phase::Entering;
             self.login.show();
             self.status = "Utracono połączenie. Ponawiam połączenie z grą…".into();
-            self.login.form.feedback(self.status.clone());
+            self.login.form.start_reconnect(self.status.clone());
             return;
         }
         if matches!(end, PlayEnd::LoggedOut)

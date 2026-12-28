@@ -28,6 +28,8 @@ pub(super) struct Route {
     pub channel_cursor: usize,
     pub world_cursor: usize,
     pub last_click: Option<(Entry, std::time::Instant)>,
+    /// The World and Channel were chosen before sign-in, so the roster holds no other.
+    pub fixed: bool,
 }
 
 impl Route {
@@ -134,7 +136,11 @@ impl PickerState {
         if self.route.stage != Stage::Characters {
             return false;
         }
-        self.welcome = false;
+        let welcome = std::mem::take(&mut self.welcome);
+        if self.route.fixed {
+            self.reveal_selection = true;
+            return welcome;
+        }
         self.route.stage = Stage::Channels;
         self.route.last_click = None;
         self.list = None;

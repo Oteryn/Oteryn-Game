@@ -515,6 +515,49 @@ fn training_marked_in_the_character_picker_admits_the_confirmed_batch() -> TestR
     })
 }
 
+#[test]
+fn an_automatic_reconnect_can_be_cancelled_from_the_login_window() -> TestResult {
+    test_thread(|| {
+        let stack = Stack::start_two_channels()?;
+        let mut owner = sign_in_with_explicit_character(&stack)?;
+        owner.settings.preferences.miscellaneous.stay_logged_in = true;
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        let link = rt.block_on(async {
+            let (link, peer, task) = crate::play::PlayLink::fixture_start_wire(&[6])
+                .await
+                .map_err(|error| error.to_string())?;
+            drop(peer);
+            task.await.map_err(|error| error.to_string())?;
+            Ok::<_, String>(link)
+        })?;
+        assert!(
+            link.terminal_report()
+                .is_some_and(|report| report.transport_lost)
+        );
+        let play = owner.play.as_mut().ok_or("active game session")?;
+        play.link = link;
+        owner.finish_play(PlayEnd::Ended(
+            oteryn_platform_client::native_login::PublicClass::SessionUnavailable,
+        ));
+        assert_eq!(owner.phase, Phase::Entering, "{}", owner.status);
+        // Cancel and Escape act only on a pending form without an alert.
+        assert!(owner.login.visible);
+        assert!(owner.login.form.pending());
+        assert!(owner.login.form.alert().is_none());
+        assert_eq!(owner.login.form.message(), owner.status);
+
+        owner.cancel_login();
+        poll_authorize_until(&mut owner, |owner| owner.phase != Phase::Entering)?;
+        assert_eq!(owner.phase, Phase::Offline);
+        assert!(!owner.login.form.pending());
+        owner.close();
+        stack.finish();
+        Ok(())
+    })
+}
+
 fn sign_in_with_explicit_character(stack: &Stack) -> Result<HostOwner, Box<dyn std::error::Error>> {
     sign_in_with_character(stack, EXPLICIT_CHARACTER)
 }

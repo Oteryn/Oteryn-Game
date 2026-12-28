@@ -48,6 +48,8 @@ struct ChatState {
     source: Option<(u64, ConsoleTab, Option<oteryn_client_ui::chat::ChannelTab>)>,
     npc_target: Option<oteryn_session::EntityRef>,
     menu: Option<Entity>,
+    /// The highlighted entry of the channel dialog. Its row number can change under it.
+    chosen: Option<ChannelEntry>,
 }
 impl Default for ChatState {
     fn default() -> Self {
@@ -68,6 +70,7 @@ impl Default for ChatState {
             source: None,
             npc_target: None,
             menu: None,
+            chosen: None,
         }
     }
 }

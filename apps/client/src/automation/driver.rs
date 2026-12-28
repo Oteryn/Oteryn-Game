@@ -29,6 +29,10 @@ impl Input {
 /// later move step starts one direction further, so four of them walk a small loop.
 pub(crate) const MOVE_DIRECTIONS: u8 = 4;
 
+/// How long a survey may outlive its time to put a taken-off item back on. It covers both server
+/// answers that the survey waits for.
+pub(crate) const RESTORE_GRACE: Duration = Duration::from_secs(15);
+
 /// The server's step replies seen by the play view: how many, and whether the latest one was an
 /// accepted command that moved the character. Never inferred from local input or prediction.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -48,6 +52,8 @@ pub(crate) struct Observation {
     pub logged_out: bool,
     /// The survey went through all its checks.
     pub surveyed: bool,
+    /// The survey took an item off and the server has not confirmed it back on.
+    pub restoring: bool,
     pub failure: Option<&'static str>,
 }
 
@@ -125,6 +131,12 @@ impl Driver {
         let elapsed = now.saturating_duration_since(self.start) >= budget;
         let failure = observation.failure.or_else(|| {
             let timed = matches!(kind, Some(StepKind::Wait | StepKind::Survey));
+            let stripped = observation.restoring
+                && kind == Some(StepKind::Survey)
+                && now.saturating_duration_since(self.start) >= budget + RESTORE_GRACE;
+            if stripped {
+                return Some("item_not_put_back");
+            }
             (elapsed && !timed).then_some("timeout")
         });
         if let Some(reason) = failure {
@@ -137,7 +149,11 @@ impl Driver {
         let ready = |input: Input| observation.available[input as usize];
         let complete = match kind {
             None => ready(Input::SubmitLogin),
-            Some(StepKind::Login) => observation.oauth_received && ready(Input::PlayCharacter),
+            // Quick login enters with the saved character, so its picker never opens.
+            Some(StepKind::Login) => {
+                observation.oauth_received
+                    && (ready(Input::PlayCharacter) || observation.character_selected)
+            }
             Some(StepKind::SelectCharacter) => observation.character_selected,
             Some(StepKind::AwaitAdmitted) => observation.admitted,
             Some(StepKind::AwaitSnapshot) => observation.snapshot_committed,
@@ -148,7 +164,7 @@ impl Driver {
                 observation.move_replies.count > baseline && observation.move_replies.accepted_move
             }
             Some(StepKind::Wait) => elapsed,
-            Some(StepKind::Survey) => elapsed || observation.surveyed,
+            Some(StepKind::Survey) => observation.surveyed || (elapsed && !observation.restoring),
             Some(StepKind::Logout) => observation.logged_out,
         };
         if complete {

@@ -109,9 +109,6 @@ pub(super) fn setup(
             control,
             LoginControl::PreviewSelection | LoginControl::Advanced
         );
-        if setup && !configure {
-            continue;
-        }
         let role = if retry || matches!(control, LoginControl::PreviewSelection) {
             Role::LauncherPrimary
         } else {
@@ -150,7 +147,7 @@ fn project(
     owner: NonSend<HostOwner>,
     mut status: Query<&mut Text, With<Status>>,
     mut retry: Query<&mut Node, With<Retry>>,
-    mut tools: Query<&mut Node, (With<SetupAction>, Without<Retry>)>,
+    mut tools: Query<(&mut Node, &LoginControl), (With<SetupAction>, Without<Retry>)>,
     mut caption: Query<&mut Text, (With<RetryCaption>, Without<Status>)>,
 ) {
     if !owner.login.visible || owner.selection.pending().is_some() {
@@ -171,8 +168,10 @@ fn project(
             text.0 = message.into();
         }
     }
-    for mut node in &mut tools {
-        let display = if configure && !form.pending() && !owner.login.save_pending() {
+    for (mut node, control) in &mut tools {
+        // A failed attempt can need other settings, so they stay reachable between attempts.
+        let offered = configure || matches!(control, LoginControl::Advanced);
+        let display = if offered && !form.pending() && !owner.login.save_pending() {
             Display::Flex
         } else {
             Display::None
@@ -271,6 +270,58 @@ mod tests {
                     Display::Flex
                 }
             );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_failed_configured_launcher_login_offers_the_connection_settings()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let mut owner = HostOwner::new(None)?;
+        owner.request_login();
+        owner.login.form.settings.platform_url = "http://127.0.0.1".into();
+        owner.login.form.settings.gateway_url = "http://127.0.0.1".into();
+        owner.login.form.settings.oauth_client_id = "native-test".into();
+        owner.login.form.settings.dev_root = "missing.pem".into();
+        owner.login.form.submit()?;
+        let mut app = App::new();
+        app.insert_non_send(owner).add_systems(Update, project);
+        let modal = app.world_mut().spawn_empty().id();
+        let advanced = app.world_mut().spawn_empty().id();
+        let mut commands = app.world_mut().commands();
+        setup(
+            &mut commands,
+            modal,
+            advanced,
+            &Handle::default(),
+            ImageNode::default(),
+            false,
+        );
+        app.world_mut().flush();
+        for pending in [true, false] {
+            if !pending {
+                app.world_mut()
+                    .non_send_mut::<HostOwner>()
+                    .login
+                    .form
+                    .finish(Err(crate::GameplayEntryError::InvalidConfiguration));
+            }
+            app.update();
+            let mut buttons = app.world_mut().query::<(&LoginControl, &Node)>();
+            for (wanted, offered) in [
+                ("login.advanced", !pending),
+                ("login.submit", !pending),
+                ("login.preview_selection", false),
+            ] {
+                let shown = buttons
+                    .iter(app.world())
+                    .find(|(control, _)| control.id() == wanted)
+                    .ok_or(wanted)?
+                    .1
+                    .display
+                    == Display::Flex;
+                assert_eq!(shown, offered, "{wanted}");
+            }
         }
         Ok(())
     }

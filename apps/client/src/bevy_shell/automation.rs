@@ -330,7 +330,9 @@ impl Runner {
             available,
             // A remembered device signs in without a browser, so no redirect ever arrives.
             oauth_received: self.keeps_sign_in || Milestone::OauthRedirectReceived.observed(flags),
-            character_selected: Milestone::CharacterSelected.observed(flags),
+            // Quick login of a remembered device selects the saved character without a picker.
+            character_selected: Milestone::CharacterSelected.observed(flags)
+                || (self.keeps_sign_in && Milestone::Admitted.observed(flags)),
             admitted: Milestone::Admitted.observed(flags),
             snapshot_committed: Milestone::SnapshotCommitted.observed(flags),
             move_replies: receipt.map_or_else(MoveReplies::default, |receipt| {
@@ -342,6 +344,7 @@ impl Runner {
             }),
             logged_out: Milestone::LoggedOut.observed(flags),
             surveyed: self.survey.as_ref().is_some_and(survey::Survey::done),
+            restoring: self.survey.as_ref().is_some_and(survey::Survey::restoring),
             failure: if Milestone::AdmissionFailed.observed(flags) {
                 Some("admission_failed")
             } else if Milestone::SessionEnded.observed(flags) {
@@ -444,6 +447,24 @@ pub(super) fn keeps_sign_in() -> bool {
     std::env::var_os("OTERYN_SCENARIO_KEEP_SIGN_IN").is_some_and(|value| value == "1")
 }
 
+/// Quick login restores the last Channel without the chooser, which may not be the requested one.
+fn entered_another_channel(requested: Option<&str>, entered: Option<[u8; 16]>) -> bool {
+    requested.is_some_and(|channel| {
+        oteryn_platform_client::native_login::parse_uuid_v7(channel) != entered
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn automation_rejects_a_quick_login_into_another_channel() {
+    let requested = "01890a5d-ac96-774b-bcce-b302099a8057";
+    let entered = oteryn_platform_client::native_login::parse_uuid_v7(requested);
+    assert!(entered.is_some());
+    assert!(!entered_another_channel(Some(requested), entered));
+    assert!(entered_another_channel(Some(requested), Some([7; 16])));
+    assert!(!entered_another_channel(None, Some([7; 16])));
+}
+
 impl Controls<'_, '_> {
     fn available(&self, controls: impl Iterator<Item = Entity>) -> Option<Entity> {
         controls
@@ -474,6 +495,13 @@ fn drive(
             matches!(control, LoginControl::Submit).then_some(entity)
         }));
     let mut failure = (owner.phase == Phase::Closed).then_some("client_closed");
+    // Not for the logout of a failed run: that one must still take the character out.
+    if !runner.leaving
+        && let Some(play) = owner.play.as_ref()
+        && entered_another_channel(runner.channel.as_deref(), play.link.social_channels().0)
+    {
+        failure = Some("entered_another_channel");
+    }
     if let Some(request) = owner.selection.topology_pending() {
         let world = &owner.login.form.settings.world_ref;
         let channel = runner.channel.as_deref();

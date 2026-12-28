@@ -122,6 +122,52 @@ fn open_button_confirms_selected_channel_without_a_private_name() -> TestResult 
     Ok(())
 }
 
+/// The server replaces the list of guild chats that this character may visit.
+fn guest_guilds(app: &App, guilds: &[u8]) -> TestResult {
+    use oteryn_client_ui::chat_guild_guest::{GuestRoom, replace_rooms};
+    let rooms = guilds.iter().map(|guild| GuestRoom {
+        guild: [*guild; 16],
+        name: format!("Guild {guild}"),
+    });
+    crate::play::feature_0007_chat::protocol::edit_chat_fixture(link(app)?, |panel| {
+        replace_rooms(&mut panel.console, rooms.collect());
+    });
+    Ok(())
+}
+
+#[test]
+fn a_refreshed_channel_list_never_opens_another_entry_than_the_chosen_one() -> TestResult {
+    let (mut app, _commands, _outbox) = fixture()?;
+    let chosen = ChannelEntry::Local(ChannelTab::GuildGuest([1; 16]));
+    for (refreshed, opens) in [([2, 3], false), ([2, 1], true)] {
+        guest_guilds(&app, &[1])?;
+        link(&app)?.chat_channel_dialog_open();
+        let index = link(&app)?
+            .chat_dialog_entries()
+            .iter()
+            .position(|entry| *entry == chosen)
+            .ok_or("guild row")?;
+        link(&app)?.chat_channel_dialog_select(index);
+        app.update();
+        let button = control(&mut app, |action| matches!(action, Action::Conversation))?;
+        // Once before the dialog draws the new list and once after it.
+        guest_guilds(&app, &refreshed)?;
+        if !opens {
+            app.world_mut().trigger(Activate { entity: button });
+            assert!(link(&app)?.chat_panel().console.dialog.open);
+        }
+        app.update();
+        app.world_mut().trigger(Activate { entity: button });
+        let console = link(&app)?.chat_panel().console;
+        assert_eq!(console.dialog.open, !opens);
+        let opened = opens.then_some(ChannelTab::GuildGuest([1; 16]));
+        assert_eq!(console.current, opened);
+        link(&app)?.chat_channel_dialog_cancel();
+        app.update();
+    }
+    Ok(())
+}
+
 #[test]
 fn a_reopened_channel_dialog_has_an_empty_name() -> TestResult {
     let (mut app, _commands, _outbox) = fixture()?;

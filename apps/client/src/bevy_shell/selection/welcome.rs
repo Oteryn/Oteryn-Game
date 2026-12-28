@@ -136,7 +136,11 @@ pub(super) fn render(
         skin,
         request.id,
         Choice::Back,
-        "Zmień świat lub postać",
+        if state.route.fixed {
+            "Wybierz postać"
+        } else {
+            "Zmień świat lub postać"
+        },
         220.,
         false,
         false,

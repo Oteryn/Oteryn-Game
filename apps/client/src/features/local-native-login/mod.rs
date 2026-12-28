@@ -226,6 +226,13 @@ impl LoginForm {
         }
         self.message = message;
     }
+    /// An automatic reconnect is a pending sign-in: the form offers its Cancel, not a submit.
+    #[cfg(bevy_shell)]
+    pub(crate) fn start_reconnect(&mut self, message: String) {
+        self.pending = true;
+        self.alert = None;
+        self.message = message;
+    }
     /// A message box with its own short title (About, Survey, Login Error).
     pub fn inform(&mut self, title: &'static str, message: String) {
         self.alert = Some(LoginAlert::Information(title, message));

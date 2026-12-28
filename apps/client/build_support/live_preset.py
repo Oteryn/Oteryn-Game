@@ -187,8 +187,10 @@ def run(preset, sidebar, watch, root=None):
                     continue
                 if updated is not None:
                     raw = publish(preset, raw, (json.dumps(updated, indent=2, ensure_ascii=False) + "\n").encode())
+                    # Keep the original grid, so removing the override brings it back.
+                    edited = grid(current[1], *updated["grid"])
+                    original = (original[0], sync_typography(edited, observed, original[1]))
                     current = (current[0], observed)
-                    original = (original[0], observed)
         if imported or raw != last:
             last = raw
             try:

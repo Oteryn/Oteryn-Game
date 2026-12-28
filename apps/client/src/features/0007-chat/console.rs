@@ -86,6 +86,21 @@ impl PlayLink {
     pub fn chat_channel_dialog_confirm(&self) -> bool {
         dialog_confirm(&mut lock(&self.mailbox), &self.commands)
     }
+    /// The same for the entry that the desktop dialog highlights. The server can replace the list
+    /// after it was drawn, so an entry that is gone opens nothing, never its successor.
+    #[cfg(bevy_shell)]
+    pub(crate) fn chat_channel_dialog_confirm_entry(&self, entry: Option<&ChannelEntry>) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.chat.console.dialog.name.trim().is_empty() {
+            let rows = dialog_entries(&mailbox);
+            let Some(index) = entry.and_then(|entry| rows.iter().position(|row| row == entry))
+            else {
+                return false;
+            };
+            mailbox.chat.console.dialog.select(index, rows.len());
+        }
+        dialog_confirm(&mut mailbox, &self.commands)
+    }
     /// OpenHelpChannel.
     pub fn chat_open_help(&self) {
         self.chat_channel_command(|mailbox| {

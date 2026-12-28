@@ -35,6 +35,10 @@ fn stash_carried_controls_send_quantity_matching_and_contents() -> TestResult {
             press(&mut app, KeyCode::ArrowRight);
             click(&mut app, Kind::Confirm)?;
         }
+        if backpack {
+            assert!(commands.try_recv().is_err(), "the stow prompt is on");
+            click_label(&mut app, "Confirm stow")?;
+        }
         let Some(command) = outbox.stash_fixture_request(commands.try_recv()?) else {
             return Err("expected a command 79 stash request".into());
         };
@@ -224,7 +228,7 @@ fn quoted_stow(
         let owner = app.world().non_send::<HostOwner>();
         let link = &owner.play.as_ref().ok_or("play")?.link;
         link.stash_close();
-        link.stash_container_preview_item(source);
+        link.stash_container_preview_item(source, ask_at_preview);
         app.update();
     } else {
         click(&mut app, Kind::Stow(0))?;
@@ -332,6 +336,128 @@ fn stash_stow_contents_asks_first_only_while_the_prompt_is_on() -> TestResult {
             assert_eq!(
                 command.intent.action,
                 stash::StashAction::StowContents(source)
+            );
+        }
+        assert!(commands.try_recv().is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn stash_stow_contents_without_previews_asks_in_the_window() -> TestResult {
+    let source = std::num::NonZeroU64::MIN;
+    let question = "Stow everything in this container?";
+    for ask in [true, false] {
+        let (mut app, mut commands, outbox) = fixture()?;
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .settings
+            .preferences
+            .gameplay
+            .confirm_stow_container = ask;
+        outbox.bevy_stash_actions_selected();
+        outbox.bevy_stash_carried(source, true);
+        app.update();
+        while commands.try_recv().is_ok() {}
+        let asked = |app: &mut App| {
+            app.world_mut()
+                .query::<&Text>()
+                .iter(app.world())
+                .any(|text| text.0 == question)
+        };
+        if ask {
+            for by_key in [true, false] {
+                click(&mut app, Kind::Stow(0))?;
+                click_label(&mut app, "Stow contents")?;
+                assert!(asked(&mut app));
+                if by_key {
+                    press(&mut app, KeyCode::Escape);
+                } else {
+                    click_label(&mut app, "Cancel (Esc)")?;
+                }
+                assert!(!asked(&mut app));
+                assert!(commands.try_recv().is_err());
+            }
+        }
+        click(&mut app, Kind::Stow(0))?;
+        click_label(&mut app, "Stow contents")?;
+        assert_eq!(asked(&mut app), ask);
+        if ask {
+            assert!(commands.try_recv().is_err());
+            let entity = app
+                .world_mut()
+                .query::<(Entity, &Control)>()
+                .iter(app.world())
+                .find_map(|(e, c)| (c.kind == Kind::ConfirmContainer).then_some(e))
+                .ok_or("confirm button")?;
+            // Two activations in one frame stow once.
+            app.world_mut().trigger(Activate { entity });
+            app.world_mut().trigger(Activate { entity });
+            app.update();
+        }
+        let command = outbox
+            .stash_fixture_request(commands.try_recv()?)
+            .ok_or("expected a stash request")?;
+        assert_eq!(
+            command.intent.action,
+            stash::StashAction::StowContents(source)
+        );
+        assert!(!asked(&mut app));
+        assert!(commands.try_recv().is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn stash_stow_prompt_holds_when_the_quote_arrives_before_the_next_frame() -> TestResult {
+    use oteryn_protocol_oteryn::container_batch::{Reply, Request};
+
+    let source = std::num::NonZeroU64::MIN;
+    let preview = std::num::NonZeroU64::new(97).ok_or("preview id")?;
+    for ask in [true, false] {
+        let (mut app, mut commands, outbox) = fixture()?;
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .settings
+            .preferences
+            .gameplay
+            .confirm_stow_container = ask;
+        outbox.bevy_stash_container_selected();
+        outbox.bevy_stash_carried(source, true);
+        app.update();
+        while commands.try_recv().is_ok() {}
+        app.world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .stash_container_preview_item(source, ask);
+        let PlayCommand::Feature(command) = commands.try_recv()? else {
+            return Err("expected a container preview request".into());
+        };
+        outbox.bevy_stash_container_reply(
+            &command,
+            &oteryn_session::GatedCommandResult {
+                command_id: preview.get(),
+                status: CommandStatus::Accepted,
+                server_sequence: 1,
+                payload: Reply::Preview(23)
+                    .encode()
+                    .ok_or("valid preview reply")?
+                    .to_vec(),
+            },
+        );
+        app.update();
+        app.update();
+        assert_eq!(prompted(&mut app), ask);
+        if !ask {
+            let PlayCommand::Feature(command) = commands.try_recv()? else {
+                return Err("expected a container confirmation request".into());
+            };
+            assert_eq!(
+                Request::decode(&command.payload),
+                Some(Request::Confirm { preview })
             );
         }
         assert!(commands.try_recv().is_err());

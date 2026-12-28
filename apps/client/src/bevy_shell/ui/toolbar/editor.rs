@@ -151,7 +151,18 @@ fn toggle(
     mut ed: ResMut<Editor>,
     skin: Option<Res<Skins>>,
 ) {
-    if !keys.just_pressed(KeyCode::F10) {
+    // F10 with a modifier belongs to the game, for example the notification banners.
+    let modified = keys.any_pressed([
+        KeyCode::ControlLeft,
+        KeyCode::ControlRight,
+        KeyCode::AltLeft,
+        KeyCode::AltRight,
+        KeyCode::ShiftLeft,
+        KeyCode::ShiftRight,
+        KeyCode::SuperLeft,
+        KeyCode::SuperRight,
+    ]);
+    if modified || !keys.just_pressed(KeyCode::F10) {
         return;
     }
     keys.reset(KeyCode::F10);
@@ -341,4 +352,35 @@ fn round_trip_and_conflict() {
     assert!(save(&path, src, src).is_err());
     assert_eq!(fs::read_to_string(&path).unwrap(), b);
     fs::remove_file(path).unwrap();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn f10_with_modifiers_leaves_the_open_editor_alone() {
+        for (modifier, stays_open) in [(Some(KeyCode::ControlLeft), true), (None, false)] {
+            let mut app = App::new();
+            let root = app.world_mut().spawn_empty().id();
+            let mut keys = ButtonInput::<KeyCode>::default();
+            keys.press(KeyCode::F10);
+            if let Some(modifier) = modifier {
+                keys.press(modifier);
+            }
+            app.insert_resource(keys)
+                .insert_resource(Editor {
+                    style: source::Typography::default(),
+                    path: PathBuf::new(),
+                    original: String::new(),
+                    root: Some(root),
+                    draft: None,
+                    note: "",
+                    history: Vec::new(),
+                })
+                .add_systems(Update, toggle);
+            app.update();
+            assert_eq!(app.world().resource::<Editor>().root.is_some(), stays_open);
+        }
+    }
 }

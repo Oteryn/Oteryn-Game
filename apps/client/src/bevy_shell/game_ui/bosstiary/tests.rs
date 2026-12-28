@@ -676,6 +676,94 @@ fn catalogue_page_controls_preserve_selected_boss() -> Result<(), Box<dyn std::e
     Ok(())
 }
 
+#[test]
+fn opening_a_tracked_boss_replaces_the_search_text() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::PlayCommand;
+    use oteryn_client_runtime::boss_encounter::catalogue::Query as Search;
+    let key = "oteryn:creature.morgaroth";
+    let mut owner = HostOwner::new(None)?;
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    link.use_shared_frontend();
+    outbox.bevy_bosstiary_initialize();
+    let view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
+    owner.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });
+    owner.phase = Phase::Playing;
+    crate::bevy_shell::ui::toolbar::open_toolbar(
+        &mut owner,
+        crate::bevy_shell::ui::Control::Panel("bosstiary"),
+    );
+    assert!(commands.try_recv().is_ok());
+    let page = two_boss_page();
+    outbox.bevy_bosstiary_result(&accepted(page.encode().ok_or("catalogue")?));
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        bevy::asset::AssetPlugin::default(),
+        oteryn_client_ui_bevy::GlobalUiPlugin,
+    ))
+    .init_asset::<Image>()
+    .init_asset::<Font>()
+    .insert_non_send(owner)
+    .add_systems(Startup, crate::bevy_shell::ui::setup);
+    install(&mut app);
+    app.update();
+    let write = |app: &mut App, text: &str| -> Result<(), Box<dyn std::error::Error>> {
+        let mut field = app
+            .world_mut()
+            .query_filtered::<&mut bevy::text::EditableText, With<BossSearch>>();
+        *field.single_mut(app.world_mut())? = bevy::text::EditableText::new(text);
+        Ok(())
+    };
+    let shown = |app: &mut App| -> Result<String, Box<dyn std::error::Error>> {
+        let mut field = app
+            .world_mut()
+            .query_filtered::<&bevy::text::EditableText, With<BossSearch>>();
+        Ok(field.single(app.world())?.value().to_string())
+    };
+    let open = |app: &App| {
+        app.world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .is_some_and(|play| play.link.tracked_boss_open(key))
+    };
+    write(&mut app, "ferum")?;
+    click(&mut app, Kind::Search)?;
+    assert!(commands.try_recv().is_ok());
+    let mut ferumbras = page.clone();
+    ferumbras.entries.pop();
+    outbox.bevy_bosstiary_result(&accepted(ferumbras.encode().ok_or("ferumbras")?));
+    app.update();
+    assert_eq!(shown(&mut app)?, "ferum");
+
+    // The catalogue stays open with its submitted search.
+    assert!(open(&app));
+    let PlayCommand::Feature(query) = commands.try_recv()? else {
+        return Err("tracked boss request".into());
+    };
+    assert_eq!(
+        Search::decode(&query.payload).ok_or("query")?.search,
+        "Morgaroth"
+    );
+    app.update();
+    // Equal to the requested search, so live search has nothing to submit.
+    assert_eq!(shown(&mut app)?, "Morgaroth");
+
+    // Text typed while the reply is on its way is kept.
+    write(&mut app, "typed")?;
+    let mut morgaroth = page;
+    morgaroth.entries.remove(0);
+    outbox.bevy_bosstiary_result(&accepted(morgaroth.encode().ok_or("morgaroth")?));
+    app.update();
+    assert_eq!(shown(&mut app)?, "typed");
+
+    // Opening the same boss again leaves the search as it was, but drops the unsent text.
+    assert!(open(&app));
+    app.update();
+    assert_eq!(shown(&mut app)?, "Morgaroth");
+    Ok(())
+}
+
 #[path = "audit_cases.rs"]
 mod audit_cases;
 

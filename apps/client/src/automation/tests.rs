@@ -455,3 +455,70 @@ fn automation_repeated_moves_each_need_a_new_reply_and_turn_the_first_direction(
         );
     }
 }
+
+#[test]
+fn automation_passes_login_when_quick_login_skips_the_pickers() {
+    let start = Instant::now();
+    let mut driver = Driver::new(scenario(90), start);
+    let mut observation = Observation {
+        oauth_received: true,
+        ..Observation::default()
+    };
+    ready(&mut observation, Input::SubmitLogin, true);
+    assert_eq!(
+        driver.advance(start, &observation),
+        Transition::Activate(Input::SubmitLogin)
+    );
+    observation = Observation {
+        oauth_received: true,
+        character_selected: true,
+        admitted: true,
+        ..Observation::default()
+    };
+    for (index, kind) in [
+        (1, StepKind::Login),
+        (2, StepKind::SelectCharacter),
+        (3, StepKind::AwaitAdmitted),
+    ] {
+        assert_eq!(
+            driver.advance(start, &observation),
+            Transition::StepOk { index, kind }
+        );
+    }
+}
+
+#[test]
+fn automation_survey_out_of_time_waits_for_the_item_to_be_put_back() {
+    let start = Instant::now();
+    let end = start + Duration::from_secs(10);
+    let survey = || {
+        let steps = vec![Step {
+            kind: StepKind::Survey,
+            timeout_seconds: 10,
+        }];
+        Driver::new(Scenario { steps }, start)
+    };
+    let restoring = Observation {
+        restoring: true,
+        ..Observation::default()
+    };
+    let mut driver = survey();
+    assert_eq!(driver.advance(end, &restoring), Transition::Wait);
+    assert_eq!(
+        driver.advance(end + Duration::from_secs(1), &Observation::default()),
+        Transition::StepOk {
+            index: 1,
+            kind: StepKind::Survey
+        },
+    );
+    let mut driver = survey();
+    assert_eq!(driver.advance(end, &restoring), Transition::Wait);
+    assert_eq!(
+        driver.advance(end + super::driver::RESTORE_GRACE, &restoring),
+        Transition::Failed {
+            index: 1,
+            kind: Some(StepKind::Survey),
+            reason: "item_not_put_back"
+        },
+    );
+}

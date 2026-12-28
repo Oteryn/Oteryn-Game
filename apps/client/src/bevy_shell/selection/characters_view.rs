@@ -159,18 +159,23 @@ pub(super) fn render(
         12.,
         Role::CharacterAccent,
     );
-    let change = realm_view::button(
-        commands,
-        skin,
-        request.id,
-        Choice::Channel,
-        "Zmień kanał",
-        90.,
-        false,
-        false,
-        sans,
-    );
-    commands.entity(summary).add_child(change);
+    let fixed = state.route.fixed;
+    // The statue's request accepts only a batch or a cancel.
+    let training_only = request.training_only();
+    if !fixed {
+        let change = realm_view::button(
+            commands,
+            skin,
+            request.id,
+            Choice::Channel,
+            "Zmień kanał",
+            90.,
+            false,
+            false,
+            sans,
+        );
+        commands.entity(summary).add_child(change);
+    }
     let compact = state.viewport.x <= 650;
     let padding = if compact { 8. } else { 16. };
     let height = (state.order.len().clamp(1, 5) as f32) * 64. + 8.;
@@ -383,7 +388,7 @@ pub(super) fn render(
 
     let options = commands.spawn(ChildOf(panel)).id();
     commands.entity(options).insert(Node {
-        display: if state.extra_actions {
+        display: if state.extra_actions || training_only {
             Display::Flex
         } else {
             Display::None
@@ -471,10 +476,17 @@ pub(super) fn render(
             state.marked.is_empty(),
         ),
     ] {
+        if training_only && matches!(choice, Choice::Train) {
+            continue;
+        }
+        let take_focus = training_only && matches!(choice, Choice::Mark) && !disabled;
         let button = realm_view::button(
             commands, skin, request.id, choice, caption, width, disabled, false, sans,
         );
         commands.entity(options).add_child(button);
+        if take_focus {
+            focus.set(button, FocusCause::Navigated);
+        }
     }
     let footer = commands
         .spawn((
@@ -511,12 +523,26 @@ pub(super) fn render(
         (Choice::Cancel, "Anuluj", 64., false),
         (Choice::Play, "Wejdź do gry", 105., unavailable),
     ] {
-        // The options row of a short window shows one line, so its way out sits in the footer.
+        let refused = training_only
+            && matches!(
+                choice,
+                Choice::Create | Choice::Account | Choice::Refresh | Choice::Play
+            );
+        if refused || fixed && matches!(choice, Choice::Back) {
+            continue;
+        }
+        // The options row of a short window shows one line, so its way out sits in the footer,
+        // as it does without a way back to the Worlds.
         let secondary = matches!(choice, Choice::Create | Choice::Account | Choice::Refresh)
-            || matches!(choice, Choice::Cancel) && !short;
+            || matches!(choice, Choice::Cancel) && !short && !fixed;
+        let way_out = if fixed {
+            matches!(choice, Choice::Cancel)
+        } else {
+            matches!(choice, Choice::Back)
+        };
         let parent = if secondary { options } else { footer };
         let play = matches!(choice, Choice::Play);
-        let take_focus = (play && !disabled) || (matches!(choice, Choice::Back) && unavailable);
+        let take_focus = (play && !disabled) || (way_out && unavailable);
         if play {
             let more = commands
                 .spawn((

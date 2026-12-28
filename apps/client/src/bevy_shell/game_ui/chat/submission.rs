@@ -111,7 +111,8 @@ fn perform(
                 return false;
             }
             play.link.chat_channel_dialog_name(&name);
-            play.link.chat_channel_dialog_confirm()
+            play.link
+                .chat_channel_dialog_confirm_entry(state.chosen.as_ref())
         }
     }
 }

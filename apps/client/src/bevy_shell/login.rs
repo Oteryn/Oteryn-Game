@@ -426,10 +426,7 @@ pub(super) fn project(
     }
     *shown = visible;
     let pending = owner.login.form.pending();
-    if launcher.is_some()
-        && owner.login.launcher_needs_configuration
-        && (pending || owner.login.save_pending())
-    {
+    if launcher.is_some() && (pending || owner.login.save_pending()) {
         owner.login.launcher_needs_configuration = false;
         owner.login.advanced = false;
     }

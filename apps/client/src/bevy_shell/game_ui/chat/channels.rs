@@ -16,6 +16,8 @@ struct EntryIndex(usize);
 #[derive(Resource, Default)]
 struct Rows {
     open: bool,
+    /// The open dialog has drawn its entries, so the chosen entry leads and not the row number.
+    listed: bool,
     generation: Option<u64>,
     entries: Vec<ChannelEntry>,
     labels: Vec<String>,
@@ -274,6 +276,7 @@ fn confirm(
     }
 }
 
+#[allow(clippy::too_many_arguments)] // A click needs the guard, both chat owners and the editor focus.
 fn choose(
     event: On<bevy::picking::events::PointerClick>,
     guard: ModalGuard,
@@ -281,6 +284,7 @@ fn choose(
     controls: Query<&Control, With<EntryIndex>>,
     mut focus: ResMut<InputFocus>,
     fields: Query<(Entity, &Field)>,
+    mut state: ResMut<ChatState>,
     mut commands: Commands,
 ) {
     if event.button != bevy::picking::pointer::PointerButton::Primary
@@ -308,6 +312,7 @@ fn choose(
         return;
     };
     play.link.chat_channel_dialog_select(index);
+    state.chosen = Some(entry.clone());
     if let Some((entity, _)) = fields.iter().find(|(_, field)| **field == Field::Recipient) {
         focus.set(entity, FocusCause::Navigated);
     }
@@ -323,6 +328,7 @@ fn navigate(
     owner: NonSend<HostOwner>,
     panels: Query<Entity, With<Channels>>,
     guard: ModalGuard,
+    mut state: ResMut<ChatState>,
 ) {
     let Some(play) = &owner.play else {
         keys.clear();
@@ -341,11 +347,16 @@ fn navigate(
             KeyCode::ArrowUp | KeyCode::ArrowDown => {
                 let mut dialog = play.link.chat_panel().console.dialog;
                 if dialog.open {
-                    dialog.step(
-                        key.key_code == KeyCode::ArrowDown,
-                        play.link.chat_dialog_entries().len(),
-                    );
-                    play.link.chat_channel_dialog_select(dialog.selected);
+                    let mut offered = play.link.chat_dialog_entries();
+                    let chosen = state.chosen.as_ref();
+                    // Without a chosen entry the first press takes the nearest row.
+                    if let Some(index) = offered.iter().position(|row| Some(row) == chosen) {
+                        dialog.selected = index;
+                        dialog.step(key.key_code == KeyCode::ArrowDown, offered.len());
+                    }
+                    let index = dialog.selected.min(offered.len().saturating_sub(1));
+                    play.link.chat_channel_dialog_select(index);
+                    state.chosen = (index < offered.len()).then(|| offered.swap_remove(index));
                 }
             }
             _ => {}
@@ -353,8 +364,8 @@ fn navigate(
     }
 }
 
-fn row_color(index: usize, selected: usize) -> Color {
-    if index == selected {
+fn row_color(index: usize, selected: Option<usize>) -> Color {
+    if Some(index) == selected {
         Color::srgba_u8(255, 255, 255, 34)
     } else if index.is_multiple_of(2) {
         Color::srgb_u8(72, 72, 72)
@@ -369,6 +380,7 @@ fn project(
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,
     mut held: ResMut<Rows>,
+    mut state: ResMut<ChatState>,
     mut panels: Query<&mut Node, With<Channels>>,
     mut entries: Query<(Entity, &mut ScrollPosition), With<Entries>>,
     mut fields: Query<(Entity, &Field, &mut EditableText)>,
@@ -382,6 +394,7 @@ fn project(
             }
         }
         held.open = false;
+        held.listed = false;
         held.generation = None;
         return;
     };
@@ -409,24 +422,42 @@ fn project(
     }
     held.open = visible;
     if !visible {
+        held.listed &= dialog.open;
         return;
     }
     let offered = play.link.chat_dialog_entries();
     let labels = oteryn_client_ui::chat::dialog_rows(&offered, &snapshot.console);
-    let selected = dialog.selected.min(offered.len().saturating_sub(1));
-    if selected != dialog.selected {
-        play.link.chat_channel_dialog_select(selected);
+    if !held.listed || held.generation != Some(owner.generation()) {
+        state.chosen = offered.get(dialog.selected).cloned();
+        held.listed = true;
+    }
+    // A refreshed list can move or remove the chosen entry; another entry never replaces it.
+    let selected = offered
+        .iter()
+        .position(|row| Some(row) == state.chosen.as_ref());
+    if let Some(index) = selected {
+        if index != dialog.selected {
+            play.link.chat_channel_dialog_select(index);
+        }
+    } else if state.chosen.is_some() {
+        state.chosen = None;
     }
     let rebuild = held.generation != Some(owner.generation())
         || held.entries != offered
         || held.labels != labels;
-    if !opening && !rebuild && held.selected == Some(selected) {
+    if !opening && !rebuild && held.selected == selected {
         return;
     }
     for (entity, mut scroll) in &mut entries {
-        let top = selected as f32 * ROW;
-        scroll.y = if opening { 0. } else { scroll.y }
-            .clamp((top + ROW - (LIST_HEIGHT - 2.)).max(0.), top);
+        if opening {
+            scroll.y = 0.;
+        }
+        if let Some(selected) = selected {
+            let top = selected as f32 * ROW;
+            scroll.y = scroll
+                .y
+                .clamp((top + ROW - (LIST_HEIGHT - 2.)).max(0.), top);
+        }
         if !rebuild {
             continue;
         }
@@ -472,7 +503,7 @@ fn project(
     held.generation = Some(owner.generation());
     held.entries = offered;
     held.labels = labels;
-    held.selected = Some(selected);
+    held.selected = selected;
 }
 
 pub(super) fn open_saved_local_tabs(link: &crate::play::PlayLink, enabled: [bool; 3]) {

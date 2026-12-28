@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 from live_preset import compile_preset, run, sync_typography, sync_grid
 
 BAR = (b"id: options\r\nlayout:\r\n  type: grid\r\n  cell-size: 20 20\r\n"
@@ -124,6 +125,31 @@ class LivePreset(unittest.TestCase):
             sheet.write_bytes(b'{"VIP":{"height":145}}')
             run(preset,bar,False)
             self.assertEqual(json.loads(sheet.read_bytes()),{"VIP":{"height":145}})
+
+    def test_removing_the_grid_after_an_f10_edit_restores_the_original(self):
+        with tempfile.TemporaryDirectory() as d:
+            sheet, bar, preset = (Path(d)/n for n in ("widget-styles.json","ui.otui","preset.json"))
+            sheet.write_bytes(b"{}")
+            bar.write_bytes(BAR)
+            preset.write_text('{"grid":[19,2]}')
+            typography = b"// Oteryn typography: 0 1 0\n"
+            seen = []
+
+            def pause(_):
+                seen.append(bar.read_bytes())
+                if len(seen) == 1:
+                    bar.write_bytes(typography + BAR.replace(b"20 20", b"18 18", 1))
+                elif len(seen) == 2:
+                    self.assertEqual(json.loads(preset.read_bytes())["grid"], [18, 2])
+                    preset.write_text("{}")
+                else:
+                    raise KeyboardInterrupt
+
+            with mock.patch("live_preset.time.sleep", pause), self.assertRaises(KeyboardInterrupt):
+                run(preset, bar, True)
+            self.assertEqual(seen, [BAR.replace(b"20 20", b"19 19", 1),
+                                    typography + BAR.replace(b"20 20", b"18 18", 1),
+                                    typography + BAR])
 
     def test_bad_grid(self):
         for pair in ([20,4],[12,3],[22,0],[20,False]):

@@ -67,17 +67,19 @@ pub(super) fn build(
     commands.entity(overlay).add_child(root);
     source::dialog_caption(commands, root, tr("Supply Stash"), skins.font.clone());
     let mut status_parent = root;
-    if let ContainerStow::Quoted { quantity, .. } = panel.container_stow {
-        label(
-            commands,
-            skins,
-            root,
-            if polish() {
-                format!("Odłożyć przedmioty z pojemnika ({quantity})?")
-            } else {
-                format!("Stow {quantity} objects from this container?")
-            },
-        );
+    let question = match panel.container_stow {
+        ContainerStow::Quoted { quantity, .. } if polish() => {
+            Some(format!("Odłożyć przedmioty z pojemnika ({quantity})?"))
+        }
+        ContainerStow::Quoted { quantity, .. } => {
+            Some(format!("Stow {quantity} objects from this container?"))
+        }
+        _ => state
+            .contents
+            .map(|_| "Stow everything in this container?".to_owned()),
+    };
+    if let Some(question) = question {
+        label(commands, skins, root, question);
         let actions = line(commands, root);
         button(
             commands,
@@ -630,6 +632,7 @@ fn tr(text: &str) -> &str {
         "Carried items" => "Przedmioty w ekwipunku",
         "Stow item" => "Odłóż",
         "Stow contents" => "Odłóż zawartość",
+        "Stow everything in this container?" => "Odłożyć całą zawartość tego pojemnika?",
         "Stow quantity" => "Podaj ilość",
         "Stow stack" => "Odłóż stos",
         "Stow all matching" => "Odłóż wszystkie tego typu",

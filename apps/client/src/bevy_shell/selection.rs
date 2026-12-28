@@ -285,6 +285,7 @@ pub(super) fn project(
             && !request.training_only()
             && request.rows.iter().all(|r| r.channels.len() <= 1)
         {
+            state.route.fixed = true;
             state.route.channel = request
                 .rows
                 .iter()
@@ -292,7 +293,7 @@ pub(super) fn project(
                 .map(|c| c.id.clone());
             state.proceed(&request.rows);
         }
-        if !owner.selection.preview_active() && !*seen_account {
+        if !owner.selection.preview_active() && !request.training_only() && !*seen_account {
             *seen_account = true;
             let prefs = preferences.miscellaneous;
             if prefs.stay_logged_in && prefs.remember_device && entry_art.is_some() {

@@ -315,7 +315,10 @@ pub(super) fn choose(control: Control, owner: &HostOwner, ui: &mut InventoryUi) 
                         play.link.stash_request(Intent::StowMatching(item.handle));
                     }
                     Control::StowContents(_) if offered.stow_contents => {
-                        play.link.stash_container_preview_item(item.handle);
+                        play.link.stash_container_preview_item(
+                            item.handle,
+                            owner.settings.preferences.gameplay.confirm_stow_container,
+                        );
                     }
                     _ => {}
                 }

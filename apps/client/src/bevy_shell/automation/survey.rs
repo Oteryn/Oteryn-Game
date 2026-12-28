@@ -338,6 +338,11 @@ impl Survey {
         matches!(self.stage, Stage::Done)
     }
 
+    /// An item is off its slot until the server confirms it back on.
+    pub fn restoring(&self) -> bool {
+        matches!(self.stage, Stage::Deeds) && self.deeds.restoring()
+    }
+
     /// Every check with its result; a check that the step had no time for is `not_tested`.
     pub fn finish(mut self) -> Vec<Finding> {
         while self.next < self.windows.len() {

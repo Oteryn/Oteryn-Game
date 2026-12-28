@@ -157,3 +157,99 @@ fn an_automatic_run_walks_the_world_picker_to_the_wanted_channel() {
     assert_eq!(state.directory_step(8, 1, 1), None);
     assert_eq!(state.directory_step(7, 1, 2), None);
 }
+
+#[test]
+fn a_directory_chosen_before_sign_in_offers_no_other_channel()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::character_selection::{ChannelChoice, CharacterRow};
+    let (mut bridge, callback) = SelectionBridge::new();
+    bridge.chosen_directory = true;
+    let mut owner = HostOwner::new(None)?;
+    owner.selection = bridge;
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .add_message::<bevy::input::keyboard::KeyboardInput>()
+        .init_asset::<Image>()
+        .init_asset::<Font>()
+        .init_resource::<InputFocus>()
+        .insert_non_send(owner)
+        .add_systems(Startup, setup)
+        .add_systems(Update, (poll, keyboard, project).chain());
+    let rows = [CharacterRow {
+        character: OwnerCharacter {
+            level: None,
+            vocation: None,
+            character_id: "one".into(),
+            name: "one".into(),
+            world_id: "A".into(),
+            availability: CharacterAvailability::Available,
+        },
+        world_name: "A".into(),
+        channels: vec![ChannelChoice {
+            id: "east".into(),
+            name: "east".into(),
+            region: "NA".into(),
+            pvp_type: oteryn_platform_contracts::DirectoryPvpType::OpenPvp,
+            ping: Default::default(),
+        }],
+        available: true,
+    }];
+    let worker = thread::spawn(move || callback(&rows, "one", CancellationToken::new()));
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while app
+        .world()
+        .non_send::<HostOwner>()
+        .selection
+        .pending()
+        .is_none()
+    {
+        assert!(
+            Instant::now() < deadline,
+            "character picker was not reached"
+        );
+        app.update();
+        thread::yield_now();
+    }
+    app.update();
+    assert_eq!(
+        app.world().resource::<PickerState>().route.stage,
+        Stage::Characters
+    );
+    let ids: Vec<_> = app
+        .world_mut()
+        .query::<&PickerControl>()
+        .iter(app.world())
+        .map(|control| control.id.clone())
+        .collect();
+    let shown = |id: &str| ids.iter().any(|shown| shown == id);
+    for refused in ["selection.channel", "selection.back"] {
+        assert!(!shown(refused), "{refused} cannot change the admitted pair");
+    }
+    for offered in ["selection.play", "selection.cancel"] {
+        assert!(shown(offered), "{offered} absent");
+    }
+
+    app.world_mut()
+        .write_message(bevy::input::keyboard::KeyboardInput {
+            key_code: KeyCode::Escape,
+            logical_key: bevy::input::keyboard::Key::Escape,
+            state: bevy::input::ButtonState::Pressed,
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+    app.update();
+    assert!(
+        app.world()
+            .non_send::<HostOwner>()
+            .selection
+            .pending()
+            .is_none(),
+        "Escape leaves the picker instead of opening an empty channel list"
+    );
+    assert_eq!(
+        worker.join().map_err(|_| "selection worker")?,
+        SelectionAction::Cancel
+    );
+    Ok(())
+}

@@ -253,3 +253,74 @@ fn picker_marks_several_characters_and_trains_them_through_existing_callback()
     );
     Ok(())
 }
+
+#[test]
+fn the_training_statue_picker_offers_only_a_batch_or_a_cancel()
+-> Result<(), Box<dyn std::error::Error>> {
+    let row = crate::character_selection::CharacterRow {
+        character: OwnerCharacter {
+            level: None,
+            vocation: None,
+            character_id: "first".into(),
+            world_id: "server-world".into(),
+            name: "Server first".into(),
+            availability: CharacterAvailability::Available,
+        },
+        world_name: "Server world".into(),
+        channels: vec![crate::character_selection::ChannelChoice {
+            ping: Default::default(),
+            id: "first-channel".into(),
+            name: "Server channel".into(),
+            pvp_type: oteryn_platform_contracts::DirectoryPvpType::OptionalPvp,
+            region: "EU".into(),
+        }],
+        available: true,
+    };
+    let mut owner = HostOwner::new(None)?;
+    owner.selection.open_training(&[row], "first");
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Font>()
+        .init_resource::<InputFocus>()
+        .insert_non_send(owner)
+        .add_systems(Startup, setup)
+        .add_systems(Update, (poll, project).chain());
+    app.update();
+    app.update();
+    press_picker(&mut app, "selection.channel.1")?;
+    press_picker(&mut app, "selection.next")?;
+    let ids: Vec<_> = app
+        .world_mut()
+        .query::<&PickerControl>()
+        .iter(app.world())
+        .map(|control| control.id.clone())
+        .collect();
+    let shown = |id: &str| ids.iter().any(|shown| shown == id);
+    for refused in [
+        "selection.play",
+        "selection.training",
+        "selection.create",
+        "selection.account",
+        "selection.refresh",
+        "selection.more",
+    ] {
+        assert!(!shown(refused), "the training request refuses {refused}");
+    }
+    assert!(shown("selection.cancel"));
+    press_picker(&mut app, "selection.training.mark")?;
+    press_picker(&mut app, "selection.training.batch")?;
+    let batch = app
+        .world_mut()
+        .non_send_mut::<HostOwner>()
+        .selection
+        .take_training();
+    assert_eq!(
+        batch,
+        Some(vec![crate::character_selection::TrainingSelection {
+            character_id: "first".into(),
+            channel_id: Some("first-channel".into()),
+        }])
+    );
+    Ok(())
+}

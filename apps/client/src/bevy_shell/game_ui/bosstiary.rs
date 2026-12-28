@@ -196,16 +196,19 @@ fn project(
     if *previous_tab == tab && snapshot.0 == panel && !removal.is_changed() && !sheet.is_changed() {
         return;
     }
-    let draft =
-        snapshot
-            .0
-            .as_ref()
-            .zip(panel.as_ref())
-            .and_then(|((old, _, _, _), (new, _, _, _))| {
-                (old == new)
-                    .then(|| drafts.single().ok().map(|field| field.value().to_string()))
-                    .flatten()
-            });
+    let draft = snapshot.0.as_ref().zip(panel.as_ref()).and_then(
+        |((old, before, ..), (new, after, ..))| {
+            let text = (old == new)
+                .then(|| drafts.single().ok().map(|field| field.value().to_string()))
+                .flatten()?;
+            // Opening a tracked boss replaces the search, so the editor follows it.
+            let navigated = (after.tracker_target.is_some()
+                && after.tracker_target != before.tracker_target)
+                || (after.browser_search != before.browser_search
+                    && text.trim() == before.browser_search);
+            (!navigated).then_some(text)
+        },
+    );
     match (&snapshot.0, &panel) {
         (Some((before, old, ..)), Some((after, next, ..)))
             if before == after

@@ -403,7 +403,11 @@ fn page_reset_restores_the_section_editors_of_its_page() -> TestResult {
     assert_eq!(draft.keybindings, defaults.keybindings);
     assert_eq!(draft.secondary_keybindings, defaults.secondary_keybindings);
     assert_eq!(draft.action_keys, defaults.action_keys);
-    assert_eq!(draft.hotkey_contexts, defaults.hotkey_contexts);
+    // The maps above belong to this chat mode, so the reset keeps it selected.
+    let (kept, initial) = (&draft.hotkey_contexts, &defaults.hotkey_contexts);
+    assert_eq!(kept.chat_on, !initial.chat_on);
+    assert_eq!(kept.selected, initial.selected);
+    assert_eq!(kept.presets, initial.presets);
     assert_eq!(draft.audio_device, defaults.audio_device);
     assert_eq!(draft.condition_hud_hidden, defaults.condition_hud_hidden);
     assert_eq!(
@@ -417,6 +421,34 @@ fn page_reset_restores_the_section_editors_of_its_page() -> TestResult {
     assert_eq!(draft.skill_order, defaults.skill_order);
     assert_eq!(draft.language(), defaults.language());
     assert!(draft.resource_hud.soul);
+    Ok(())
+}
+#[test]
+fn general_hotkeys_reset_keeps_each_action_bar_key_in_its_own_chat_mode() -> TestResult {
+    const ACTION_BAR: &str = "local-spell-action-bar-spell-1";
+    const GENERAL: &str = "0165-hireling-open";
+    let mut app = app(Page::GeneralHotkeys, None)?;
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .edit_preferences(|p| {
+            p.hotkey_contexts.chat_on = true;
+            p.keybindings
+                .insert(ACTION_BAR.into(), "CTRL+ALT+SHIFT+F8".into());
+            for set in p.hotkey_contexts.presets.values_mut() {
+                let keys = &mut set.chat_off.primary;
+                keys.insert(ACTION_BAR.into(), "CTRL+ALT+SHIFT+F7".into());
+                keys.insert(GENERAL.into(), "CTRL+ALT+SHIFT+F11".into());
+            }
+        });
+    let reset = app.world_mut().spawn(Control::Reset).observe(activate).id();
+    app.world_mut().trigger(Activate { entity: reset });
+    let owner = app.world().non_send::<HostOwner>();
+    let draft = owner.preferences_draft().ok_or("draft")?;
+    for (chat_on, key) in [(true, "CTRL+ALT+SHIFT+F8"), (false, "CTRL+ALT+SHIFT+F7")] {
+        let (primary, _) = draft.binding_maps(chat_on)?;
+        assert_eq!(primary.get(ACTION_BAR).map(String::as_str), Some(key));
+        assert!(!primary.contains_key(GENERAL));
+    }
     Ok(())
 }
 #[test]

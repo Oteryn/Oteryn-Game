@@ -426,8 +426,19 @@ impl Deeds {
         self.stage = Stage::Done;
     }
 
+    /// A worn item was taken off and is not confirmed back on.
+    pub fn restoring(&self) -> bool {
+        matches!(
+            self.stage,
+            Stage::TakingOff { .. } | Stage::PuttingOn { .. }
+        )
+    }
+
     /// Every check with its result; one that the run never reached is `not_tested`.
     pub fn finish(mut self) -> Vec<Finding> {
+        if self.restoring() {
+            self.found("item_put_on", Verdict::Broken, "the item was not put back");
+        }
         for check in CHECKS {
             if !self.has(check) {
                 let detail = format!("not reached; {} NPCs approached", self.met.len());
@@ -435,5 +446,44 @@ impl Deeds {
             }
         }
         self.findings
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_survey_cut_off_with_an_item_off_is_broken() -> Result<(), Box<dyn std::error::Error>> {
+        let item = ItemEntry {
+            appearance_id: 0,
+            handle: 7_u64.try_into()?,
+            item_definition_ref: 42.try_into()?,
+            count: 1.try_into()?,
+            sub_type: 0,
+        };
+        let slot = Slot {
+            label: "Head",
+            destination: ItemMoveDestination::MainBackpack,
+            item: Some(item),
+            available: true,
+        };
+        let put_on = |stage| {
+            let deeds = Deeds {
+                stage,
+                ..Deeds::default()
+            };
+            let restoring = deeds.restoring();
+            let row = deeds
+                .finish()
+                .into_iter()
+                .find(|row| row.check == "item_put_on");
+            (restoring, row.map(|row| row.result))
+        };
+        let broken = (true, Some(Verdict::Broken));
+        assert_eq!(put_on(Stage::TakingOff { slot, item }), broken);
+        assert_eq!(put_on(Stage::PuttingOn { slot, item }), broken);
+        assert_eq!(put_on(Stage::NextNpc), (false, Some(Verdict::NotTested)));
+        Ok(())
     }
 }

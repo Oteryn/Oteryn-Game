@@ -215,14 +215,16 @@ fn reset_sections(
         draft.screenshots.clone_from(&defaults.screenshots);
     }
     if page == Page::GeneralHotkeys {
-        // The action bar keys have their own page and stay as they are.
-        draft
-            .keybindings
-            .retain(|id, _| keys::on_action_bar_page(id));
-        draft
-            .secondary_keybindings
-            .retain(|id, _| keys::on_action_bar_page(id));
-        draft.hotkey_contexts.clone_from(&defaults.hotkey_contexts);
+        // The action bar keys have their own page and stay as they are, each in its own chat
+        // mode and key set. The two maps of the draft belong to the selected mode and set.
+        let stored = draft.hotkey_contexts.presets.values_mut().flat_map(|set| {
+            [&mut set.chat_on, &mut set.chat_off]
+                .into_iter()
+                .flat_map(|keys| [&mut keys.primary, &mut keys.secondary])
+        });
+        for keys in stored.chain([&mut draft.keybindings, &mut draft.secondary_keybindings]) {
+            keys.retain(|id, _| keys::on_action_bar_page(id));
+        }
     }
     if page == Page::ActionBarHotkeys {
         draft

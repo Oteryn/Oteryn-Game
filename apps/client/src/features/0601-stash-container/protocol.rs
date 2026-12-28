@@ -11,6 +11,24 @@ use std::num::NonZeroU64;
 
 impl PlayLink {
     pub(crate) fn stash_container_request(&self, expected: &StashPanel, request: Request) {
+        self.stash_container_send(expected, request, true);
+    }
+
+    /// `ask` is the stow prompt option at this request; it holds for the quote that answers it.
+    pub(crate) fn stash_container_preview(
+        &self,
+        expected: &StashPanel,
+        source: NonZeroU64,
+        ask: bool,
+    ) {
+        let request = Request::Preview {
+            source,
+            recursive: true,
+        };
+        self.stash_container_send(expected, request, ask);
+    }
+
+    fn stash_container_send(&self, expected: &StashPanel, request: Request, ask: bool) {
         let mut mailbox = lock(&self.mailbox);
         let panel = &mut mailbox.stash;
         if &*panel != expected
@@ -47,6 +65,7 @@ impl PlayLink {
         if self.commands.send(PlayCommand::Feature(command)).is_ok() {
             panel.pending = true;
             panel.container_stow = pending;
+            panel.container_unprompted = !ask;
             panel.feedback = None;
         } else {
             panel.container_stow = ContainerStow::Idle;
@@ -54,8 +73,16 @@ impl PlayLink {
         }
     }
 
-    /// The item menu opens the stash window, which asks for confirmation of the quote.
-    pub(crate) fn stash_container_preview_item(&self, source: NonZeroU64) {
+    /// The option was turned on before this quote arrived, so the player decides.
+    pub(crate) fn stash_container_prompt(&self, expected: &StashPanel) {
+        let mut mailbox = lock(&self.mailbox);
+        if &mailbox.stash == expected {
+            mailbox.stash.container_unprompted = false;
+        }
+    }
+
+    /// The item menu opens the stash window, which confirms the quote as `ask` says.
+    pub(crate) fn stash_container_preview_item(&self, source: NonZeroU64, ask: bool) {
         let panel = {
             let mut mailbox = lock(&self.mailbox);
             let stash = &mailbox.stash;
@@ -72,13 +99,7 @@ impl PlayLink {
             mailbox.stash.open = true;
             mailbox.stash.clone()
         };
-        self.stash_container_request(
-            &panel,
-            Request::Preview {
-                source,
-                recursive: true,
-            },
-        );
+        self.stash_container_preview(&panel, source, ask);
     }
 
     pub(crate) fn stash_container_cancel(&self, expected: &StashPanel) {
