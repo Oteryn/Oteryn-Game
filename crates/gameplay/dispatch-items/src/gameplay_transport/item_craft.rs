@@ -17,7 +17,7 @@ use crate::gameplay_transport::host::{ItemsHost, ItemsOwner};
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::UseOutcome;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::FishingTry;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::pinned_index;
-use oteryn_gameplay_items::item_craft::carried_cooking_conversion;
+use oteryn_gameplay_items::item_craft::carried_cooking_conversion_with_quantity;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
@@ -29,27 +29,83 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::{
     retry_busy, retry_item_use_holder,
 };
 
+/// What the player sees after one recipe on two carried items.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConversionFeedback {
     pub recipe: String,
+    /// The magic effect on the player.
     pub effect: u16,
+    /// None takes the success text of the recipe.
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
+/// The document holds one row, or a list of rows.
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum FeedbackRows {
+    One(ConversionFeedback),
+    Many(Vec<ConversionFeedback>),
 }
 
 // A malformed embedded record is a build defect.
 #[allow(clippy::expect_used)]
-pub static CONVERSION_FEEDBACK: std::sync::LazyLock<ConversionFeedback> =
+pub static CONVERSION_FEEDBACK: std::sync::LazyLock<Vec<ConversionFeedback>> =
     std::sync::LazyLock::new(|| {
-        serde_json::from_str(include_str!(
+        feedback_rows(include_str!(
             "../../../../../content/craft/conversion-feedback.json"
         ))
         .expect("invalid embedded craft/conversion-feedback.json")
     });
 
+fn feedback_rows(document: &str) -> Result<Vec<ConversionFeedback>, String> {
+    let rows = match serde_json::from_str(document).map_err(|error| error.to_string())? {
+        FeedbackRows::One(row) => vec![row],
+        FeedbackRows::Many(rows) => rows,
+    };
+    let mut recipes = std::collections::BTreeSet::new();
+    for row in &rows {
+        if row.recipe.is_empty()
+            || !(1..=255).contains(&row.effect)
+            || row
+                .message
+                .as_ref()
+                .is_some_and(|text| text.trim().is_empty())
+            || !recipes.insert(&row.recipe)
+        {
+            return Err(format!("invalid craft feedback for {}", row.recipe));
+        }
+    }
+    Ok(rows)
+}
+
 #[cfg(test)]
 #[test]
 fn loads_conversion_feedback() {
-    assert!(!CONVERSION_FEEDBACK.recipe.is_empty() && CONVERSION_FEEDBACK.effect > 0);
+    assert!(!CONVERSION_FEEDBACK.is_empty());
+}
+
+#[cfg(test)]
+#[test]
+fn craft_feedback_is_one_row_or_a_list_with_one_row_for_each_recipe() -> Result<(), String> {
+    let one = feedback_rows(r#"{"recipe": "a", "effect": 15}"#)?;
+    assert!(matches!(one.as_slice(), [row] if row.message.is_none() && row.effect == 15));
+    let two = feedback_rows(
+        r#"[{"recipe": "a", "effect": 15}, {"recipe": "b", "effect": 3, "message": "Done."}]"#,
+    )?;
+    assert!(matches!(two.as_slice(), [_, row] if row.message.as_deref() == Some("Done.")));
+    for bad in [
+        r#"[{"recipe": "a", "effect": 15}, {"recipe": "a", "effect": 3}]"#,
+        r#"[{"recipe": "", "effect": 15}]"#,
+        r#"[{"recipe": "a", "effect": 0}]"#,
+        r#"[{"recipe": "a", "effect": 256}]"#,
+        r#"[{"recipe": "a", "effect": 15, "message": " "}]"#,
+        r#"{"recipe": "a", "effect": 15, "sound": 1}"#,
+    ] {
+        assert!(feedback_rows(bad).is_err(), "{bad}");
+    }
+    Ok(())
 }
 
 #[derive(Default)]
@@ -157,17 +213,26 @@ pub async fn test_event_craft_writer<F: std::future::Future>(writer: F) -> F::Ou
     result
 }
 
-/// Crystal actions_holy_water.lua:48–55 emits this feedback after the conversion succeeds.
-pub fn sacred_antler_feedback(
+/// Text and magic effect for the player after the craft of `used` on so many of `target`, as
+/// Crystal actions_holy_water.lua:48–55 and actions_star_herb.lua:9–13 give them.
+pub fn carried_craft_feedback(
     native: &crate::content::native_gameplay::NativeGameplayState,
     used: &TypedDefinitionRef,
     target: &TypedDefinitionRef,
+    quantity: u32,
 ) -> Option<(&'static str, u16)> {
-    let conversion = carried_cooking_conversion(native, used, target)?;
-    if conversion.recipe != CONVERSION_FEEDBACK.recipe {
-        return None;
-    }
-    Some((conversion.success_message()?, CONVERSION_FEEDBACK.effect))
+    let conversion =
+        carried_cooking_conversion_with_quantity(native, used, target, None, quantity)?.conversion;
+    let row = CONVERSION_FEEDBACK
+        .iter()
+        .find(|row| row.recipe == conversion.recipe)?;
+    let message = match &row.message {
+        Some(text) => text.as_str(),
+        None => conversion
+            .success_message()
+            .filter(|text| !text.is_empty())?,
+    };
+    Some((message, row.effect))
 }
 
 pub async fn sculpture_tile(

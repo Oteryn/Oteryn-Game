@@ -4,8 +4,8 @@ use super::thornfire;
 #[cfg(any(test, feature = "test-support"))]
 use super::{CRAFT_RECEIPT_BARRIER, FISHING_CHECKOUT_BARRIER, test_event_craft_writer};
 use super::{
-    CraftAttempt, carried_ingredient_action_allowed, dirty_loot_roll, fishing_rolls, item_id,
-    retry_busy, retry_item_use_holder, sacred_antler_feedback, sculpture_tile, write_disposition,
+    CraftAttempt, carried_craft_feedback, carried_ingredient_action_allowed, dirty_loot_roll,
+    fishing_rolls, item_id, retry_busy, retry_item_use_holder, sculpture_tile, write_disposition,
 };
 use crate::durability::CheckoutOutcome;
 use crate::durability::item_craft::{
@@ -229,7 +229,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         };
         request.source = source;
         let mut sculpture_ground = None;
-        let mut consecration_feedback = None;
+        let mut craft_feedback = None;
         // Crystal 201189f8 data-global/scripts/actions/other/baking.lua:8-37,49-51 uses a
         // second carried ingredient for dough, chocolate/garlic dough, trays and sugar oat.
         // Resolve its exact current definition here; the durable owner locks and consumes it.
@@ -291,11 +291,12 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     request.tool = Some(source);
                     request.station = Some(tool.item.definition.clone());
                 } else {
-                    consecration_feedback = used.and_then(|used| {
-                        sacred_antler_feedback(
+                    craft_feedback = used.and_then(|used| {
+                        carried_craft_feedback(
                             native,
                             &used.item.definition,
                             &entry.item.definition,
+                            entry.item.quantity,
                         )
                     });
                     request.ingredient = Some(ingredient);
@@ -1048,7 +1049,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
             {
                 map.facts.emit_movement_effect(target_pos, 2); // CONST_ME_LOSEENERGY
             }
-            if let Some((line, effect)) = consecration_feedback {
+            if let Some((line, effect)) = craft_feedback {
                 self.states
                     .chat
                     .push_quest_feedback(command.game_session_id, line);

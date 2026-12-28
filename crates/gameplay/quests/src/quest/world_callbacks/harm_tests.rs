@@ -1,4 +1,4 @@
-use super::{ChanceBand, Harm, HarmElement, PlayerVitals, parse, validate_registry};
+use super::{ChanceBand, Harm, HarmElement, LifeShare, PlayerVitals, parse, validate_registry};
 use serde_json::{Value, json};
 
 fn row(key: &str, effects: Value) -> Value {
@@ -64,6 +64,19 @@ fn oasis_hats_share_one_lever_through_separate_bands() -> Result<(), String> {
 }
 
 #[test]
+fn a_share_of_the_current_life_never_takes_the_last_point() {
+    let share = |percent| LifeShare {
+        element: HarmElement::Death,
+        percent,
+        effect: None,
+    };
+    assert_eq!(share(50).of(501), 250);
+    assert_eq!(share(99).of(1), 0);
+    assert!((1..200).all(|life| share(99).of(life) < life));
+    assert_eq!(share(99).of(u32::MAX), 4_252_017_622);
+}
+
+#[test]
 fn impossible_bands_and_hits_are_refused() {
     let accepted = |effects: Value| {
         let rows = [row("oteryn:quest-callback/t18/harm", effects)];
@@ -75,6 +88,11 @@ fn impossible_bands_and_hits_are_refused() {
     assert!(accepted(harm(10, 30)));
     assert!(!accepted(harm(0, 30)));
     assert!(!accepted(harm(31, 30)));
+    let share = |percent: u8, effect: u16| json!({"vitals": {"harm_current": {"element": "death", "percent": percent, "effect": effect}}});
+    assert!(accepted(share(1, 1)) && accepted(share(99, 255)));
+    for (percent, effect) in [(0, 1), (100, 1), (50, 0), (50, 256)] {
+        assert!(!accepted(share(percent, effect)));
+    }
     for (from, to, of) in [(0, 1, 3), (2, 1, 3), (1, 4, 3), (1, 1, 1)] {
         assert!(!accepted(
             json!({"chance_band": {"from": from, "to": to, "of": of}})
