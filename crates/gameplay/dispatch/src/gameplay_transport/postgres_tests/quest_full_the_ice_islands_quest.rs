@@ -103,8 +103,8 @@ async fn play(h: &Harness) -> TestResult {
         .native
         .ok_or("mast")?;
     let mut seals = Vec::new();
-    // Three different published Tyrsung seals.
-    for id in [181, 182, 183] {
+    // Published Tyrsung group. Some are surrounded by water or other seals.
+    for id in 134..=185 {
         seals.push(
             oteryn_gameplay_quests::quest::ice_islands_seals::callbacks::definition(id)?
                 .selector
@@ -401,7 +401,7 @@ async fn play(h: &Harness) -> TestResult {
             eprintln!("Ice Islands {} = {}", $name, $value);
         }};
     }
-    macro_rules! approach {
+    macro_rules! try_approach {
         ($site:expr) => {{
             let site = $site;
             owner.clock_origin -= crate::gameplay_transport::map_door::WORLD_USE_WITH_COOLDOWN;
@@ -411,6 +411,10 @@ async fn play(h: &Harness) -> TestResult {
                 (site.x - 1, site.y),
                 (site.x + 1, site.y),
                 (site.x, site.y - 1),
+                (site.x - 1, site.y - 1),
+                (site.x + 1, site.y - 1),
+                (site.x - 1, site.y + 1),
+                (site.x + 1, site.y + 1),
             ] {
                 if travel(owner, admitted, Position { x, y, ..site })
                     .await
@@ -420,7 +424,13 @@ async fn play(h: &Harness) -> TestResult {
                     break;
                 }
             }
-            assert!(reached, "no walkable approach to {site:?}");
+            reached
+        }};
+    }
+    macro_rules! approach {
+        ($site:expr) => {{
+            let site = $site;
+            assert!(try_approach!(site), "no walkable approach to {site:?}");
         }};
     }
     stage!("questline", 1);
@@ -555,15 +565,23 @@ async fn play(h: &Harness) -> TestResult {
     stage!("mission04", 1);
     stage!("questline", 8);
     assert_eq!(quantity(h, owner, 7253).await?, 1);
-    for (i, seal) in seals.iter().enumerate() {
-        approach!(seal.position);
+    let mut painted = 0;
+    for seal in &seals {
+        if !try_approach!(seal.position) {
+            continue;
+        }
         assert_eq!(
             use_tool(owner, admitted, 7253, seal.position, seal.ordinal, 0).await?,
             UseDisposition::Committed
         );
-        stage!("mission04", if i == 2 { 2 } else { 1 });
-        assert_eq!(quantity(h, owner, 7253).await?, i64::from(i < 2));
+        painted += 1;
+        stage!("mission04", if painted == 3 { 2 } else { 1 });
+        assert_eq!(quantity(h, owner, 7253).await?, i64::from(painted < 3));
+        if painted == 3 {
+            break;
+        }
     }
+    assert_eq!(painted, 3);
     stage!("questline", 9);
     approach!(witch);
     speak(owner, admitted, siflind, &["hi", "mission"]).await?;
