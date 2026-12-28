@@ -169,11 +169,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step=blank-document-look observed={blank:?}").into());
     }
     full_row_e09::write(&mut client, letter_handle.get(), DOCUMENT.to_owned()).await?;
-    let document = look(
-        &mut client,
-        wire::ItemLookTarget::Item(carried_handle(&client, letter)?),
-    )
-    .await?;
+    let written = carried_handle(&client, letter)?;
+    let document = look(&mut client, wire::ItemLookTarget::Item(written)).await?;
     if document.0 != CommandStatus::Accepted
         || !matches!(&document.1, wire::ItemLookResult::Text(value) if reading_matches(value, DOCUMENT))
     {

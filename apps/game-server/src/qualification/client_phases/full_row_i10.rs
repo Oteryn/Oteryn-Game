@@ -171,7 +171,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if let Ok(receipt) = client.session_mut().decode_use_receipt(&hit.payload)
         && receipt.disposition == world_object::UseDisposition::Committed
     {
-        return Err(format!("step=destroy observed={receipt:?} needed=oven-has-no-remains").into());
+        return Err(format!(
+            "step=destroy observed={:?} needed=oven-has-no-remains",
+            receipt.disposition
+        )
+        .into());
     }
     client.service_liveness(Duration::from_secs(1)).await?;
     standing_oven(&mut client, position, oven).await?;
