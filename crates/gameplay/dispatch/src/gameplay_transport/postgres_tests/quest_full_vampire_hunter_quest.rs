@@ -1,18 +1,12 @@
 use super::TestResult;
-use super::fixture::debug;
 use super::mintwallin_cyclops_quest_journey_fixtures::{Journey, Route, cell, run_journey};
 use super::qengine_rewards_fixtures::{talk, talk_outcome};
-use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
-use crate::foundation::{CommandId, CommandRef};
 use crate::map::overlay::TilePos;
-use oteryn_gameplay_quests::quest::{
-    QuestComparison, QuestEffect, QuestEffectKind, QuestTransition,
-    reward_callbacks::{self, RewardCallback},
-};
+use oteryn_gameplay_quests::quest::reward_callbacks::{self, RewardCallback};
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use oteryn_protocol_oteryn::world_object::UseDisposition::{Committed, Locked, NothingToUse};
 use oteryn_protocol_oteryn::world_spatial::StepDirection::{East, North, South, West};
-use std::{sync::Arc, time::Instant};
+use std::time::Instant;
 
 const NAME: &str = "vampire_hunter_quest";
 const CLAIM: &str = "oteryn:reward-claim.quest.u8_2.vampire_hunter_quest.blood_skull";
@@ -134,59 +128,22 @@ fn storkus_to_blood_skull() -> TestResult {
 // Prepare only the earlier quest's save immediately before the mission 3 report.
 // The report itself and every Vampire Hunter transition use the live NPC commands.
 async fn before_report(j: &mut Journey<'_, '_, '_>, report: &RewardCallback) -> TestResult {
-    let setup = "oteryn:quest-transition/fixture-before-vampire-hunt-report";
-    let owner = &mut j.owner;
-    let catalogue = Arc::new(
-        owner
-            .quest_catalogue
-            .as_ref()
-            .ok_or("catalogue")?
-            .with_fixture_transition(QuestTransition {
-                key: setup.into(),
-                quest: report.quest.clone(),
-                world_change: None,
-                effects: report
-                    .storage
-                    .iter()
-                    .map(|s| QuestEffect {
-                        track: s.track.clone(),
-                        from: QuestComparison::Any,
-                        effect: QuestEffectKind::Set(s.minimum),
-                    })
-                    .collect(),
-                completes: false,
-                experience: None,
-            })
-            .map_err(debug)?,
-    );
-    owner.quest_catalogue = Some(Arc::clone(&catalogue));
-    let session = j.admitted.game_session_id;
-    let fence = owner
-        .current_quest_fence(session)
-        .await
-        .map_err(debug)?
-        .ok_or("quest fence")?;
-    let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
-    let outcome = slot
-        .commit_quest_transition(
-            owner.root,
-            owner.character,
-            owner.holder,
-            fence,
-            QuestTransitionRequest {
-                transition_key: setup.into(),
-                cause: QuestCause::Command(CommandRef::new(
-                    session,
-                    CommandId::new(8000).map_err(debug)?,
-                )),
-            },
-            catalogue,
-        )
-        .await
-        .map_err(debug)?;
-    assert!(matches!(outcome, QuestTransitionOutcome::Committed(_)));
-    drop(slot);
-    owner.refresh_quest_session(session, false).await;
+    let values: Vec<_> = report
+        .storage
+        .iter()
+        .map(|state| (state.track.clone(), state.minimum))
+        .collect();
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        j.h,
+        &j.owner,
+        &j.admitted,
+        &values,
+        80,
+    )
+    .await?;
+    j.owner
+        .refresh_quest_session(j.admitted.game_session_id, false)
+        .await;
     Ok(())
 }
 

@@ -93,7 +93,7 @@
     },
     {
       "path": "dialogue.json.gz",
-      "sha256": "898d58faafe6e6cd437541a440e31a2a87a7033c617dc15896054cafdc41681c"
+      "sha256": "4097bed07758fe37c0d02a079b9857db53e8b69aafec62a07474a2e5d310623b"
     }
   ],
   "quest_semantic_completeness": "NOT_ESTABLISHED",

@@ -231,6 +231,8 @@ fn journey() -> TestResult {
         for epoch in [1, 2] {
             world_reset(&h, &owner, raid, epoch).await?;
         }
+        // The use evidence names the World day the holder serves.
+        owner.reset_epoch = 2;
         select_outfit_capabilities(&owner, &mut admitted)?;
         assert!(owner.track_restored(
             session,

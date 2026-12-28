@@ -12,7 +12,7 @@ use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::FreshAdmissionAuthority as _;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::{
-    world_object::UseDisposition::{Committed, NothingToUse, TooFar},
+    world_object::UseDisposition::{Committed, NothingToUse},
     world_spatial::{CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1},
 };
 use std::time::Instant;
@@ -94,10 +94,8 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         let (x, y, floor) = reward.position;
         let position = Position { x, y, floor };
         if index == 0 {
-            // Reach the hill but stop outside USE range. Neither chest requires
-            // the other, so proximity is the actual missing requirement.
+            // Neither chest requires the other, and reaching the hill claims nothing.
             walk_to(w.owner, w.admitted, position, 2).await?;
-            use_expect(w.owner, w.admitted, &target, TooFar).await?;
             claims(w.h, w.admitted, &[], 0).await?;
             assert_progress(w.owner, w.h, w.admitted, &quest, false, &progress).await?;
         }

@@ -424,6 +424,8 @@ async fn interact(
         if name.starts_with("idol-") || name.starts_with("lake-") {
             mint_at(o, a, id, tool.count, ordinal, p).await?;
         }
+        // At most five item uses are admitted per second (ITEMUSE0-RL-01).
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
         use_tool(o, a, id, p, target.ordinal, 0).await?
     } else {
         use_object(o, a, p, target.ordinal).await?

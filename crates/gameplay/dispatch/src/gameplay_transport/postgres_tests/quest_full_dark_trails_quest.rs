@@ -1,7 +1,7 @@
 //! Fresh Premium character, starter backpack and nearby NPCs. Travel between
 //! the five native plants is arranged. No quest state or roots are supplied.
 use super::classic_quest_native_fixtures::{use_object, walkable};
-use super::classic_quests_fixtures::{install_with_offsets, talk, talk_expecting};
+use super::classic_quests_fixtures::{install_with_offsets, talk};
 use super::fixture::{Harness, debug, id, run};
 use super::m39_bone_journey_fixtures::carried;
 use super::quest_collect_owed_fixtures::{receipts, track};
@@ -16,10 +16,7 @@ use crate::gameplay_transport::spell_premium_coordinator::{
 };
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_quests::quest::{dark_trails, world_callbacks::Position};
-use oteryn_protocol_oteryn::{
-    npc_service::NpcIntentDisposition, world_object::UseDisposition,
-    world_spatial_entities::EntityRef,
-};
+use oteryn_protocol_oteryn::{world_object::UseDisposition, world_spatial_entities::EntityRef};
 use std::time::Instant;
 
 #[test]
@@ -272,7 +269,8 @@ async fn scenario(h: &Harness) -> TestResult {
     assert_eq!(track(h, &count).await?, 0);
     assert_eq!(carried(h, 21291).await?, 0);
     assert_eq!(track(h, &oramond("to_take_roots/door")).await?, 1);
-    talk_expecting(o, a, chavis, 133, "yes", NpcIntentDisposition::Rejected).await?;
+    // Chavis still answers, but the finished delivery neither pays nor takes again.
+    talk(o, a, chavis, 133, "yes").await?;
     assert_eq!(track(h, &votes).await?, 1);
     assert_eq!(
         receipts(

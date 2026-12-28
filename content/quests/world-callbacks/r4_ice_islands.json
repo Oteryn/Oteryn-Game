@@ -6,6 +6,11 @@
       "quest": "oteryn:quest.the_ice_islands_quest",
       "trigger": "use",
       "selector": {
+        "position": {
+          "x": 32399,
+          "y": 31051,
+          "floor": -7
+        },
         "native": {
           "position": {
             "x": 32399,
@@ -39,7 +44,8 @@
       "return_on_failure": false,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:697-721",
-        "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714: a crack closes after around 5 minutes"
+        "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714: a crack closes after around 5 minutes",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:721-752"
       ],
       "item_on_target": {
         "item": "oteryn:item.tibia.i3456",
@@ -57,7 +63,35 @@
             "floor": -7
           },
           "effect": 3
-        }
+        },
+        "ambush": [
+          {
+            "position": {
+              "x": 32397,
+              "y": 31048,
+              "floor": -7
+            },
+            "creatures": [
+              "oteryn:creature.chakoya_toolshaper",
+              "oteryn:creature.chakoya_tribewarden",
+              "oteryn:creature.chakoya_windcaller"
+            ],
+            "effect": 11
+          },
+          {
+            "position": {
+              "x": 32399,
+              "y": 31048,
+              "floor": -7
+            },
+            "creatures": [
+              "oteryn:creature.chakoya_toolshaper",
+              "oteryn:creature.chakoya_tribewarden",
+              "oteryn:creature.chakoya_windcaller"
+            ],
+            "effect": 11
+          }
+        ]
       }
     },
     {
@@ -65,6 +99,11 @@
       "quest": "oteryn:quest.the_ice_islands_quest",
       "trigger": "use",
       "selector": {
+        "position": {
+          "x": 32399,
+          "y": 31051,
+          "floor": -7
+        },
         "native": {
           "position": {
             "x": 32399,
@@ -96,7 +135,8 @@
       "return_on_failure": false,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:697-721",
-        "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714: a crack closes after around 5 minutes"
+        "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714: a crack closes after around 5 minutes",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:721-752"
       ],
       "item_on_target": {
         "item": "oteryn:item.tibia.i3456",
@@ -114,7 +154,35 @@
             "floor": -7
           },
           "effect": 3
-        }
+        },
+        "ambush": [
+          {
+            "position": {
+              "x": 32397,
+              "y": 31048,
+              "floor": -7
+            },
+            "creatures": [
+              "oteryn:creature.chakoya_toolshaper",
+              "oteryn:creature.chakoya_tribewarden",
+              "oteryn:creature.chakoya_windcaller"
+            ],
+            "effect": 11
+          },
+          {
+            "position": {
+              "x": 32399,
+              "y": 31048,
+              "floor": -7
+            },
+            "creatures": [
+              "oteryn:creature.chakoya_toolshaper",
+              "oteryn:creature.chakoya_tribewarden",
+              "oteryn:creature.chakoya_windcaller"
+            ],
+            "effect": 11
+          }
+        ]
       }
     },
     {
@@ -122,6 +190,11 @@
       "quest": "oteryn:quest.the_ice_islands_quest",
       "trigger": "use",
       "selector": {
+        "position": {
+          "x": 32394,
+          "y": 31062,
+          "floor": -7
+        },
         "native": {
           "position": {
             "x": 32394,
@@ -155,7 +228,8 @@
       "return_on_failure": false,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:697-721",
-        "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714: a crack closes after around 5 minutes"
+        "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714: a crack closes after around 5 minutes",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:721-752"
       ],
       "item_on_target": {
         "item": "oteryn:item.tibia.i3456",
@@ -173,7 +247,61 @@
             "floor": -7
           },
           "effect": 3
-        }
+        },
+        "ambush": [
+          {
+            "position": {
+              "x": 32388,
+              "y": 31059,
+              "floor": -7
+            },
+            "creatures": [
+              "oteryn:creature.chakoya_toolshaper",
+              "oteryn:creature.chakoya_tribewarden",
+              "oteryn:creature.chakoya_windcaller"
+            ],
+            "effect": 11
+          },
+          {
+            "position": {
+              "x": 32390,
+              "y": 31062,
+              "floor": -7
+            },
+            "creatures": [
+              "oteryn:creature.chakoya_toolshaper",
+              "oteryn:creature.chakoya_tribewarden",
+              "oteryn:creature.chakoya_windcaller"
+            ],
+            "effect": 11
+          },
+          {
+            "position": {
+              "x": 32389,
+              "y": 31062,
+              "floor": -7
+            },
+            "creatures": [
+              "oteryn:creature.chakoya_toolshaper",
+              "oteryn:creature.chakoya_tribewarden",
+              "oteryn:creature.chakoya_windcaller"
+            ],
+            "effect": 11
+          },
+          {
+            "position": {
+              "x": 32387,
+              "y": 31064,
+              "floor": -7
+            },
+            "creatures": [
+              "oteryn:creature.chakoya_toolshaper",
+              "oteryn:creature.chakoya_tribewarden",
+              "oteryn:creature.chakoya_windcaller"
+            ],
+            "effect": 11
+          }
+        ]
       }
     },
     {
@@ -181,6 +309,11 @@
       "quest": "oteryn:quest.the_ice_islands_quest",
       "trigger": "use",
       "selector": {
+        "position": {
+          "x": 32394,
+          "y": 31062,
+          "floor": -7
+        },
         "native": {
           "position": {
             "x": 32394,
@@ -212,7 +345,8 @@
       "return_on_failure": false,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:697-721",
-        "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714: a crack closes after around 5 minutes"
+        "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714: a crack closes after around 5 minutes",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:721-752"
       ],
       "item_on_target": {
         "item": "oteryn:item.tibia.i3456",
@@ -230,7 +364,61 @@
             "floor": -7
           },
           "effect": 3
-        }
+        },
+        "ambush": [
+          {
+            "position": {
+              "x": 32388,
+              "y": 31059,
+              "floor": -7
+            },
+            "creatures": [
+              "oteryn:creature.chakoya_toolshaper",
+              "oteryn:creature.chakoya_tribewarden",
+              "oteryn:creature.chakoya_windcaller"
+            ],
+            "effect": 11
+          },
+          {
+            "position": {
+              "x": 32390,
+              "y": 31062,
+              "floor": -7
+            },
+            "creatures": [
+              "oteryn:creature.chakoya_toolshaper",
+              "oteryn:creature.chakoya_tribewarden",
+              "oteryn:creature.chakoya_windcaller"
+            ],
+            "effect": 11
+          },
+          {
+            "position": {
+              "x": 32389,
+              "y": 31062,
+              "floor": -7
+            },
+            "creatures": [
+              "oteryn:creature.chakoya_toolshaper",
+              "oteryn:creature.chakoya_tribewarden",
+              "oteryn:creature.chakoya_windcaller"
+            ],
+            "effect": 11
+          },
+          {
+            "position": {
+              "x": 32387,
+              "y": 31064,
+              "floor": -7
+            },
+            "creatures": [
+              "oteryn:creature.chakoya_toolshaper",
+              "oteryn:creature.chakoya_tribewarden",
+              "oteryn:creature.chakoya_windcaller"
+            ],
+            "effect": 11
+          }
+        ]
       }
     },
     {
@@ -238,6 +426,11 @@
       "quest": "oteryn:quest.the_ice_islands_quest",
       "trigger": "use",
       "selector": {
+        "position": {
+          "x": 32393,
+          "y": 31072,
+          "floor": -7
+        },
         "native": {
           "position": {
             "x": 32393,
@@ -271,7 +464,8 @@
       "return_on_failure": false,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:697-721",
-        "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714: a crack closes after around 5 minutes"
+        "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714: a crack closes after around 5 minutes",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:721-752"
       ],
       "item_on_target": {
         "item": "oteryn:item.tibia.i3456",
@@ -289,7 +483,87 @@
             "floor": -7
           },
           "effect": 3
-        }
+        },
+        "ambush": [
+          {
+            "position": {
+              "x": 32391,
+              "y": 31071,
+              "floor": -7
+            },
+            "creatures": [
+              "oteryn:creature.chakoya_toolshaper",
+              "oteryn:creature.chakoya_tribewarden",
+              "oteryn:creature.chakoya_windcaller"
+            ],
+            "effect": 11
+          },
+          {
+            "position": {
+              "x": 32390,
+              "y": 31069,
+              "floor": -7
+            },
+            "creatures": [
+              "oteryn:creature.chakoya_toolshaper",
+              "oteryn:creature.chakoya_tribewarden",
+              "oteryn:creature.chakoya_windcaller"
+            ],
+            "effect": 11
+          },
+          {
+            "position": {
+              "x": 32389,
+              "y": 31069,
+              "floor": -7
+            },
+            "creatures": [
+              "oteryn:creature.chakoya_toolshaper",
+              "oteryn:creature.chakoya_tribewarden",
+              "oteryn:creature.chakoya_windcaller"
+            ],
+            "effect": 11
+          },
+          {
+            "position": {
+              "x": 32388,
+              "y": 31074,
+              "floor": -7
+            },
+            "creatures": [
+              "oteryn:creature.chakoya_toolshaper",
+              "oteryn:creature.chakoya_tribewarden",
+              "oteryn:creature.chakoya_windcaller"
+            ],
+            "effect": 11
+          },
+          {
+            "position": {
+              "x": 32386,
+              "y": 31073,
+              "floor": -7
+            },
+            "creatures": [
+              "oteryn:creature.chakoya_toolshaper",
+              "oteryn:creature.chakoya_tribewarden",
+              "oteryn:creature.chakoya_windcaller"
+            ],
+            "effect": 11
+          },
+          {
+            "position": {
+              "x": 32387,
+              "y": 31072,
+              "floor": -7
+            },
+            "creatures": [
+              "oteryn:creature.chakoya_toolshaper",
+              "oteryn:creature.chakoya_tribewarden",
+              "oteryn:creature.chakoya_windcaller"
+            ],
+            "effect": 11
+          }
+        ]
       }
     },
     {
@@ -297,6 +571,11 @@
       "quest": "oteryn:quest.the_ice_islands_quest",
       "trigger": "use",
       "selector": {
+        "position": {
+          "x": 32393,
+          "y": 31072,
+          "floor": -7
+        },
         "native": {
           "position": {
             "x": 32393,
@@ -328,7 +607,8 @@
       "return_on_failure": false,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:697-721",
-        "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714: a crack closes after around 5 minutes"
+        "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714: a crack closes after around 5 minutes",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:721-752"
       ],
       "item_on_target": {
         "item": "oteryn:item.tibia.i3456",
@@ -346,7 +626,87 @@
             "floor": -7
           },
           "effect": 3
-        }
+        },
+        "ambush": [
+          {
+            "position": {
+              "x": 32391,
+              "y": 31071,
+              "floor": -7
+            },
+            "creatures": [
+              "oteryn:creature.chakoya_toolshaper",
+              "oteryn:creature.chakoya_tribewarden",
+              "oteryn:creature.chakoya_windcaller"
+            ],
+            "effect": 11
+          },
+          {
+            "position": {
+              "x": 32390,
+              "y": 31069,
+              "floor": -7
+            },
+            "creatures": [
+              "oteryn:creature.chakoya_toolshaper",
+              "oteryn:creature.chakoya_tribewarden",
+              "oteryn:creature.chakoya_windcaller"
+            ],
+            "effect": 11
+          },
+          {
+            "position": {
+              "x": 32389,
+              "y": 31069,
+              "floor": -7
+            },
+            "creatures": [
+              "oteryn:creature.chakoya_toolshaper",
+              "oteryn:creature.chakoya_tribewarden",
+              "oteryn:creature.chakoya_windcaller"
+            ],
+            "effect": 11
+          },
+          {
+            "position": {
+              "x": 32388,
+              "y": 31074,
+              "floor": -7
+            },
+            "creatures": [
+              "oteryn:creature.chakoya_toolshaper",
+              "oteryn:creature.chakoya_tribewarden",
+              "oteryn:creature.chakoya_windcaller"
+            ],
+            "effect": 11
+          },
+          {
+            "position": {
+              "x": 32386,
+              "y": 31073,
+              "floor": -7
+            },
+            "creatures": [
+              "oteryn:creature.chakoya_toolshaper",
+              "oteryn:creature.chakoya_tribewarden",
+              "oteryn:creature.chakoya_windcaller"
+            ],
+            "effect": 11
+          },
+          {
+            "position": {
+              "x": 32387,
+              "y": 31072,
+              "floor": -7
+            },
+            "creatures": [
+              "oteryn:creature.chakoya_toolshaper",
+              "oteryn:creature.chakoya_tribewarden",
+              "oteryn:creature.chakoya_windcaller"
+            ],
+            "effect": 11
+          }
+        ]
       }
     },
     {

@@ -242,7 +242,10 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     let month: i32 = sqlx::query_scalar("SELECT extract(month FROM now() AT TIME ZONE 'UTC')::int")
         .fetch_one(&w.h.pool)
         .await?;
-    assert_eq!(!greeting.is_empty(), month == event_month);
+    assert_eq!(
+        serde_json::to_value(&greeting)? == august["reply"],
+        month == event_month
+    );
     for word in ["cook", "recipes", "apprentice", "yes"] {
         assert!(!say!(word).is_empty(), "{word}");
     }
