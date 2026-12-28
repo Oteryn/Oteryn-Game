@@ -306,6 +306,8 @@ fn scenario() -> TestResult {
         check!("mission01", 1);
         for (i, leg) in legs.iter().enumerate() {
             let (_, dest) = leg.key.split_once('/').ok_or("destination")?;
+            // Paid travel waits three seconds of database time after an arrival.
+            tokio::time::sleep(Duration::from_millis(3_100)).await;
             say!(captains[i].as_str(), ["hi", dest, "yes please"]);
             check!("mission01", i64::try_from(i)? + 2);
         }

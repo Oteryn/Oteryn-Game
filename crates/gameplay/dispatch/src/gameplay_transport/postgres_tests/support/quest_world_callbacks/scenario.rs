@@ -3371,6 +3371,15 @@ fn scenario_case(
         {
             owner.admit_premium(id(40), admitted.game_session_id);
         }
+        if custom.is_some_and(|case| case.premium) {
+            // Settles the delivery latch, so that the first NPC talk already reads Premium.
+            assert!(
+                owner
+                    .session_premium_gate(admitted.game_session_id)
+                    .await
+                    .premium_current()
+            );
+        }
         if classic_ice || name.contains("l8-hunter-") || paradox_journey {
             assert!(
                 owner

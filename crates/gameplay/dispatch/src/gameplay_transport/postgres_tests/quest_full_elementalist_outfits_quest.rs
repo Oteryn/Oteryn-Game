@@ -13,8 +13,9 @@ use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use std::time::Instant;
 
 fn sentry() -> TestResult<Position> {
-    let record = super::npc_placement_fixtures::published("oteryn:npc.broken_servant_sentry")?
-        .ok_or("Farmine sentry")?;
+    let record =
+        super::npc_placement_fixtures::published_on("oteryn:npc.broken_servant_sentry", Some(10))?
+            .ok_or("Farmine sentry")?;
     let cell = &record["cell"];
     Ok(Position {
         x: u16::try_from(cell["x"].as_u64().ok_or("x")?)?,

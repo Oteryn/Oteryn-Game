@@ -259,6 +259,8 @@ async fn play(h: &Harness) -> TestResult {
         .as_slice()
         .to_vec();
     supported.push(CAPABILITY_NPC_SERVICE_V1);
+    // The powder is used from the bag on a map object.
+    supported.extend([4, 6, 11, 15, 18]);
     supported.sort_unstable();
     supported.dedup();
     admitted.continuity.selected_capabilities =

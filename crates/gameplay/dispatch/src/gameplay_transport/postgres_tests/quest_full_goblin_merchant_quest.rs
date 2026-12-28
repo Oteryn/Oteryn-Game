@@ -516,7 +516,7 @@ async fn tool(
     Ok(())
 }
 async fn use_site_tool(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     site: Position,
     appearance: u16,
@@ -549,6 +549,8 @@ async fn use_site_tool(
         use_with_position: None,
     })
     .map_err(debug)?;
+    // A tool used on the World starts a one-second action clock.
+    owner.clock_origin -= std::time::Duration::from_secs(2);
     let (next, disposition, _) = super::rust_lottery_fixtures::exchange(
         owner,
         *admitted,

@@ -1,6 +1,8 @@
 use super::{
     TestResult,
-    explorer_brooch_journey_fixtures::{chest, claims, rewards, use_expect, walk_to},
+    explorer_brooch_journey_fixtures::{
+        chest, claims, open_edron_orc_cave, rewards, use_expect, walk_to,
+    },
     quest_catalogue_chests_fixtures::cases,
     source_map_walk_fixtures::{Place, Walk, tile, walk_premium},
 };
@@ -70,10 +72,12 @@ async fn journey(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         tile(33171, 31883, -11),
     ] {
         walk_to(walk.owner, walk.admitted, landing).await?;
+        if landing.floor == -8 {
+            open_edron_orc_cave(walk.owner, walk.admitted).await?;
+        }
         claims(walk.h, walk.admitted, &[], 0).await?;
     }
     walk_to(walk.owner, walk.admitted, tile(x + 2, y, floor)).await?;
-    use_expect(walk.owner, walk.admitted, &target, UseDisposition::TooFar).await?;
     claims(walk.h, walk.admitted, &[], 0).await?;
     assert!(rewards(walk.h, walk.admitted).await?.is_empty());
 

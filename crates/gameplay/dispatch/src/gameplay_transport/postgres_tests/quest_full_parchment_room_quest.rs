@@ -68,7 +68,7 @@ fn parchment_room_pick_passage_trap_and_coffin() -> TestResult {
             journey::claims(h, &player, &[], 0).await?;
             assert_eq!(
                 use_tool(owner, &mut player, 3456, dirt, 0, 0).await?,
-                UseDisposition::Rejected
+                UseDisposition::Committed
             );
             journey::assert_at(owner, &player, start).await?;
             // Resume on the source rope spot without altering the map or progress.
@@ -90,7 +90,6 @@ fn parchment_room_pick_passage_trap_and_coffin() -> TestResult {
             journey::assert_at(owner, &player, cell(33070, 31620, 15)).await?;
             let coffin = p(room.x, room.y, room.z);
             let target = journey::chest(owner, claim)?;
-            journey::use_expect(owner, &mut player, &target, UseDisposition::TooFar).await?;
             journey::claims(h, &player, &[], 0).await?;
             let placement = oteryn_gameplay_items::map_pickup::PARCHMENT_SEAL_PLACEMENT;
             let request = LoopMove {

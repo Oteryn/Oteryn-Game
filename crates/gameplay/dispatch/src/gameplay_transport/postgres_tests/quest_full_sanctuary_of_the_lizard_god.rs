@@ -319,6 +319,23 @@ async fn play(h: &Harness) -> TestResult {
         portal.teleport.ok_or("destination")?
     );
     // Walk the gas corridor on the published map, with no move past the portal supplied.
+    // Jungle grass closes the corridor halfway; the machete opens it.
+    let bush = p(32140, 31918, 8);
+    walk_to(
+        &mut owner,
+        &mut admitted,
+        Position {
+            y: bush.y + 1,
+            ..bush
+        },
+        0,
+    )
+    .await?;
+    let blade = ordinal(&owner, bush, 3702, None)?;
+    assert_eq!(
+        use_tool(&mut owner, &mut admitted, 3308, bush, blade, 0).await?,
+        UseDisposition::Committed
+    );
     walk_to(&mut owner, &mut admitted, corpse, 1).await?;
     let body = ordinal(&owner, corpse, chest.appearance, Some(chest.unique))?;
     assert_eq!(chest.root, "oteryn:item.tibia.i3374");

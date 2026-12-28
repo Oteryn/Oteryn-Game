@@ -38,8 +38,14 @@ pub(super) async fn exercise(
             p.document.quest != "oteryn:quest.the_paradox_tower_quest"
                 && p.document.quest != "oteryn:quest.troll_sabotage_quest"
                 && p.document.quest != "oteryn:quest.spike_task"
-                && !matches!(p.document.program_key.as_deref(),
-                    Some("oteryn:quest-npc-program.citizen-source-sagas" | "oteryn:quest-npc-program.dangerous-depths-subterranean-life" | "oteryn:quest-npc-program.dream-courts-unsafe-release"))
+                && !matches!(
+                    p.document.program_key.as_deref(),
+                    Some(
+                        "oteryn:quest-npc-program.citizen-source-sagas"
+                            | "oteryn:quest-npc-program.dangerous-depths-subterranean-life"
+                            | "oteryn:quest-npc-program.dream-courts-unsafe-release"
+                    )
+                )
         })
         .collect::<Vec<_>>();
     assert_eq!(source.programs().len(), 30);
@@ -51,12 +57,14 @@ pub(super) async fn exercise(
     // Gnomus now has 15 daily rules in place of the two retained Jar rules.
     // #4070 added the Sea Serpent program (25 rules, one NPC) and one Oramond rule.
     // Tower Defence moved its offer and accept out of this source program.
+    // The quest audit then added 17: Elemental Spheres 8, Dream Courts 7,
+    // Bigfoot's Burden 1 and A Pirate's Tail 1.
     assert_eq!(
         inherited
             .iter()
             .map(|p| p.document.rules.len())
             .sum::<usize>(),
-        1256
+        1273
     );
     let unique = inherited
         .iter()
@@ -64,9 +72,37 @@ pub(super) async fn exercise(
         .collect::<std::collections::BTreeSet<_>>();
     assert_eq!(unique.len(), 99);
     for (quest, program_key, count, npcs) in [
-        ("oteryn:quest.spike_task", None, 137, vec!["oteryn:npc.a_behemoth", "oteryn:npc.a_dragon_lord", "oteryn:npc.a_drillworm", "oteryn:npc.a_lost_basher", "oteryn:npc.a_lost_husher", "oteryn:npc.a_lost_thrower", "oteryn:npc.a_nightmare_scion", "oteryn:npc.a_vulcongra", "oteryn:npc.a_wyrm", "oteryn:npc.gnomargery", "oteryn:npc.gnombold", "oteryn:npc.gnomilly"]),
-        ("oteryn:quest.dangerous_depths_quest", Some("oteryn:quest-npc-program.dangerous-depths-subterranean-life"), 7, vec!["oteryn:npc.klom_stonecutter"]),
-        ("oteryn:quest.the_dream_courts_quest", Some("oteryn:quest-npc-program.dream-courts-unsafe-release"), 22, vec!["oteryn:npc.andrew_lyze"]),
+        (
+            "oteryn:quest.spike_task",
+            None,
+            137,
+            vec![
+                "oteryn:npc.a_behemoth",
+                "oteryn:npc.a_dragon_lord",
+                "oteryn:npc.a_drillworm",
+                "oteryn:npc.a_lost_basher",
+                "oteryn:npc.a_lost_husher",
+                "oteryn:npc.a_lost_thrower",
+                "oteryn:npc.a_nightmare_scion",
+                "oteryn:npc.a_vulcongra",
+                "oteryn:npc.a_wyrm",
+                "oteryn:npc.gnomargery",
+                "oteryn:npc.gnombold",
+                "oteryn:npc.gnomilly",
+            ],
+        ),
+        (
+            "oteryn:quest.dangerous_depths_quest",
+            Some("oteryn:quest-npc-program.dangerous-depths-subterranean-life"),
+            7,
+            vec!["oteryn:npc.klom_stonecutter"],
+        ),
+        (
+            "oteryn:quest.the_dream_courts_quest",
+            Some("oteryn:quest-npc-program.dream-courts-unsafe-release"),
+            22,
+            vec!["oteryn:npc.andrew_lyze"],
+        ),
         (
             "oteryn:quest.the_paradox_tower_quest",
             None,
@@ -107,9 +143,12 @@ pub(super) async fn exercise(
             npcs
         );
     }
-    let [kesar, demeron, tereban] =
-        super::classic_quests_fixtures::install(owner, admitted, [KESAR, DEMERON, "oteryn:npc.tereban"])
-            .await?;
+    let [kesar, demeron, tereban] = super::classic_quests_fixtures::install(
+        owner,
+        admitted,
+        [KESAR, DEMERON, "oteryn:npc.tereban"],
+    )
+    .await?;
     super::classic_quests_fixtures::talk(owner, admitted, kesar, 2400, "hi").await?;
     // An unfinished Lion prerequisite cannot create a Stag receipt or source stage.
     super::classic_quests_fixtures::talk(owner, admitted, kesar, 2401, "help").await?;
@@ -126,10 +165,11 @@ pub(super) async fn exercise(
         .progression_binding(admitted.game_session_id)
         .ok_or("current progression binding")?;
     let request = crate::durability::character_progression::ExperienceAwardRequest {
-        occurrence: crate::durability::character_progression::ExperienceRewardOccurrence::from_bytes(
-            super::fixture::id(91),
-        )
-        .map_err(debug)?,
+        occurrence:
+            crate::durability::character_progression::ExperienceRewardOccurrence::from_bytes(
+                super::fixture::id(91),
+            )
+            .map_err(debug)?,
         amount: oteryn_simulation_determinism::ExactI64::new(5),
         context: binding.context.clone(),
         policy_revision: binding.policy_revision.clone(),
@@ -161,15 +201,16 @@ pub(super) async fn exercise(
         .await
         .map_err(debug)?;
     assert!(!empty.tracks().contains_key(STAG));
-    let normal_trigger_mode: String = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?
-        .run(|holder, _| {
-            Box::pin(async move {
-                Ok(sqlx::query_scalar("SHOW session_replication_role")
-                    .fetch_one(&mut **holder)
-                    .await?)
+    let normal_trigger_mode: String =
+        crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?
+            .run(|holder, _| {
+                Box::pin(async move {
+                    Ok(sqlx::query_scalar("SHOW session_replication_role")
+                        .fetch_one(&mut **holder)
+                        .await?)
+                })
             })
-        })
-        .await?;
+            .await?;
     assert_eq!(normal_trigger_mode, "origin");
     let prerequisite_receipts: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_character_quest_receipts WHERE character_id=encode($1,'hex')::uuid",
@@ -243,7 +284,8 @@ pub(super) async fn exercise(
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
     // Both the foreign Lion >=5 and Stag <1 predicates are rechecked by the durable owner.
-    let accepted = super::classic_quests_fixtures::talk(owner, admitted, kesar, 2402, "help").await?;
+    let accepted =
+        super::classic_quests_fixtures::talk(owner, admitted, kesar, 2402, "help").await?;
     assert!(!accepted.is_empty());
     fence = owner
         .current_quest_fence(admitted.game_session_id)
@@ -296,7 +338,10 @@ pub(super) async fn exercise(
         admitted.game_session_id,
         CommandId::new(2403).map_err(debug)?,
     );
-    let item_permit = owner.optional_spell_lane_permit().await.ok_or("NPC item lane")?;
+    let item_permit = owner
+        .optional_spell_lane_permit()
+        .await
+        .ok_or("NPC item lane")?;
     let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
     assert!(matches!(
         slot.commit_npc_program(
@@ -382,7 +427,8 @@ pub(super) async fn exercise_end(
     admitted: &mut AdmittedSession,
 ) -> TestResult {
     let [emperor] =
-        super::classic_quests_fixtures::install(owner, admitted, ["oteryn:npc.emperor_rehal"]).await?;
+        super::classic_quests_fixtures::install(owner, admitted, ["oteryn:npc.emperor_rehal"])
+            .await?;
     super::classic_quests_fixtures::talk(owner, admitted, emperor, 2800, "hi").await?;
     let session = admitted.game_session_id;
     assert!(owner.states.chat.engaged(session).is_some());
@@ -417,7 +463,8 @@ pub(super) async fn exercise_calendar(
     h: &Harness,
 ) -> TestResult {
     let [chef] =
-        super::classic_quests_fixtures::install(owner, admitted, ["oteryn:npc.jean_pierre"]).await?;
+        super::classic_quests_fixtures::install(owner, admitted, ["oteryn:npc.jean_pierre"])
+            .await?;
     let month: i32 = sqlx::query_scalar(
         "SELECT extract(month FROM statement_timestamp() AT TIME ZONE 'UTC')::integer",
     )
@@ -480,7 +527,8 @@ pub(super) async fn exercise_xp(
         (3004, "help"),
         (3005, "yes"),
     ] {
-        let lines = super::classic_quests_fixtures::talk(owner, admitted, harlan, command, text).await?;
+        let lines =
+            super::classic_quests_fixtures::talk(owner, admitted, harlan, command, text).await?;
         if command == 3004 {
             assert_eq!(
                 lines,
@@ -649,9 +697,11 @@ pub(super) async fn exercise_father(
             .is_some()
         );
     }
-    let [tereban] = super::classic_quests_fixtures::install(owner, admitted, ["oteryn:npc.tereban"]).await?;
+    let [tereban] =
+        super::classic_quests_fixtures::install(owner, admitted, ["oteryn:npc.tereban"]).await?;
     super::classic_quests_fixtures::talk(owner, admitted, tereban, 2501, "hi").await?;
-    let offer = super::classic_quests_fixtures::talk(owner, admitted, tereban, 2502, "mission").await?;
+    let offer =
+        super::classic_quests_fixtures::talk(owner, admitted, tereban, 2502, "mission").await?;
     assert!(offer.iter().any(|line| line.contains("four sons")));
     // Force failure after the receipt and earlier tracks were attempted. The real
     // dispatch must expose no partial tracks, pin, response receipt or revision.
@@ -1035,9 +1085,11 @@ pub(super) async fn exercise_scoped(
             1
         );
     }
-    let greeting = super::classic_quests_fixtures::talk(owner, admitted, eustacio, 2608, "hi").await?;
+    let greeting =
+        super::classic_quests_fixtures::talk(owner, admitted, eustacio, 2608, "hi").await?;
     assert!(greeting.iter().any(|line| line.contains("ongoing raids")));
-    let name = super::classic_quests_fixtures::talk(owner, admitted, eustacio, 2609, "name").await?;
+    let name =
+        super::classic_quests_fixtures::talk(owner, admitted, eustacio, 2609, "name").await?;
     assert_eq!(name, vec!["I am Eustacio. At your service."]);
     super::classic_quests_fixtures::talk(owner, admitted, xelvar, 2610, "hi").await?;
     let fence = owner

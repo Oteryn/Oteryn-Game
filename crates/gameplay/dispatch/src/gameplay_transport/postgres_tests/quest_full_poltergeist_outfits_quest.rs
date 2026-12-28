@@ -130,6 +130,14 @@ fn poltergeist_from_norbert_to_mainstreet_nightmare() -> TestResult {
                 .map_err(debug)?;
 
             let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+            h.root
+                .latch_premium_activation(
+                    &activation.activation_id,
+                    activation.switch_over_us,
+                    activation.switch_over_us + 60_000_000,
+                )
+                .await
+                .map_err(debug)?;
             let premium = SpellPremiumCoordinator::new(
                 consumer,
                 Some(clock),

@@ -1,5 +1,5 @@
 //! Windward from the Stag hand-in. Only the earlier Court Warlock victory is
-//! prepared through the revision sequencer. No Windward progress is prepared.
+//! prepared as a saved quest stage. No Windward progress is prepared.
 use super::classic_quest_native_fixtures::{expect_step, use_object};
 use super::classic_quests_fixtures::install_positions;
 use super::fixture::{Harness, debug, id, run};
@@ -11,8 +11,7 @@ use super::{Dependencies, TestResult};
 use crate::content::{NativeEntryStart, channel_content_pin::ChannelContentPin};
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use oteryn_gameplay_quests::quest::{
-    QuestComparison, QuestEffect, QuestEffectKind, QuestTransition, loader,
-    npc_rules::NpcRuleCatalog, reward_callbacks, world_callbacks,
+    loader, npc_rules::NpcRuleCatalog, reward_callbacks, world_callbacks,
 };
 use oteryn_protocol_oteryn::npc_service::{
     CAPABILITY_NPC_SERVICE_V1,
@@ -165,26 +164,7 @@ fn journey() -> TestResult {
             .find(|effect| effect.track == guard.track)
             .and_then(|effect| effect.set)
             .ok_or("Court Warlock victory")?;
-        const READY: &str = "oteryn:quest-transition/fixture/after-court-warlock";
-        let prepared = catalogue
-            .with_fixture_transition(QuestTransition {
-                key: READY.into(),
-                quest: entry.quest.clone(),
-                effects: vec![QuestEffect {
-                    track: guard.track.clone(),
-                    from: QuestComparison::Any,
-                    effect: QuestEffectKind::Set(prior),
-                }],
-                completes: false,
-                experience: None,
-                world_change: None,
-            })
-            .map_err(debug)?;
-        assert_eq!(
-            prepared.definition_hash(&route.quest),
-            catalogue.definition_hash(&route.quest)
-        );
-        owner.quest_catalogue = Some(Arc::new(prepared));
+        owner.quest_catalogue = Some(Arc::new(catalogue.clone()));
         let mut admitted = deps.admitted;
         admitted.first_entry = super::FirstEntryOutcome::Positioned;
         let session = admitted.game_session_id;
@@ -300,8 +280,14 @@ fn journey() -> TestResult {
         expect_step(&mut owner, &mut admitted, North, Moved).await?;
         assert_eq!(at(&owner, &admitted).await?, exterior);
         assert_eq!(progress().await?, (0, 0, 0));
-        super::qengine_outfit_stories_fixtures::commit_fixture(&owner, &admitted, READY, 9000)
-            .await?;
+        super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+            &h,
+            &owner,
+            &admitted,
+            &[(guard.track.clone(), prior)],
+            80,
+        )
+        .await?;
         owner.refresh_quest_session(session, false).await;
         assert_eq!(stag().await?, prior);
         framed_talk_with(

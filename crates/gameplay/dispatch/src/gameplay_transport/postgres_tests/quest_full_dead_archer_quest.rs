@@ -264,8 +264,11 @@ async fn play(h: &Harness) -> TestResult {
     walk(&mut owner, &mut admitted, &[South; 17]).await?;
     walk(&mut owner, &mut admitted, &[East; 2]).await?;
     walk(&mut owner, &mut admitted, &[South; 15]).await?;
-    walk(&mut owner, &mut admitted, &[West; 15]).await?;
-    walk(&mut owner, &mut admitted, &[South; 16]).await?;
+    // The stalagmite at 32511,32286 closes the straight way west; pass it two tiles south.
+    walk(&mut owner, &mut admitted, &[West; 7]).await?;
+    walk(&mut owner, &mut admitted, &[South; 2]).await?;
+    walk(&mut owner, &mut admitted, &[West; 8]).await?;
+    walk(&mut owner, &mut admitted, &[South; 14]).await?;
     assert_eq!(
         position(&owner, admitted).await?,
         local(tile(x - 10, y - 1, floor))
