@@ -298,6 +298,24 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             group.number
         )
     })?;
+    let created = ok(
+        &mut watcher,
+        &request(wire::Operation::Query, 0, ""),
+        "query-after-group-add",
+    )
+    .await?;
+    let created_view = view(&created, "query-after-group-add")?;
+    if !created_view["groups"].as_array().is_some_and(|groups| {
+        groups.iter().any(|item| {
+            item["group"].as_u64() == Some(group.number)
+                && item["name"].as_str() == Some("Raid Friends")
+        })
+    }) {
+        return Err(format!(
+            "step=group-add observed=view:{created_view} need=group-with-the-entered-name"
+        )
+        .into());
+    }
     let edited = ok(
         &mut watcher,
         &wire::Request {

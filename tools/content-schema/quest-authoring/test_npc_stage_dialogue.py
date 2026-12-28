@@ -106,8 +106,11 @@ class NpcStageDialogue(unittest.TestCase):
         self.assertTrue(admits(row, outfit=1))
 
     def test_bat_repeats_without_starting_the_quest_again(self):
-        (row,) = read("npc-offers/r4_bloody_tusks.json")["offers"]
-        self.assertEqual(row["npc"], "oteryn:npc.an_ominous_bat")
+        (row,) = [
+            offer
+            for offer in read("npc-offers/r4_bloody_tusks.json")["offers"]
+            if offer["npc"] == "oteryn:npc.an_ominous_bat"
+        ]
         self.assertEqual(row["keywords"], ["hi", "hello", "hail"])
         self.assertEqual(row["reply"], ["<the bat just glares at you>"])
         self.assertFalse(admits(row, questline=0))

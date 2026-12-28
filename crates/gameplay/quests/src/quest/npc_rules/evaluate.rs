@@ -10,7 +10,8 @@ use super::{
 #[path = "renown.rs"]
 mod renown;
 
-fn remaining_time(seconds: u64) -> String {
+/// `seconds` in words, as a waiting reply says them.
+pub fn remaining_time(seconds: u64) -> String {
     let mut parts = Vec::new();
     for (unit, amount) in [
         ("day", seconds / 86_400),
