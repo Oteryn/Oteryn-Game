@@ -173,7 +173,17 @@ async fn mountain(w: &mut Walk<'_, '_, '_, '_>, quest: &str) -> TestResult {
 }
 
 async fn lose_necklace(w: &mut Walk<'_, '_, '_, '_>, home: TilePos) -> TestResult {
-    use oteryn_protocol_oteryn::item_view::{ItemMoveOutcome, WorldTilePosition};
+    use crate::gameplay_transport::{
+        capabilities::SelectedCapabilities, connection::FreshAdmissionAuthority,
+    };
+    use oteryn_protocol_oteryn::item_view::{
+        CAPABILITY_ITEM_STACK_COUNT_V1, ItemMoveOutcome, WorldTilePosition,
+    };
+    w.admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        w.owner.offered_capabilities(),
+        &[4, 6, 11, 12, 14, 15, 18, CAPABILITY_ITEM_STACK_COUNT_V1],
+    )
+    .ok_or("necklace drop capabilities")?;
     let necklace = w
         .owner
         .active_generation
