@@ -4,7 +4,6 @@ use super::{ComposedFreshAdmission, StaffReply};
 use oteryn_protocol_oteryn::{staff, staff_tools as wire};
 #[path = "staff_world_tools.rs"]
 mod world;
-pub(super) use world::WorldTools;
 
 fn trusted_clock() -> Option<(u64, u64)> {
     #[cfg(test)]

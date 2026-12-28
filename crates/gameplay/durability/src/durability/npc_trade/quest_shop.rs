@@ -4,6 +4,7 @@ use oteryn_gameplay_content::content::{
     ProjectV2DefinitionRef, ProjectV2Family, ProjectV2ServiceOfferDirection,
     npc_catalogue::quest_shops,
 };
+use std::collections::{BTreeMap, btree_map::Entry};
 
 async fn track_value(
     tx: &mut Type2Transaction<'_>,
@@ -59,13 +60,18 @@ pub(super) async fn permitted(
         Ok(Some(offer)) => offer,
         Err(_) => return Ok(false),
     };
-    for requirement in &offer.requirements {
-        let value = track_value(tx, character, &requirement.quest, &requirement.track).await?;
-        if !(requirement.minimum..=requirement.maximum)
-            .contains(&value.unwrap_or(requirement.initial))
-        {
-            return Ok(false);
+    let mut values = BTreeMap::new();
+    let conditions = offer.prices.iter().flat_map(|price| &price.requirements);
+    for requirement in offer.requirements.iter().chain(conditions) {
+        let key = (requirement.quest.as_str(), requirement.track.as_str());
+        if let Entry::Vacant(slot) = values.entry(key) {
+            slot.insert(track_value(tx, character, key.0, key.1).await?);
         }
     }
-    Ok(true)
+    // The price that the window showed is charged only while the tracks still name it.
+    let current = quest_shops::price(offer, |requirement| {
+        let key = (requirement.quest.as_str(), requirement.track.as_str());
+        values.get(&key).copied().flatten()
+    });
+    Ok(current == Some(request.unit_price))
 }
