@@ -216,7 +216,7 @@ def fortress():
     for index, ((_, barrier), destination) in enumerate(zip(switches, destinations, strict=True), 1):
         rows.append(step(f"barrier-return-{index}", barrier,
                          [state(12, 10, 10, maximum=12, read_only=True)],
-                         appearance=12796, destination=(*destination, 10), return_on_failure=True,
+                         appearance=12796, requires_world_admission=False, destination=(*destination, 10), return_on_failure=True,
                          effects={"teleport_effect": 48, "teleport_departure_effect": True},
                          text=("Kraknaknork maintains strong energy barriers. There is only one way to disable them."
                                if index == 1 else None)))
@@ -477,7 +477,12 @@ def navigation():
             sources.append(source(folder+f"mission{mission:02}_{SCRIPTS[mission]}.lua"))
         if arrow:
             sources.append(f"crystal:{PIN}:src/utils/utils_definitions.hpp:111")
-        for ordinal, cell in enumerate(GUIDE_TILES[action], 1):
+        # One selector holds up to eight equivalent positions. Keep the
+        # barn approach, tower entrances and relative returns individual.
+        tiles = GUIDE_TILES[action]
+        width = 1 if action in (50313, 50353, 50361) else 8
+        for start in range(0, len(tiles), width):
+            cell, *others = tiles[start:start+width]
             # The tower entrance also starts the flask step, even during
             # the tutorial cooldown. Its eastern tile is in early_world.
             if action == 50353 and cell == (32000, 32142, 7):
@@ -501,11 +506,14 @@ def navigation():
                 options["teleport"] = pos((31977, 32155, 7))
             if action == 50361:
                 options["teleport"] = pos((cell[0], cell[1]-1, cell[2]))
-            name = f"guide-{action}-{mission:02}-{low}-{ordinal:02}"
+            name = f"guide-{action}-{mission:02}-{low}-{start+1:02}"
             if action == 50349:
                 name += f"-{guards[-1]['minimum']}"
-            rows.append(world(mission, name, cell, None, guards, trigger="step_in",
-                              text=message, sources=sources, **options))
+            row = world(mission, name, cell, None, guards, trigger="step_in",
+                        text=message, sources=sources, **options)
+            if others:
+                row["selector"]["position_aliases"] = [pos(other) for other in others]
+            rows.append(row)
     return rows
 
 
