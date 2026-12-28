@@ -2,7 +2,14 @@
   "schema": 1,
   "quest": "oteryn:quest.a_pirates_tail",
   "runtime_enabled": true,
-  "tracks": [],
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/quest/u12_60/apirates_tail/trust_points",
+      "initial": 0,
+      "min": 0,
+      "max": 2147483647
+    }
+  ],
   "rules": [
     {
       "creature": "oteryn:creature.ratmiral_blackwhiskers",
@@ -25,6 +32,26 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/a_pirates_tail_quest/creaturescripts_ratmiral_death.lua:9-20",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/a_pirates_tail/creaturescripts_ratmiral_death.lua:9-16"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.ratmiral_blackwhiskers",
+      "transition": "oteryn:quest-transition/pirates-tail/ratmiral-trust",
+      "room": null,
+      "define_transition": true,
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/trust_points",
+          "default": 0,
+          "from": { "kind": "le", "value": 2147483547 },
+          "add": 100
+        }
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Ratmiral_Blackwhiskers",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/a_pirates_tail_quest/creaturescripts_ratmiral_death.lua:9-14",
+        "content/quests/missions/quest-state.json:1#source_storage_width"
       ]
     },
     {
