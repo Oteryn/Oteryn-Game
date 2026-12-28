@@ -297,15 +297,17 @@ async fn scenario(h: &Harness) -> TestResult {
     // Chavis still answers, but the finished delivery neither pays nor takes again.
     talk(o, a, chavis, 133, "yes").await?;
     assert_eq!(track(h, &votes).await?, 1);
-    assert_eq!(
-        receipts(
-            h,
-            "oteryn:quest-reward/oramond/native-roots-report-food",
-            None
-        )
-        .await?,
-        1
-    );
+    // The dialogue rule (quest-batch3-b-oramond.json) owns "food" then "yes"; exactly
+    // one delivery route records the single hand-in.
+    let mut delivered = 0;
+    for key in [
+        "oteryn:quest-npc/oramond_quest/chavis/food-handin-first",
+        "oteryn:quest-npc/oramond_quest/chavis/food-handin-repeat",
+        "oteryn:quest-reward/oramond/native-roots-report-food",
+    ] {
+        delivered += receipts(h, key, None).await?;
+    }
+    assert_eq!(delivered, 1);
 
     say(
         o,
