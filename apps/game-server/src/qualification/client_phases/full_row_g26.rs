@@ -34,7 +34,7 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-async fn character_name(clients: &SeamClients<'_>, index: usize) -> TestResult<String> {
+pub(super) async fn character_name(clients: &SeamClients<'_>, index: usize) -> TestResult<String> {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let name: String = sqlx::query_scalar(
         "SELECT name FROM game_character_roots WHERE character_id = encode($1, 'hex')::uuid",
