@@ -1183,6 +1183,54 @@
       ]
     },
     {
+      "key": "oteryn:quest-reward/questpc7-feaster-netherworld",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "npc": "oteryn:npc.para_norbert",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/netherworld",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/programme",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/brain-head",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ring the Death Knell in the Edron Vampire Crypt, Yalahar Cemetery Quarter and Shadow Tomb."
+      ],
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": []
+      },
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
+        "https://tibia.fandom.com/wiki/Feaster_of_Souls_Quest/Spoiler#Journey_to_the_Netherworld"
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/questpc7-feaster-probes",
       "quest": "oteryn:quest.feaster_of_souls_quest",
       "npc": "oteryn:npc.para_norbert",
@@ -1322,7 +1370,7 @@
       "take": [],
       "give": null,
       "outfit": null,
-      "achievement": null,
+      "achievement": "oteryn:achievement/beyonder",
       "reply": [
         "You have defeated the Pale Worm and completed the investigation."
       ],
@@ -1332,7 +1380,9 @@
         "completed_quests": []
       },
       "sources": [
-        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
+        "https://tibia.fandom.com/wiki/Feaster_of_Souls_Quest/Spoiler#The_Pale_Worm",
+        "https://tibia.fandom.com/wiki/Beyonder"
       ]
     },
     {
@@ -1426,6 +1476,77 @@
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
         "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
         "https://www.tibiawiki.com.br/index.php?title=Para_Norbert&oldid=419674"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-feaster-spectulus",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "the thaian"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/spectulus",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/programme",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/brain-head",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/irgix",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/unaz",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/vok",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Look for The Thaian's tavern in the forest north of the mountain in Edron."
+      ],
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": [
+          "oteryn:quest.sea_of_light_quest"
+        ]
+      },
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
+        "https://tibia.fandom.com/wiki/Feaster_of_Souls_Quest/Spoiler#The_Thaian"
       ]
     },
     {
