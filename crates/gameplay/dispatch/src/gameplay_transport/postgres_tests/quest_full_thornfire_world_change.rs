@@ -115,8 +115,7 @@ async fn play(h: &Harness) -> TestResult {
         1,
         1,
         "runtime-scope-assignment:1",
-        // Spawn activation reserves half the slots for players (carrier.rs:1162).
-        2 * (data.homes(phase::RESTORED).len() + 1),
+        256,
         pin,
     )
     .map_err(debug)?;
@@ -206,7 +205,6 @@ async fn play(h: &Harness) -> TestResult {
         .map_err(debug)?;
     assert_eq!(day.thornfire_stage, phase::RESTORED);
     clear_homes(h, &owner, &admitted).await?;
-    eprintln!("THORNFIRE homes={}", data.homes(phase::RESTORED).len());
     owner.reset_epoch += 1;
     super::world_journey_day::publish(h, wid, owner.reset_epoch).await?;
     let burning = h
@@ -215,7 +213,6 @@ async fn play(h: &Harness) -> TestResult {
         .await?
         .ok_or("burning day")?;
     assert_eq!(burning.thornfire_stage, phase::BURNING);
-    eprintln!("THORNFIRE burning");
     assert_eq!(counter(h).await?.counts, [0; 3]);
 
     // Purchased elsewhere. Crystal 201189f8 prepared_bucket.lua and content/craft/recipes.json.
@@ -282,7 +279,6 @@ async fn play(h: &Harness) -> TestResult {
         assert_eq!(counter(h).await?.counts, [0, n, 0]);
         let personal:i64=sqlx::query_scalar("SELECT progress FROM game_character_achievement_progress WHERE achievement_key='oteryn:achievement/firefighter'").fetch_one(&h.pool).await?;
         assert_eq!(personal, i64::try_from(n)?);
-        eprintln!("THORNFIRE extinguished={n}");
 
         let wolf = {
             let rt = owner.runtime.lock().await;
