@@ -9,8 +9,8 @@
 //!    with an action or a rune spell in Crystal does something.
 //! 5. Drop it on the ground.
 //!
-//! The authored Item definitions are the expected values. How they differ from Crystal is a
-//! static question: tools/qualification/item_audit/compare.py.
+//! The served Item profiles are the expected values. Whether they are right is a static question:
+//! tools/qualification/item_audit/compare.py.
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::{
@@ -116,19 +116,9 @@ const ABSORBS: [Stat; 7] = [
     Stat::AbsorbDeath,
 ];
 
-/// One authored definition; `None` for a record that nobody can carry.
-fn item(record: &Value, uses: &BTreeMap<u32, &str>) -> Option<Item> {
-    let definition = record.get("definition")?;
-    let semantics = definition.get("semantics")?;
-    let id = definition
-        .pointer("/identity/key")?
-        .as_str()?
-        .strip_prefix("oteryn:item.tibia.i")?
-        .parse()
-        .ok()?;
-    if definition.get("materializable")?.as_bool() != Some(true)
-        || at(semantics, &["physical", "pickupable"])?.as_bool() != Some(true)
-    {
+/// One served definition; `None` for an Item that nobody can carry.
+fn item(id: u32, semantics: &Value, uses: &BTreeMap<u32, &str>) -> Option<Item> {
+    if at(semantics, &["physical", "pickupable"])?.as_bool() != Some(true) {
         return None;
     }
     let number = |path: &[&str]| at(semantics, path).and_then(Value::as_i64).unwrap_or(0);
@@ -262,8 +252,33 @@ fn crystal_uses() -> BTreeMap<u32, &'static str> {
         .collect()
 }
 
-/// Every Item somebody can carry, by id.
+fn id(key: &Value) -> Option<u32> {
+    key.as_str()?
+        .strip_prefix("oteryn:item.tibia.i")?
+        .parse()
+        .ok()
+}
+
+/// Every Item somebody can carry, by id: the served profile and its later update, and the source
+/// definition where they leave a section unknown.
 fn census(definitions: &Path) -> TestResult<BTreeMap<u32, Item>> {
+    let records = |path: &Path| -> TestResult<Vec<Value>> {
+        let mut file: Value = serde_json::from_slice(&std::fs::read(path)?)?;
+        match file["records"].take() {
+            Value::Array(records) => Ok(records),
+            _ => Err(format!("{} has no records", path.display()).into()),
+        }
+    };
+    let mut served = BTreeMap::new();
+    for name in ["spell-native-profiles.json", "srx1-item-updates.json"] {
+        for mut record in records(&definitions.join(name))? {
+            let Some(id) = id(&record["production_binding"]["target"]["key"]) else {
+                continue;
+            };
+            let materializable = record["admission"]["materializable"].as_bool() == Some(true);
+            served.insert(id, (materializable, record["semantics"].take()));
+        }
+    }
     let uses = crystal_uses();
     let mut items = BTreeMap::new();
     for shard in std::fs::read_dir(definitions)? {
@@ -272,10 +287,27 @@ fn census(definitions: &Path) -> TestResult<BTreeMap<u32, Item>> {
         if !named.is_some_and(|name| name.starts_with("items-") && name.ends_with(".json")) {
             continue;
         }
-        let shard: Value = serde_json::from_slice(&std::fs::read(&path)?)?;
-        for record in shard["records"].as_array().ok_or("Item shard records")? {
-            if let Some(item) = item(record, &uses) {
-                items.insert(item.id, item);
+        for mut record in records(&path)? {
+            let definition = &mut record["definition"];
+            let Some(id) = id(&definition["identity"]["key"]) else {
+                continue;
+            };
+            let Some((true, native)) = served.get_mut(&id) else {
+                continue;
+            };
+            if let (Some(native), Some(source)) = (
+                native.as_object_mut(),
+                definition["semantics"].as_object_mut(),
+            ) {
+                for (section, value) in std::mem::take(source) {
+                    let native = native.entry(section).or_insert(Value::Null);
+                    if native.is_null() || native["state"] == "UNKNOWN" {
+                        *native = value;
+                    }
+                }
+            }
+            if let Some(item) = item(id, native, &uses) {
+                items.insert(id, item);
             }
         }
     }

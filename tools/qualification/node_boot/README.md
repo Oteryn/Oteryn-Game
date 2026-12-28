@@ -164,8 +164,9 @@ bundle served by the selected profile.
 Select `item_sweep` explicitly with `NODE_BOOT_E2E_ONLY`. One level 1000
 character of `OTERYN_E2E_ITEM_SWEEP_VOCATION` (default `knight`) looks at, opens,
 wears, uses and drops every carried Item of its vocation in the id-sorted batch.
-The run prints one failure list per step at its end. The values themselves are
-compared with Crystal by `tools/qualification/item_audit/compare.py`.
+The run prints one failure list per step at its end. The served values
+themselves are compared with the current Global client and Crystal by
+`tools/qualification/item_audit/compare.py`.
 
 Select `npc_sweep` explicitly with `NODE_BOOT_E2E_ONLY`. It batches NPCs by
 key and checks every live placement for each selected NPC. It uses a seeded
