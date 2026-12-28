@@ -753,9 +753,49 @@ async fn play(h: &Harness) -> TestResult {
     )
     .await?;
     assert!(stamp > 0);
-    let clock = h.root.scoped_test_quest_clock(stamp + 300)?;
+    speak(owner, admitted, lurik, &["hi"]).await?;
+    super::classic_quests_fixtures::talk_expecting(
+        owner,
+        admitted,
+        lurik,
+        10_002,
+        "mission",
+        oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
+    )
+    .await?;
+    stage!("questline", 34);
+    stage!("mission09", 0);
+    // Migration 1002 checks elapsed time against transaction_timestamp() at
+    // commit. Wait on the database clock as well as the Rust quest clock.
+    let handoff = oteryn_gameplay_quests::quest::reward_callbacks::load()?
+        .into_iter()
+        .find(|r| r.key == "oteryn:quest-reward/waterskin-of-mead-mine-handoff")
+        .ok_or("Lurik mine handoff")?;
+    let delay = handoff
+        .state_ops
+        .iter()
+        .find_map(|op| match op.from {
+            oteryn_gameplay_quests::quest::reward_callbacks::StateCondition::ElapsedAtLeast {
+                seconds,
+            } => Some(i64::from(seconds)),
+            _ => None,
+        })
+        .ok_or("memory crystal evaluation delay")?;
+    assert_eq!(delay, 300);
+    loop {
+        let now: i64 =
+            sqlx::query_scalar("SELECT floor(extract(epoch FROM transaction_timestamp()))::bigint")
+                .fetch_one(&h.pool)
+                .await?;
+        if now >= stamp + delay {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(u64::try_from(
+            stamp + delay - now,
+        )?))
+        .await;
+    }
     speak(owner, admitted, lurik, &["hi", "mission"]).await?;
-    drop(clock);
     stage!("questline", 35);
     stage!("mission09", 1);
     stage!("formorgar_mines_door", 1);
