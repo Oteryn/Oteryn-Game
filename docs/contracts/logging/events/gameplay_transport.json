@@ -1486,6 +1486,16 @@
       "note": "Disposable qualification trace of a refused target walk step, its origin cell and disposition."
     },
     {
+      "event": "quest_creature_ejection_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A quest object that closes could not move a creature off its tiles; the creature stays. Reason is the refusal of the move."
+    },
+    {
       "event": "quest_callback_resume_refused",
       "level": "warn",
       "span": false,
