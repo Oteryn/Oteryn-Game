@@ -207,7 +207,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Alright what do you want to know about the story?"
+        "Alright what do you want to know about the story? {Nutty Jack}, {Rapp Scallion} or {Captain Nathaniel}?"
       ],
       "sources": [
         "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest/Spoiler#Mission_3",
@@ -256,12 +256,13 @@
       "achievement": null,
       "reply": [
         "Ohhh, look what we got here! It's been a long long time since I last saw that map. Up for the big treasure, huh? I tell you what ...",
-        "I also have a part of that treasure map. Here you go. See that door behind me? You'll find my old {logbook} there. Get it and read it. If you have any questions, just ask me."
+        "I also have a part of that treasure map. Here you go. If you have any questions about my old {logbook}, just ask me."
       ],
       "sources": [
         "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest/Spoiler#Mission_3",
         "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:24718-24723"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:24718-24723",
+        "content/quests/definitions/quests-00200-00299.json:1#/records/56/definition/oteryn_recipe/payload/recipe/adaptations/0"
       ]
     },
     {
@@ -481,7 +482,8 @@
       "sources": [
         "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest/Spoiler#Mission_1",
         "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:24734-24737"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:24734-24737",
+        "content/quests/definitions/quests-00200-00299.json:1#/records/56/definition/oteryn_recipe/payload/recipe/adaptations/0"
       ]
     }
   ]
