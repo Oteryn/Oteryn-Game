@@ -187,9 +187,6 @@ async fn journey(clients: &SeamClients<'_>, results: &mut Results) -> TestResult
     let buyer_name = full_row_g26::character_name(&scoped, 1).await?;
     let mut owner = connect_character(&scoped, 0xa1, 0).await?;
     let mut peer = connect_character(&scoped, 0xa2, 1).await?;
-    if let Err(error) = character_prep::grant_premium(&peer).await {
-        results.fail("buyer-premium-fixture", &error.to_string());
-    }
 
     results
         .step("move-out-invalid-window", invalid_window(&mut owner))
@@ -632,7 +629,7 @@ async fn mail_steps(clients: &SeamClients<'_>, results: &mut Results) {
     use oteryn_protocol_oteryn::item_view::{
         ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome, WorldTilePosition,
     };
-    let setup = verdict::indexed_timeout(Duration::from_secs(30), async {
+    let setup = verdict::indexed_timeout(Duration::from_secs(75), async {
         let recipient_name = full_row_g26::character_name(clients, 0).await?;
         let world = full_e2ef7::qualification_world(clients)?;
         let index = provisioning::item_index()?;

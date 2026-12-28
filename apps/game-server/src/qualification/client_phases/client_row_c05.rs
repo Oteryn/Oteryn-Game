@@ -21,7 +21,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 async fn settings(client: &mut oteryn_dev_client::DevClientSession, payload: &[u8]) -> TestResult<Vec<u8>> {
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             exiva::CAPABILITY_EXIVA_SETTINGS_V1,
             exiva::COMMAND_TYPE_EXIVA_SETTINGS,
             payload,

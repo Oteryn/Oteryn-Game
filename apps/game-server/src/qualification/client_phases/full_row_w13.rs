@@ -176,7 +176,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     let refused = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_DAILY_BOOST_V1,
             wire::COMMAND_TYPE_DAILY_BOOST_QUERY,
             &[0],

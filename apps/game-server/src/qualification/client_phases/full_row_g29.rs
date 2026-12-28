@@ -99,7 +99,7 @@ async fn quest_query(
         .map_err(|error| format!("step=quest-encode observed={error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             journal::CAPABILITY_QUEST_LOG_V1,
             journal::COMMAND_TYPE_QUEST_LOG_QUERY,
             &payload,
@@ -212,7 +212,7 @@ async fn quest_tracker(client: &mut DevClientSession, world: &BundleWorld) -> Te
 async fn character_info(client: &mut DevClientSession, payload: &[u8]) -> TestResult<Vec<u8>> {
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             info::CAPABILITY_CHARACTER_INFO_V1,
             info::COMMAND_TYPE_CHARACTER_INFO,
             payload,

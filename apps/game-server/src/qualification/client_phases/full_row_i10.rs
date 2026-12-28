@@ -71,7 +71,7 @@ async fn wrap_command(
     };
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wrap::CAPABILITY_HOUSE_FURNITURE_WRAP_V1,
             wrap::COMMAND_WRAP,
             &request.encode(),

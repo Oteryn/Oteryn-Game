@@ -24,7 +24,7 @@ pub struct Observation {
     idle: GameplayIdleState,
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct Publication {
     pub reset_epoch: u64,
     pub scope: RuntimeScopeRefV1,
@@ -32,6 +32,44 @@ pub struct Publication {
     window: i64,
     expected: usize,
     sources: Vec<(GameSessionId, ExactActorRef, Option<Instant>)>,
+}
+
+impl Publication {
+    /// The stored report gives every raid check of its window the same answer as `current`.
+    fn still_answers(&self, current: &Self, now: Instant, now_ms: i64) -> bool {
+        self.reset_epoch == current.reset_epoch
+            && self.scope == current.scope
+            && self.generation == current.generation
+            && self.window == current.window
+            && self.expected == current.expected
+            && self.sources.len() == current.sources.len()
+            && self
+                .sources
+                .iter()
+                .zip(&current.sources)
+                .all(|(stored, seen)| {
+                    stored.0 == seen.0
+                        && stored.1 == seen.1
+                        && activity_is_covered(stored.2, seen.2, now, now_ms)
+                })
+    }
+}
+
+/// A later action of a player who already counts as active until the next check window changes
+/// no answer, so it needs no write. Every command would otherwise store the whole report again.
+pub fn activity_is_covered(
+    stored: Option<Instant>,
+    seen: Option<Instant>,
+    now: Instant,
+    now_ms: i64,
+) -> bool {
+    match (stored, seen) {
+        (Some(stored), Some(seen)) if stored < seen => {
+            let next_window = (now_ms / CHECK_INTERVAL_MS + 1).saturating_mul(CHECK_INTERVAL_MS);
+            matches!(active_until(stored, now, now_ms), Ok(Some(until)) if until > next_window)
+        }
+        (stored, seen) => stored == seen,
+    }
 }
 
 pub struct PendingPublication {
@@ -131,7 +169,11 @@ impl GameplayIdlePresence {
             expected,
             sources,
         };
-        if presence.published.as_ref() == Some(&publication) {
+        if presence
+            .published
+            .as_ref()
+            .is_some_and(|published| published.still_answers(&publication, now, now_ms))
+        {
             return Ok(None);
         }
         if publication.sources.len() != expected

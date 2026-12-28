@@ -132,7 +132,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         let payload = encode_quick_loot_request(&request).map_err(|error| format!("{error:?}"))?;
         let reply = client
             .session_mut()
-            .gated_command(CAPABILITY_QUICK_LOOT_V1, COMMAND_TYPE_QUICK_LOOT, &payload)
+            .settled_reply(CAPABILITY_QUICK_LOOT_V1, COMMAND_TYPE_QUICK_LOOT, &payload)
             .await?;
         if reply.status != CommandStatus::Accepted {
             return Err(format!(

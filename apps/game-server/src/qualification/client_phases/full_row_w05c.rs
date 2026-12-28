@@ -254,7 +254,7 @@ async fn talk(client: &mut DevClientSession, actor: EntityRef, text: &str) -> Te
     .map_err(|error| format!("NPC intent encode: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             npc::CAPABILITY_NPC_SERVICE_V1,
             npc::COMMAND_TYPE_NPC_TALK_INTENT,
             &payload,
@@ -392,7 +392,7 @@ async fn refusal(
     .map_err(|error| format!("refusal intent encode: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             npc::CAPABILITY_NPC_SERVICE_V1,
             npc::COMMAND_TYPE_NPC_TALK_INTENT,
             &payload,

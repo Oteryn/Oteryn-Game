@@ -441,7 +441,7 @@ async fn daily_wall(
     // Unlike the UI convenience Query, this raw Query does not implicitly USE.
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_DAILY_REWARD_V2,
             wire::COMMAND_TYPE_DAILY_REWARD_QUERY,
             &[],
@@ -740,7 +740,7 @@ async fn rest_status(
     use oteryn_protocol_oteryn::rest_status as wire;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_REST_STATUS_V1,
             wire::COMMAND_TYPE_REST_STATUS_QUERY,
             &[],
@@ -1298,7 +1298,7 @@ async fn self_look(client: &mut DevClientSession) -> TestResult<String> {
     .map_err(|error| format!("self look intent: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::ITEM_LOOK_CAPABILITY_ID.ok_or("native look capability unallocated")?,
             wire::ITEM_LOOK_COMMAND_ID.ok_or("native look command unallocated")?,
             &payload,
@@ -1335,6 +1335,44 @@ async fn assert_build(
 
 /// Consume a new conversation frame after this particular command result. A
 /// greeting cached before the confirmation cannot prove a successful choice.
+/// Oressa walks about, so she can leave the talk range after the player's last step. Only that
+/// refusal makes the player step after her and greet again, for at most ten seconds.
+async fn greet_oressa(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    npc: oteryn_dev_client::EntityRef,
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let greeted = oressa_talk(
+            client,
+            npc,
+            "hi",
+            oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Ok,
+            "Welcome. Ask about a vocation when you are ready to choose.",
+        )
+        .await;
+        match greeted {
+            Err(error)
+                if error.to_string().contains("observed NotInRange")
+                    && tokio::time::Instant::now() < deadline =>
+            {
+                evidence(&format!(
+                    "E2EF6_SERVICE Oressa out of range own={:?} npc={:?}",
+                    client.world_spatial().actor_position,
+                    client
+                        .world_entities()
+                        .and_then(|entities| entities.get(&npc))
+                        .map(|entry| entry.position)
+                ));
+                client.service_liveness(Duration::from_millis(250)).await?;
+                step_into_talk_range(client, world, npc).await?;
+            }
+            greeted => return greeted,
+        }
+    }
+}
+
 async fn oressa_talk(
     client: &mut DevClientSession,
     npc: oteryn_dev_client::EntityRef,
@@ -1617,7 +1655,7 @@ async fn first_vocation(
             .ok_or("no other vocation")?;
         let question = format!("Do you wish to become a {other}? Say yes to confirm, or no to reconsider.");
         let npc = approach_service(&mut client, slot, world, npcs, "oteryn:npc.oressa").await?;
-        oressa_talk(&mut client, npc, "hi", Accepted, "Welcome. Ask about a vocation when you are ready to choose.").await?;
+        greet_oressa(&mut client, world, npc).await?;
         row.pass("oressa-reachable", npc);
         oressa_talk(&mut client, npc, "yes", Rejected, "Choose a vocation before confirming.").await?;
         assert_build(&mut client, initial, vocation).await?;
@@ -1646,7 +1684,7 @@ async fn first_vocation(
         if earned.0 < hunted.0 || earned.1 < hunted.1 {
             return Err(format!("the way home lost progress: hunted={hunted:?} observed={earned:?}").into());
         }
-        oressa_talk(&mut client, npc, "hi", Accepted, "Welcome. Ask about a vocation when you are ready to choose.").await?;
+        greet_oressa(&mut client, world, npc).await?;
         oressa_talk(&mut client, npc, other, Accepted, &question).await?;
         assert_build(&mut client, earned, vocation).await?;
         oressa_talk(&mut client, npc, "no", Accepted, "Take your time before choosing your vocation.").await?;
@@ -1701,7 +1739,7 @@ async fn tab(client: &mut DevClientSession, id: u8) -> TestResult<Vec<u8>> {
     use oteryn_protocol_oteryn::cyclopedia_character as wire;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
             wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
             &[id, 0, 0, 50],
@@ -1846,7 +1884,7 @@ async fn reach(
     if path.is_none() {
         let start = start.ok_or_else(|| format!("no walkable fixture tile near {purpose}"))?;
         place(client, slot, world, start, purpose).await?;
-        path = route(world, start, &goal);
+        path = route(world, tile(client.world_spatial().actor_position)?, &goal);
     }
     let path = path.ok_or_else(|| format!("no walking route to {purpose}"))?;
     walk(client, world, &path).await
@@ -1896,7 +1934,15 @@ async fn place(
         *client = connect_character(slot.clients, 0xd5, slot.index).await?;
         entered = tile(client.world_spatial().actor_position)?;
     }
-    if entered != at {
+    // A login puts the character beside a saved tile that a creature stands on.
+    let beside = entered.floor == at.floor
+        && entered.x.abs_diff(at.x).max(entered.y.abs_diff(at.y)) == 1
+        && client.world_entities().is_some_and(|entities| {
+            entities
+                .iter()
+                .any(|entry| tile(entry.position).ok() == Some(at))
+        });
+    if entered != at && !beside {
         return Err(format!(
             "{} admission did not restore fixture tile {at:?}: entered={entered:?} purpose={purpose} vitals-at-logout={left:?}",
             slot.row
@@ -2147,7 +2193,7 @@ async fn service_answer(
     let reply = loop {
         let reply = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 wire::CAPABILITY_NPC_SERVICE_V1,
                 wire::COMMAND_TYPE_NPC_TALK_INTENT,
                 &payload,
@@ -2187,7 +2233,7 @@ async fn service_answer(
             if std::mem::take(&mut greet_again) {
                 client
                     .session_mut()
-                    .gated_command(
+                    .settled_reply(
                         wire::CAPABILITY_NPC_SERVICE_V1,
                         wire::COMMAND_TYPE_NPC_TALK_INTENT,
                         &payload,
@@ -2238,7 +2284,7 @@ async fn service_confirm(
         let sent_after = client.last_server_sequence();
         let reply = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 wire::CAPABILITY_NPC_SERVICE_V1,
                 wire::COMMAND_TYPE_NPC_TALK_INTENT,
                 &payload,
@@ -2623,7 +2669,7 @@ async fn opened_container(
     .map_err(|error| format!("container open encode: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             tree::CAPABILITY_CONTAINER_TREE_V1,
             tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
             &payload,
@@ -2702,7 +2748,7 @@ async fn ground_entries(
     .map_err(|error| format!("death ground browse encode: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_BROWSE_FIELD_V1,
             wire::COMMAND_TYPE_BROWSE_FIELD_INTENT,
             &payload,
@@ -3250,7 +3296,7 @@ async fn settled_death_loss(
     }
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_DEATH_AND_BLESSINGS_V1,
             wire::COMMAND_TYPE_DEATH_REPORT_QUERY,
             &[],

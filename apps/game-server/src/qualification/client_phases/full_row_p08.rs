@@ -39,7 +39,7 @@ async fn command(
 ) -> TestResult<oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse> {
     Ok(client
         .session_mut()
-        .gated_command(wire::CAPABILITY_WEAPON_PROFICIENCY_V1, kind, payload)
+        .settled_reply(wire::CAPABILITY_WEAPON_PROFICIENCY_V1, kind, payload)
         .await?)
 }
 

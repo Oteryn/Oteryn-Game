@@ -100,9 +100,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
             });
             self.states.staff_world.filter(actor, &mut view);
-            view.lights =
-                house_hireling_view::lights(&runtime, &states, actor, &view.entities, now.get())
-                    .ok()?;
+            view.lights = house_hireling_view::lights(
+                &runtime,
+                &states,
+                actor,
+                &view.entities,
+                now.get(),
+                &self.states.owner_copies,
+            )
+            .ok()?;
             return Some(view);
         }
         let frame = self.wire_position_frame(&runtime)?;
@@ -392,9 +398,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // CLOCK-1 (§11.4): an actor's light is its brightest current LIGHT condition, from the
         // runtime actor-condition owner (players and creatures) and, for a player, its spell
-        // state and its ridden mount, read under the same runtime lock (lock order: runtime, then
-        // spell_states). A store whose owner time is ahead of `now_us` gives no light. Equipped
-        // items and monster content carry no light source yet, so they add none. The census
+        // state, its ridden mount and its worn items, read under the same runtime lock (lock order:
+        // runtime, then spell_states). A store whose owner time is ahead of `now_us` gives no
+        // light. Monster content carries no light source yet, so it adds none. The census
         // includes players whose control was lost: they stay visible during reconnect grace, so
         // their light stays too.
         let now_us = self.owner_now().get();
@@ -426,8 +432,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .and_then(|_| runtime.actor_motion(actor))
                     .and_then(|(_, _, look_type, _)| crate::world_clock::mount_light(look_type))
                     .map(|(level, color)| (level, Some(color)));
+                let worn = session
+                    .and_then(|session| self.states.owner_copies.glow(session))
+                    .map(|(level, color)| (level, Some(color)));
                 if let Some((level, color)) =
-                    crate::world_clock::brightest_light([spell, owned, mount])
+                    crate::world_clock::brightest_light([spell, owned, mount, worn])
                 {
                     lights.insert(
                         actor.placement_identity(),

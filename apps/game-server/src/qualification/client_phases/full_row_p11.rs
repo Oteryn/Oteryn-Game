@@ -1059,7 +1059,7 @@ async fn connect_knight(
     .ok_or("P11 GeneralStats request absent")?;
     let reply = fresh
         .session_mut()
-        .gated_command(command.capability, command.kind, &command.payload)
+        .settled_reply(command.capability, command.kind, &command.payload)
         .await?;
     let sword = if leader { 350 } else { 10 };
     if !panel::apply_result(&mut view, &reply)

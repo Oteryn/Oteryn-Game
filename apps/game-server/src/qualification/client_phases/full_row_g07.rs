@@ -105,6 +105,8 @@ async fn rotation_plan(
         "../../../../../tools/content-schema/native-gameplay/house-decoration-actions.json"
     ))?;
     let rules: Vec<Rotation> = serde_json::from_value(actions["native_transforms"].clone())?;
+    let offered = catalogue.entries.len();
+    let mut seen = Vec::new();
     for entry in catalogue.entries {
         let wire::Target::Base(base) = &entry.target else { continue };
         let Some(MapDefinition::Item(reference)) = placement_item(&map, &base.placement) else {
@@ -113,13 +115,15 @@ async fn rotation_plan(
         let Some(source) = index.definition_at(reference)
             .and_then(|(key, _)| key.strip_prefix("oteryn:item.tibia.i"))
             .and_then(|id| id.parse::<u32>().ok()) else { continue };
+        seen.push(source);
         let destination = fixed.values().find(|pair| pair[0] == source).map(|pair| pair[1])
             .or_else(|| rules.iter().find(|r| r.kind == "ROTATE" && r.item_id == source).map(|r| r.target));
         if let Some(destination) = destination.filter(|id| *id != source) {
             return Ok((entry.target, MapDefinition::Item(provisioning::item_reference(&index, destination)?)));
         }
     }
-    Err("missing visible authored furniture with a distinct rotation target".into())
+    let here = client.world_spatial().actor_position;
+    Err(format!("missing visible authored furniture with a distinct rotation target: at={here:?} catalogue_entries={offered} visible_items={seen:?} map_tiles={}", map.tiles.len()).into())
 }
 
 async fn require_orientation(
@@ -229,7 +233,7 @@ async fn enter_house(client: &mut DevClientSession, clients: &SeamClients<'_>) -
     .map_err(|error| format!("G07 house entry encoding: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             transfer::CAPABILITY_HOUSE_TRANSFER_V1,
             transfer::COMMAND_TYPE_HOUSE_TRANSFER,
             &request,

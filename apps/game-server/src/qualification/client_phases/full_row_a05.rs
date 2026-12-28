@@ -341,18 +341,29 @@ async fn check(
             }
         }
         Step::TalkRate => {
-            greet(client, actor).await?;
-            let started = tokio::time::Instant::now();
-            // Four distinct talk intents fit in the owner's one-second window, including hi.
-            for ordinal in 1..npc::MAX_TALK_INTENTS_PER_SECOND {
-                send_talk(client, actor, &format!("xyzzy{ordinal}"), Disposition::Ok).await?;
-            }
-            let limited = send_talk(client, actor, "name", Disposition::RateLimited).await;
-            if limited.is_err() && started.elapsed() >= Duration::from_secs(1) {
-                return Err(
-                    "connection latency exceeded the server's one-second talk window".into(),
-                );
-            }
+            // Only talks inside one server second count. A window that latency stretched beyond it
+            // proves nothing, so it is repeated from the start.
+            let mut windows = 0;
+            let limited = loop {
+                windows += 1;
+                let started = tokio::time::Instant::now();
+                greet(client, actor).await?;
+                // Four distinct talk intents fit in the owner's one-second window, including hi.
+                for ordinal in 1..npc::MAX_TALK_INTENTS_PER_SECOND {
+                    send_talk(client, actor, &format!("xyzzy{ordinal}"), Disposition::Ok).await?;
+                }
+                let limited = send_talk(client, actor, "name", Disposition::RateLimited).await;
+                if limited.is_ok() || started.elapsed() < Duration::from_secs(1) || windows == 6 {
+                    break limited;
+                }
+                evidence(&format!(
+                    "A05_TALK_WINDOW attempt={windows} stretched_ms={}",
+                    started.elapsed().as_millis()
+                ));
+                client
+                    .service_liveness(Duration::from_millis(1_100))
+                    .await?;
+            };
             assert_silent(client, limited?).await?;
         }
         Step::OutOfRange => {
@@ -470,13 +481,26 @@ async fn check(
                 true,
             )
             .map_err(|error| format!("packed trade encode: {error:?}"))?;
-            let reply = character_prep::command_unless_busy(
-                client,
-                npc::CAPABILITY_NPC_SERVICE_V1,
-                npc::COMMAND_TYPE_NPC_TRADE_INTENT,
-                &payload,
-            )
-            .await?;
+            // RateLimited changes nothing and asks the player to send the same purchase later.
+            let mut attempts = 0;
+            let reply = loop {
+                attempts += 1;
+                let reply = character_prep::command_unless_busy(
+                    client,
+                    npc::CAPABILITY_NPC_SERVICE_V1,
+                    npc::COMMAND_TYPE_NPC_TRADE_INTENT,
+                    &payload,
+                )
+                .await?;
+                if attempts == 4
+                    || npc::decode_npc_intent_result(&reply.payload) != Ok(Disposition::RateLimited)
+                {
+                    break reply;
+                }
+                client
+                    .service_liveness(Duration::from_millis(1_100))
+                    .await?;
+            };
             if npc::decode_npc_intent_result(&reply.payload) != Ok(Disposition::InsufficientFunds) {
                 return Err(
                     format!("unaffordable packed purchase reply: {:?}", reply.payload).into(),

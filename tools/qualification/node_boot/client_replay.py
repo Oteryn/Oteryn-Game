@@ -219,6 +219,12 @@ def c03_named_replay_matches(captures, log):
     )
 
 
+def live_map_proved(row, log):
+    """The row printed once that the live client's map showed every door change it made."""
+    lines = log.read_text(errors="replace").splitlines()
+    return lines.count(f"SEAM_EVIDENCE {row}_LIVE_MAP door-poses PASS") == 1
+
+
 def dispatch_capture_failed(row, log):
     """A row's separate PostgreSQL dispatch capture (S16a, E01) reported a failure."""
     failed = f"SEAM_EVIDENCE {row.lower()}_dispatch_capture status=FAIL"
@@ -376,6 +382,8 @@ def main(log, batch, validate=False):
         server = server_rows.get(scenario)
         if inline := INLINE_REPLAYS.get(scenario):
             verdict = "PASS" if server == [("e2e_all", "PASS")] else "FAIL cause=server-failed"
+            if verdict == "PASS" and inline == "live_map" and not live_map_proved(row, log):
+                verdict = "FAIL cause=live-map-missing"
             print(f"SEAM_EVIDENCE e2e_all scenario={scenario} replay={inline} status={verdict}")
             failed |= verdict != "PASS"
             continue

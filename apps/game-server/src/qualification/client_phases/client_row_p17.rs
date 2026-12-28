@@ -23,7 +23,7 @@ async fn settings(
 ) -> TestResult<(CommandStatus, Vec<u8>)> {
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             CAPABILITY_EXIVA_SETTINGS_V1,
             COMMAND_TYPE_EXIVA_SETTINGS,
             payload,
