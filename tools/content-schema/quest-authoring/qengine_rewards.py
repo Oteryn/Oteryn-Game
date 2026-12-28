@@ -646,15 +646,27 @@ def build():
     evidence_path = earned_outfit_catalogue.OUTFIT_EVIDENCE
     evidence = (ROOT / evidence_path).read_bytes()
     unlocks = {}
+    rootwalker_premium = None
     for index, record in enumerate(json.loads(evidence)["records"]):
         facts = record["facts"]
         name = facts["name"]["value"]
+        if name == "Rootwalker":
+            premium = facts["premium"]
+            if premium["classification"] != "PROVEN" or premium["value"] is not True:
+                raise ValueError("unproven Rootwalker Premium requirement")
+            rootwalker_premium = {
+                "reference": f"{evidence_path}#/records/{index}/facts/premium",
+                "revision": premium["sources"][0]["source"],
+                "sha256": sha(evidence),
+            }
         if name in ("Dragon Slayer", "Lion of War"):
             unlocks[name] = {
                 "reference": f"{evidence_path}#/records/{index}/facts/base_acquisition",
                 "revision": facts["base_acquisition"]["sources"][0]["source"],
                 "sha256": sha(evidence),
             }
+    if rootwalker_premium is None:
+        raise ValueError("missing Rootwalker Premium evidence")
     if len(unlocks) != 2:
         raise ValueError("missing Dragon Slayer or Lion of War acquisition evidence")
     outfits, mappings = [], []
@@ -696,7 +708,7 @@ def build():
                 "starter_male": male["unlocked"] == "yes",
                 "starter_addons_female": 0,
                 "starter_addons_male": 0,
-                "premium": female["premium"] == "yes",
+                "premium": name == "Rootwalker" or female["premium"] == "yes",
                 "unlock_sources": [unlocks.get(name, source)],
                 "source": source,
             }
@@ -1064,6 +1076,8 @@ def build():
         if path.startswith("/outfits/"):
             row = outfits[int(path.split("/")[2])]
             citation = row["source"]
+            if row["key"] == "oteryn:outfit.rootwalker" and parts[3] == "premium":
+                citation = rootwalker_premium
             if (
                 parts[3] == "unlock_sources"
                 and row["unlock_sources"][0] in unlocks.values()

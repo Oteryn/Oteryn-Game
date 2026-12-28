@@ -87,15 +87,23 @@ def append_consumptive_outfit_grants(item_packet, outfits):
         base = f'{pair}.base'
         grants.setdefault(base, {'key': base, 'kind': 'outfit', 'look_types': looks,
                                  'addon': 0, 'donor': citation})
+        # The Rootwalker quest reward list includes the achievement. Keep the
+        # spoiler citation on the individual grants for the item-to-addon mapping.
+        rule_source = 'wiki:107080:1066862' if slug == 'rootwalker' else citation
         for item, addon in items:
             key = f'{pair}.addon{addon}' if addon else base
             if addon:
                 grants.setdefault(key, {'key': key, 'kind': 'addon', 'look_types': looks,
                                         'addon': addon, 'donor': citation})
+            choice = {'grants': [key], 'owned': key, 'required': [base] if addon else [],
+                      'cues': []}
+            if slug == 'rootwalker':
+                # Fandom The Rootwalker (achievement 553): either addon can finish the pair.
+                choice.update(achievement_when_full='oteryn:achievement/the_rootwalker',
+                              complete_grants=[f'{pair}.addon1', f'{pair}.addon2'])
             item_packet['rules'].append({
-                'item_id': item, 'donor': citation, 'mode': 'direct', 'premium': True,
-                'choices': [{'grants': [key], 'owned': key, 'required': [base] if addon else [],
-                             'cues': []}],
+                'item_id': item, 'donor': rule_source, 'mode': 'direct', 'premium': True,
+                'choices': [choice],
             })
     item_packet['grants'] = [grants[key] for key in sorted(grants)]
     item_packet['rules'].sort(key=lambda row: row['item_id'])
