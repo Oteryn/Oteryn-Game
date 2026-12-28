@@ -23,6 +23,62 @@ use sha2::{Digest, Sha256};
 pub struct PreparedWave<'a> {
     pub monsters: Vec<(&'a str, i64, MovementLocalPosition)>,
     pub damage: Option<u32>,
+    pub cry: Option<&'a str>,
+}
+
+/// The rooms that call to the players around them, in Channel memory only: a restart starts
+/// the interval again.
+pub struct Lures<'a>(Vec<Calling<'a>>);
+
+struct Calling<'a> {
+    wave: &'a world_callbacks::Wave,
+    lure: &'a world_callbacks::Lure,
+    next: u64,
+}
+
+impl<'a> Lures<'a> {
+    pub fn new(callbacks: &'a [Callback], now: u64) -> Self {
+        let mut rooms: Vec<Calling<'a>> = Vec::new();
+        for wave in callbacks
+            .iter()
+            .filter_map(|callback| callback.effects.wave.as_ref())
+        {
+            // Two phases of one entrance describe one room.
+            if let Some(lure) = &wave.lure
+                && !rooms.iter().any(|room| room.lure.at == lure.at)
+            {
+                rooms.push(Calling {
+                    wave,
+                    lure,
+                    next: now.saturating_add(interval(lure)),
+                });
+            }
+        }
+        Self(rooms)
+    }
+
+    pub fn next_due(&self) -> Option<u64> {
+        self.0.iter().map(|room| room.next).min()
+    }
+
+    /// The rooms whose interval ended. A late turn calls once and starts a new interval.
+    fn take_due(
+        &mut self,
+        now: u64,
+    ) -> Vec<(&'a world_callbacks::Wave, &'a world_callbacks::Lure)> {
+        self.0
+            .iter_mut()
+            .filter(|room| room.next <= now)
+            .map(|room| {
+                room.next = now.saturating_add(interval(room.lure));
+                (room.wave, room.lure)
+            })
+            .collect()
+    }
+}
+
+fn interval(lure: &world_callbacks::Lure) -> u64 {
+    u64::from(lure.every_ms).saturating_mul(1_000)
 }
 
 pub fn contains(wave: &world_callbacks::Wave, position: MovementLocalPosition) -> bool {
@@ -71,6 +127,63 @@ impl PreparedWave<'_> {
 }
 
 impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    /// Called by the source owner cycle. A room with a player in it is silent.
+    pub async fn call_from_empty_rooms(&self, lures: &mut Lures<'_>) {
+        let due = lures.take_due(self.owner_now().get());
+        if due.is_empty() {
+            return;
+        }
+        let runtime = self.runtime.lock().await;
+        let Ok(players) = runtime.positioned_player_census() else {
+            return;
+        };
+        for (wave, lure) in due {
+            if players
+                .iter()
+                .any(|(_, at, _)| contains(wave, at.position()))
+            {
+                continue;
+            }
+            let draw =
+                oteryn_gameplay_dispatch_core::gameplay_transport::SecureIdentifiers::random::<1>()
+                    .map_or(0, |[byte]| usize::from(byte));
+            if let Some(line) = draw
+                .checked_rem(lure.lines.len())
+                .and_then(|index| lure.lines.get(index))
+            {
+                self.states
+                    .chat
+                    .publish_place_cry(&runtime, None, local(lure.at), line);
+            }
+        }
+    }
+
+    /// The shout of the room and the sound of the blow at the struck object.
+    pub fn cry_callback_wave(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        cause: (ExactActorRef, GameSessionId),
+        callback: &Callback,
+        cry: Option<&str>,
+        struck: Position,
+    ) {
+        let Some(cries) = callback
+            .effects
+            .wave
+            .as_ref()
+            .and_then(|wave| wave.cries.as_ref())
+        else {
+            return;
+        };
+        for (at, line) in [(cries.at, cry), (struck, cries.blow.as_deref())] {
+            if let Some(line) = line {
+                self.states
+                    .chat
+                    .publish_place_cry(runtime, Some(cause), local(at), line);
+            }
+        }
+    }
+
     pub fn prepare_callback_wave<'a>(
         &self,
         runtime: &mut ChannelRuntimeV1,
@@ -111,11 +224,13 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .push_quest_feedback(session, "The arena must be clear before you continue.");
             return Err(UseDisposition::Occupied);
         }
-        if wave.entrance {
+        if wave.entrance && wave.cries.is_none() {
             return Ok(PreparedWave::default());
         }
-        let QuestCause::Use(command) = cause else {
-            return Err(UseDisposition::Rejected);
+        let command = match cause {
+            QuestCause::Use(command) if !wave.entrance => command,
+            QuestCause::Step(command) if wave.entrance => command,
+            _ => return Err(UseDisposition::Rejected),
         };
         let digest = Sha256::new()
             .chain_update(command.game_session_id().as_bytes())
@@ -134,6 +249,25 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             )
             .map_err(|_| UseDisposition::Rejected)
         };
+        let cry = if let Some(cries) = &wave.cries {
+            let last = i64::try_from(cries.lines.len())
+                .ok()
+                .and_then(|count| count.checked_sub(1))
+                .ok_or(UseDisposition::Rejected)?;
+            let index = crate::spell::uniform_draw(draw("quest.wave.cry", 0)?, 0, last);
+            usize::try_from(index)
+                .ok()
+                .and_then(|index| cries.lines.get(index))
+                .map(String::as_str)
+        } else {
+            None
+        };
+        if wave.entrance {
+            return Ok(PreparedWave {
+                cry,
+                ..PreparedWave::default()
+            });
+        }
         let damage = if let Some([min, max]) = wave.earth_damage {
             Some(
                 crate::spell::uniform_draw(
@@ -151,7 +285,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         if let Some(chance) = wave.chance_percent
             && crate::spell::uniform_draw(draw("quest.wave.chance", 0)?, 1, 100) > i64::from(chance)
         {
-            return Ok(PreparedWave { monsters, damage });
+            return Ok(PreparedWave {
+                monsters,
+                damage,
+                cry,
+            });
         }
         let mut pads: Vec<_> = wave
             .positions
@@ -193,6 +331,45 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .preflight_quest_creature_spawn(&monsters)
                 .map_err(|_| UseDisposition::Occupied)?;
         }
-        Ok(PreparedWave { monsters, damage })
+        Ok(PreparedWave {
+            monsters,
+            damage,
+            cry,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_room_calls_once_per_interval_and_late_turns_do_not_pile_up() -> Result<(), String> {
+        let at = Position {
+            x: 32716,
+            y: 32349,
+            floor: -7,
+        };
+        let mut callback = world_callbacks::load()?
+            .into_iter()
+            .find(|row| row.key == "oteryn:quest-callback/demon-oak/enter")
+            .ok_or("entrance")?;
+        callback.effects.wave.as_mut().ok_or("wave")?.lure = Some(world_callbacks::Lure {
+            at,
+            lines: vec!["free me".into()],
+            every_ms: 15_000,
+        });
+        let callbacks = [callback.clone(), callback];
+        let mut lures = Lures::new(&callbacks, 1_000_000);
+        assert_eq!(lures.next_due(), Some(16_000_000));
+        assert!(lures.take_due(15_999_999).is_empty());
+        assert_eq!(
+            lures.take_due(100_000_000).len(),
+            1,
+            "two phases are one room"
+        );
+        assert_eq!(lures.next_due(), Some(115_000_000));
+        assert!(lures.take_due(100_000_001).is_empty());
+        Ok(())
     }
 }

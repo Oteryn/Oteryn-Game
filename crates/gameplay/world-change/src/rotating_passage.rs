@@ -22,10 +22,17 @@ pub struct Passage {
     pub exit: Position,
     pub marker: u16,
     pub requires_premium: bool,
+    /// What a player without Premium reads at the entrance.
+    #[serde(default = "premium_message")]
+    pub premium_message: String,
     pub gates: Vec<Gate>,
     pub populations: Vec<String>,
     pub homes: Vec<Position>,
     pub respawn_ms: u64,
+}
+
+fn premium_message() -> String {
+    "This entrance requires Premium.".to_owned()
 }
 
 #[derive(Debug, Deserialize)]
@@ -61,6 +68,7 @@ fn decode_passages(json: &str) -> Option<Vec<Passage>> {
                 && !p.closed_layer.is_empty()
                 && layers.insert(&p.closed_layer)
                 && p.marker != 0
+                && (1..=255).contains(&p.premium_message.len())
                 && valid_position(p.arrival)
                 && valid_position(p.exit)
                 && (1..=256).contains(&p.gates.len())
@@ -220,6 +228,31 @@ mod tests {
                 assert!(recipe.active_gate(&all).is_none());
                 assert!(recipe.active_gate(&[]).is_none());
             }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_passage_may_name_its_own_premium_refusal() -> Result<(), Box<dyn std::error::Error>> {
+        let mut source: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../content/encounters/world-changes/rotating-passages.json"
+        ))?;
+        let row = source["passages"][0]
+            .as_object_mut()
+            .ok_or("first passage")?;
+        row.remove("premium_message");
+        let read = |source: &serde_json::Value| {
+            decode_passages(&source.to_string()).map(|rows| rows[0].premium_message.clone())
+        };
+        assert_eq!(read(&source), Some(premium_message()));
+        source["passages"][0]["premium_message"] = "Only Premium players may pass.".into();
+        assert_eq!(
+            read(&source).as_deref(),
+            Some("Only Premium players may pass.")
+        );
+        for refused in [String::new(), "a".repeat(256)] {
+            source["passages"][0]["premium_message"] = refused.into();
+            assert_eq!(read(&source), None);
         }
         Ok(())
     }

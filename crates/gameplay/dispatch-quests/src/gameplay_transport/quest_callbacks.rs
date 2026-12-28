@@ -3160,6 +3160,17 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             } else {
                 None
             };
+            if let Some(turned) = self
+                .turn_idle_lever(
+                    (actor, command.game_session_id, expected),
+                    map,
+                    callback,
+                    (resolved.placement_key, target.expected_revision),
+                )
+                .await
+            {
+                return turned;
+            }
             let scene_items = match self
                 .prepare_scene_items(
                     &permit,
@@ -3476,6 +3487,10 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     })
             });
         }
+        let had_callbacks = !selected.is_empty();
+        if selected.len() > 1 {
+            self.retain_pending_step(&mut selected, actor, session, entered, &cause);
+        }
         if selected.len() > 1
             && selected.iter().enumerate().all(|(i, (left, _))| {
                 selected[..i]
@@ -3636,7 +3651,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 }
             }
         }
-        let had_callbacks = !selected.is_empty();
         self.select_step_phase(&mut selected, actor, session, entered, &cause);
         // Ambiguous content never chooses one action by incidental registration order.
         if selected.is_empty() {

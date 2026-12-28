@@ -131,6 +131,7 @@ use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::change
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::commit_quest_step_refusal;
 pub use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::load_step_content;
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::step_command;
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::wave::Lures;
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::{
     CallbackPortals, blocked_step_destination,
 };
