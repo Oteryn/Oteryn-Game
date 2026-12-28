@@ -435,7 +435,16 @@
         "position": null,
         "unique": 40084,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33183,
+            "y": 32757,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 415
+        }
       },
       "lever": null,
       "reversible": false,
@@ -458,8 +467,18 @@
       "return_on_failure": true,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ancient_tombs/movements_enter_mahrdis_room.lua:9"
-      ]
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ancient_tombs/movements_enter_mahrdis_room.lua:3-26",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4942-4945",
+        "content/world/placements/region-z15-x129-y127.b3",
+        "https://tibia.fandom.com/wiki/The_Ancient_Tombs_Quest",
+        "https://tibia.fandom.com/wiki/The_Ancient_Tombs_Quest/Spoiler#Mahrdis"
+      ],
+      "requires_world_admission": true,
+      "minimum_level": 75,
+      "requires_premium": true,
+      "effects": {
+        "teleport_effect": 11
+      }
     },
     {
       "key": "oteryn:quest-callback/ancient-tombs-morguthis-flame-1",

@@ -1,7 +1,7 @@
 //! Fresh Tarpit Tomb slice. Only travel between map crops and a purchased Scarab
 //! Coin are prepared. The pass must come from Morguthis's corpse.
 use super::fixture::{Harness, debug, id};
-use super::l6_world_pickups_fixtures::{NativeCrop, native_scene};
+use super::l6_world_pickups_fixtures::{ExpectedTeleport, NativeCrop, native_scene};
 use super::quest_world_callbacks_fixtures::{local, wire};
 use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
@@ -82,6 +82,8 @@ fn crop(p: Position, end: Position) -> TestResult<NativeCrop> {
         8 => region!("08-x129-y127"),
         13 => region!("13-x129-y127"),
         14 => region!("14-x129-y127"),
+        15 if p.y / 256 == 127 => region!("15-x129-y127"),
+        15 => region!("15-x129-y128"),
         _ => return Err("unexpected tomb region".into()),
     };
     Ok(NativeCrop {
@@ -217,9 +219,14 @@ fn fresh_tarpit_coin_to_right_horn() -> TestResult {
                 y: field.y - 1,
                 ..field
             };
+            let shadow = find("mahrdis-room")?;
+            let pad = target(shadow)?;
+            let landing = shadow.teleport.ok_or("Mahrdis landing")?;
             let mut crops = vec![
                 crop(south(start), south(start))?,
                 crop(start, start)?,
+                crop(west(pad), pad)?,
+                crop(landing, landing)?,
                 crop(target(control)?, south(target(control)?))?,
                 crop(before_wall, south(wall))?,
                 crop(basin.anchor, basin.anchor)?,
@@ -255,7 +262,15 @@ fn fresh_tarpit_coin_to_right_horn() -> TestResult {
             let generation = controller.active().ok_or("content generation")?;
             let native = generation.native_gameplay().ok_or("native content")?;
 
-            let world = native_scene(native, crops, &[])?;
+            let world = native_scene(
+                native,
+                crops,
+                &[ExpectedTeleport {
+                    position: (pad.x, pad.y, pad.floor.unsigned_abs()),
+                    ordinal: 1,
+                    destination: (landing.x, landing.y, landing.floor.unsigned_abs()),
+                }],
+            )?;
             let cells = world
                 .movement_cells(activated.qualified_room().movement_cells())
                 .map_err(debug)?;
@@ -484,6 +499,18 @@ fn fresh_tarpit_coin_to_right_horn() -> TestResult {
                     Some(1)
                 );
             }
+            // A Tarpit sacrifice cannot unlock Shadow Tomb through the raw B3 teleport.
+            let shadow_track = &shadow.storage.first().ok_or("Shadow Tomb progress")?.track;
+            assert_eq!(progress(&h, shadow_track).await?, None);
+            step(
+                &mut owner,
+                &mut admitted,
+                west(pad),
+                StepDirection::East,
+                west(pad),
+            )
+            .await?;
+            assert_eq!(progress(&h, shadow_track).await?, None);
             Ok(())
         },
     );
