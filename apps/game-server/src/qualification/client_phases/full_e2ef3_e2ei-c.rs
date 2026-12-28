@@ -23,9 +23,9 @@ const WOLF_TILE: TilePos = TilePos {
 };
 const RAT: &str = "oteryn:creature.rat";
 
-pub(super) struct Hunt<'a> {
-    pub(super) world: &'static BundleWorld,
-    pub(super) spawns: &'a oteryn_world_bundle::spawn::Table,
+pub(in crate::qualification) struct Hunt<'a> {
+    pub(in crate::qualification) world: &'static BundleWorld,
+    pub(in crate::qualification) spawns: &'a oteryn_world_bundle::spawn::Table,
 }
 
 pub(super) struct Corpse {
@@ -235,7 +235,7 @@ async fn settle(
 }
 
 impl Hunt<'_> {
-    async fn kill(
+    pub(in crate::qualification) async fn kill(
         &self,
         client: &mut DevClientSession,
         deadline: Instant,
