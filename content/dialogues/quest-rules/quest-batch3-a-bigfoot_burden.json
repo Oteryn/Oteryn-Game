@@ -313,6 +313,16 @@
       ]
     },
     {
+      "key": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/grindstone_found_at",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 2147483647,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_stone.lua:1-22"
+      ]
+    },
+    {
       "key": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/grindstone_status",
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
       "initial": -1,
@@ -7589,6 +7599,368 @@
       "effects": [],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:211"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/bigfoot_s_burden_quest/gnomeral/branch-214-27-1-1-late-rank-28",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "npc": "oteryn:npc.gnomeral",
+      "trigger": "say",
+      "keywords": [
+        "grindstone"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+          "op": "ge",
+          "value": 480
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_grindstone_hunt",
+          "op": "gt",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/grindstone_status",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+          "op": "between",
+          "value": 475,
+          "maximum": 1434
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "op": "le",
+          "value": 27
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/grindstone_found_at",
+          "op": "ge",
+          "value": 0
+        },
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/grindstone_found_at",
+          "op": "lt",
+          "offset_seconds": -3600
+        }
+      ],
+      "reply": [
+        "Gnomo arigato |PLAYERNAME|! You did well. That will help us a lot."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i15826",
+          "count": 1,
+          "optional": true
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+          "value": 5
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i16128",
+          "count": 2
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_grindstone_hunt",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/grindstone_status",
+          "value": -1
+        },
+        {
+          "kind": "set_now_plus",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/grindstone_timeout",
+          "value": 72000
+        },
+        {
+          "kind": "achievement",
+          "name": "Grinding Again"
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "value": 28
+        },
+        {
+          "kind": "magic_effect",
+          "effect": "CONST_ME_MAGIC_BLUE"
+        },
+        {
+          "kind": "achievement",
+          "name": "Gnome Little Helper"
+        },
+        {
+          "kind": "achievement",
+          "name": "Gnome Friend"
+        },
+        {
+          "kind": "achievement",
+          "name": "Gnomelike"
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:214",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:215",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:216",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:217",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:218",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:219",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:220",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:221",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/libs/functions/player.lua:139",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_stone.lua:1-22"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/bigfoot_s_burden_quest/gnomeral/branch-214-27-1-1-late-rank-30",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "npc": "oteryn:npc.gnomeral",
+      "trigger": "say",
+      "keywords": [
+        "grindstone"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+          "op": "ge",
+          "value": 480
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_grindstone_hunt",
+          "op": "gt",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/grindstone_status",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+          "op": "between",
+          "value": 1435,
+          "maximum": 2147483642
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "op": "le",
+          "value": 29
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/grindstone_found_at",
+          "op": "ge",
+          "value": 0
+        },
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/grindstone_found_at",
+          "op": "lt",
+          "offset_seconds": -3600
+        }
+      ],
+      "reply": [
+        "Gnomo arigato |PLAYERNAME|! You did well. That will help us a lot."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i15826",
+          "count": 1,
+          "optional": true
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+          "value": 5
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i16128",
+          "count": 2
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_grindstone_hunt",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/grindstone_status",
+          "value": -1
+        },
+        {
+          "kind": "set_now_plus",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/grindstone_timeout",
+          "value": 72000
+        },
+        {
+          "kind": "achievement",
+          "name": "Grinding Again"
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "value": 30
+        },
+        {
+          "kind": "magic_effect",
+          "effect": "CONST_ME_MAGIC_BLUE"
+        },
+        {
+          "kind": "achievement",
+          "name": "Gnome Little Helper"
+        },
+        {
+          "kind": "achievement",
+          "name": "Gnome Friend"
+        },
+        {
+          "kind": "achievement",
+          "name": "Gnomelike"
+        },
+        {
+          "kind": "achievement",
+          "name": "Honorary Gnome"
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:214",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:215",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:216",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:217",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:218",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:219",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:220",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:221",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/libs/functions/player.lua:147",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_stone.lua:1-22"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/bigfoot_s_burden_quest/gnomeral/branch-214-27-1-1-late",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "npc": "oteryn:npc.gnomeral",
+      "trigger": "say",
+      "keywords": [
+        "grindstone"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+          "op": "ge",
+          "value": 480
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_grindstone_hunt",
+          "op": "gt",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/grindstone_status",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/grindstone_found_at",
+          "op": "ge",
+          "value": 0
+        },
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/grindstone_found_at",
+          "op": "lt",
+          "offset_seconds": -3600
+        }
+      ],
+      "reply": [
+        "Gnomo arigato |PLAYERNAME|! You did well. That will help us a lot."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i15826",
+          "count": 1,
+          "optional": true
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+          "value": 5
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i16128",
+          "count": 2
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_grindstone_hunt",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/grindstone_status",
+          "value": -1
+        },
+        {
+          "kind": "set_now_plus",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/grindstone_timeout",
+          "value": 72000
+        },
+        {
+          "kind": "achievement",
+          "name": "Grinding Again"
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:214",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:215",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:216",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:217",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:218",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:219",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:220",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:221",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_stone.lua:1-22"
       ]
     },
     {
