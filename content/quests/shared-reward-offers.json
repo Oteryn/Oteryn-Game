@@ -4701,13 +4701,13 @@
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "preserve": true
         }
       ],
       "reply": [
-        "Gnowful! Step into the transformer and destroy five monster nests."
+        "Gnowful! Step into the transformer and destroy eight monster nests."
       ]
     },
     {
@@ -4800,7 +4800,7 @@
         "seconds": 72001
       },
       "reply": [
-        "Will you use the gnomish transformer and destroy five monster nests?"
+        "Will you use the gnomish transformer and destroy eight monster nests?"
       ]
     },
     {
@@ -5225,7 +5225,7 @@
         }
       ],
       "reply": [
-        "Buy the basic outfit reward for 1,000 gold? This also costs 100 Spike fame."
+        "Buy the basic outfit reward for 1,000 gold?"
       ],
       "failure_reply": [
         "You need more experience or Spike fame."
@@ -5249,7 +5249,7 @@
         }
       ],
       "reply": [
-        "Buy the first outfit reward for 2,000 gold? This also costs 100 Spike fame."
+        "Buy the first outfit reward for 2,000 gold?"
       ],
       "failure_reply": [
         "You need more experience or Spike fame."
@@ -5273,7 +5273,7 @@
         }
       ],
       "reply": [
-        "Buy the second outfit reward for 3,000 gold? This also costs 100 Spike fame."
+        "Buy the second outfit reward for 3,000 gold?"
       ],
       "failure_reply": [
         "You need more experience or Spike fame."

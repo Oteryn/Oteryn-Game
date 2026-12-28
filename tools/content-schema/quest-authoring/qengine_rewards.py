@@ -4919,6 +4919,7 @@ def build():
             "effect": {"kind": "add", "value": delta},
         }
 
+    # Fandom requires 100 fame for the full outfit. Only gold is spent per piece.
     source = pin + "gnommander.lua:75-169"
     spike_track(fame, fame_max, source)
     offers.extend(
@@ -4968,7 +4969,7 @@ def build():
                 "minimum_level": level,
                 "requires": [requirement(fame, 100, fame_max)],
                 "reply": [
-                    f"Buy the {label} outfit reward for {gold:,} gold? This also costs 100 Spike fame."
+                    f"Buy the {label} outfit reward for {gold:,} gold?"
                 ],
                 "failure_reply": ["You need more experience or Spike fame."],
             }
@@ -4992,10 +4993,14 @@ def build():
                 {
                     "quest": "oteryn:quest.spike_task",
                     "storage": [],
-                    "state_ops": [fame_change(100, fame_max, -100)],
+                    "state_ops": [fame_change(100, fame_max, 0)],
                 }
             ],
-            sources=[source],
+            sources=[
+                source,
+                "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler",
+                "https://tibia.fandom.com/wiki/Cave_Explorer_Outfits_Quest/Spoiler#Requirements",
+            ],
             reply=["Here is your reward."],
         )
         if addon:
