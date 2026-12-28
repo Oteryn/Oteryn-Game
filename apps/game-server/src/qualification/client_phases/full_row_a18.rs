@@ -247,14 +247,28 @@ pub(super) async fn walk_to(
     world: &BundleWorld,
     goal: TilePos,
 ) -> TestResult {
-    let blocked = visible_blocking_tiles(client);
-    let path = route_avoiding(
-        world,
-        tile(client.world_spatial().actor_position)?,
-        |at| at == goal,
-        |at| !blocked.contains(&at),
-    )
-    .ok_or_else(|| format!("no way to {goal:?}"))?;
+    let from = tile(client.world_spatial().actor_position)?;
+    if from.floor != goal.floor {
+        let path = town_actions::town_action_route(world, from, |at| at == goal, true)
+            .ok_or_else(|| format!("no way from {from:?} to {goal:?}"))?;
+        return town_actions::walk_town_actions(client, world, &path).await;
+    }
+    // A creature on the way or on the goal moves on: wait for it, as a player does.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    let path = loop {
+        let blocked = visible_blocking_tiles(client);
+        let from = tile(client.world_spatial().actor_position)?;
+        if let Some(path) =
+            route_avoiding(world, from, |at| at == goal, |at| !blocked.contains(&at))
+        {
+            break path;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("no way from {from:?} to {goal:?}, taken: {blocked:?}").into());
+        }
+        client.service_liveness(Duration::from_millis(500)).await?;
+        client.take_events();
+    };
     walk(client, world, &path).await
 }
 

@@ -48,7 +48,20 @@ async fn raw(
         && wheel::decode_wheel_request(&payload).is_ok_and(|request| request.action != 0));
     let command = wheel_allocation::WheelCommand::new(kind, payload)
         .ok_or("P07 command encoder rejected a locally encoded command")?;
-    let reply = wheel_allocation::send(client.session_mut(), &command).await?;
+    let until = tokio::time::Instant::now() + Duration::from_secs(15);
+    let reply = loop {
+        let reply = wheel_allocation::send(client.session_mut(), &command).await?;
+        // A busy refusal changed nothing and reaches this caller without a body. The same
+        // command, with its own occurrence, is sent again; every other refusal has a body.
+        if reply.status != CommandStatus::Rejected
+            || !reply.payload.is_empty()
+            || tokio::time::Instant::now() >= until
+        {
+            break reply;
+        }
+        evidence(&format!("P07 command {kind} busy, sent again"));
+        client.service_liveness(Duration::from_millis(500)).await?;
+    };
     if mutation {
         wheel_action_ready(client).await?;
     }
