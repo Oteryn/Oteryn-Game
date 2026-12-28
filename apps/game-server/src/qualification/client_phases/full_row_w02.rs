@@ -2,14 +2,14 @@
 //! `boss_activity_wire` owner:
 //! 1. Query the admitted character's boss cooldowns; expect an accepted, bounded
 //!    native reply with no Faceless Bane cooldown for a fresh character.
-//! 2. From a declared placement beside the authored Faceless Bane pads, walk onto one and
-//!    send `BOSS_LEVER`; expect an accepted activity reply and the Instance scope.
-//! 3. In that Instance, attack the served boss through native combat until its death,
-//!    and require a committed victory and the return to the authored exit position.
+//! 2. From a declared placement beside the authored Faceless Bane pads, walk onto the first
+//!    one and USE the lever; expect the authored arrival tile and the boss in the room.
+//! 3. Step onto the room tiles that open the boss to damage, strike it until its death, and
+//!    require the kill and the return to the authored exit position.
 //! 4. Query cooldowns and the personal reward chest; require the new boss deadline,
 //!    participation kill progress, and a nonempty personal reward group.
-//! 5. Return to the pads and send the lever command again while its deadline is active;
-//!    require the typed `Cooldown` refusal and no second Instance handoff.
+//! 5. Return to the pad and USE the lever again while its deadline is active; require the
+//!    refusal with its waiting time in words and no second entry.
 //! 6. Log out normally, obtain a fresh admission, and query cooldown/reward state
 //!    again; require the same durable deadline and personal reward group.
 //!
@@ -66,13 +66,13 @@ async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::Positio
     );
     let started = std::time::Instant::now();
     let result = verdict::indexed_timeout(
-        Duration::from_secs(240),
+        Duration::from_secs(960),
         verdict::observe(journey(clients, fixture)),
     )
     .await;
     match result {
         Ok(Ok(())) => evidence(&format!(
-            "e2e_all scenario=W02.full status=PASS seconds={:.3} evidence=lever-instance-defeat-cooldown-participation-reward-fresh-admission",
+            "e2e_all scenario=W02.full status=PASS seconds={:.3} evidence=lever-room-defeat-cooldown-participation-reward-fresh-admission",
             started.elapsed().as_secs_f64()
         )),
         Ok(Err(error)) => {
@@ -85,10 +85,10 @@ async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::Positio
         }
         Err(_) => {
             evidence(
-                "W02_GAP step=journey observed=240s-timeout need=completed-native-boss-lifecycle",
+                "W02_GAP step=journey observed=960s-timeout need=completed-native-boss-lifecycle",
             );
             evidence(&format!(
-                "e2e_all scenario=W02.full status=FAIL seconds={:.3} evidence=step-timeout:240s;need=completed-native-boss-lifecycle",
+                "e2e_all scenario=W02.full status=FAIL seconds={:.3} evidence=step-timeout:960s;need=completed-native-boss-lifecycle",
                 started.elapsed().as_secs_f64()
             ));
         }
@@ -186,23 +186,40 @@ async fn journey(
     )?;
     evidence("W02_CHECK step=4 status=PASS observed=cooldown-and-personal-reward");
 
-    let (status, repeated, source) =
-        full_row_w11::lever(clients, fixture, &mut client, world, CREATURE).await?;
-    if status != CommandStatus::Rejected
-        || repeated != wire::BossActivityReply::Refused(wire::BossActivityRefusal::Cooldown)
-    {
-        return Err(format!("step-5-cooldown-refusal:observed-status={status:?},reply={repeated:?};need=typed-Cooldown").into());
+    let repeated = pull_lever(clients, fixture, &mut client, world).await?;
+    if repeated != oteryn_protocol_oteryn::world_object::UseDisposition::Rejected {
+        return Err(
+            format!("step-5-cooldown-refusal:observed-USE={repeated:?};need=Rejected").into(),
+        );
+    }
+    // The refusal names the boss and the time that is left.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let mut shown = Vec::new();
+    while !shown.iter().any(|line: &String| {
+        line.contains("You have to wait") && line.contains("to face Faceless Bane again!")
+    }) {
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "step-5-cooldown-words:observed={shown:?};need=You-have-to-wait-to-face-Faceless-Bane"
+            )
+            .into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+        shown.extend(client.take_events().into_iter().filter_map(|event| {
+            matches!(
+                event,
+                oteryn_dev_client::SessionEvent::ServerMessage(_)
+                    | oteryn_dev_client::SessionEvent::ChatLine(_)
+            )
+            .then(|| format!("{event:?}"))
+        }));
     }
     let position = client.world_spatial().actor_position;
-    if client.join_snapshot().game_session_id != source || !LEVERS.contains(&tile(position)?) {
-        return Err(format!(
-            "step-5-no-second-handoff:observed-session-changed={},position={position:?};need=Cooldown-without-Instance-handoff",
-            client.join_snapshot().game_session_id != source
-        )
-        .into());
+    if tile(position)? != LEVERS[0] {
+        return Err(format!("step-5-no-second-entry:observed-position={position:?}").into());
     }
     evidence(
-        "W02_CHECK step=5 status=PASS observed=typed-cooldown-refusal-without-session-or-position-handoff",
+        "W02_CHECK step=5 status=PASS observed=cooldown-refusal-with-its-words-and-no-second-entry",
     );
 
     let old_session = client.join_snapshot().game_session_id;
@@ -229,34 +246,274 @@ async fn journey(
     Ok(())
 }
 
-/// Win the native Faceless Bane room and require the authored exit of its lever.
+/// The lever stands beside the first pad.
+const LEVER: (TilePos, u8) = (
+    TilePos {
+        x: 33637,
+        y: 32562,
+        floor: -13,
+    },
+    2,
+);
+const ARRIVAL: TilePos = TilePos {
+    x: 33617,
+    y: 32567,
+    floor: -13,
+};
+const EXIT: TilePos = TilePos {
+    x: 33616,
+    y: 32523,
+    floor: -15,
+};
+/// Six steps onto these tiles open the boss to damage for one minute. One tile counts again
+/// after ten seconds. The boss heals and closes itself twice, each time at a fifth of its life.
+const TILES: [(u16, u16); 13] = [
+    (33614, 32557),
+    (33620, 32557),
+    (33611, 32558),
+    (33617, 32558),
+    (33623, 32558),
+    (33610, 32561),
+    (33624, 32561),
+    (33611, 32563),
+    (33623, 32563),
+    (33613, 32567),
+    (33615, 32567),
+    (33619, 32567),
+    (33621, 32567),
+];
+const PRESSES: usize = 6;
+const TILE_REUSE: Duration = Duration::from_millis(10_500);
+const WINDOW: Duration = Duration::from_secs(60);
+
+/// Stand on the first pad and USE the lever once.
+async fn pull_lever(
+    clients: &SeamClients<'_>,
+    fixture: &mut character_prep::PositionFixture,
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+) -> TestResult<oteryn_protocol_oteryn::world_object::UseDisposition> {
+    let pad = LEVERS[0];
+    let start = character_prep::placement_start(world, pad, |at| at == pad)
+        .ok_or("step-2-lever:observed=no-fixture-approach-to-the-first-pad")?;
+    fixture.relocate(clients, client, start, CREATURE).await?;
+    full_row_a18::walk_to(client, world, pad).await?;
+    let placement = crate::map::view::placement_key(LEVER.0, LEVER.1)
+        .ok_or("step-2-lever:observed=no-placement-key")?;
+    let mut key = world.base().digest().to_vec();
+    key.extend_from_slice(&placement.to_be_bytes());
+    client.take_events();
+    Ok(client.session_mut().use_object(&key, 0).await?.disposition)
+}
+
+/// Win the Faceless Bane room as its lever opens it and require the authored exit.
 pub(super) async fn defeat_faceless_bane(
     clients: &SeamClients<'_>,
     fixture: &mut character_prep::PositionFixture,
     client: &mut DevClientSession,
     world: &BundleWorld,
 ) -> TestResult {
-    full_row_w11::enter_and_defeat(clients, fixture, client, world, CREATURE).await?;
-    let levers = crate::content::bosses::activity_template::captured_boss_levers()
-        .map_err(|error| format!("step-3-lever-capture:{error:?}"))?;
-    let [x, y, z] = levers
-        .iter()
-        .find(|lever| lever.creature_key.as_deref() == Some(CREATURE))
-        .and_then(|lever| lever.exit_position)
-        .ok_or("step-3-return-to-channel:observed=no-authored-exit;need=captured-lever-exit")?;
-    let exit = ActorPosition {
-        x,
-        y,
-        floor: i16::try_from(z)?,
+    use oteryn_protocol_oteryn::world_object::UseDisposition;
+    let used = pull_lever(clients, fixture, client, world).await?;
+    if used != UseDisposition::Committed {
+        return Err(format!("step-2-lever:observed-USE={used:?};need=Committed").into());
+    }
+    let limit = tokio::time::Instant::now() + Duration::from_secs(600);
+    verdict::Harness::global().bounded_wait(limit, "faceless-bane-room");
+    character_prep::await_state(client, "arrival in the Faceless Bane room", |client, _| {
+        (tile(client.world_spatial().actor_position).ok()? == ARRIVAL).then_some(())
+    })
+    .await?;
+    let boss = character_prep::await_state(client, "Faceless Bane in view", |client, _| {
+        client
+            .world_entities()?
+            .iter()
+            .find(|entry| creature_sweep::creature_named(entry, "Faceless Bane"))
+            .map(|entry| entry.entity)
+    })
+    .await?;
+    evidence("W02_CHECK step=2 status=PASS observed=lever-USE-arrival-and-boss");
+    let mut fight = Fight {
+        boss,
+        killed: false,
+        health: 100,
+        pressed: Default::default(),
+        next_heal: tokio::time::Instant::now(),
+        rounds: 0,
+        last_walk: None,
     };
-    let position = client.world_spatial().actor_position;
-    if position != exit {
-        return Err(format!(
-            "step-3-return-to-channel:observed-position={position:?};need=authored-exit-{exit:?}"
-        )
-        .into());
+    while !fight.killed {
+        if tokio::time::Instant::now() >= limit {
+            return Err(fight.report(client, "the room time ran out").into());
+        }
+        fight.press_tiles(client, world, limit).await?;
+        if !fight.killed {
+            fight.strike(client, world).await?;
+        }
+    }
+    evidence(&format!("W02_FIGHT {}", fight.report(client, "won")));
+    // The winners stay for one minute; then the room puts them out.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(75);
+    verdict::Harness::global().bounded_wait(deadline, "faceless-bane-exit");
+    while tile(client.world_spatial().actor_position)? != EXIT {
+        if tokio::time::Instant::now() >= deadline {
+            return Err(fight
+                .report(client, "step-3-return-to-channel:no authored exit")
+                .into());
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+        client.take_events();
     }
     Ok(())
+}
+
+struct Fight {
+    boss: oteryn_dev_client::EntityRef,
+    killed: bool,
+    /// The last shown health of the boss in percent.
+    health: u8,
+    pressed: std::collections::BTreeMap<TilePos, tokio::time::Instant>,
+    next_heal: tokio::time::Instant,
+    rounds: usize,
+    last_walk: Option<String>,
+}
+
+impl Fight {
+    fn report(&self, client: &DevClientSession, what: &str) -> String {
+        format!(
+            "{what};boss-health={}%,rounds={},boss-at={:?},at={:?},vitals={:?},last-walk={:?}",
+            self.health,
+            self.rounds,
+            full_row_a18::position_of(client, self.boss),
+            client.world_spatial().actor_position,
+            client.actor_vitals(),
+            self.last_walk
+        )
+    }
+
+    /// Read what the server showed since the last call and heal as a player does.
+    async fn observe(&mut self, client: &mut DevClientSession, wait: Duration) -> TestResult {
+        use oteryn_dev_client::EntityDetail;
+        client.service_liveness(wait).await?;
+        let kill = client
+            .take_events()
+            .iter()
+            .any(full_row_w22a::observes_kill);
+        let shown = client
+            .world_entities()
+            .and_then(|entities| entities.get(&self.boss))
+            .map(|entry| entry.detail);
+        if let Some(
+            EntityDetail::Actor { health_percent, .. }
+            | EntityDetail::ActorWithIcons { health_percent, .. },
+        ) = shown
+        {
+            self.health = health_percent;
+        }
+        self.killed |= kill && (shown.is_none() || self.health == 0);
+        let here = tile(client.world_spatial().actor_position)?;
+        if !self.killed && here.floor != ARRIVAL.floor {
+            return Err(self.report(client, "the fighter left the room").into());
+        }
+        if let Some(vitals) = client.actor_vitals().copied()
+            && u64::from(vitals.health) * 10 < u64::from(vitals.max_health) * 7
+            && tokio::time::Instant::now() >= self.next_heal
+        {
+            self.next_heal = tokio::time::Instant::now() + Duration::from_millis(1_200);
+            client
+                .chat(&oteryn_protocol_oteryn::chat::ChatIntent::Say {
+                    mode: oteryn_protocol_oteryn::chat::ChatSpeechMode::Say,
+                    text: "exura ico".into(),
+                })
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Step onto six tiles that count again.
+    async fn press_tiles(
+        &mut self,
+        client: &mut DevClientSession,
+        world: &BundleWorld,
+        limit: tokio::time::Instant,
+    ) -> TestResult {
+        self.rounds += 1;
+        let mut presses = 0;
+        while presses < PRESSES && !self.killed && tokio::time::Instant::now() < limit {
+            self.observe(client, Duration::from_millis(50)).await?;
+            let here = tile(client.world_spatial().actor_position)?;
+            let taken = visible_blocking_tiles(client);
+            let now = tokio::time::Instant::now();
+            let ready = |at: TilePos| {
+                at != here
+                    && at.floor == ARRIVAL.floor
+                    && TILES.contains(&(at.x, at.y))
+                    && self
+                        .pressed
+                        .get(&at)
+                        .is_none_or(|last| now.duration_since(*last) >= TILE_REUSE)
+            };
+            let Some(path) = route_avoiding(world, here, ready, |at| !taken.contains(&at)) else {
+                self.observe(client, Duration::from_millis(250)).await?;
+                continue;
+            };
+            // A monster can step into the way; then the next round picks another tile.
+            if let Err(error) = walk(client, world, &path).await {
+                self.last_walk = Some(error.to_string());
+            }
+            let reached = tile(client.world_spatial().actor_position)?;
+            if ready(reached) {
+                self.pressed.insert(reached, tokio::time::Instant::now());
+                presses += 1;
+            }
+        }
+        Ok(())
+    }
+
+    /// Strike the boss until it dies, heals itself or its open minute ends.
+    async fn strike(&mut self, client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+        let end = tokio::time::Instant::now() + WINDOW;
+        let mut lowest = self.health;
+        while !self.killed && tokio::time::Instant::now() < end {
+            self.observe(client, Duration::from_millis(200)).await?;
+            lowest = lowest.min(self.health);
+            if self.health > lowest.saturating_add(40) {
+                return Ok(());
+            }
+            let here = tile(client.world_spatial().actor_position)?;
+            let Some(at) = full_row_a18::position_of(client, self.boss) else {
+                let taken = visible_blocking_tiles(client);
+                if let Some(path) = route_avoiding(
+                    world,
+                    here,
+                    |at| at.x.abs_diff(ARRIVAL.x) <= 1 && at.y.abs_diff(32562) <= 1,
+                    |at| !taken.contains(&at),
+                ) && let Err(error) = walk(client, world, &path).await
+                {
+                    self.last_walk = Some(error.to_string());
+                }
+                continue;
+            };
+            let beside =
+                |here: TilePos| here != at && here.x.abs_diff(at.x).max(here.y.abs_diff(at.y)) <= 1;
+            if !beside(here) {
+                let taken = visible_blocking_tiles(client);
+                if let Some(path) = route_avoiding(world, here, beside, |at| !taken.contains(&at))
+                    && let Err(error) = walk(client, world, &path).await
+                {
+                    self.last_walk = Some(error.to_string());
+                }
+            }
+            let target = client
+                .session_mut()
+                .combat_state()
+                .and_then(|state| state.target);
+            if target != Some(self.boss) && full_row_a18::position_of(client, self.boss).is_some() {
+                full_row_a18::attack(client, Some(&self.boss)).await?;
+            }
+        }
+        Ok(())
+    }
 }
 
 fn contains_key(payload: &[u8], key: &str) -> bool {

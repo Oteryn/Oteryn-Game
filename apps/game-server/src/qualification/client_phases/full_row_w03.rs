@@ -92,7 +92,7 @@ async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::Positio
     );
     let mut row = Row::new();
     let result = verdict::indexed_timeout(
-        Duration::from_secs(450),
+        Duration::from_secs(1_170),
         verdict::observe(journey(&mut row, clients, fixture)),
     )
     .await;

@@ -700,7 +700,7 @@ async fn boss_reward(steps: &mut Steps, clients: &SeamClients<'_>) {
         ..*clients
     };
     let Some(EarnedReward { mut client, page }) = steps
-        .check("boss-reward-earned", 400, earn_reward(clients))
+        .check("boss-reward-earned", 1_120, earn_reward(clients))
         .await
     else {
         steps.blocked(BOSS_STEPS, "boss-reward-earned");

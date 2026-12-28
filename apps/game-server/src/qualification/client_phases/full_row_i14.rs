@@ -148,9 +148,9 @@ async fn use_one(client: &mut DevClientSession, reference: std::num::NonZeroU32)
     let before = quantity(client, reference)?;
     let handle = client.inventory().and_then(|inventory| inventory.entries.iter().find(|item| item.item_definition_ref == reference)).map(|item| item.handle).ok_or("purchased item handle absent")?;
     client.take_events();
-    let reply = client.use_item(handle).await?;
-    if reply.disposition == UseDisposition::Committed { wait_quantity(client, reference, before - 1).await?; }
-    Ok((reply.disposition, before))
+    let (_, disposition, _) = character_prep::use_item_unless_busy(client, handle, Duration::from_secs(15)).await?;
+    if disposition == UseDisposition::Committed { wait_quantity(client, reference, before - 1).await?; }
+    Ok((disposition, before))
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
