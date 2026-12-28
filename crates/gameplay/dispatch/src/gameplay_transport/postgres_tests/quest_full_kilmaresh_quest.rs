@@ -1,4 +1,4 @@
-//! Fafnar's Wrath, through the three pieces of evidence in the ambassador's house.
+//! Fafnar's Wrath, through the investigation on the ambassador's rooftop.
 //! Crystal 201189f8, 2-ambassadors-treason.lua and Kilmaresh Quest/Spoiler (88780).
 use super::TestResult;
 use super::classic_quests_fixtures::{install_positions, progress, talk, travel};
@@ -87,6 +87,10 @@ fn investigate() -> TestResult {
                 .native
                 .as_ref()
                 .ok_or("torn piece of paper")?;
+            let roof = callback("kilmaresh-roof-landing")?
+                .selector
+                .position
+                .ok_or("roof landing")?;
             let base = pile.position;
             let start = TilePos {
                 x: base.x + 1,
@@ -96,13 +100,13 @@ fn investigate() -> TestResult {
             let house = super::source_world_crop::compiled_region(
                 TilePos {
                     x: base.x - 1,
-                    y: burnt.position.y - 1,
+                    y: roof.y - 1,
                     floor: base.floor,
                 },
                 TilePos {
                     x: paper.position.x + 2,
                     y: paper.position.y + 1,
-                    floor: paper.position.floor,
+                    floor: roof.floor,
                 },
                 start,
                 owner
@@ -123,6 +127,19 @@ fn investigate() -> TestResult {
                 use_placement(owner, a, tile, item.ordinal, UseDisposition::Committed).await?;
                 assert_eq!(progress(owner, a, owner.character, track).await?, stage);
             }
+            // Move to the upper floor, then walk onto the roof through normal STEP dispatch.
+            travel(
+                owner,
+                a,
+                Position {
+                    y: roof.y + 1,
+                    ..roof
+                },
+            )
+            .await?;
+            assert_eq!(progress(owner, a, owner.character, track).await?, 4);
+            super::classic_quest_native_fixtures::walk_to(owner, a, roof, 0).await?;
+            assert_eq!(progress(owner, a, owner.character, track).await?, 5);
             Ok(())
         })
     })

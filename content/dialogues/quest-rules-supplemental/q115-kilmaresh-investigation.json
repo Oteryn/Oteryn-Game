@@ -22,6 +22,41 @@
       "path": "data-global/npc/the_librarian.lua",
       "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
       "sha256": "79a2903e42ebd5f55b92ba0c9a4eb2e21778c4c6e4639d9221e936d04029a8dd"
+    },
+    {
+      "path": "data-global/npc/alyxo.lua",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "sha256": "86f3cf5aa793d5ccffd14bdf35bda841bb00f8c3ce3352826b088f4f25c4b008"
+    },
+    {
+      "path": "data-global/npc/kallimae.lua",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "sha256": "f075d0e544783b1100e46f881467a54baba392e07ed57e35c8f279de200a66f3"
+    },
+    {
+      "path": "data-global/npc/narsai.lua",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "sha256": "f3f196c573ac1781e93586ed984c42bb5cf792db70d3a1d58039ebc6b2e42a59"
+    },
+    {
+      "path": "data-global/npc/shimun.lua",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "sha256": "99c6d1971c4b7c6b103d7b2db2da2e4a8c1e2b6036bcb41415fa9eac83d4ef1f"
+    },
+    {
+      "path": "data-global/npc/tefrit.lua",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "sha256": "4a62d6cdd45fd73e33c67291f9f0944ae578d326a277acc7c5b43118a2240c4b"
+    },
+    {
+      "path": "data-global/npc/the_empress.lua",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "sha256": "a4bfa77657f9382a61828946a9e4e2b34787ae41d39fa409a7ba0d2dcb5df26f"
+    },
+    {
+      "path": "data-global/npc/yonan.lua",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "sha256": "ab32c38fec7fc99be97b91ed19d79e64880c9ff955d58d8eee3504282f6e3848"
     }
   ],
   "tracks": [
@@ -83,6 +118,206 @@
       "max": 7,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_librarian.lua:68-72"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 12,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_empress.lua:57-94"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/four_masks",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 15,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_empress.lua:57-69"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/blessed_statues",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 31,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_empress.lua:57-69"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/set/ritual",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 3,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kallimae.lua:79-93"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/nine/owl",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kallimae.lua:100-110"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/eleven/basin",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kallimae.lua:116-127"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/tem/bleeds",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kallimae.lua:100-127"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/twelve/boss",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 4,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/alyxo.lua:75-121"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/narsai",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 3,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/narsai.lua:79-110"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/shimun",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 3,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/shimun.lua:79-110"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/tefrit",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 3,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tefrit.lua:79-110"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/yonan",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 3,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/yonan.lua:160-190"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/twelve/bragrumol",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/alyxo.lua:81-102"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/twelve/mozradek",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/alyxo.lua:81-102"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/twelve/xogixath",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/alyxo.lua:81-102"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/fafnar",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 301,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/alyxo.lua:115-136"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/cultists",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 300,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/alyxo.lua:115-136"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/lyre",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 4,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/alyxo.lua:115-152"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/presente",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 3,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/alyxo.lua:115-167"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/regalia",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/yonan.lua:198-209"
       ]
     }
   ],
@@ -464,6 +699,1847 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eshaya.lua:131-141"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/audience",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.the_empress",
+      "trigger": "greet",
+      "keywords": [
+        "hi",
+        "hello"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories",
+          "op": "eq",
+          "value": 5
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31354",
+          "count": 1,
+          "op": "ge"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31355",
+          "count": 1,
+          "op": "ge"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31356",
+          "count": 1,
+          "op": "ge"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i31414",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/four_masks",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/blessed_statues",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories",
+          "value": 6
+        }
+      ],
+      "reply": [
+        "The evidence proves the ambassador's treason. Use this sceptre to bless the five statues of Fafnar in the catacombs."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_empress.lua:57-69"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/medal-offer",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.the_empress",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+          "op": "eq",
+          "value": 10
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Did you take all the masks and enchant all the statues?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_empress.lua:76-80"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/medal",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.the_empress",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+          "op": "eq",
+          "value": 10
+        }
+      ],
+      "effects": [
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i31573",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+          "value": 11
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Thank you."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_empress.lua:82-94"
+      ],
+      "topics": [
+        1
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/ritual-offer",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.kallimae",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+          "op": "eq",
+          "value": 11
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Will you help gather the ingredients for a ritual?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kallimae.lua:79-83"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/ritual",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.kallimae",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+          "op": "eq",
+          "value": 11
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/set/ritual",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/narsai",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/shimun",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/tefrit",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/yonan",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+          "value": 12
+        },
+        {
+          "kind": "set_topic",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Ask Yonan, Narsai, Shimun and Tefrit for their lists."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kallimae.lua:85-94"
+      ],
+      "topics": [
+        1
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/narsai-offer",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.narsai",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/narsai",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Can you gather the ingredients on my list?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/narsai.lua:79-91"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/narsai-list",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.narsai",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/narsai",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i31714",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/narsai",
+          "value": 2
+        },
+        {
+          "kind": "set_topic",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Here is my list. Bring me all the ingredients."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/narsai.lua:79-91"
+      ],
+      "topics": [
+        1
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/narsai-report",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.narsai",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/narsai",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "reply": [
+        "Did you bring everything on my list?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/narsai.lua:96-111"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/narsai-deliver",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.narsai",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/narsai",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31335",
+          "count": 10,
+          "op": "ge"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i10279",
+          "count": 2,
+          "op": "ge"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31332",
+          "count": 5,
+          "op": "ge"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i31335",
+          "count": 10
+        },
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i10279",
+          "count": 2
+        },
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i31332",
+          "count": 5
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/narsai",
+          "value": 3
+        },
+        {
+          "kind": "set_topic",
+          "value": 4
+        }
+      ],
+      "reply": [
+        "Thank you. This part of the ritual is complete."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/narsai.lua:96-111"
+      ],
+      "topics": [
+        3
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/shimun-offer",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.shimun",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/shimun",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Can you gather the ingredients on my list?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/shimun.lua:79-91"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/shimun-list",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.shimun",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/shimun",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i31715",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/shimun",
+          "value": 2
+        },
+        {
+          "kind": "set_topic",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Here is my list. Bring me all the ingredients."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/shimun.lua:79-91"
+      ],
+      "topics": [
+        1
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/shimun-report",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.shimun",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/shimun",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "reply": [
+        "Did you bring everything on my list?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/shimun.lua:96-111"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/shimun-deliver",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.shimun",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/shimun",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31340",
+          "count": 1,
+          "op": "ge"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31336",
+          "count": 12,
+          "op": "ge"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i2874",
+          "count": 5,
+          "op": "ge",
+          "subtype": 18
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i31340",
+          "count": 1
+        },
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i31336",
+          "count": 12
+        },
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i2874",
+          "count": 5,
+          "subtype": 18
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/shimun",
+          "value": 3
+        },
+        {
+          "kind": "set_topic",
+          "value": 4
+        }
+      ],
+      "reply": [
+        "Thank you. This part of the ritual is complete."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/shimun.lua:96-111",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:458"
+      ],
+      "topics": [
+        3
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/tefrit-offer",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.tefrit",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/tefrit",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Can you gather the ingredients on my list?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tefrit.lua:79-91"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/tefrit-list",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.tefrit",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/tefrit",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i31716",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/tefrit",
+          "value": 2
+        },
+        {
+          "kind": "set_topic",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Here is my list. Bring me all the ingredients."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tefrit.lua:79-91"
+      ],
+      "topics": [
+        1
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/tefrit-report",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.tefrit",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/tefrit",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "reply": [
+        "Did you bring everything on my list?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tefrit.lua:96-111"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/tefrit-deliver",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.tefrit",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/tefrit",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i10272",
+          "count": 5,
+          "op": "ge"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31329",
+          "count": 20,
+          "op": "ge"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31339",
+          "count": 25,
+          "op": "ge"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31330",
+          "count": 15,
+          "op": "ge"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i10272",
+          "count": 5
+        },
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i31329",
+          "count": 20
+        },
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i31339",
+          "count": 25
+        },
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i31330",
+          "count": 15
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/tefrit",
+          "value": 3
+        },
+        {
+          "kind": "set_topic",
+          "value": 4
+        }
+      ],
+      "reply": [
+        "Thank you. This part of the ritual is complete."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tefrit.lua:96-111"
+      ],
+      "topics": [
+        3
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/yonan-offer",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.yonan",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/yonan",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Can you gather the ingredients on my list?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/yonan.lua:160-173"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/yonan-list",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.yonan",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/yonan",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i31717",
+          "count": 1
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i31613",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/yonan",
+          "value": 2
+        },
+        {
+          "kind": "set_topic",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Here is my list. Bring me all the ingredients."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/yonan.lua:160-173"
+      ],
+      "topics": [
+        1
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/yonan-report",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.yonan",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/yonan",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "reply": [
+        "Did you bring everything on my list?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/yonan.lua:178-192"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/yonan-deliver",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.yonan",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/yonan",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i9651",
+          "count": 3,
+          "op": "ge"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31325",
+          "count": 12,
+          "op": "ge"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31333",
+          "count": 10,
+          "op": "ge"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9651",
+          "count": 3
+        },
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i31325",
+          "count": 12
+        },
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i31333",
+          "count": 10
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/yonan",
+          "value": 3
+        },
+        {
+          "kind": "set_topic",
+          "value": 4
+        }
+      ],
+      "reply": [
+        "Thank you. This part of the ritual is complete."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/yonan.lua:178-192"
+      ],
+      "topics": [
+        3
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/pilgrimage-offer",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.kallimae",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/narsai",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/shimun",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/tefrit",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/yonan",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/nine/owl",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "reply": [
+        "Did you help the residents gather their ingredients?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kallimae.lua:100-104"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/pilgrimage",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.kallimae",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/narsai",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/shimun",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/tefrit",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/yonan",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/nine/owl",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/nine/owl",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 4
+        }
+      ],
+      "reply": [
+        "Seek the owl, the blood basin, the sun-marked goanna and the bleeding tree."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kallimae.lua:105-111"
+      ],
+      "topics": [
+        3
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/cordon-offer",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.kallimae",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/nine/owl",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eleven/basin",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/tem/bleeds",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31428",
+          "count": 1,
+          "op": "ge"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "Did you find all four omens?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kallimae.lua:116-120"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/cordon",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.kallimae",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/nine/owl",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eleven/basin",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/tem/bleeds",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31428",
+          "count": 1,
+          "op": "ge"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i31572",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/twelve/boss",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eleven/basin",
+          "value": 2
+        },
+        {
+          "kind": "set_topic",
+          "value": 6
+        }
+      ],
+      "reply": [
+        "Thank you. Here is your reward."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kallimae.lua:121-128"
+      ],
+      "topics": [
+        5
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/demons-offer",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.alyxo",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/twelve/boss",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Could you kill three demons for me?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/alyxo.lua:75-80"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/demons",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.alyxo",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/twelve/boss",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/twelve/boss",
+          "value": 2
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/twelve/bragrumol",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/twelve/mozradek",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/twelve/xogixath",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Defeat Bragrumol, Mozradek and Xogixath, then return to me."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/alyxo.lua:81-87"
+      ],
+      "topics": [
+        1
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/demons-report",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.alyxo",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/twelve/boss",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/twelve/bragrumol",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/twelve/mozradek",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/twelve/xogixath",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "reply": [
+        "Have you defeated all three demons?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/alyxo.lua:94-98"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/demons-confirm",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.alyxo",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/twelve/boss",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/twelve/bragrumol",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/twelve/mozradek",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/twelve/xogixath",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/twelve/boss",
+          "value": 3
+        },
+        {
+          "kind": "set_topic",
+          "value": 4
+        }
+      ],
+      "reply": [
+        "Thank you. I have another mission for you."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/alyxo.lua:99-103"
+      ],
+      "topics": [
+        3
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/jobs-offer",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.alyxo",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/twelve/boss",
+          "op": "eq",
+          "value": 3
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "Will you help me with three more tasks?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/alyxo.lua:109-114"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/jobs",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.alyxo",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/twelve/boss",
+          "op": "eq",
+          "value": 3
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/twelve/boss",
+          "value": 4
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/fafnar",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/lyre",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/presente",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 6
+        }
+      ],
+      "reply": [
+        "Defeat 300 Fafnar cultists, find a small tortoise for Narsai and retrieve the ivory lyre."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/alyxo.lua:115-122"
+      ],
+      "topics": [
+        5
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/lyre-permission",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.moe",
+      "trigger": "say",
+      "keywords": [
+        "lyre",
+        "ivory lyre"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/lyre",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/lyre",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "The lyre is hidden in a tomb west of Kilmaresh."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/moe.lua:104-111"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/fafnar-cultists-report",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.alyxo",
+      "trigger": "say",
+      "keywords": [
+        "fafnar cultists"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/fafnar",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/cultists",
+          "op": "eq",
+          "value": 300
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 7
+        }
+      ],
+      "reply": [
+        "Have you finished the task concerning the fafnar cultists?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/alyxo.lua:128-137"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/fafnar-cultists-confirm",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.alyxo",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/fafnar",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/cultists",
+          "op": "eq",
+          "value": 300
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/fafnar",
+          "value": 301
+        },
+        {
+          "kind": "set_topic",
+          "value": 8
+        }
+      ],
+      "reply": [
+        "Thank you."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/alyxo.lua:128-137"
+      ],
+      "topics": [
+        7
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/lyre-report",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.alyxo",
+      "trigger": "say",
+      "keywords": [
+        "lyre"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/lyre",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31447",
+          "count": 1,
+          "op": "ge"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 9
+        }
+      ],
+      "reply": [
+        "Have you finished the task concerning the lyre?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/alyxo.lua:143-153"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/lyre-confirm",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.alyxo",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/lyre",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31447",
+          "count": 1,
+          "op": "ge"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i31447",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/lyre",
+          "value": 4
+        },
+        {
+          "kind": "set_topic",
+          "value": 10
+        }
+      ],
+      "reply": [
+        "Thank you."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/alyxo.lua:143-153"
+      ],
+      "topics": [
+        9
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/small-tortoise-report",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.alyxo",
+      "trigger": "say",
+      "keywords": [
+        "small tortoise"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/presente",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31445",
+          "count": 1,
+          "op": "ge"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 11
+        }
+      ],
+      "reply": [
+        "Have you finished the task concerning the small tortoise?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/alyxo.lua:158-168"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/small-tortoise-confirm",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.alyxo",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/presente",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31445",
+          "count": 1,
+          "op": "ge"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i31445",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/presente",
+          "value": 3
+        },
+        {
+          "kind": "set_topic",
+          "value": 12
+        }
+      ],
+      "reply": [
+        "Thank you."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/alyxo.lua:158-168"
+      ],
+      "topics": [
+        11
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/regalia-offer",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.yonan",
+      "trigger": "say",
+      "keywords": [
+        "the regalia of suon",
+        "regalia of suon"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/regalia",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31572",
+          "count": 1,
+          "op": "ge"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31573",
+          "count": 1,
+          "op": "ge"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31574",
+          "count": 1,
+          "op": "ge"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31575",
+          "count": 1,
+          "op": "ge"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "Shall I combine the four pieces into the full insignia?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/yonan.lua:198-200"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/regalia",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.yonan",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/regalia",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31572",
+          "count": 1,
+          "op": "ge"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31573",
+          "count": 1,
+          "op": "ge"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31574",
+          "count": 1,
+          "op": "ge"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31575",
+          "count": 1,
+          "op": "ge"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i31572",
+          "count": 1
+        },
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i31573",
+          "count": 1
+        },
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i31574",
+          "count": 1
+        },
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i31575",
+          "count": 1
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i31576",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/regalia",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Well then, let me have a look."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/yonan.lua:201-209"
+      ],
+      "topics": [
+        5
       ]
     }
   ]

@@ -647,12 +647,21 @@ def validate_callback(callback, directory):
             key + ': foreign quest owner or owner not qualified')
     require(callback['trigger'] in ('use', 'step_in', 'step_out'), key + ': invalid trigger')
     selector = callback['selector']
-    selector_fields = {'position', 'unique', 'action', 'appearance', 'native'}
+    selector_fields = {'position', 'position_aliases', 'unique', 'action', 'appearance', 'native'}
     fields(selector, set(), selector_fields, key + ': selector')
     require(any(selector.get(field) is not None for field in ('position', 'unique', 'action', 'native')),
             key + ': selector requires position, unique, action or native binding')
     if selector.get('position') is not None:
         position(selector['position'], key + ': selector')
+    if 'position_aliases' in selector:
+        aliases = selector['position_aliases']
+        require(callback['trigger'] == 'step_in' and selector.get('position') is not None
+                and isinstance(aliases, list) and 0 < len(aliases) < 8,
+                key + ': invalid step aliases')
+        for index, alias in enumerate(aliases):
+            position(alias, key + ': step alias')
+            require(alias != selector['position'] and alias not in aliases[:index],
+                    key + ': duplicate step position')
     for field in ('unique', 'action', 'appearance'):
         nullable_id(selector.get(field), key + ': selector ' + field)
     require(type(callback.get('requires_world_admission', False)) is bool,

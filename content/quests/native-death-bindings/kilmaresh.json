@@ -2,7 +2,20 @@
   "schema": 1,
   "runtime_enabled": true,
   "quest": "oteryn:quest.kilmaresh_quest",
-  "tracks": [],
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/cultists",
+      "initial": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/fafnar",
+      "initial": 0,
+      "min": 0,
+      "max": 301
+    }
+  ],
   "rules": [
     {
       "creature": "oteryn:creature.bragrumol",
@@ -20,6 +33,43 @@
       ],
       "room": null,
       "define_transition": false
+    },
+    {
+      "creature": "oteryn:creature.burning_gladiator",
+      "creature_aliases": [
+        "oteryn:creature.priestess_of_the_wild_sun"
+      ],
+      "transition": "oteryn:quest-transition/crystalserver/kilmaresh/thirteen/cultists",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/fafnar",
+          "default": 0,
+          "from": {
+            "kind": "eq",
+            "value": 1
+          },
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/cultists",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 300
+          },
+          "add": 1
+        }
+      ],
+      "room": null,
+      "top_damage_party": true,
+      "define_transition": true,
+      "epoch_tracks": [
+        "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/fafnar"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/creaturescripts_fafnar.lua:1-24",
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Cultists,_Present_and_the_Lyre"
+      ]
     },
     {
       "creature": "oteryn:creature.mozradek",

@@ -38,6 +38,49 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/kilmaresh-basin",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "unique": 57527,
+        "native": {
+          "position": {
+            "x": 33865,
+            "y": 31442,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 31432
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/nine/owl",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eleven/basin",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": "Sorry",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/actions_basin.lua:3-14"
+      ],
+      "success_message": "You discover the basin filled with blood."
+    },
+    {
       "key": "oteryn:quest-callback/kilmaresh-bleeding",
       "quest": "oteryn:quest.kilmaresh_quest",
       "trigger": "use",
@@ -254,12 +297,50 @@
     {
       "key": "oteryn:quest-callback/kilmaresh-owl",
       "quest": "oteryn:quest.kilmaresh_quest",
-      "trigger": "use",
+      "trigger": "step_in",
       "selector": {
-        "position": null,
-        "unique": 57525,
-        "action": null,
-        "appearance": null
+        "position": {
+          "x": 33816,
+          "y": 31457,
+          "floor": -7
+        },
+        "position_aliases": [
+          {
+            "x": 33817,
+            "y": 31457,
+            "floor": -7
+          },
+          {
+            "x": 33818,
+            "y": 31457,
+            "floor": -7
+          },
+          {
+            "x": 33816,
+            "y": 31458,
+            "floor": -7
+          },
+          {
+            "x": 33818,
+            "y": 31458,
+            "floor": -7
+          },
+          {
+            "x": 33816,
+            "y": 31459,
+            "floor": -7
+          },
+          {
+            "x": 33817,
+            "y": 31459,
+            "floor": -7
+          },
+          {
+            "x": 33818,
+            "y": 31459,
+            "floor": -7
+          }
+        ]
       },
       "lever": null,
       "reversible": false,
@@ -276,7 +357,7 @@
       "offerings": [],
       "item_on_target": null,
       "return_on_failure": false,
-      "failure_message": "Sorry",
+      "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/actions_coruja.lua:3",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/actions_coruja.lua:5",
@@ -339,6 +420,69 @@
         "unique": null,
         "action": 50307,
         "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/second/investigating",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/2-ambassadors-treason.lua:54",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/2-ambassadors-treason.lua:58",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/2-ambassadors-treason.lua:57",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/2-ambassadors-treason.lua:59",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/2-ambassadors-treason.lua:64"
+      ],
+      "success_message": "You find nothing in the Ambassador's house. If he's in fact a traitor he got rid of any evidence that could incriminate him."
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh-roof-landing",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33956,
+          "y": 31499,
+          "floor": -2
+        },
+        "position_aliases": [
+          {
+            "x": 33955,
+            "y": 31499,
+            "floor": -2
+          },
+          {
+            "x": 33956,
+            "y": 31498,
+            "floor": -2
+          },
+          {
+            "x": 33957,
+            "y": 31498,
+            "floor": -2
+          },
+          {
+            "x": 33957,
+            "y": 31499,
+            "floor": -2
+          },
+          {
+            "x": 33958,
+            "y": 31499,
+            "floor": -2
+          }
+        ]
       },
       "lever": null,
       "reversible": false,
