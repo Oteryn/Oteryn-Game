@@ -832,10 +832,13 @@ impl PositionFixture {
         self.origin.get_or_insert(origin);
         place_released_character(clients, self.index, self.row, at, purpose).await?;
         *client = connect_character(clients, 0xd5, self.index).await?;
-        if tile(client.world_spatial().actor_position)? != at {
-            return Err(
-                format!("{} admission did not restore fixture tile {at:?}", self.row).into(),
-            );
+        let admitted = tile(client.world_spatial().actor_position)?;
+        if admitted != at {
+            return Err(format!(
+                "{} admission did not restore fixture tile {at:?}, admitted at {admitted:?}",
+                self.row
+            )
+            .into());
         }
         Ok(())
     }

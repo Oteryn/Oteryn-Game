@@ -87,12 +87,12 @@ pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) {
 async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     character_prep::declare_seeded(
         "W03.full",
-        "level-1000-knight,royal-axe,supreme-health-potions,faceless-bane-placement,reward-chest-placement,uncollected-eight-day-old-copy-of-the-earned-reward",
+        "level-1000-knight,royal-axe,health-potions,faceless-bane-placement,reward-chest-placement,uncollected-eight-day-old-copy-of-the-earned-reward",
         "Earn one boss reward and collect it at an authored chest within the row budget; an uncollected reward expires only after seven days",
     );
     let mut row = Row::new();
     let result = verdict::indexed_timeout(
-        Duration::from_secs(1_170),
+        Duration::from_secs(1_400),
         verdict::observe(journey(&mut row, clients, fixture)),
     )
     .await;

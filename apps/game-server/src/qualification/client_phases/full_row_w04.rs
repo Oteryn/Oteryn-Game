@@ -149,7 +149,9 @@ fn badger_watch_start(world: &BundleWorld) -> Option<TilePos> {
     (32633..=32715)
         .flat_map(|x| (31645..=31708).map(move |y| TilePos { x, y, floor: -7 }))
         .filter(|&at| {
-            world.enterable(at) && route(world, at, |to| to != at && badger_wave_area(to)).is_some()
+            world.enterable(at)
+                && world.facts().house_id(at).is_none()
+                && route(world, at, |to| to != at && badger_wave_area(to)).is_some()
         })
         .min_by_key(|at| {
             let safe = world

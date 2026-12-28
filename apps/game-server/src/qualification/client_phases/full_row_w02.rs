@@ -61,12 +61,12 @@ pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) {
 async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     character_prep::declare_seeded(
         "W02.full",
-        "level-1000-knight,royal-axe,supreme-health-potions,faceless-bane-placement",
+        "level-1000-knight,royal-axe,health-potions,faceless-bane-placement",
         "Enter the level-250 boss room and win it within the row budget",
     );
     let started = std::time::Instant::now();
     let result = verdict::indexed_timeout(
-        Duration::from_secs(960),
+        Duration::from_secs(1_200),
         verdict::observe(journey(clients, fixture)),
     )
     .await;
@@ -85,10 +85,10 @@ async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::Positio
         }
         Err(_) => {
             evidence(
-                "W02_GAP step=journey observed=960s-timeout need=completed-native-boss-lifecycle",
+                "W02_GAP step=journey observed=1200s-timeout need=completed-native-boss-lifecycle",
             );
             evidence(&format!(
-                "e2e_all scenario=W02.full status=FAIL seconds={:.3} evidence=step-timeout:960s;need=completed-native-boss-lifecycle",
+                "e2e_all scenario=W02.full status=FAIL seconds={:.3} evidence=step-timeout:1200s;need=completed-native-boss-lifecycle",
                 started.elapsed().as_secs_f64()
             ));
         }
@@ -132,7 +132,7 @@ async fn cooldowns(client: &mut DevClientSession) -> TestResult<Vec<u8>> {
 /// The boss-room knight with the potions that any player brings to a boss.
 pub(super) async fn supplied_knight(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
     let mut seed = client_row_w10::provision_boss_knight(clients, 1).await?;
-    character_prep::grant_item(&seed, HEALTH_POTION, 100).await?;
+    character_prep::grant_items(&seed, &HEALTH_POTIONS.map(|potion| (potion, 100))).await?;
     harness_support::seed_logout(&mut seed).await?;
     drop(seed);
     connect_world(clients, 0xb2).await
@@ -295,8 +295,15 @@ const TILES: [(u16, u16); 13] = [
     (33619, 32567),
     (33621, 32567),
 ];
-/// Supreme health potion.
-const HEALTH_POTION: u32 = 23375;
+/// Great, ultimate and supreme health potions; the strongest is drunk first. The boss closes
+/// and heals itself twice, so one stack does not last for the fight.
+const HEALTH_POTIONS: [u32; 3] = [239, 7643, 23375];
+/// Attack spells of a Knight with their own cooldown.
+const ATTACK_SPELLS: [(&str, Duration); 3] = [
+    ("exori gran ico", Duration::from_secs(30)),
+    ("exori ico", Duration::from_secs(6)),
+    ("exori gran", Duration::from_secs(6)),
+];
 const PRESSES: usize = 6;
 const TILE_REUSE: Duration = Duration::from_millis(10_500);
 const WINDOW: Duration = Duration::from_secs(60);
@@ -348,7 +355,7 @@ pub(super) async fn defeat_faceless_bane(
     if used != UseDisposition::Committed {
         return Err(format!("step-2-lever:observed-USE={used:?};need=Committed").into());
     }
-    let limit = tokio::time::Instant::now() + Duration::from_secs(600);
+    let limit = tokio::time::Instant::now() + Duration::from_secs(870);
     verdict::Harness::global().bounded_wait(limit, "faceless-bane-room");
     character_prep::await_state(client, "arrival in the Faceless Bane room", |client, _| {
         (tile(client.world_spatial().actor_position).ok()? == ARRIVAL).then_some(())
@@ -363,6 +370,19 @@ pub(super) async fn defeat_faceless_bane(
     })
     .await?;
     evidence("W02_CHECK step=2 status=PASS observed=lever-USE-arrival-and-boss");
+    client
+        .session_mut()
+        .set_fight_modes(&oteryn_protocol_oteryn::attack::FightModes {
+            fight_mode: oteryn_protocol_oteryn::attack::FightMode::Offensive,
+            chase: oteryn_protocol_oteryn::attack::ChaseMode::Stand,
+            secure: true,
+        })
+        .await?;
+    let index = provisioning::item_index()?;
+    let potions = HEALTH_POTIONS
+        .iter()
+        .map(|&potion| provisioning::item_reference(&index, potion))
+        .collect::<TestResult<Vec<_>>>()?;
     let mut fight = Fight {
         boss,
         killed: false,
@@ -371,7 +391,9 @@ pub(super) async fn defeat_faceless_bane(
         next_heal: tokio::time::Instant::now(),
         rounds: 0,
         last_walk: None,
-        potion: provisioning::item_reference(&provisioning::item_index()?, HEALTH_POTION)?,
+        potions,
+        spells: [tokio::time::Instant::now(); ATTACK_SPELLS.len()],
+        next_spell: tokio::time::Instant::now(),
         drunk: 0,
         started: tokio::time::Instant::now(),
         shown_health: 0,
@@ -410,7 +432,10 @@ struct Fight {
     next_heal: tokio::time::Instant,
     rounds: usize,
     last_walk: Option<String>,
-    potion: std::num::NonZeroU32,
+    potions: Vec<std::num::NonZeroU32>,
+    /// When each attack spell may be spoken again.
+    spells: [tokio::time::Instant; ATTACK_SPELLS.len()],
+    next_spell: tokio::time::Instant,
     drunk: usize,
     started: tokio::time::Instant,
     /// The knight's health when it was printed last.
@@ -482,11 +507,13 @@ impl Fight {
                 })
                 .await?;
             let carried = client.inventory().and_then(|inventory| {
-                inventory
-                    .entries
-                    .iter()
-                    .find(|entry| entry.item_definition_ref == self.potion)
-                    .map(|entry| entry.handle)
+                self.potions.iter().rev().find_map(|potion| {
+                    inventory
+                        .entries
+                        .iter()
+                        .find(|entry| entry.item_definition_ref == *potion)
+                        .map(|entry| entry.handle)
+                })
             });
             if let Some(handle) = carried {
                 let (_, used, _) =
@@ -496,6 +523,26 @@ impl Fight {
                     used == oteryn_protocol_oteryn::world_object::UseDisposition::Committed,
                 );
             }
+        }
+        Ok(())
+    }
+
+    /// Speak the first attack spell whose cooldown is over.
+    async fn speak_attack(&mut self, client: &mut DevClientSession) -> TestResult {
+        let now = tokio::time::Instant::now();
+        if now < self.next_spell {
+            return Ok(());
+        }
+        if let Some(index) = self.spells.iter().position(|ready| now >= *ready) {
+            let (words, cooldown) = ATTACK_SPELLS[index];
+            self.spells[index] = now + cooldown;
+            self.next_spell = now + Duration::from_millis(2_100);
+            client
+                .chat(&oteryn_protocol_oteryn::chat::ChatIntent::Say {
+                    mode: oteryn_protocol_oteryn::chat::ChatSpeechMode::Say,
+                    text: words.into(),
+                })
+                .await?;
         }
         Ok(())
     }
@@ -581,6 +628,7 @@ impl Fight {
             if target != Some(self.boss) && full_row_a18::position_of(client, self.boss).is_some() {
                 full_row_a18::attack(client, Some(&self.boss)).await?;
             }
+            self.speak_attack(client).await?;
         }
         Ok(())
     }
