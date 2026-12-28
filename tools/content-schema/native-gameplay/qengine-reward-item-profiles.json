@@ -45278,6 +45278,9 @@
           "family": "Item",
           "key": "candidate:item/20062",
           "revision": "spell-p2-r21"
+        },
+        "taxonomy": {
+          "primary": "Creature Products"
         }
       },
       "semantics": {
@@ -45401,13 +45404,13 @@
         "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
+        "field_condition": null,
+        "field_replaceable": null,
         "has_height": false,
         "immovable_block_solid": false,
+        "rune_consumption": null,
         "speed_bonus": 0,
-        "spell_augments": [],
-        "field_replaceable": null,
-        "field_condition": null,
-        "rune_consumption": null
+        "spell_augments": []
       },
       "admission": {
         "materializable": true,
@@ -45590,6 +45593,9 @@
           "family": "Item",
           "key": "oteryn:item.tibia.i20138",
           "revision": "definition-r1"
+        },
+        "taxonomy": {
+          "primary": "Quest Items"
         }
       },
       "semantics": {
@@ -45695,13 +45701,13 @@
         "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
+        "field_condition": null,
+        "field_replaceable": null,
         "has_height": false,
         "immovable_block_solid": false,
+        "rune_consumption": null,
         "speed_bonus": null,
-        "spell_augments": [],
-        "field_replaceable": null,
-        "field_condition": null,
-        "rune_consumption": null
+        "spell_augments": []
       },
       "admission": {
         "materializable": true,
@@ -45736,6 +45742,9 @@
           "family": "Item",
           "key": "oteryn:item.tibia.i20139",
           "revision": "definition-r1"
+        },
+        "taxonomy": {
+          "primary": "Quest Items"
         }
       },
       "semantics": {
@@ -45841,13 +45850,13 @@
         "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
+        "field_condition": null,
+        "field_replaceable": null,
         "has_height": false,
         "immovable_block_solid": false,
+        "rune_consumption": null,
         "speed_bonus": null,
-        "spell_augments": [],
-        "field_replaceable": null,
-        "field_condition": null,
-        "rune_consumption": null
+        "spell_augments": []
       },
       "admission": {
         "materializable": true,
@@ -46178,6 +46187,9 @@
           "family": "Item",
           "key": "oteryn:item.tibia.i20210",
           "revision": "definition-r1"
+        },
+        "taxonomy": {
+          "primary": "Quest Items"
         }
       },
       "semantics": {
@@ -46282,13 +46294,13 @@
         "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
+        "field_condition": null,
+        "field_replaceable": null,
         "has_height": false,
         "immovable_block_solid": false,
+        "rune_consumption": null,
         "speed_bonus": null,
-        "spell_augments": [],
-        "field_replaceable": null,
-        "field_condition": null,
-        "rune_consumption": null
+        "spell_augments": []
       },
       "admission": {
         "materializable": true,

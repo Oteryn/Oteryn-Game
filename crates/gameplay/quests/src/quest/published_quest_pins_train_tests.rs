@@ -269,6 +269,10 @@ fn content_train_accepts_every_changed_staging_save() -> Result<(), String> {
             hash(b"9de149d1bcedb6d2c7c7b06c20a7924e1f76646a913e680cce3962fbb8d7daa3"),
         ),
         (
+            "oteryn:quest.authored.nomads_mini_world_change",
+            hash(b"f6bfe8ab1b8544286544e7151d250780b00ec25eee0ca7591522f0dc48027814"),
+        ),
+        (
             "oteryn:quest.authored.podzilla_quest",
             hash(b"0ed9fdf386afe922d4854b4e7fcf6240aad53961770d374e3edb6957ab9780a2"),
         ),
@@ -487,6 +491,10 @@ fn content_train_accepts_every_changed_staging_save() -> Result<(), String> {
         (
             "oteryn:quest.the_gravedigger_of_drefia_quest",
             hash(b"83489973789a7dfed7bc744c83e9c3d3c841d75d6b54a16238b386ace5d551c4"),
+        ),
+        (
+            "oteryn:quest.the_ice_islands_quest",
+            hash(b"c7f13987f695f6fc26fe31b3c16e344b8dce5b2673f7bd804fe0bd863764c06c"),
         ),
         (
             "oteryn:quest.the_inquisition_quest",

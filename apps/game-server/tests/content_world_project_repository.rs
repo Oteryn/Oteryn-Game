@@ -18,7 +18,7 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "content.lock.json",
         433,
-        "2341df0e658971bb0a7b6a7cf48b57960c8c272b7f931f59c47a40a19208ce23",
+        "17f8295a1f4f8503ff96ffd21fb7774d1957ee1de4b195c17138fb4395d57c07",
     ),
     (
         "definitions/declarations.json",
@@ -27,8 +27,8 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     ),
     (
         "definitions/reference.json",
-        27_975_675,
-        "63df47c56b896c8d11bc533b23d4e3d682544328f5bc1db4357a67f57678bce5",
+        27_977_193,
+        "0f5796d653f9711364babaf7534dca0b377766399fcd92c16fdfa412a92bebb3",
     ),
     (
         "editor/author.json",
@@ -38,7 +38,7 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "manifest.json",
         1962,
-        "68ff371ad6643f688593b9f46349b65385219b2837167152d4c3f73169341448",
+        "a621c159413049a5c8b9374c5284de985b23ba1cbcfc8af31691cc5944bb92ba",
     ),
     (
         "presentations/bindings.json",
@@ -48,7 +48,7 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "project.json",
         413,
-        "0927f76682e6a852fc976201d07da9d5db7b873a2d533b685f3b45f3f6bde87c",
+        "5eb1d4ec81b0aa6792599f64655e5a350ea68902f6545679fface3b4a7264fd5",
     ),
     (
         "provenance/imports.json",
@@ -146,7 +146,7 @@ const WORLD_CATALOGUE_SHARDS: [(&str, &str); 4] = [
 const TREE_CONTRACT: &str =
     "docs/agents/evidence/OTV2-20260925-full-game-content-ruleset-tree-v1.json";
 const TREE_DIRECTORY_NODES: usize = 97;
-const TREE_SHA256: &str = "aef7bdce0aca2fd9b689fb209471bc604bcb21eb9623638acb7f85d175586e51";
+const TREE_SHA256: &str = "4676dae562fbec064faaa5449dd5fec96bf43a57f4289a903c34853b70c38c6e";
 /// A12 (ITEM-ID-1b): the protected Item family less the 4,590 D149 records, on Tibia keys,
 /// plus the 404 donor epoch-2 records and the 62 appearance-only records (ITEM-ADD-1, Snowball 53855, r25 40450),
 /// plus the 68 client-only Crystal market Items minted by E06.

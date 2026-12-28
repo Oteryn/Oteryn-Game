@@ -1785,8 +1785,9 @@ mod tests {
                 // keeps the mead success streak across Sven's refill
                 // (8795c038 stays an accepted predecessor pin). The quest audit
                 // adds the journey steps (ecc550cc stays an accepted predecessor), the
-                // Chakoya ambush of the ice cracks follows (07e89fcb stays accepted).
-                "c7f13987f695f6fc26fe31b3c16e344b8dce5b2673f7bd804fe0bd863764c06c",
+                // Chakoya ambush of the ice cracks follows (07e89fcb stays accepted), then
+                // the quest repair batch (c7f13987 stays accepted).
+                "728800eb9a328d527fa91ae9d615ba2978a6d987ae30d0abf3ce5f70c4c19da7",
             ),
             (
                 "oteryn:quest.the_spirit_will_get_you_quest",
