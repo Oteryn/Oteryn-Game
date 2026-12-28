@@ -67,14 +67,6 @@ fn tile(p: Position) -> TilePos {
 }
 
 async fn exercise(h: &Harness) -> TestResult {
-    let fresh = prepare_current_session(h).await?;
-    let evidence = super::house_transfer_fixtures::RecoverySource::start(h).await?;
-    let seal = h.recovery.seal_current().map_err(debug)?;
-    let authority = h
-        .root
-        .open_character_authority(&seal)
-        .await
-        .map_err(debug)?;
     let mut deps = Dependencies::new()?;
     let (controller, activated) =
         super::death_ml_loss_composed_fixtures::production_generation_with_pin(
@@ -196,22 +188,36 @@ async fn exercise(h: &Harness) -> TestResult {
         }
     }
     let (world, approach) = landing.ok_or("no enterable tile beside Arkulius")?;
-    let start = tile(approach);
     let cells = world
         .movement_cells(activated.qualified_room().movement_cells())
         .map_err(debug)?;
+    let start = local(Position {
+        x: world.start().x,
+        y: world.start().y,
+        floor: world.start().floor,
+    });
+    let frame = world.frame_binding_digest(deps.admitted.world_id);
+    let qualified = activated
+        .qualified_room()
+        .bundle_view(
+            cells.clone(),
+            frame,
+            world.map_revision_digest(),
+            crate::content::NativeEntryStart {
+                x: start.x,
+                y: start.y,
+                floor: start.floor,
+            },
+        )
+        .ok_or("retained room")?;
     let pin = ChannelContentPin::from_activation(
         deps.admitted.world_id,
         1,
         generation.identity().server_artifact_digest(),
         generation.identity().client_artifact_digest(),
-        activated.frame_binding().digest(),
+        frame,
         world.map_revision_digest(),
-        (
-            i32::from(start.x),
-            i32::from(start.y),
-            -i16::from(start.floor),
-        ),
+        (start.x, start.y, start.floor),
     );
     let mut runtime = ChannelRuntimeV1::from_committed_assignment(
         deps.admitted.world_id,
@@ -221,45 +227,54 @@ async fn exercise(h: &Harness) -> TestResult {
         1,
         1,
         "runtime-scope-assignment:1",
-        8,
+        40,
         pin,
     )
     .map_err(debug)?;
+    runtime.use_classic_creature_deaths().map_err(debug)?;
     let reservation = runtime
         .reserve_fresh_session(deps.admitted.game_session_id)
         .map_err(debug)?;
     deps.actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
-    runtime
-        .initialize_first_entry_position(deps.actor)
-        .map_err(debug)?;
     deps.runtime = tokio::sync::Mutex::new(runtime);
-    super::tutorial_vitals_fixture::publish_native_activation(h, &activated).await?;
+    let fresh = prepare_current_session(h).await?;
+    let evidence = super::house_transfer_fixtures::RecoverySource::start(h).await?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+                .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
+    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+                .bind(id(42).as_slice()).bind(id(43).as_slice())
+                .bind(generation.identity().server_artifact_digest().as_slice())
+                .bind(generation.identity().client_artifact_digest().as_slice())
+                .bind(frame.as_slice()).execute(&h.pool).await?;
     super::maintain_ready(&h.root).await?;
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(generation);
+    super::quest_world_callbacks_fixtures::scenario::install_rooms(&mut owner, &qualified, true);
     owner.evidence = &evidence.evidence;
     owner.movement_cells = (&cells).into();
     owner.quest_catalogue = Some(std::sync::Arc::new(content.catalogue().clone()));
     let mut admitted = deps.admitted;
     admitted.runtime_actor = Some(deps.actor);
     admitted.first_entry = FirstEntryOutcome::Positioned;
-    let fence = owner
-        .current_quest_fence_durable(admitted.game_session_id)
-        .await
-        .map_err(debug)?
-        .ok_or("initial fence")?
-        .item_fence();
-    deps.bind_lease(fence).await?;
-    h.root
-        .initialize_admission_equipment(
-            &authority,
-            &h.node,
-            &fence,
-            generation.identity().server_artifact_digest(),
+    let required = u32::try_from(level)?;
+    Box::pin(
+        super::srx3_activity_source_fixture::prepare_player_with_operation(
+            h,
+            &owner,
+            &mut admitted,
+            required,
+            "druid",
             fresh.operation(),
-        )
-        .await
-        .map_err(|e| format!("initialize_admission_equipment: {e:?}"))?;
+        ),
+    )
+    .await?;
+    let fence = admitted.item_fence.ok_or("Druid fence")?;
     let template = crate::durability::starter_grant::StarterTemplate {
         definition: crate::durability::item_mint::TypedDefinitionRef {
             family: "Item".into(),
@@ -278,49 +293,22 @@ async fn exercise(h: &Harness) -> TestResult {
         )
         .await
         .map_err(|e| format!("grant_starter_items: {e:?}"))?;
-    owner.admit_progression_session(&mut admitted).await;
-
-    super::memory_cast_fixtures::store_druid(h, 0).await?;
-    super::ADMIT_DURABLE_CAST_FACTS.set(true);
     let premium = super::qengine_endgame_stories_fixtures::current_premium(h).await?;
     owner.premium_coordinator = Some(&premium);
     owner.admit_premium(id(40), admitted.game_session_id);
-    owner
-        .refresh_quest_session(admitted.game_session_id, true)
-        .await;
-    // store_druid starts at 25. Prepare the required character level and
-    // matching experience from the admitted policy before initializing play.
-    let required = u32::try_from(level)?;
-    let experience = owner
-        .progression_binding(admitted.game_session_id)
-        .ok_or("progression")?
-        .policy
-        .thresholds
-        .iter()
-        .find(|t| t.level == required)
-        .ok_or("level threshold")?
-        .minimum_experience
-        .get();
-    let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    let updated = sqlx::query("UPDATE game_character_progression_state SET level=$1,total_experience=$2 WHERE character_id=encode($3,'hex')::uuid")
-        .bind(i64::from(required)).bind(experience).bind(id(41).as_slice()).execute(&mut *tx).await?;
-    assert_eq!(updated.rows_affected(), 1);
-    tx.commit().await?;
-    deps.initialize(&owner).await;
-    owner
-        .refresh_quest_session(admitted.game_session_id, true)
-        .await;
-    admitted.item_fence = Some(
-        owner
-            .current_quest_fence(admitted.game_session_id)
-            .await
-            .map_err(debug)?
-            .ok_or("fence")?
-            .item_fence(),
-    );
+    assert!(owner.premium_gate(id(40)).await.premium_current());
+    owner.admit_quest_session(&admitted).await;
+    {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        let facts = states
+            .get(&runtime, deps.actor, admitted.game_session_id)
+            .ok_or("live Druid")?
+            .character_facts();
+        assert_eq!(facts.level, required);
+        assert_eq!(facts.vocation, crate::spell::Vocation::Druid);
+    }
+    super::fresh_session_fixtures::publish_open_world_policy(h).await?;
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
         owner.offered_capabilities(),
         &[
