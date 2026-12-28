@@ -259,7 +259,7 @@ async fn await_projection<T>(
     }
 }
 
-async fn open_container(
+pub(in crate::qualification) async fn open_container(
     client: &mut DevClientSession,
     handle: ItemHandle,
 ) -> TestResult<tree::ContainerView> {
