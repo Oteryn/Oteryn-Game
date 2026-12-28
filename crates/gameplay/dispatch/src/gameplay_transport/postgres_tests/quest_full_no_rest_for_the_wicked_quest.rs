@@ -71,7 +71,10 @@ async fn exercise(h: &Harness) -> TestResult {
         .copied()
         .find(|row| row.key.ends_with("/nrwicked-lai-tower-crystals"))
         .ok_or("Lai crystal mission")?;
+    let premium = super::qengine_endgame_stories_fixtures::current_premium(h).await?;
     let mut owner = deps.owner(h, &authority);
+    owner.premium_coordinator = Some(&premium);
+    owner.admit_premium(id(40), deps.admitted.game_session_id);
     owner.active_generation = controller.active();
     owner.quest_catalogue = Some(std::sync::Arc::new(loaded.catalogue().clone()));
     let mut admitted = deps.admitted;
@@ -115,6 +118,8 @@ async fn exercise(h: &Harness) -> TestResult {
     )
     .await?;
     owner.admit_progression_session(&mut admitted).await;
+    // Fernlor asks for level 250 and Premium.
+    super::qengine_outfit_stories_fixtures::earn_level(&owner, &admitted, &authority, 250).await?;
     let [fernlor_actor, lai_actor] =
         super::classic_quests_fixtures::install(&owner, &admitted, [&fernlor.npc, &lai.npc])
             .await?;

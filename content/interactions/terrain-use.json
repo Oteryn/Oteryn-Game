@@ -43,5 +43,10 @@
     12561,
     12562,
     12563
-  ]
+  ],
+  "gobble": {
+    "gobbled": "The slime gobbler gobbles large chunks of the slime fungus with great satisfaction.",
+    "qualified": "You gobbled enough slime to get a good grip on this dungeon's slippery floor.",
+    "wave_called": "COME! My servants! RISE!"
+  }
 }
