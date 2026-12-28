@@ -10,17 +10,17 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::oneshot;
 use tokio::time::{Instant, timeout_at};
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::connection::fast_reconnect_exchange::{
+    EXCHANGE, Prepared, TransportExchange,
+};
+
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::fast_reconnect_exchange::{peer_deadline, prepare, prepared_expired, present};
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::fast_reconnect_exchange::AcceptanceReplay;
+
 pub(super) struct Confirmation {
     pub(super) material: Vec<u8>,
     pub(super) digest: [u8; 32],
-}
-
-pub(super) struct AcceptanceReplay {
-    digest: [u8; 32],
-    controller: AdmittedSession,
-    acceptance: Vec<u8>,
-    deadline: Instant,
-    remaining: u8,
 }
 
 pub(super) fn retain_acceptance(
@@ -71,82 +71,6 @@ pub(super) fn replay_for(
         })
         .ok()
         .flatten()
-}
-
-struct Prepared {
-    attempt_ref: u64,
-    generation: u64,
-    material: Vec<u8>,
-    deadline: Instant,
-}
-
-struct TransportExchange {
-    prepared: oneshot::Sender<Prepared>,
-    commit: oneshot::Receiver<()>,
-}
-
-tokio::task_local! {
-    static EXCHANGE: RefCell<Option<TransportExchange>>;
-}
-
-pub(in crate::gameplay_transport) fn present() -> bool {
-    EXCHANGE
-        .try_with(|exchange| exchange.borrow().is_some())
-        .unwrap_or(false)
-}
-
-/// Expose the inactive successor only after the durable PREPARE won. No
-/// database transaction or runtime lock survives the transport exchange.
-pub(in crate::gameplay_transport) async fn prepare(
-    attempt_ref: u64,
-    generation: u64,
-    material: Vec<u8>,
-    deadline: Instant,
-) -> Result<(), AdmissionRefusal> {
-    let exchange = EXCHANGE
-        .try_with(|exchange| exchange.borrow_mut().take())
-        .ok()
-        .flatten()
-        .ok_or(AdmissionRefusal::Rejected)?;
-    exchange
-        .prepared
-        .send(Prepared {
-            attempt_ref,
-            generation,
-            material,
-            deadline,
-        })
-        .map_err(|_| AdmissionRefusal::Rejected)?;
-    timeout_at(deadline, exchange.commit)
-        .await
-        .map_err(|_| prepared_expired())?
-        .map_err(|_| {
-            if Instant::now() >= deadline {
-                prepared_expired()
-            } else {
-                AdmissionRefusal::Rejected
-            }
-        })
-}
-
-/// The database compares whole seconds inclusively. The peer can confirm
-/// up to the start of the following second, subject to the overall budget.
-pub(in crate::gameplay_transport) fn peer_deadline(
-    sampled_at: Instant,
-    now_ms: i64,
-    inclusive_deadline: i64,
-    join_deadline: Instant,
-) -> Option<Instant> {
-    let expires_ms = inclusive_deadline.checked_add(1)?.checked_mul(1000)?;
-    let remaining = u64::try_from(expires_ms.checked_sub(now_ms)?).ok()?;
-    (remaining > 0)
-        .then(|| join_deadline.min(sampled_at + std::time::Duration::from_millis(remaining)))
-}
-
-pub(in crate::gameplay_transport) fn prepared_expired() -> AdmissionRefusal {
-    AdmissionRefusal::Classified(
-        crate::foundation::FoundationProtocolError::ReconnectPreparedExpired,
-    )
 }
 
 #[derive(Default)]

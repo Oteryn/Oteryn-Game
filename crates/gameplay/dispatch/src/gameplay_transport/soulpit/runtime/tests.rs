@@ -2,7 +2,23 @@
 //! fixture: PostgreSQL tests independently prove the actual handoff and participant fences.
 use super::*;
 use crate::domain::soulpit::SoulpitEncounter;
-use crate::foundation::WorldId;
+use crate::durability::character_progression::CurrentCharacterGameplayFence;
+use crate::durability::soulpit::{
+    SoulpitAction, SoulpitStepOutcome, SoulpitStepRequest, SoulpitStoredEncounter,
+};
+use crate::foundation::{
+    ChannelContentPin, ExactActorRef, GameSessionId, MovementLocalPosition, RuntimeScopeRefV1,
+    ScopeOwnershipGeneration, WorldId,
+};
+use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
+use oteryn_gameplay_dispatch_activities::gameplay_transport::soulpit::runtime::{
+    drive, occurrence, request,
+};
+use oteryn_gameplay_domain::domain::soulpit::{
+    EncounterEffect, EncounterPhase, MONSTERS_PER_WAVE, SoulpitStack,
+};
+use oteryn_gameplay_entities::carrier::soulpit::SoulpitWaveActor;
+use oteryn_gameplay_entities::carrier::{ChannelActorCarrier, NamespaceContinuityGuard};
 
 type TestResult<T = ()> = Result<T, String>;
 fn debug(value: impl std::fmt::Debug) -> String {
