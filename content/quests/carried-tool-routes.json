@@ -226,6 +226,10 @@
       "oteryn:quest-callback/kilmaresh/statue-"
     ],
     [
+      "oteryn:quest.kilmaresh_quest",
+      "oteryn:quest-callback/kilmaresh/wanted-fire-"
+    ],
+    [
       "oteryn:quest.roshamuul_quest",
       "oteryn:quest-callback/authored-q115-face-"
     ],
