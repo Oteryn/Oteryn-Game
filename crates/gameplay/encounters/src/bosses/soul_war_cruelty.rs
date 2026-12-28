@@ -1,5 +1,13 @@
 //! Crystal 201189f soul_war.lua:1477–1493; goshnars_cruelty.lua:138–145.
 //! Mutable encounter DATA; HP, defense and Item writers remain canonical owners.
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../content/encounters/bosses/cruelty-defense.json",
+    first_increase_ms: u64,
+    increase_seconds: u64,
+    defense: u16,
+    first_drain: u64,
+}
+
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Cruelty {
     thought_ms: u64,
@@ -14,7 +22,7 @@ pub struct DefenseIncrease {
 impl Cruelty {
     pub fn think(&mut self, now_seconds: u64, interval_ms: u64) -> Option<DefenseIncrease> {
         self.thought_ms = self.thought_ms.checked_add(interval_ms)?;
-        if self.thought_ms < 15_000 {
+        if self.thought_ms < FACTS.first_increase_ms {
             return None;
         }
         self.increase_when_due(now_seconds)
@@ -23,14 +31,17 @@ impl Cruelty {
     /// The shared Lua helper has only its wall-second gate. Megalomania calls
     /// it on every native Think; only Cruelty has the initial interval counter.
     pub fn increase_when_due(&mut self, now_seconds: u64) -> Option<DefenseIncrease> {
-        if now_seconds < self.last_maw_seconds.checked_add(15)? {
+        if now_seconds < self.last_maw_seconds.checked_add(FACTS.increase_seconds)? {
             return None;
         }
         // Lua seeds an absent drain KV at the defense change (2), then adds 1.
-        let drain = self.drain.unwrap_or(2).checked_add(1)?;
+        let drain = self.drain.unwrap_or(FACTS.first_drain).checked_add(1)?;
         self.drain = Some(drain);
         self.last_maw_seconds = now_seconds;
-        Some(DefenseIncrease { defense: 2, drain })
+        Some(DefenseIncrease {
+            defense: FACTS.defense,
+            drain,
+        })
     }
     pub fn mortal_essence_used(&mut self, now_seconds: u64) -> Option<()> {
         self.record_mortal_essence_time(now_seconds)?;
@@ -40,7 +51,7 @@ impl Cruelty {
 
     /// The source stores its shared timestamp even when no named boss has a type.
     pub fn record_mortal_essence_time(&mut self, now_seconds: u64) -> Option<()> {
-        self.last_maw_seconds = now_seconds.checked_add(15)?;
+        self.last_maw_seconds = now_seconds.checked_add(FACTS.increase_seconds)?;
         Some(())
     }
 }

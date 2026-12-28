@@ -4332,21 +4332,22 @@ pub(crate) async fn realize_bundle_spawns(
         .ok_or_else(refuse)?;
     let mut encounter_sources = Vec::new();
     if let Some(epoch) = world.base().layer_epoch() {
+        if let Some((encounter, layer)) = world.broken_encounter() {
+            use oteryn_error_codes::{FieldValue, Level, Line};
+            emit(
+                PROCESS,
+                &Line::new(Level::Error, "node", "world_encounter_geometry")
+                    .field("reset_epoch", FieldValue::U64(epoch))
+                    .field("encounter", FieldValue::Token(encounter))
+                    .field("layer", FieldValue::Token(layer)),
+            );
+            return Err(BootError::Readiness("world-change encounter geometry"));
+        }
         let layers = world.base().active_layers();
         for encounter in oteryn_gameplay_world_change::owner::encounters::definitions() {
             let open = layers.contains(&encounter.open_layer);
             if !open && !layers.contains(&encounter.sealed_layer) {
                 continue;
-            }
-            let enterable = |(x, y, z): (u16, u16, i8)| {
-                world.enterable(crate::map::overlay::TilePos { x, y, floor: -z })
-            };
-            if !enterable(encounter.exit.0)
-                || !enterable(encounter.exit.1)
-                || enterable(encounter.entry.0) != open
-                || open && (!enterable(encounter.home) || !enterable(encounter.entry.1))
-            {
-                return Err(BootError::Readiness("world-change encounter geometry"));
             }
             let (x, y, z) = encounter.home;
             let home = (i32::from(x), i32::from(y), i16::from(z));

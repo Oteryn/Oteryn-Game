@@ -1,4 +1,11 @@
-{
-  "recipe": "oteryn:item-conversion.tainted-souls-sacred-antler-talisman",
-  "effect": 15
-}
+[
+  {
+    "recipe": "oteryn:item-conversion.tainted-souls-sacred-antler-talisman",
+    "effect": 15
+  },
+  {
+    "recipe": "oteryn:item-conversion.tainted-souls-antler-talisman",
+    "effect": 15,
+    "message": "You entwine the antler with fresh star herb."
+  }
+]

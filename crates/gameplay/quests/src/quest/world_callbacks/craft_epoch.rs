@@ -2,6 +2,19 @@
 use super::Callback;
 
 impl Callback {
+    /// Whether the first success moves a track out of its range, so a second one is refused.
+    pub(super) fn pays_once(&self) -> bool {
+        self.storage.iter().any(|write| {
+            !write.preserve
+                && !write.read_only
+                && !write.increment
+                && !write.at_least
+                && write.add.is_none()
+                && write.set_if.is_none()
+                && !(write.minimum..=write.maximum).contains(&write.set)
+        })
+    }
+
     pub fn craft_reward_epoch(&self, track: &str) -> bool {
         if self.effects.item_reward_cycle.as_deref() != Some(track)
             || self.key == crate::quest::rotten_blood::SACRIFICE
