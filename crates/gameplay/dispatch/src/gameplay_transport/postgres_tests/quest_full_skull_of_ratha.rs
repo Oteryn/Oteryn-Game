@@ -94,8 +94,11 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         let (x, y, floor) = reward.position;
         let position = Position { x, y, floor };
         if index == 0 {
-            // Neither chest requires the other, and reaching the hill claims nothing.
+            // Reach the hill but stop outside USE range. Neither chest requires
+            // the other, so proximity is the actual missing requirement.
             walk_to(w.owner, w.admitted, position, 2).await?;
+            super::annihilator_route_fixtures::refuse_distant_use(w.owner, w.admitted, &target)
+                .await?;
             claims(w.h, w.admitted, &[], 0).await?;
             assert_progress(w.owner, w.h, w.admitted, &quest, false, &progress).await?;
         }
