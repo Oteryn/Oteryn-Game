@@ -1,0 +1,386 @@
+//! A01: A qualified player enters a level doorway, then earns access to Jimmy’s door.
+use super::*;
+use oteryn_dev_client::DevClientSession;
+use oteryn_protocol_oteryn::world_object::UseDisposition;
+
+const ROW: &str = "A01.full";
+const STEP: &str = "qualified-level-door";
+const QUEST_STEP: &str = "earned-quest-door";
+
+struct LevelDoor {
+    at: TilePos,
+    ordinal: u8,
+    closed: u16,
+    open: u16,
+    level: u32,
+}
+
+pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+    character_prep::indexed_with_position_restore(ROW, clients, 1, async |fixture| {
+        let started = std::time::Instant::now();
+        let result = verdict::observe(journey(clients, fixture)).await;
+        let (status, detail) = match result {
+            Ok(()) => ("PASS", format!("{STEP},{QUEST_STEP}")),
+            Err(error) => (
+                "FAIL",
+                error
+                    .to_string()
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join("-"),
+            ),
+        };
+        evidence(&format!(
+            "e2e_all scenario={ROW} status={status} seconds={:.3} evidence={detail}",
+            started.elapsed().as_secs_f64(),
+        ));
+    })
+    .await;
+}
+
+const DOOR_POSES: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../content/movement/doors.json"
+));
+
+#[derive(serde::Deserialize)]
+struct DoorPoses {
+    level_doors: Vec<(u16, u16)>,
+    quest_doors: Vec<(u16, u16)>,
+}
+
+fn level_doors(bytes: &[u8]) -> TestResult<Vec<LevelDoor>> {
+    let poses: DoorPoses = serde_json::from_str(DOOR_POSES)?;
+    let mut doors = Vec::new();
+    oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
+        for tile in sector.tiles {
+            for (ordinal, item) in tile.items.iter().filter(|item| item.depth == 0).enumerate() {
+                let appearance =
+                    crate::map::palette_appearance(&manifest.palette[item.palette as usize].key);
+                let Some(&(closed, open)) = poses
+                    .level_doors
+                    .iter()
+                    .find(|(closed, _)| Some(*closed) == appearance)
+                else {
+                    continue;
+                };
+                // A placed level door stores the minimum level as action ID minus 1000.
+                let Some(level) = item
+                    .attrs
+                    .action
+                    .and_then(|id| id.checked_sub(1000))
+                    .filter(|level| *level > 0)
+                else {
+                    continue;
+                };
+                doors.push(LevelDoor {
+                    at: TilePos {
+                        x: tile.x,
+                        y: tile.y,
+                        floor: sector.floor,
+                    },
+                    ordinal: u8::try_from(ordinal).map_err(|_| {
+                        oteryn_world_bundle::Error::Limit("A01 door ordinal".into())
+                    })?,
+                    closed,
+                    open,
+                    level: u32::from(level),
+                });
+            }
+        }
+        Ok(())
+    })?;
+    Ok(doors)
+}
+
+async fn use_level_door(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    fixture: &mut character_prep::PositionFixture,
+    world: &BundleWorld,
+    doors: &[LevelDoor],
+) -> TestResult {
+    let mut level = general_stats::query(client, 1).await?.0.level;
+    if !doors.iter().any(|door| door.level <= level) {
+        character_prep::declare_seeded(
+            ROW,
+            "level 100 explorer build",
+            "the positive level-door case starts qualified without levelling during the row",
+        );
+        harness_support::seed_logout(client).await?;
+        wait_character_released(clients, 1).await?;
+        character_prep::prepare_build(clients, 1, 100, "explorer").await?;
+        *client = connect_world(clients, 0xa3).await?;
+        level = general_stats::query(client, 1).await?.0.level;
+        if level != 100 {
+            return Err(format!("A01 provisioned level 100, admitted at {level}").into());
+        }
+    }
+    let from = tile(client.world_spatial().actor_position)?;
+    let mut qualified: Vec<_> = doors.iter().filter(|door| door.level <= level).collect();
+    qualified.sort_by_key(|door| {
+        (
+            door.at.floor.abs_diff(from.floor),
+            door.at.x.abs_diff(from.x).max(door.at.y.abs_diff(from.y)),
+        )
+    });
+    let (door, start) = qualified.into_iter().find_map(|door| {
+        character_prep::interaction_start(world, door.at, 1).map(|start| (door, start))
+    }).ok_or_else(|| format!("step={STEP} no authored level door with a walkable approach at player level {level}"))?;
+    let beside = |at: TilePos| {
+        at.floor == door.at.floor && at.x.abs_diff(door.at.x).max(at.y.abs_diff(door.at.y)) == 1
+    };
+    let path = match route(world, from, beside).filter(|path| path.len() <= 35) {
+        Some(path) => path,
+        None => {
+            fixture.relocate(clients, client, start, STEP).await?;
+            route(world, start, beside).ok_or("A01 no route from fixture start to doorway")?
+        }
+    };
+    walk_exact(client, world, &path).await?;
+    client_row_m05::expect_map_pose(client, door.at, door.ordinal, door.closed, 0).await?;
+    open_and_enter(client, world, door.at, door.ordinal, door.open).await
+}
+
+async fn walk_exact(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    path: &[StepDirection],
+) -> TestResult {
+    for &direction in path {
+        let from = tile(client.world_spatial().actor_position)?;
+        let to = destination(world, from, direction).ok_or("A01 planned step has no landing")?;
+        harness_support::route_step_expected(client, direction, to).await?;
+    }
+    Ok(())
+}
+
+async fn walk_to(client: &mut DevClientSession, world: &BundleWorld, at: TilePos) -> TestResult {
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = route(world, from, |tile| tile == at)
+        .ok_or_else(|| format!("A01 no route from {from:?} to {at:?}"))?;
+    walk_exact(client, world, &path).await
+}
+
+fn placement(world: &BundleWorld, at: TilePos, ordinal: u8) -> TestResult<Vec<u8>> {
+    let key = crate::map::view::placement_key(at, ordinal).ok_or("A01 object placement")?;
+    let mut placement = world.base().digest().to_vec();
+    placement.extend_from_slice(&key.to_be_bytes());
+    Ok(placement)
+}
+
+async fn open_and_enter(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    at: TilePos,
+    ordinal: u8,
+    open: u16,
+) -> TestResult {
+    let reply = client
+        .use_object(&placement(world, at, ordinal)?, 0)
+        .await?;
+    if reply.disposition != UseDisposition::Committed {
+        return Err(format!("door {at:?} opening reply={reply:?}").into());
+    }
+    // Native level and quest door USE enters the doorway and advances its pose once.
+    client_row_m05::expect_map_pose(client, at, ordinal, open, 1).await?;
+    character_prep::await_state(client, "position in the opened doorway", |client, _| {
+        (tile(client.world_spatial().actor_position).ok() == Some(at)).then_some(())
+    })
+    .await
+}
+
+async fn quest_door(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    fixture: &mut character_prep::PositionFixture,
+    world: &BundleWorld,
+    bytes: &[u8],
+) -> TestResult {
+    use oteryn_gameplay_quests::quest::top_of_the_city::JIMMY_DOOR;
+    use oteryn_protocol_oteryn::npc_service as npc_wire;
+    use oteryn_protocol_oteryn::world_map::MapOrigin;
+
+    let compiled = oteryn_world_bundle::bundle::visit(bytes, |_, _| Ok(()))?;
+    let iriana = compiled
+        .npcs
+        .npcs
+        .iter()
+        .find(|npc| npc.key == "oteryn:npc.iriana")
+        .ok_or("authored Iriana missing")?;
+    // The pinned roof route in city_route.rs starts on the walkable tile north of Iriana.
+    let site = |x, y, floor| TilePos { x, y, floor };
+    fixture
+        .relocate(
+            clients,
+            client,
+            site(32849, 31299, -7),
+            "Iriana's authored approach",
+        )
+        .await?;
+    let iriana = npc_lookup::live_npc(client, world, iriana).await?;
+    for text in ["hi", "quest"] {
+        let payload = npc_wire::encode_npc_talk_intent(&npc_wire::NpcTalkIntent {
+            npc_actor: iriana,
+            text: text.into(),
+        })
+        .map_err(|error| format!("Iriana {text}: {error:?}"))?;
+        let reply = character_prep::command_unless_busy(
+            client,
+            npc_wire::CAPABILITY_NPC_SERVICE_V1,
+            npc_wire::COMMAND_TYPE_NPC_TALK_INTENT,
+            &payload,
+        )
+        .await?;
+        if reply.status != CommandStatus::Accepted
+            || npc_wire::decode_npc_intent_result(&reply.payload).ok()
+                != Some(npc_wire::NpcIntentDisposition::Ok)
+        {
+            return Err(format!("Iriana {text}: {reply:?}").into());
+        }
+    }
+
+    // Follow the correct bridge lanes from the published quest route. Visiting the wrong lane
+    // loses the pursuit, and the door must still enforce that consequence.
+    walk_to(client, world, site(32845, 31300, -7)).await?;
+    harness_support::route_step_expected(client, StepDirection::East, site(32846, 31299, -6))
+        .await?;
+    for (x, y) in [
+        (32837, 31315),
+        (32834, 31315),
+        (32827, 31324),
+        (32834, 31331),
+    ] {
+        walk_to(client, world, site(x, y, -6)).await?;
+    }
+    let ladder = site(32833, 31331, -6);
+    let map = client
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("roof ladder map missing")?;
+    let (ordinal, revision) = map
+        .tiles
+        .iter()
+        .find(|entry| tile(entry.position).ok() == Some(ladder))
+        .and_then(|entry| {
+            entry.items.iter().find_map(|item| match item.origin {
+                MapOrigin::BaseOrdinal {
+                    ordinal,
+                    object_revision,
+                } if crate::map::floor::is_ladder_appearance(item.appearance_id) => {
+                    Some((ordinal, object_revision))
+                }
+                _ => None,
+            })
+        })
+        .ok_or("east roof ladder is not visible")?;
+    let reply = client
+        .use_object(&placement(world, ladder, ordinal)?, revision)
+        .await?;
+    if reply.disposition != UseDisposition::Committed {
+        return Err(format!("east roof ladder refused: {reply:?}").into());
+    }
+    character_prep::await_state(client, "roof ladder landing", |client, _| {
+        (tile(client.world_spatial().actor_position).ok() == Some(site(32833, 31332, -5)))
+            .then_some(())
+    })
+    .await?;
+    for (x, y) in [
+        (32820, 31346),
+        (32823, 31351),
+        (32827, 31363),
+        (32834, 31360),
+        (32837, 31355),
+        (32843, 31359),
+        (32849, 31363),
+        (32856, 31362),
+    ] {
+        walk_to(client, world, site(x, y, -5)).await?;
+    }
+    harness_support::route_step_expected(client, StepDirection::South, site(32856, 31363, -6))
+        .await?;
+    walk_to(client, world, site(32858, 31373, -6)).await?;
+
+    let at = site(JIMMY_DOOR.x, JIMMY_DOOR.y, JIMMY_DOOR.floor);
+    let mut door = None;
+    let poses: DoorPoses = serde_json::from_str(DOOR_POSES)?;
+    oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
+        if sector.floor == at.floor
+            && let Some(tile) = sector
+                .tiles
+                .iter()
+                .find(|tile| tile.x == at.x && tile.y == at.y)
+        {
+            for (ordinal, item) in tile.items.iter().filter(|item| item.depth == 0).enumerate() {
+                let appearance =
+                    crate::map::palette_appearance(&manifest.palette[item.palette as usize].key);
+                if let Some(&(closed, open)) = poses
+                    .quest_doors
+                    .iter()
+                    .find(|(closed, _)| Some(*closed) == appearance)
+                {
+                    door = Some((
+                        u8::try_from(ordinal).map_err(|_| {
+                            oteryn_world_bundle::Error::Limit("Jimmy door ordinal".into())
+                        })?,
+                        closed,
+                        open,
+                    ));
+                }
+            }
+        }
+        Ok(())
+    })?;
+    let (ordinal, closed, open) = door.ok_or("authored Jimmy quest door missing")?;
+    client_row_m05::expect_map_pose(client, at, ordinal, closed, 0).await?;
+    open_and_enter(client, world, at, ordinal, open).await
+}
+
+async fn journey(
+    clients: &SeamClients<'_>,
+    fixture: &mut character_prep::PositionFixture,
+) -> TestResult {
+    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+    let world = load_world(
+        bytes.clone(),
+        &pin,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+    )?;
+    let mut failures = Vec::new();
+    for name in [STEP, QUEST_STEP] {
+        let result = verdict::indexed_timeout(Duration::from_secs(210), async {
+            let mut client = connect_world(clients, if name == STEP { 0xa1 } else { 0xa2 }).await?;
+            let check = if name == STEP {
+                match level_doors(&bytes) {
+                    Ok(doors) => use_level_door(&mut client, clients, fixture, world, &doors).await,
+                    Err(error) => Err(error),
+                }
+            } else {
+                quest_door(&mut client, clients, fixture, world, &bytes).await
+            };
+            let logout = harness_support::seed_logout(&mut client).await;
+            if let Err(error) = &logout {
+                evidence(&format!(
+                    "A01_CHECK step={name}-logout FAIL observed={error}"
+                ));
+            }
+            check.and(logout)
+        })
+        .await
+        .unwrap_or_else(|_| Err("step exceeded 210s".into()));
+        match result {
+            Ok(()) => evidence(&format!("A01_CHECK step={name} PASS")),
+            Err(error) => {
+                evidence(&format!("A01_CHECK step={name} FAIL observed={error}"));
+                failures.push(format!("{name}:{error}"));
+            }
+        }
+    }
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join(" | ").into())
+    }
+}
