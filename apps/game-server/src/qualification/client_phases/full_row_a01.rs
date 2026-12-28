@@ -118,8 +118,16 @@ async fn use_level_door(
     }
     let from = tile(client.world_spatial().actor_position)?;
     let mut qualified: Vec<_> = doors.iter().filter(|door| door.level <= level).collect();
+    // The step ends with a logout in the doorway, so a door in a no-logout zone comes last.
+    let no_logout = |at: TilePos| {
+        world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_none_or(|tile| tile.no_logout())
+    };
     qualified.sort_by_key(|door| {
         (
+            no_logout(door.at),
             door.at.floor.abs_diff(from.floor),
             door.at.x.abs_diff(from.x).max(door.at.y.abs_diff(from.y)),
         )
