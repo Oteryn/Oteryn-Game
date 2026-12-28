@@ -806,7 +806,7 @@ mod tests {
             tests::{floor_bundle, floor_items, floor_pins},
         };
         use oteryn_protocol_oteryn::{
-            self as wire, world_spatial as movement, world_spatial_entities as spatial,
+            self as wire, attack, world_spatial as movement, world_spatial_entities as spatial,
             zones_nologout::{STATE_DOMAIN_SERVER_MESSAGES, encode_server_message},
         };
 
@@ -922,6 +922,28 @@ mod tests {
                         )
                         .await?;
                     }
+                    // Away from the creature, the client selects it again before it watches CHASE.
+                    let command_id = FIRST_COMMAND_ID + 2;
+                    expect_command(
+                        &mut stream,
+                        command_id,
+                        attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
+                        &attack::encode_attack_target_intent(Some(&attacker))
+                            .map_err(|error| format!("{error:?}"))?,
+                    )
+                    .await?;
+                    sequence += 1;
+                    send(
+                        &mut stream,
+                        &wire::encode_command_result(
+                            1,
+                            sequence,
+                            command_id,
+                            CommandStatus::Accepted,
+                            &attack::encode_attack_intent_result(AttackIntentDisposition::Ok),
+                        )?,
+                    )
+                    .await?;
                     sequence += 1;
                     send(
                         &mut stream,
