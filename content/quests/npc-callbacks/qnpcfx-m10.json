@@ -302,7 +302,7 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_2/the_demon_oak/progress",
-          "minimum": 0,
+          "minimum": 1,
           "maximum": 1,
           "set": 2
         }
@@ -315,7 +315,8 @@
         "A demon oak?!? <mumbles some blessings> May the gods be on our side. You'll need a {hallowed axe} to harm that tree. Bring me a simple {axe} and I'll prepare it for you."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/oldrak.lua:sha256:dc124275de082d9f39bc2f802b31f823646548153fe0e248417dc54f7b0eba40"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/oldrak.lua:sha256:dc124275de082d9f39bc2f802b31f823646548153fe0e248417dc54f7b0eba40",
+        "https://tibia.fandom.com/wiki/The_Demon_Oak_Quest/Spoiler"
       ],
       "requires": [
         {
