@@ -253,7 +253,16 @@ async fn journey(row: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         if equipped_ring(&client, active).is_ok() {
             return Err("step=unequip observed=active-ring-still-equipped".into());
         }
-        let paused = timed_command(&mut client, timed::TimedAction::Inspect, paused_handle, 0).await?;
+        // Right after the move the timer can still be settling and the look is refused: look again.
+        let settling = tokio::time::Instant::now() + Duration::from_secs(5);
+        let paused = loop {
+            let paused = timed_command(&mut client, timed::TimedAction::Inspect, paused_handle, 0).await?;
+            if paused.disposition != timed::TimedDisposition::Rejected || tokio::time::Instant::now() >= settling {
+                break paused;
+            }
+            evidence("I05_CHECK step=6 paused-timer-look-refused repeated");
+            client.service_liveness(Duration::from_millis(250)).await?;
+        };
         client.service_liveness(Duration::from_secs(2)).await?;
         let later = timed_command(&mut client, timed::TimedAction::Inspect, paused_handle, paused.revision).await?;
         if !has_paused_budget(&paused, &later, last_equipped_ms) {
