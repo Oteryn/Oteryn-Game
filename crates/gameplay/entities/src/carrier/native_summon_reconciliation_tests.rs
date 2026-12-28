@@ -256,3 +256,29 @@ fn parent_administrative_remove_retires_child_without_corpse_and_generation_reus
     assert_ne!(replacement, p);
     assert_eq!(r.native_summon_master(replacement), None);
 }
+#[test]
+fn a_monster_summon_is_a_capture_subject_only_where_the_row_admits_one() {
+    let key = "oteryn:creature.rat";
+    let mut r = fixture();
+    let p = parent(&mut r);
+    let a = child(&mut r, p);
+    assert_eq!(
+        r.check_mount_taming_subject(a, key),
+        Err(CarrierError::CreatureTargetMismatch)
+    );
+    assert_eq!(
+        r.remove_quest_capture_subject(a, key, false),
+        Err(CarrierError::CreatureTargetMismatch)
+    );
+    assert_eq!(
+        r.remove_quest_capture_subject(p, key, true),
+        Err(CarrierError::CreatureTargetMismatch),
+        "a master with children stays"
+    );
+    assert!(r.contains_live_creature(a));
+    assert_eq!(r.remove_quest_capture_subject(a, key, true), Ok(()));
+    assert!(!r.contains_live_creature(a));
+    assert!(r.contains_live_creature(p));
+    assert!(r.carrier.native_summons.is_empty());
+    assert!(r.carrier.corpse_projections.is_empty());
+}

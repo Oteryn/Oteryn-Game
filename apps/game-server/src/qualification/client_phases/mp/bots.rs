@@ -700,7 +700,7 @@ pub(super) async fn party_skull_query(
             if !character_prep::is_busy_refusal(reply.status, &reply.payload)
             {
                 return Err(format!(
-                    "party skull query payload={payload:?};reply={reply:?};source:crates/gameplay/dispatch/src/gameplay_transport/party_skull.rs:75"
+                    "party skull query payload={payload:?};reply={reply:?};source:crates/gameplay/dispatch-social/src/gameplay_transport/party_skull.rs:8"
                 )
                 .into());
             }
@@ -762,7 +762,7 @@ pub(super) async fn party(
     let result = party::decode_party_result(&reply.operation)
         .map_err(|e| format!("party result:{e:?};status={:?}", reply.status))?;
     if result.disposition != party::PartyDisposition::Ok {
-        return Err(format!("party status={:?};disposition={:?};source:crates/gameplay/dispatch/src/gameplay_transport/party_command.rs:105", reply.status, result.disposition).into());
+        return Err(format!("party status={:?};disposition={:?};source:crates/gameplay/dispatch-social/src/gameplay_transport/party_command.rs:87", reply.status, result.disposition).into());
     }
     // The view is a second read after the committed command, and a busy server can refuse that
     // read alone: ask for the view again, never for the command.
