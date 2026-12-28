@@ -2284,7 +2284,11 @@ def build():
         "74-82",
         topic=1,
         take=[(21089, 15)],
+        requires=[requirement(dark + "blue_pollen", 15, 2147483647)],
         next_topic=2,
+    )
+    callbacks[-1]["sources"].append(
+        "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death"
     )
     callbacks[-1]["participants"] = oramond_write([storage(powder, 1, -1)])
     callbacks[-1]["failure_reply"] = [
