@@ -1188,13 +1188,6 @@
               "passages": [],
               "storage": [
                 {
-                  "track": "oteryn:quest-progress/podzilla/journey",
-                  "minimum": 13,
-                  "maximum": 13,
-                  "set": 13,
-                  "preserve": true
-                },
-                {
                   "track": "oteryn:quest-progress/podzilla/generator",
                   "minimum": 0,
                   "maximum": 1,

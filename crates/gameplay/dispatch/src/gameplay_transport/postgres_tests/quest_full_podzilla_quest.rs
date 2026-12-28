@@ -536,6 +536,9 @@ async fn journey(h: &Harness) -> TestResult {
         Some(action("coin-toss")?.storage[0].set)
     );
     activate(o, a, action("descent")?, None).await?;
+    // Encounter kill credit is fenced at admission. The generator must leave
+    // the journey revision intact even though it writes its own counter.
+    let admission = journey_revision(h).await?;
     clear_guards(o, a, action("rootkraken-entry")?, 60000).await?;
     for name in ["vortex", "barrier-west", "barrier-east", "final-generator"] {
         activate(o, a, action(name)?, Some(action("rootkraken-entry")?)).await?;
@@ -545,6 +548,7 @@ async fn journey(h: &Harness) -> TestResult {
         track(h, &quota("/generator")?.key).await?,
         quota("/generator")?.maximum
     );
+    assert_eq!(journey_revision(h).await?, admission);
     let boss = counter("rootkraken")?;
     let targets = super::engworldchg_journals_fixtures::live_creatures(o, &boss.creature).await?;
     assert_eq!(targets.len(), 1);
@@ -844,6 +848,13 @@ async fn approach(
     .find(|&cell| native::walkable(o, cell))
     .ok_or_else(|| format!("no approach to {pos:?}"))?;
     relocate(o, a, near).await
+}
+
+async fn journey_revision(h: &Harness) -> TestResult<i64> {
+    Ok(sqlx::query_scalar("SELECT committed_character_revision::bigint FROM game_character_quest_tracks WHERE track_key=$1")
+        .bind(podzilla::TRACK)
+        .fetch_one(&h.pool)
+        .await?)
 }
 
 async fn progress(h: &Harness) -> TestResult<Option<i64>> {
