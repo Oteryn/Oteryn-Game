@@ -157,9 +157,13 @@ async fn journey(row: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     // The served part of the map has no ring seller. Other rows check the purchase from an NPC.
     character_prep::declare_seeded(
         "I05.full",
-        "one energy ring",
-        "no NPC on the served part of the map sells it",
+        "a level 100 knight and one energy ring",
+        "a sorcerer may not wear the ring and no NPC on the served part of the map sells it",
     );
+    let own = character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_C19B_KNIGHT_ACCOUNT")]);
+    let (accounts, characters) = own.await?;
+    let clients = &SeamClients { accounts: &accounts, characters: &characters, ..*clients };
+    character_prep::prepare_build(clients, 1, 100, "knight").await?;
     let mut seed = connect_world(clients, 0xaf).await?;
     character_prep::grant_item(&seed, ENERGY_RING, 1).await?;
     harness_support::seed_logout(&mut seed).await?;

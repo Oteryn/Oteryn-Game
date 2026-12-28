@@ -350,6 +350,24 @@ pub(super) async fn use_item_unless_busy(
     }
 }
 
+/// Send one encoded USE. A busy refusal changed nothing, so the same USE is sent again for up to
+/// 15 seconds. Any other answer is returned as it came.
+pub(super) async fn use_payload_unless_busy(
+    client: &mut oteryn_dev_client::DevClientSession,
+    payload: &[u8],
+) -> TestResult<oteryn_dev_client::native_session::GatedCommandResult> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        let reply = client.session_mut().world_context_use(payload).await?;
+        if !is_busy_refusal(reply.status, &reply.payload) || tokio::time::Instant::now() >= deadline
+        {
+            return Ok(reply);
+        }
+        evidence("ITEM_USE busy, sent again");
+        client.service_liveness(Duration::from_millis(100)).await?;
+    }
+}
+
 pub(super) async fn grant_item(
     client: &oteryn_dev_client::DevClientSession,
     id: u32,
