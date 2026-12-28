@@ -166,22 +166,33 @@ pub(super) async fn send_talk(
         text: text.into(),
     })
     .map_err(|error| format!("encode talk: {error:?}"))?;
-    let reply = character_prep::command_unless_busy(
-        client,
-        npc::CAPABILITY_NPC_SERVICE_V1,
-        npc::COMMAND_TYPE_NPC_TALK_INTENT,
-        &payload,
-    )
-    .await?;
-    let observed = npc::decode_npc_intent_result(&reply.payload);
-    if observed != Ok(expected) {
+    let mut limited = 0;
+    loop {
+        let reply = character_prep::command_unless_busy(
+            client,
+            npc::CAPABILITY_NPC_SERVICE_V1,
+            npc::COMMAND_TYPE_NPC_TALK_INTENT,
+            &payload,
+        )
+        .await?;
+        let observed = npc::decode_npc_intent_result(&reply.payload);
+        if observed == Ok(expected) {
+            return Ok(reply.server_sequence);
+        }
+        // Talks resent on a busy node fill the one-second window too; the player speaks again.
+        if observed == Ok(Disposition::RateLimited) && limited < 3 {
+            limited += 1;
+            client
+                .service_liveness(Duration::from_millis(1_100))
+                .await?;
+            continue;
+        }
         return Err(format!(
             "{text:?}: expected {expected:?}, got {observed:?} ({:?})",
             reply.status
         )
         .into());
     }
-    Ok(reply.server_sequence)
 }
 
 pub(super) async fn assert_silent(client: &mut DevClientSession, after: u64) -> TestResult {
