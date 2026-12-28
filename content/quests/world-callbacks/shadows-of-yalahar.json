@@ -2,6 +2,351 @@
   "schema": 1,
   "callbacks": [
     {
+      "key": "oteryn:quest-callback/dark-cathedral-lever-1",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32645,
+          "y": 32465,
+          "floor": -9
+        },
+        "unique": null,
+        "action": 30004,
+        "appearance": 2772,
+        "native": {
+          "position": {
+            "x": 32645,
+            "y": 32465,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "It doesn't move.",
+      "effects": {
+        "reset_after_ms": 600000
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/dark_cathedral_teleports.lua:1-31",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:215-225"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/dark-cathedral-lever-2",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32647,
+          "y": 32483,
+          "floor": -9
+        },
+        "unique": null,
+        "action": 30004,
+        "appearance": 2772,
+        "native": {
+          "position": {
+            "x": 32647,
+            "y": 32483,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "It doesn't move.",
+      "effects": {
+        "reset_after_ms": 600000
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/dark_cathedral_teleports.lua:1-31",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:215-225"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/dark-cathedral-lever-3",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32619,
+          "y": 32523,
+          "floor": -9
+        },
+        "unique": null,
+        "action": 30004,
+        "appearance": 2772,
+        "native": {
+          "position": {
+            "x": 32619,
+            "y": 32523,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "It doesn't move.",
+      "effects": {
+        "reset_after_ms": 600000
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/dark_cathedral_teleports.lua:1-31",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:215-225"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/dark-cathedral-lever-4",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32610,
+          "y": 32523,
+          "floor": -9
+        },
+        "unique": null,
+        "action": 30004,
+        "appearance": 2772,
+        "native": {
+          "position": {
+            "x": 32610,
+            "y": 32523,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "It doesn't move.",
+      "effects": {
+        "reset_after_ms": 600000
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/dark_cathedral_teleports.lua:1-31",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:215-225"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/dark-cathedral-lever-5",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32583,
+          "y": 32482,
+          "floor": -9
+        },
+        "unique": null,
+        "action": 30004,
+        "appearance": 2772,
+        "native": {
+          "position": {
+            "x": 32583,
+            "y": 32482,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "It doesn't move.",
+      "effects": {
+        "reset_after_ms": 600000
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/dark_cathedral_teleports.lua:1-31",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:215-225"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/dark-cathedral-lever-6",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32584,
+          "y": 32465,
+          "floor": -9
+        },
+        "unique": null,
+        "action": 30004,
+        "appearance": 2772,
+        "native": {
+          "position": {
+            "x": 32584,
+            "y": 32465,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "It doesn't move.",
+      "effects": {
+        "reset_after_ms": 600000
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/dark_cathedral_teleports.lua:1-31",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:215-225"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/dark-cathedral-lever-gate",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32615,
+          "y": 32484,
+          "floor": -9
+        },
+        "unique": 35021,
+        "action": null,
+        "appearance": 1949,
+        "native": {
+          "position": {
+            "x": 32615,
+            "y": 32484,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32615,
+        "y": 32485,
+        "floor": -10
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/dark_cathedral_teleports.lua:33-54",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:599-608"
+      ],
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32645,
+            "y": 32465,
+            "floor": -9
+          },
+          "appearance": 2773
+        },
+        {
+          "position": {
+            "x": 32647,
+            "y": 32483,
+            "floor": -9
+          },
+          "appearance": 2773
+        },
+        {
+          "position": {
+            "x": 32619,
+            "y": 32523,
+            "floor": -9
+          },
+          "appearance": 2773
+        },
+        {
+          "position": {
+            "x": 32610,
+            "y": 32523,
+            "floor": -9
+          },
+          "appearance": 2773
+        },
+        {
+          "position": {
+            "x": 32583,
+            "y": 32482,
+            "floor": -9
+          },
+          "appearance": 2773
+        },
+        {
+          "position": {
+            "x": 32584,
+            "y": 32465,
+            "floor": -9
+          },
+          "appearance": 2773
+        }
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
       "key": "oteryn:quest-callback/shadows-m02-cannon",
       "quest": "oteryn:quest.shadows_of_yalahar_quest",
       "trigger": "use",

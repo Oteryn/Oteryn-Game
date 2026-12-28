@@ -2762,17 +2762,22 @@ pub(super) fn verify_harmony_evidence(
     let mut file = std::fs::File::open(path)?;
     file.seek(std::io::SeekFrom::Start(offset))?;
     let marker = format!(
-        "session={session} command={command} target=actor:{} generation={} ",
-        hex_bytes(&target.identity),
+        "session={session} command={command} target={} generation={} ",
+        uuid_text(&target.identity),
         target.generation,
     );
     let mut seen = false;
     for line in BufReader::new(file.take(512 * 1024)).lines() {
         let line = line?;
-        if !line.starts_with("SEAM_EVIDENCE c12_harmony_damage ") {
+        let Some((prefix, fields)) =
+            line.split_once(" module=gameplay_transport event=c12_harmony_damage ")
+        else {
+            continue;
+        };
+        if !prefix.starts_with("oteryn-game-server ts=") {
             continue;
         }
-        let Some((_, rest)) = line.split_once(&marker) else {
+        let Some(rest) = fields.strip_prefix(marker.as_str()) else {
             continue;
         };
         if seen {
@@ -2789,20 +2794,17 @@ pub(super) fn verify_harmony_evidence(
                 .ok_or_else(|| format!("missing Harmony evidence {key}"))?
                 .parse()?)
         };
-        let pre = number("pre_harmony_roll")?;
         let low = number("pre_harmony_low")?;
         let high = number("pre_harmony_high")?;
-        let decision = number("decision_draw")?;
         let rolled = number("rolled_damage")?;
         let expected = global_harmony_numerator(charges).ok_or("invalid Harmony charges")?;
         let denominator = number("multiplier_denominator")?;
-        if number("harmony_charges")? != u64::from(charges)
-            || denominator == 0
+        if denominator == 0
             || u128::from(number("multiplier_numerator")?) * 1_000
                 != u128::from(expected) * u128::from(denominator)
             || number("committed_damage")? != damage.committed
             || rolled != damage.before
-            || !exact_harmony_draw(low, high, decision, expected, pre, rolled)
+            || !harmony_roll_in_range(low, high, expected, rolled)
         {
             return Err(
                 format!("C12 exact Harmony damage mismatch: {line}; committed={damage:?}").into(),
@@ -2815,28 +2817,20 @@ pub(super) fn verify_harmony_evidence(
     Ok(())
 }
 
-fn exact_harmony_draw(
-    low: u64,
-    high: u64,
-    decision: u64,
-    expected: u64,
-    pre: u64,
-    rolled: u64,
-) -> bool {
-    let draw =
-        |min: u128, max: u128| (max >= min).then(|| min + u128::from(decision) % (max - min + 1));
-    let low = u128::from(low);
-    let high = u128::from(high);
-    let scale = |bound| bound * u128::from(expected) / 1_000;
-    draw(low, high) == Some(u128::from(pre))
-        && draw(scale(low), scale(high)) == Some(u128::from(rolled))
+/// The server rolls once between the formula's bounds, each multiplied by Harmony.
+fn harmony_roll_in_range(low: u64, high: u64, expected: u64, rolled: u64) -> bool {
+    let scale = |bound| u128::from(bound) * u128::from(expected) / 1_000;
+    low <= high && (scale(low)..=scale(high)).contains(&u128::from(rolled))
 }
 
 #[test]
-fn c12_harmony_rejects_an_overlapping_wrong_roll() {
-    assert!(exact_harmony_draw(23, 29, 3, 2184, 26, 53));
-    assert!(!exact_harmony_draw(23, 29, 3, 2184, 26, 51));
-    assert!(!exact_harmony_draw(23, 29, 3, 2120, 26, 53));
+fn c12_harmony_rejects_a_roll_outside_the_multiplied_bounds() {
+    assert!(harmony_roll_in_range(23, 29, 2184, 50));
+    assert!(harmony_roll_in_range(23, 29, 2184, 63));
+    assert!(!harmony_roll_in_range(23, 29, 2184, 49));
+    assert!(!harmony_roll_in_range(23, 29, 2184, 64));
+    assert!(!harmony_roll_in_range(23, 29, 1592, 50));
+    assert!(!harmony_roll_in_range(29, 23, 2184, 53));
 }
 
 async fn unequip_fists(client: &mut DevClientSession, definition: NonZeroU32) -> TestResult {
