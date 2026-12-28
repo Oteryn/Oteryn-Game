@@ -375,6 +375,23 @@ fn outlaw_camp_power_scenes_require_distinct_cells_and_a_guarded_conversion() ->
     movement.to = movement.from;
     assert!(!super::scene::valid_scene(transfer, &scene));
 
+    // Crystal actions_power_switch.lua:9-14: the switch turns on every pull.
+    let mut turning = transfer.clone();
+    let [resting, thrown] = turning.lever.ok_or("missing lever")?;
+    let scene = turning.effects.scene.as_mut().ok_or("missing scene")?;
+    scene.idle_turn = false;
+    assert_eq!(turning.idle_lever(thrown, false), None);
+    let scene = turning.effects.scene.as_mut().ok_or("missing scene")?;
+    scene.idle_turn = true;
+    let mut scene = scene.clone();
+    assert!(super::scene::valid_scene(&turning, &scene));
+    assert_eq!(turning.idle_lever(resting, true), None);
+    assert_eq!(turning.idle_lever(resting, false), Some(thrown));
+    assert_eq!(turning.idle_lever(thrown, true), Some(resting));
+    assert_eq!(turning.idle_lever(1, false), None);
+    scene.ground_move = None;
+    assert!(!super::scene::valid_scene(&turning, &scene));
+
     let burn = find("/outlaw-camp-power-burn")?;
     let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
         .map_err(|error| format!("{error:?}"))?;

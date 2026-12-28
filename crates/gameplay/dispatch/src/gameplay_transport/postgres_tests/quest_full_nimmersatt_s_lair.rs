@@ -277,7 +277,8 @@ async fn play(h: &Harness) -> TestResult {
     super::classic_quests_fixtures::travel(&owner, &a, approach).await?;
     assert_eq!(
         use_object(&mut owner, &mut a, claim).await?,
-        UseDisposition::Rejected
+        UseDisposition::NothingToUse,
+        "the bottle appears only after the wall falls"
     );
     completed(h, claim, false).await?;
     let hits = supply.count / input.count;
@@ -359,7 +360,7 @@ async fn use_object(
     let cmd = a.continuity.next_command_id;
     let Some(input) = &c.item_on_target else {
         let reply = wire(owner, a, cmd, 2, encode_use_intent(&target).map_err(debug)?).await?;
-        return decode_use_result(&reply).map_err(|e| debug(e).into());
+        return decode_use_result(&reply).map_err(debug);
     };
     let index = owner
         .active_generation

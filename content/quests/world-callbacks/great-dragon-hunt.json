@@ -83,7 +83,7 @@
       ],
       "offerings": [],
       "return_on_failure": false,
-      "failure_message": "You hear further dragons approaching. You should kill some more before picking a treasure.",
+      "failure_message": "You try to pick a treasure, but you hear further dragons approaching. You should kill some more before picking out something.",
       "effects": {
         "item_reward": {
           "item": "oteryn:item.tibia.i3035",
