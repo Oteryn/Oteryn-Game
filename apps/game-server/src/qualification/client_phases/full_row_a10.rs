@@ -89,7 +89,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     ));
 }
 
-async fn accepted(
+pub(super) async fn accepted(
     client: &mut DevClientSession,
     capability: u32,
     kind: u32,
@@ -351,7 +351,7 @@ async fn invalid_window(owner: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-async fn sale_request(
+pub(super) async fn sale_request(
     client: &mut DevClientSession,
     request: sale::HouseSaleRequest,
 ) -> TestResult<sale::HouseSaleReply> {
@@ -361,7 +361,7 @@ async fn sale_request(
     sale::decode_reply(&payload).map_err(|error| format!("sale readback: {error:?}").into())
 }
 
-fn sale_row(reply: &sale::HouseSaleReply) -> TestResult<&sale::HouseSaleRow> {
+pub(super) fn sale_row(reply: &sale::HouseSaleReply) -> TestResult<&sale::HouseSaleRow> {
     reply
         .rows
         .iter()
@@ -369,11 +369,13 @@ fn sale_row(reply: &sale::HouseSaleReply) -> TestResult<&sale::HouseSaleRow> {
         .ok_or_else(|| "house missing from transfer catalogue".into())
 }
 
-async fn sale_catalogue(client: &mut DevClientSession) -> TestResult<sale::HouseSaleReply> {
+pub(super) async fn sale_catalogue(
+    client: &mut DevClientSession,
+) -> TestResult<sale::HouseSaleReply> {
     sale_request(client, sale::HouseSaleRequest::catalogue(String::new())).await
 }
 
-fn sale_action(action: u8, revision: u64) -> sale::HouseSaleRequest {
+pub(super) fn sale_action(action: u8, revision: u64) -> sale::HouseSaleRequest {
     sale::HouseSaleRequest {
         action,
         house: HOUSE.to_owned(),
@@ -620,7 +622,7 @@ async fn uninvited_entry(
     Ok(())
 }
 
-async fn bank_gold(client: &mut DevClientSession) -> TestResult<u64> {
+pub(super) async fn bank_gold(client: &mut DevClientSession) -> TestResult<u64> {
     use oteryn_protocol_oteryn::atelier::resources;
     let payload = accepted(
         client,
@@ -786,7 +788,7 @@ async fn mail_steps(clients: &SeamClients<'_>, results: &mut Results) {
         .await;
 }
 
-async fn inbox_letters(client: &mut DevClientSession) -> TestResult<u32> {
+pub(super) async fn inbox_letters(client: &mut DevClientSession) -> TestResult<u32> {
     use oteryn_protocol_oteryn::depot_search as wire;
     const STAMPED_LETTER: u32 = 3506;
     let payload = wire::encode_request(wire::Request::Search {
@@ -809,6 +811,21 @@ async fn inbox_letters(client: &mut DevClientSession) -> TestResult<u32> {
 }
 
 async fn read_letter(client: &mut DevClientSession, expected: &str) -> TestResult {
+    // Before opening the Inbox, the sender supplied this exact address and message.
+    // Earlier qualification mail can share the Inbox, so identify this letter by its inscription.
+    match letter_texts(client)
+        .await?
+        .into_iter()
+        .find(|(text, _)| text == expected)
+    {
+        Some((_, false)) => Ok(()),
+        Some((_, true)) => Err("delivered stamped letter is writable".into()),
+        None => Err("no stamped letter retained the submitted text".into()),
+    }
+}
+
+/// The text of every stamped letter in the Inbox, and whether it can still be written on.
+pub(super) async fn letter_texts(client: &mut DevClientSession) -> TestResult<Vec<(String, bool)>> {
     use oteryn_protocol_oteryn::{container_tree as tree, item_inscription as text};
     let opened = accepted(
         client,
@@ -833,8 +850,7 @@ async fn read_letter(client: &mut DevClientSession, expected: &str) -> TestResul
         (!handles.is_empty()).then_some(handles)
     })
     .await?;
-    // Before opening the Inbox, the sender supplied this exact address and message.
-    // Earlier qualification mail can share the Inbox, so identify this letter by its inscription.
+    let mut texts = Vec::new();
     for item_handle in handles {
         let payload = text::Request { item_handle }
             .encode()
@@ -847,20 +863,14 @@ async fn read_letter(client: &mut DevClientSession, expected: &str) -> TestResul
         )
         .await?;
         let letter = text::Reply::decode(&read).ok_or("decode letter inscription")?;
-        if letter.text == expected {
-            return if letter.writable {
-                Err("delivered stamped letter is writable".into())
-            } else {
-                Ok(())
-            };
-        }
+        texts.push((letter.text, letter.writable));
     }
-    Err("no stamped letter retained the submitted text".into())
+    Ok(texts)
 }
 
 const THAIS: &str = "oteryn:content.area.city.thais";
 
-async fn auction_row(
+pub(super) async fn auction_row(
     client: &mut DevClientSession,
     world: [u8; 16],
     selected: impl Fn(&client_house::Row) -> bool,

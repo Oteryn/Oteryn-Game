@@ -76,7 +76,7 @@ pub(super) async fn run_packet(
     ));
 }
 
-async fn command(
+pub(super) async fn command(
     client: &mut DevClientSession,
     capability: u32,
     kind: u32,
@@ -89,7 +89,7 @@ async fn command(
     Ok(reply.payload)
 }
 
-fn require(valid: bool, observed: impl std::fmt::Debug) -> TestResult {
+pub(super) fn require(valid: bool, observed: impl std::fmt::Debug) -> TestResult {
     if !valid {
         return Err(format!("unexpected visible result: {observed:?}").into());
     }
@@ -139,7 +139,7 @@ fn inbox(reply: &depot_search::Reply, item: u32) -> u32 {
         .sum()
 }
 
-async fn at_locker(
+pub(super) async fn at_locker(
     client: &mut DevClientSession,
     world: &BundleWorld,
     occupied: Option<TilePos>,
@@ -541,7 +541,7 @@ async fn trade(
         .await;
 }
 
-async fn coin_call(
+pub(super) async fn coin_call(
     client: &mut DevClientSession,
     request: oteryn_protocol_oteryn::coin_market::Request,
 ) -> TestResult<Value> {
@@ -627,11 +627,15 @@ async fn logout(client: &mut DevClientSession, clients: &SeamClients<'_>) -> Tes
     Ok(())
 }
 
-const STORE_ITEMS: &[u8] = include_bytes!("../../../../../rulesets/economy/store/catalogue.json");
+pub(super) const STORE_ITEMS: &[u8] =
+    include_bytes!("../../../../../rulesets/economy/store/catalogue.json");
 const EXERCISE: &str = "store:exercise-sword";
 const POTIONS: &str = "store:health-potion-300";
 
-fn store_offer(catalogue: &Value, key: &str) -> TestResult<(String, u64, u32, Vec<u32>)> {
+pub(super) fn store_offer(
+    catalogue: &Value,
+    key: &str,
+) -> TestResult<(String, u64, u32, Vec<u32>)> {
     let offer = catalogue["offers"]
         .as_array()
         .ok_or("pinned Store offers absent")?
@@ -652,7 +656,7 @@ fn store_offer(catalogue: &Value, key: &str) -> TestResult<(String, u64, u32, Ve
     Ok((category.into(), price, id, pieces))
 }
 
-async fn quotes(
+pub(super) async fn quotes(
     client: &mut DevClientSession,
     category: &str,
 ) -> TestResult<store::StoreCataloguePage> {
@@ -672,7 +676,7 @@ async fn quotes(
         .map_err(|error| format!("Store catalogue: {error:?}").into())
 }
 
-async fn buy(
+pub(super) async fn buy(
     client: &mut DevClientSession,
     key: &str,
     revision: String,
@@ -698,7 +702,9 @@ async fn buy(
         .map_err(|error| format!("Store purchase reply: {error:?}").into())
 }
 
-async fn store_inbox(client: &mut DevClientSession) -> TestResult<Vec<store::StoreInboxEntry>> {
+pub(super) async fn store_inbox(
+    client: &mut DevClientSession,
+) -> TestResult<Vec<store::StoreInboxEntry>> {
     let bytes = command(
         client,
         store::CAPABILITY_STORE_V1,
@@ -709,7 +715,10 @@ async fn store_inbox(client: &mut DevClientSession) -> TestResult<Vec<store::Sto
     store::decode_inbox_entries(&bytes).map_err(|error| format!("Store Inbox: {error:?}").into())
 }
 
-async fn claim(client: &mut DevClientSession, entry: &store::StoreInboxEntry) -> TestResult {
+pub(super) async fn claim(
+    client: &mut DevClientSession,
+    entry: &store::StoreInboxEntry,
+) -> TestResult {
     let key = entry.claim_key();
     let payload = store::encode_inbox_claim_request(&store::StoreInboxClaimRequest {
         fulfilment_unit_id: key.clone(),
@@ -730,7 +739,11 @@ async fn claim(client: &mut DevClientSession, entry: &store::StoreInboxEntry) ->
     )
 }
 
-async fn buy_and_claim(client: &mut DevClientSession, catalogue: &Value, key: &str) -> TestResult {
+pub(super) async fn buy_and_claim(
+    client: &mut DevClientSession,
+    catalogue: &Value,
+    key: &str,
+) -> TestResult {
     let (category, price, id, expected_stacks) = store_offer(catalogue, key)?;
     let definition = provisioning::item_reference(&provisioning::item_index()?, id)?;
     let page = quotes(client, &category).await?;
