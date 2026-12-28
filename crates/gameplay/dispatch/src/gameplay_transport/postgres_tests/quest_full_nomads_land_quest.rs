@@ -120,8 +120,28 @@ fn nomads_land_referral_to_cellar_postgres() -> TestResult {
             converse(j, muhad, 114, &["yes"]).await?;
             assert_eq!(stage(j.h, task).await?, Some(2));
             assert_eq!(stage(j.h, &format!("{task}_door")).await?, Some(1));
-            j.seat(beside(a)).await?;
+            // The no-casket ending still requires a completed trip through the hideout.
             let before = carried(j.h, 3035).await?;
+            assert_eq!(carried(j.h, 7527).await?, 0);
+            super::classic_quests_fixtures::talk_expecting(
+                &mut j.owner,
+                &j.admitted,
+                muhad,
+                115,
+                "casket",
+                NpcIntentDisposition::Rejected,
+            )
+            .await?;
+            assert_eq!(carried(j.h, 3035).await?, before);
+            assert_eq!(
+                stage(
+                    j.h,
+                    "oteryn:quest-progress/authored/nomads_land_quest/returned"
+                )
+                .await?,
+                None
+            );
+            j.seat(beside(a)).await?;
             converse(j, arito, 120, &["hi", "yes", "acquitted"]).await?;
             assert_eq!(stage(j.h, task).await?, Some(3));
             // The active Arito callback pays Crystal's 100 platinum, separate from Muhad.
@@ -130,6 +150,13 @@ fn nomads_land_referral_to_cellar_postgres() -> TestResult {
             j.talk(arito, &["hi", "yes", "acquitted"]).await?;
             assert_eq!(stage(j.h, task).await?, Some(3));
             assert_eq!(carried(j.h, 3035).await?, before + 100);
+            let payments: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM game_character_quest_receipts
+                 WHERE transition_key='oteryn:quest-reward/nomads-land-arito-acquitted'",
+            )
+            .fetch_one(&j.h.pool)
+            .await?;
+            assert_eq!(payments, 1, "one payout receipt after replay");
             j.seat(beside(p)).await?;
             j.use_at(p, ordinal, UseDisposition::Committed).await?;
             assert_eq!(j.position().await?, cellar);
