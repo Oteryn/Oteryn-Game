@@ -1,5 +1,6 @@
 use super::super::{GameRegions, ItemIcon};
 use super::dialogs::{button, context};
+use super::extras::ItemExtras;
 use super::*;
 use bevy::ui_widgets::Button;
 use oteryn_client_ui_bevy as source;
@@ -7,6 +8,7 @@ use oteryn_client_ui_bevy as source;
 #[derive(PartialEq)]
 struct Snapshot {
     generation: u64,
+    preview: bool,
     inventory: oteryn_client_ui::inventory::InventoryPanel,
     containers: oteryn_client_ui::container_tree::ContainerPanel,
     slots: Vec<oteryn_client_ui::equipment::Slot>,
@@ -26,11 +28,14 @@ struct Snapshot {
     timed: bool,
     quick_loot: bool,
     rotate: bool,
+    more: ItemExtras,
     /// Tibia Global's Manual Sort Mode: orange container titles, and drops name their slot.
     manual_sort: bool,
 }
 #[derive(Component)]
 pub(super) struct Projection;
+#[derive(Component)]
+pub(super) struct BackpackViewport;
 #[derive(Default)]
 pub(super) struct ProjectionState(Option<Snapshot>);
 
@@ -38,6 +43,7 @@ pub(super) struct ProjectionState(Option<Snapshot>);
 #[allow(clippy::too_many_arguments)]
 pub(super) fn project(
     mut commands: Commands,
+    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,
     regions: Res<GameRegions>,
@@ -47,6 +53,7 @@ pub(super) fn project(
     roots: Query<Entity, With<Projection>>,
     mut cells: Query<(&Slot, &mut BorderColor)>,
     bodies: Query<(&presentation::Body, &ScrollPosition)>,
+    backpack_scroll: Query<&ScrollPosition, With<BackpackViewport>>,
 ) {
     let Some(play) = &owner.play else {
         for entity in &roots {
@@ -100,14 +107,23 @@ pub(super) fn project(
     let containers = play.link.container_panel();
     presentation::retain(&mut ui, &owner, containers.views.as_ref());
     let browse = play.link.browse_field_panel();
+    #[cfg(feature = "live-ui")]
+    let preview = preview.is_some() && play.view.preference_character().is_none();
+    #[cfg(not(feature = "live-ui"))]
+    let preview = false;
     let mut snapshot = Snapshot {
+        preview,
         generation: owner.generation(),
         inventory: play.link.inventory_panel(),
         containers,
         windows: ui.windows.clone(),
         browse: browse.selected,
         browse_feedback: browse.feedback,
-        soul: play.link.actor_vitals().map(|vitals| vitals.soul),
+        soul: play
+            .link
+            .actor_vitals()
+            .map(|vitals| vitals.soul)
+            .or(preview.then_some(100)),
         widget: widget.as_deref().copied().unwrap_or_default(),
         write: play.link.mail_panel().selected,
         timed: play.link.timed_item_panel().selected,
@@ -117,6 +133,9 @@ pub(super) fn project(
         rotate: ui
             .menu
             .is_some_and(|(slot, _)| super::actions::can_rotate(slot, &owner)),
+        more: ui.menu.map_or_else(ItemExtras::default, |(slot, _)| {
+            ItemExtras::of(slot, &owner)
+        }),
         slots: play.link.equipment_slots(),
         movement,
         selection: ui.selection,
@@ -154,12 +173,14 @@ pub(super) fn project(
             && old.windows == snapshot.windows
             && old.browse == snapshot.browse
             && old.browse_feedback == snapshot.browse_feedback
+            && old.preview == snapshot.preview
             && old.soul == snapshot.soul
             && old.widget == snapshot.widget
             && old.write == snapshot.write
             && old.timed == snapshot.timed
             && old.quick_loot == snapshot.quick_loot
             && old.rotate == snapshot.rotate
+            && old.more == snapshot.more
             && old.manual_sort == snapshot.manual_sort
     }) {
         previous.0 = Some(snapshot);
@@ -204,7 +225,7 @@ pub(super) fn project(
         .id();
     commands.entity(regions.equipment).add_child(equipment);
     equipment_grid(&mut commands, &skins, equipment, &snapshot);
-    if snapshot.inventory.inventory.is_none() {
+    if !snapshot.preview && snapshot.inventory.inventory.is_none() {
         label(&mut commands, &skins, equipment, "Inventory unavailable");
     }
     // The initial main-backpack snapshot remains usable before a container view is opened.
@@ -218,7 +239,43 @@ pub(super) fn project(
             })
         });
         if !open && !inventory.entries.is_empty() {
-            let panel = panel(&mut commands, &skins, regions.containers, "Backpack");
+            let panel = panel(
+                &mut commands,
+                &skins,
+                regions.containers,
+                crate::bevy_shell::gameplay_dialogs::popup::context_caption("Backpack", "Plecak"),
+            );
+            // Keep the title fixed while scrolling. The snapshot reports items, not capacity.
+            let rows = inventory.entries.len().div_ceil(slots::COLUMNS);
+            let height = slots::grid_height(slots::BACKPACK_ROWS);
+            let offset = previous
+                .0
+                .as_ref()
+                .filter(|old| old.generation == snapshot.generation)
+                .and_then(|old| old.inventory.inventory.as_ref())
+                .filter(|old| {
+                    old.main_backpack.map(|item| item.handle)
+                        == inventory.main_backpack.map(|item| item.handle)
+                })
+                .and_then(|_| backpack_scroll.iter().next())
+                .map_or(0., |scroll| scroll.0.y)
+                .clamp(0., (slots::grid_height(rows) - height).max(0.));
+            let viewport = commands
+                .spawn((
+                    BackpackViewport,
+                    Node {
+                        width: percent(100.),
+                        height: px(height),
+                        flex_direction: FlexDirection::Column,
+                        flex_shrink: 0.,
+                        overflow: Overflow::scroll_y(),
+                        ..default()
+                    },
+                    bevy::ui_widgets::ScrollArea,
+                    ScrollPosition(Vec2::new(0., offset)),
+                ))
+                .id();
+            commands.entity(panel).add_child(viewport);
             // In Manual Sort Mode the main backpack is named by its handle, so a slot drop sends
             // the slot (capability 510); otherwise it is the main backpack as before.
             let destination = match inventory.main_backpack {
@@ -230,7 +287,7 @@ pub(super) fn project(
             grid(
                 &mut commands,
                 &skins,
-                panel,
+                viewport,
                 snapshot.generation,
                 Location::Inventory,
                 &inventory.entries,
@@ -273,7 +330,7 @@ pub(super) fn project(
             position,
             (snapshot.write, snapshot.timed, snapshot.quick_loot),
             slot.parent_container(&snapshot.containers),
-            snapshot.rotate,
+            (snapshot.rotate, snapshot.more),
         );
     }
     previous.0 = Some(snapshot);
@@ -291,7 +348,7 @@ fn titled_panel(
     let entity = commands
         .spawn((
             Projection,
-            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
             Node {
                 width: percent(100.),
                 flex_direction: FlexDirection::Column,
@@ -329,12 +386,22 @@ pub(super) fn label(commands: &mut Commands, skins: &Skins, parent: Entity, text
         .id();
     commands.entity(parent).add_child(entity);
 }
-/// Inventory.qml: the 108x142 equipment (46x42 minimised) with 32x32 slot silhouettes, the
-/// 34x20 Soul and Cap boxes beside the feet and the 34x12 Blessings and Store inbox buttons.
-const EQUIPMENT: Vec2 = Vec2::new(108., 142.);
-const MINIMISED: Vec2 = Vec2::new(46., 42.);
-const STAT_BOX: Vec2 = Vec2::new(34., 20.);
-const SMALL_BUTTON: Vec2 = Vec2::new(34., 12.);
+// OTClient inventory.otui. Both compact rows share the posture controls' height.
+use crate::bevy_shell::game_ui::otui;
+const TOP: f32 = 5.;
+const CELL: f32 = 34.;
+const GAP: f32 = 3.;
+const EQUIPMENT_GAP: f32 = 2.;
+const TOGGLE: f32 = 12.;
+const EQUIPMENT: Vec2 = Vec2::new(
+    3. * CELL + 2. * EQUIPMENT_GAP,
+    4. * CELL + 3. * EQUIPMENT_GAP,
+);
+const COMPACT_STATS: Vec2 = Vec2::new(30., 2. * otui::COMBAT + otui::COMBAT_GAP);
+const MINIMISED: Vec2 = Vec2::new(TOGGLE + otui::COMBAT_GAP + COMPACT_STATS.x, COMPACT_STATS.y);
+// The side slots start below the toggle. Both boxes end flush with the boots.
+const STAT_BOX: Vec2 = Vec2::new(CELL, CELL - TOGGLE - EQUIPMENT_GAP);
+const SMALL_BUTTON: Vec2 = Vec2::new(CELL, TOGGLE);
 /// The silhouette of each equipment slot, in the order of the equipment slot list.
 const SILHOUETTES: [&str; 10] = [
     "slot-head",
@@ -398,15 +465,23 @@ fn art_button(
         .observe(widget_button);
     commands.entity(parent).add_child(slot);
 }
-/// A Soul or Cap box: an 8 px caption over the value.
-fn stat_box(commands: &mut Commands, skins: &Skins, parent: Entity, caption: &str, value: &str) {
+/// Expanded stats use separate boxes. offPanel has a single soulAndCapacity frame.
+fn stat_box(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    name: &str,
+    size: Vec2,
+    lines: &[(&str, &str)],
+) {
     let entity = commands
         .spawn((
-            Name::new(caption.to_owned()),
+            Name::new(name.to_owned()),
             source::frame(skins.inset.clone(), [1.; 4]),
             Node {
-                width: px(STAT_BOX.x),
-                height: px(STAT_BOX.y),
+                width: px(size.x),
+                height: px(size.y),
+                overflow: Overflow::clip(),
                 flex_shrink: 0.,
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
@@ -416,16 +491,27 @@ fn stat_box(commands: &mut Commands, skins: &Skins, parent: Entity, caption: &st
             Pickable::IGNORE,
         ))
         .id();
-    let caption = commands
-        .spawn(source::text(
-            caption,
-            source::font(skins.font.clone(), true),
-        ))
-        .id();
-    let value = commands
-        .spawn(source::text(value, source::font(skins.font.clone(), true)))
-        .id();
-    commands.entity(entity).add_children(&[caption, value]);
+    use crate::bevy_shell::gameplay_dialogs::popup::context_caption;
+    let line_height = size.y / (2 * lines.len()) as f32;
+    for &(caption, value) in lines {
+        let caption = match caption {
+            "Soul" => context_caption("Soul", "Dusza"),
+            "Cap" => context_caption("Cap", "Udźw."),
+            other => other,
+        };
+        let caption = commands
+            .spawn(source::text(
+                caption,
+                source::font(skins.font.clone(), true),
+            ))
+            .try_insert(bevy::text::LineHeight::Px(line_height))
+            .id();
+        let value = commands
+            .spawn(source::text(value, source::font(skins.font.clone(), true)))
+            .try_insert(bevy::text::LineHeight::Px(line_height))
+            .id();
+        commands.entity(entity).add_children(&[caption, value]);
+    }
     commands.entity(parent).add_child(entity);
 }
 mod slots;

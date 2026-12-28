@@ -119,6 +119,7 @@ impl SpriteSheets {
             .iter()
             .position(|sheet| sheet.file == descriptor.file)
         {
+            crate::metrics::HITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             self.resident[index].last_used = self.tick;
             return Ok(index);
         }
@@ -168,9 +169,14 @@ pub(crate) fn decode_bitmap(
         bytes: Vec::new(),
         limit: MAX_DECOMPRESSED_SHEET_BYTES + (edge * edge - SHEET_PX * SHEET_PX) * 4,
     };
-    lzma_rs::lzma_decompress(&mut input, &mut output)
-        .map_err(|error| malformed(format!("LZMA1 payload: {error}")))?;
-    bmp_to_rgba(&output.bytes, edge).map_err(malformed)
+    crate::metrics::timed(
+        "sheet_lzma",
+        || lzma_rs::lzma_decompress(&mut input, &mut output).map(|_| output.bytes.len()),
+        |n| *n,
+    )
+    .map_err(|error| malformed(format!("LZMA1 payload: {error}")))?;
+    crate::metrics::timed("sheet_rgba", || bmp_to_rgba(&output.bytes, edge), Vec::len)
+        .map_err(malformed)
 }
 
 fn bmp_to_rgba(data: &[u8], edge: usize) -> Result<Vec<u8>, String> {

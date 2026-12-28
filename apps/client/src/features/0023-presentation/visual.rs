@@ -57,16 +57,11 @@ pub(super) fn missile(
 ) -> Result<(), BatchError> {
     let a = view.tile_to_screen(TileCoord::new(from.x, from.y));
     let b = view.tile_to_screen(TileCoord::new(to.x, to.y));
-    let distance = ((a[0] - b[0]).hypot(a[1] - b[1]) / view.tile_px() as f32).sqrt();
-    let duration = distance * 0.15;
-    if elapsed >= duration {
+    let Some(at) = crate::play::feature_0023_presentation::state::missile_origin(
+        a, b, view.tile_px() as f32, elapsed,
+    ) else {
         return Ok(());
-    }
-    let progress = (elapsed / duration).clamp(0.0, 1.0);
-    let at = [
-        a[0] + (b[0] - a[0]) * progress,
-        a[1] + (b[1] - a[1]) * progress,
-    ];
+    };
     if let Some(draws) = frame {
         at_screen(batch, view, atlas, at, draws)
     } else {

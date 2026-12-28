@@ -10,6 +10,21 @@ enum TickError {
 }
 
 impl PlayView {
+    /// The other entities the server reports as visible, for the qualification survey.
+    #[cfg(bevy_shell)]
+    pub(crate) fn visible_entities(&self) -> &[oteryn_session::WorldSpatialEntity] {
+        &self.entities
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn own_position(&self) -> oteryn_session::ActorPosition {
+        oteryn_session::ActorPosition {
+            x: self.own.x,
+            y: self.own.y,
+            floor: self.floor,
+        }
+    }
+
     #[cfg(bevy_shell)]
     pub(crate) const fn step_receipt(&self) -> Option<super::StepReceipt> {
         self.last_step
@@ -49,6 +64,7 @@ impl PlayView {
                             result_server_sequence: outcome.result_server_sequence,
                             accepted: outcome.status == oteryn_session::CommandStatus::Accepted,
                             moved: outcome.disposition == oteryn_session::StepDisposition::Moved,
+                            disposition: super::StepReceipt::disposition_name(outcome.disposition),
                         });
                     }
                 }
@@ -87,15 +103,24 @@ impl PlayView {
         self.project_arena_hazards(link, std::time::Instant::now())
             .map_err(|_| TickError::Render)?;
         link.arena_refresh(std::time::Instant::now());
-        let marks_changed = super::feature_local_minimap::state::lock(&self.minimap)
-            .replace_quest_markers(&link.quest_panel().state.log.map_marks);
+        // The tracker view is unrelated to map markers. Copy only the marks,
+        // releasing the mailbox before taking the minimap lock.
+        let marks = {
+            let mailbox = super::mailbox::lock(&link.mailbox);
+            if self.combat_line.is_some() && self.combat_line == mailbox.expired_attack_caption {
+                self.combat_line = None;
+            }
+            mailbox.quest.state.log.map_marks.clone()
+        };
+        let marks_changed =
+            super::feature_local_minimap::state::lock(&self.minimap).replace_quest_markers(&marks);
         if marks_changed {
             self.rebuild().map_err(|_| TickError::Render)?;
         }
         self.present_vip_channel_notices(link);
         self.apply_target_turn(link)
             .map_err(|_| TickError::Render)?;
-        self.advance_presentation(tokio::time::Instant::now().into_std())
+        self.sample_presentation(tokio::time::Instant::now().into_std())
             .map_err(|_| TickError::Render)?;
         self.world_context_feedback = link.world_context_feedback();
         self.project_death(link).map_err(|_| TickError::Render)?;
@@ -118,12 +143,12 @@ impl PlayView {
         }
         link.party_notice_refresh(icon_now);
         if self
-            .entities
-            .iter()
-            .any(|actor| actor.kind == oteryn_session::EntityKind::Creature)
-            && self.party_summons_refresh.is_none_or(|last| {
-                icon_now.duration_since(last) >= std::time::Duration::from_secs(2)
-            })
+            .party_summons_refresh
+            .is_none_or(|last| icon_now.duration_since(last) >= std::time::Duration::from_secs(2))
+            && self
+                .entities
+                .iter()
+                .any(|actor| actor.kind == oteryn_session::EntityKind::Creature)
         {
             let refresh = {
                 let mailbox = super::mailbox::lock(&link.mailbox);
@@ -135,13 +160,21 @@ impl PlayView {
             self.party_summons_refresh = Some(icon_now);
         }
         self.party_icons = party.icons;
-        self.combat_target = super::mailbox::lock(&link.mailbox)
-            .battle
-            .combat
-            .and_then(|combat| combat.target);
-        self.party_summons = super::mailbox::lock(&link.mailbox).party_summons.clone();
+        let previous_target = self.combat_target.current;
+        {
+            let mailbox = super::mailbox::lock(&link.mailbox);
+            self.combat_target.current = mailbox.battle.combat.and_then(|combat| combat.target);
+            self.party_summons.clone_from(&mailbox.party_summons);
+        }
+        if self.combat_target.current != previous_target {
+            self.combat_target.cleared = previous_target
+                .filter(|_| self.combat_target.current.is_none())
+                .map(|target| (target, tokio::time::Instant::now().into_std()));
+            #[cfg(feature = "live-ui")]
+            self.trace_combat(&[], true);
+        }
         self.sync_spell_words(link);
-        // `advance_presentation` already sampled the moving actors for this tick.
+        // `sample_presentation` already sampled the moving actors for this tick.
         self.project_presentation_at(tokio::time::Instant::now().into_std())
             .map_err(|_| TickError::Render)?;
         let battle = link.battle_instinct_status_panel();

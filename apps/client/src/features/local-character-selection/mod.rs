@@ -19,6 +19,7 @@ pub struct CharacterRow {
 /// One Channel of the character's World as the Platform directory lists it (client-directory-v1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChannelChoice {
+    pub ping: std::sync::Arc<std::sync::OnceLock<u32>>,
     pub id: String,
     pub name: String,
     pub pvp_type: DirectoryPvpType,
@@ -28,6 +29,7 @@ pub struct ChannelChoice {
 impl From<&DirectoryChannel> for ChannelChoice {
     fn from(channel: &DirectoryChannel) -> Self {
         Self {
+            ping: Default::default(),
             id: channel.channel_ref.as_str().to_owned(),
             name: channel.display_name.as_str().to_owned(),
             pvp_type: channel.pvp_type,
@@ -61,6 +63,11 @@ pub type TopologySelector = std::sync::Arc<
 >;
 
 impl ChannelChoice {
+    /// Measured round trip to the regional edge of this channel during this selection.
+    pub fn ping_ms(&self) -> Option<u32> {
+        self.ping.get().copied()
+    }
+
     /// The PvP type column of the Channel list (GAME-CHANNEL-01).
     #[must_use]
     pub fn pvp_label(&self) -> &'static str {
@@ -164,6 +171,8 @@ mod tests {
     {
         let directory = oteryn_platform_client::parse_directory(br#"{"epoch":1,"worlds":[{"id":"world","name":"Alpha","channels":[{"id":"channel","name":"First","pvp_type":"OPTIONAL_PVP","region":"EU"}],"characters":[]}]}"#)?;
         let character = OwnerCharacter {
+            level: None,
+            vocation: None,
             character_id: "owner".into(),
             world_id: "world".into(),
             name: "Ari".into(),
@@ -178,6 +187,7 @@ mod tests {
         assert_eq!(
             rows[0].channels,
             [ChannelChoice {
+                ping: Default::default(),
                 id: "channel".into(),
                 name: "First".into(),
                 pvp_type: DirectoryPvpType::OptionalPvp,

@@ -178,12 +178,13 @@ fn update(
         .truncate(false)
         .open(path.with_extension("lock"))?;
     // Another client using this character can briefly own the same profile lock.
+    // fs2 reports lock contention as ERROR_LOCK_VIOLATION on Windows.
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         match fs2::FileExt::try_lock_exclusive(&lock) {
             Ok(()) => break,
             Err(error)
-                if error.kind() == io::ErrorKind::WouldBlock
+                if error.raw_os_error() == fs2::lock_contended_error().raw_os_error()
                     && Instant::now() < deadline
                     && shutdown
                         .lock_deadline
@@ -593,6 +594,7 @@ fn blocked_highs_file_open_has_bounded_shutdown() -> io::Result<()> {
         .create(true)
         .truncate(false)
         .open(path.with_extension("lock"))?;
+    // fs2 reports lock contention as ERROR_LOCK_VIOLATION on Windows.
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         match fs2::FileExt::try_lock_exclusive(&lock) {

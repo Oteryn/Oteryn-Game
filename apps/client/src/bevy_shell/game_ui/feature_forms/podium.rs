@@ -67,7 +67,7 @@ pub(super) fn project(
                 root,
                 artwork: resolved,
             },
-            source::frame(skin.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
             Node {
                 margin: UiRect::left(px(8.)),
                 padding: UiRect {

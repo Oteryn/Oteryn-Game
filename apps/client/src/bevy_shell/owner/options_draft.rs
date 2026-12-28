@@ -8,6 +8,22 @@ impl HostOwner {
         if self.modal_active() {
             return;
         }
+        self.begin_options_draft();
+    }
+
+    /// The entry header can open Options while its account form or character picker is on screen.
+    pub(in crate::bevy_shell) fn open_entry_options(&mut self) {
+        if self.phase != Phase::Closed
+            && !self.settings.open
+            && (self.login.visible
+                || self.selection.pending().is_some()
+                || self.selection.topology_pending().is_some())
+        {
+            self.begin_options_draft();
+        }
+    }
+
+    fn begin_options_draft(&mut self) {
         self.reset_input();
         self.settings.open = true;
         self.draft = Some(Draft {
@@ -86,7 +102,7 @@ impl HostOwner {
         if close {
             self.settings.open = false;
         } else {
-            self.open_graphics();
+            self.begin_options_draft();
         }
     }
     pub(super) fn rebase_transferred_preferences(&mut self) {
@@ -157,5 +173,22 @@ fn restore_carries_only_edited_draft_fields_forward() -> Result<(), Box<dyn std:
     let actual = crate::play::PreferenceStore::read_transfer(&path)?;
     assert!(actual.graphics.fullscreen);
     assert_eq!(actual.audio_device, saved.audio_device);
+    Ok(())
+}
+
+#[test]
+fn entry_header_can_apply_options_and_return_to_the_same_account_form()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let mut owner = HostOwner::new(Some(dir.path().join("preferences.json")))?;
+    owner.request_login();
+    owner.open_graphics();
+    assert!(owner.preferences_draft().is_none());
+    owner.open_entry_options();
+    assert!(owner.preferences_draft().is_some() && owner.login.visible);
+    owner.apply(false);
+    assert!(owner.preferences_draft().is_some());
+    owner.cancel();
+    assert!(owner.preferences_draft().is_none() && owner.login.visible);
     Ok(())
 }

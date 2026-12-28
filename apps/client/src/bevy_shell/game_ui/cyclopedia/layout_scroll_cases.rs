@@ -43,6 +43,32 @@ fn footer_buttons_wrap_inside_the_window() -> TestResult {
 }
 
 #[test]
+fn character_tabs_fit_three_rows_without_a_wider_active_button() -> TestResult {
+    let (mut app, _, outbox) = scroll_fixture()?;
+    switch(&mut app, &outbox, Tab::Badges)?;
+    let tabs = viewport(&mut app, true)?;
+    let world = app.world_mut();
+    let node = world.get::<Node>(tabs).ok_or("tabs")?;
+    assert_eq!(
+        node.grid_template_columns,
+        vec![RepeatedGridTrack::flex(5, 1.)]
+    );
+    assert_eq!(node.height, Val::Auto);
+    let mut choices = Vec::new();
+    for (parent, control, node) in world.query::<(&ChildOf, &Control, &Node)>().iter(world) {
+        if parent.parent() == tabs {
+            assert_eq!(node.width, percent(100.));
+            if let Kind::Tab(tab) = control.kind {
+                choices.push(tab);
+            }
+        }
+    }
+    assert!(Tab::ALL.iter().all(|tab| choices.contains(tab)));
+    assert!(choices.len() <= 15);
+    Ok(())
+}
+
+#[test]
 fn tab_strip_keeps_its_offset_across_a_rebuild() -> TestResult {
     let (mut app, _commands, outbox) = scroll_fixture()?;
     let strip = viewport(&mut app, true)?;
@@ -210,5 +236,69 @@ fn a_holdings_search_over_the_byte_limit_explains_itself() -> TestResult {
             .iter()
             .any(|text| text == "Search text is too long")
     );
+    Ok(())
+}
+
+#[test]
+fn a_wheel_scrolled_tab_is_restored_when_the_player_returns() -> TestResult {
+    use bevy::{
+        input::{
+            mouse::{MouseScrollPixelsPerLine, MouseScrollUnit},
+            touch::TouchPhase,
+        },
+        picking::{
+            backend::HitData,
+            events::{Pointer, PointerScroll},
+            pointer::{Location, PointerId},
+        },
+    };
+    fn offset(app: &mut App) -> Result<f32, Box<dyn std::error::Error>> {
+        let rows = viewport(app, false)?;
+        Ok(app
+            .world()
+            .get::<ScrollPosition>(rows)
+            .ok_or("rows position")?
+            .y)
+    }
+    let (mut app, _commands, outbox) = fixture_with(|app| {
+        install_scroll_memory(app);
+        app.init_resource::<MouseScrollPixelsPerLine>()
+            .add_plugins(bevy::ui_widgets::ScrollAreaPlugin);
+    })?;
+    let rows = viewport(&mut app, false)?;
+    {
+        // No layout runs here: a 100 px window over 400 px of rows.
+        let mut node = app
+            .world_mut()
+            .get_mut::<ComputedNode>(rows)
+            .ok_or("rows layout")?;
+        node.size = Vec2::new(300., 100.);
+        node.content_size = Vec2::new(300., 400.);
+        node.inverse_scale_factor = 1.;
+    }
+    app.world_mut().trigger(PointerScroll {
+        entity: rows,
+        pointer: Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: bevy::camera::NormalizedRenderTarget::None {
+                    width: 100,
+                    height: 100,
+                },
+                position: Vec2::ZERO,
+            },
+        ),
+        unit: MouseScrollUnit::Pixel,
+        x: 0.,
+        y: -90.,
+        hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+        phase: TouchPhase::Moved,
+    });
+    app.world_mut().flush();
+    assert_eq!(offset(&mut app)?, 90.);
+    switch(&mut app, &outbox, Tab::Badges)?;
+    assert_eq!(offset(&mut app)?, 0.);
+    switch(&mut app, &outbox, Tab::General)?;
+    assert_eq!(offset(&mut app)?, 90.);
     Ok(())
 }

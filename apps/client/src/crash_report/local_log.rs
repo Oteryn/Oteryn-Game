@@ -301,7 +301,9 @@ pub fn record_panic(directory: &Path, info: &PanicHookInfo<'_>) -> io::Result<Pa
         .map_or_else(|| "unknown".to_owned(), ToString::to_string);
     let thread = std::thread::current();
     let backtrace = std::backtrace::Backtrace::force_capture().to_string();
-    write_crash_file(
+    // Keep the all-or-nothing crash redactor intact. The separate symbol index
+    // accepts only names from compiled Rust frames, never messages or paths.
+    let saved = write_crash_file(
         directory,
         &Crash {
             message: &message,
@@ -310,7 +312,42 @@ pub fn record_panic(directory: &Path, info: &PanicHookInfo<'_>) -> io::Result<Pa
             backtrace: &backtrace,
         },
         SystemTime::now(),
-    )
+    )?;
+    let mut symbols = String::new();
+    for row in backtrace.lines().take(512) {
+        let Some((n, symbol)) = row.trim().split_once(": ") else {
+            continue;
+        };
+        if n.parse::<u32>().is_err()
+            || !symbol.contains("::")
+            || symbol.len() > 2048
+            || !symbol
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_:<>, &{}[]().$+-'".contains(&b))
+        {
+            continue;
+        }
+        let clean = redact(symbol);
+        if clean != PLACEHOLDER {
+            symbols.push_str(n);
+            symbols.push_str(": ");
+            symbols.push_str(&clean);
+            symbols.push('\n');
+        }
+    }
+    if !symbols.is_empty() {
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        if let Ok(mut f) = opts.open(saved.with_extension("symbols")) {
+            let _ = f.write_all(symbols.as_bytes());
+        }
+    }
+    Ok(saved)
 }
 
 /// The newest crash file not reported before; marks it reported.

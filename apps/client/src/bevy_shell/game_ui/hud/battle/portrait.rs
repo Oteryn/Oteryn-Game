@@ -39,7 +39,7 @@ pub(in crate::bevy_shell::game_ui::hud) fn project(
             let at = Vec2::new(draw.offset[0] as f32, draw.offset[1] as f32);
             (min.min(at), max.max(at))
         });
-        let scale = (CREATURE_ICON - 2.) / ((max - min).max_element() + 32.);
+        let scale = CREATURE_ICON / ((max - min).max_element() + 32.);
         for (i, draw) in cells.iter().enumerate() {
             let Ok([u, v, r, b]) = atlas.uv_rect(draw.cell) else {
                 continue;

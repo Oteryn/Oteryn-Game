@@ -288,5 +288,10 @@ fn watch_chat_uses_the_bundled_font_when_the_external_font_is_absent()
         .query_filtered::<&TextFont, With<WatchText>>()
         .single(world)?;
     assert_eq!(font.font, Handle::<Font>::default().into());
+    let fonts = world.resource::<Assets<Font>>();
+    assert!(
+        fonts.get(&Handle::<Font>::default()).is_some(),
+        "the default font is the bundled one, with Polish letters"
+    );
     Ok(())
 }

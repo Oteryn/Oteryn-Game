@@ -309,3 +309,10 @@ fn a_push_during_a_click_walk_ends_the_walk() -> Result<(), Box<dyn std::error::
     assert!(commands.try_recv().is_err(), "the character must not walk on by itself");
     Ok(())
 }
+
+#[cfg(bevy_shell)]
+impl crate::play::Outbox {
+    pub(crate) fn bevy_creature_push_selected(&self) {
+        self.creature_push_initialize(true);
+    }
+}

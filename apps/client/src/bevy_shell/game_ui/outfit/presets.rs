@@ -57,7 +57,7 @@ pub(super) fn build(
                     bevy::input_focus::tab_navigation::TabIndex(0),
                     bevy::text::TextCursorStyle::default(),
                     Node {
-                        width: px(250.),
+                        width: percent(100.),
                         min_height: px(25.),
                         ..default()
                     },

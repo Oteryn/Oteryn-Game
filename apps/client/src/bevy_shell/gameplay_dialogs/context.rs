@@ -69,8 +69,10 @@ impl HostOwner {
         let follow = creature
             .filter(|(play, target)| play.view.can_follow_context(&play.link, *target))
             .map(|(_, target)| Box::new(target));
+        let extras = StateEntries::capture(self, tile, follow.as_deref().copied());
         if self.phase == Phase::Playing
-            && (attack.is_some()
+            && (!extras.is_empty()
+                || attack.is_some()
                 || follow.is_some()
                 || rotation.is_some()
                 || menu.is_some()
@@ -100,6 +102,7 @@ impl HostOwner {
             );
             if let Some(request) = &mut self.dialogs.pending {
                 request.rotation = rotation;
+                request.extras = extras;
             }
         }
     }
@@ -123,6 +126,45 @@ impl HostOwner {
             return;
         };
         let tile = TileCoord::new(row.position.x, row.position.y);
+        if row.kind == oteryn_session::EntityKind::Npc {
+            let menu = play.view.creature_context(target, &play.link).map(Box::new);
+            let npc = npc::target(self, tile)
+                .filter(|id| *id == target)
+                .map(|id| (tile, id));
+            let follow = play
+                .view
+                .can_follow_context(&play.link, target)
+                .then(|| Box::new(target));
+            let mut extras = StateEntries::following(self, follow.as_deref().copied());
+            extras.npc_name = row
+                .display_name
+                .as_ref()
+                .and_then(|n| n.as_str().ok())
+                .filter(|n| !n.is_empty())
+                .map(str::to_owned);
+            if menu.is_some() || npc.is_some() || follow.is_some() || extras.npc_name.is_some() {
+                self.dialogs.open(
+                    self.generation(),
+                    Content::Context {
+                        menu,
+                        npc,
+                        follow,
+                        attack: None,
+                        party: None,
+                        inspection: None,
+                        report: None,
+                        trade: None,
+                        browse: None,
+                        marker: None,
+                        player: None,
+                    },
+                );
+                if let Some(request) = &mut self.dialogs.pending {
+                    request.extras = extras;
+                }
+            }
+            return;
+        }
         if play.view.world_context_target(tile) == Some(Target::Creature(target)) {
             self.open_world_context(tile, true);
             return;
@@ -143,6 +185,7 @@ impl HostOwner {
             .view
             .can_follow_context(&play.link, target)
             .then(|| Box::new(target));
+        let extras = StateEntries::following(self, follow.as_deref().copied());
         if menu.is_some() || attack.is_some() || follow.is_some() {
             self.dialogs.open(
                 self.generation(),
@@ -160,6 +203,9 @@ impl HostOwner {
                     follow,
                 },
             );
+            if let Some(request) = &mut self.dialogs.pending {
+                request.extras = extras;
+            }
         }
     }
 }

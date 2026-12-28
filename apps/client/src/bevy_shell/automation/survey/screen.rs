@@ -1,0 +1,162 @@
+//! Which windows are on the screen, so that a check can tell what a button opened or closed.
+use crate::bevy_shell::{
+    game_ui::{GameModal, hud_panes::Widget},
+    ui::{
+        toolbar::grid::{ControlButton, Extra},
+        window_layout::WindowId,
+    },
+};
+use bevy::{ecs::system::SystemParam, prelude::*};
+
+/// Fewer added or removed interface nodes than this are ordinary changes of the open panels.
+const WINDOW_NODES: usize = 8;
+
+type Drawn = (
+    Entity,
+    &'static InheritedVisibility,
+    &'static ComputedNode,
+    Option<&'static WindowId>,
+    Has<GameModal>,
+);
+
+#[derive(SystemParam)]
+pub(in crate::bevy_shell::automation) struct Screen<'w, 's> {
+    nodes: Query<'w, 's, Drawn>,
+    parents: Query<'w, 's, &'static ChildOf>,
+    widgets: Query<'w, 's, &'static Widget>,
+}
+
+impl Screen<'_, '_> {
+    pub(super) fn drawn(&self, entity: Entity) -> bool {
+        self.nodes.get(entity).is_ok_and(|(_, shown, node, ..)| {
+            shown.get() && node.size().x > 0. && node.size().y > 0.
+        })
+    }
+
+    /// Battle list rows come and go with the actors around, so they do not count.
+    fn battle_row(&self, entity: Entity) -> bool {
+        self.parents
+            .iter_ancestors(entity)
+            .any(|parent| self.widgets.get(parent) == Ok(&Widget::BattleList))
+    }
+
+    pub(super) fn shown(&self) -> Shown {
+        let mut result = Shown::default();
+        for (entity, .., window, modal) in &self.nodes {
+            if !self.drawn(entity) {
+                continue;
+            }
+            if let Some(window) = window {
+                result.windows.push(window.0);
+            } else if modal {
+                result.dialogs += 1;
+            }
+            if !self.battle_row(entity) {
+                result.nodes += 1;
+            }
+        }
+        result.windows.sort_unstable();
+        result
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Shown {
+    windows: Vec<&'static str>,
+    dialogs: usize,
+    nodes: usize,
+}
+
+impl Shown {
+    /// What differs from `base`, or `None` when the same windows are open.
+    pub(super) fn change(&self, base: &Self) -> Option<String> {
+        let missing = |from: &Self, other: &Self| {
+            let names = from.windows.iter().copied();
+            names
+                .filter(|name| !other.windows.contains(name))
+                .collect::<Vec<_>>()
+        };
+        let (opened, closed) = (missing(self, base), missing(base, self));
+        if !opened.is_empty() || !closed.is_empty() {
+            return Some(format!("opened {opened:?}, closed {closed:?}"));
+        }
+        if self.dialogs != base.dialogs {
+            return Some(format!("dialogs {} -> {}", base.dialogs, self.dialogs));
+        }
+        // Trackers and docks carry no window id.
+        let nodes = self.nodes.abs_diff(base.nodes);
+        (nodes >= WINDOW_NODES).then(|| format!("{nodes} nodes"))
+    }
+}
+
+/// The toolbar id of a button that opens a window.
+pub(super) fn id(button: ControlButton) -> Option<&'static str> {
+    match button {
+        ControlButton::Grid(control) => Some(control.id()),
+        // The lens mode changes the pointer and opens no window.
+        ControlButton::Extra(Extra::LensHelp) => None,
+        ControlButton::Extra(extra) => Some(extra.id()),
+        ControlButton::Options => Some("shell.options"),
+        ControlButton::Manage => Some("shell.manage_buttons"),
+        ControlButton::Store => Some("store"),
+        ControlButton::Logout => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn shown(windows: &[&'static str], nodes: usize) -> Shown {
+        Shown {
+            windows: windows.to_vec(),
+            dialogs: 0,
+            nodes,
+        }
+    }
+
+    #[test]
+    fn a_window_counts_by_its_id_and_a_tracker_by_its_nodes() {
+        let base = shown(&["chat"], 100);
+        assert_eq!(shown(&["chat"], 107).change(&base), None);
+        assert_eq!(
+            shown(&["chat"], 108).change(&base).as_deref(),
+            Some("8 nodes")
+        );
+        assert_eq!(
+            shown(&["chat", "prey"], 100).change(&base).as_deref(),
+            Some("opened [\"prey\"], closed []")
+        );
+        assert_eq!(
+            shown(&[], 100).change(&base).as_deref(),
+            Some("opened [], closed [\"chat\"]")
+        );
+    }
+
+    #[test]
+    fn rows_of_the_battle_list_and_hidden_windows_are_ignored() -> Result<(), String> {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        let drawn = || {
+            (
+                Node::default(),
+                ComputedNode {
+                    size: Vec2::splat(10.),
+                    ..default()
+                },
+                InheritedVisibility::VISIBLE,
+            )
+        };
+        let battle = world.spawn((drawn(), Widget::BattleList)).id();
+        for _ in 0..20 {
+            world.spawn((drawn(), ChildOf(battle)));
+        }
+        world.spawn((drawn(), WindowId("prey")));
+        world.spawn((Node::default(), WindowId("store")));
+        let shown = world
+            .run_system_once(|screen: Screen| screen.shown())
+            .map_err(|error| format!("{error:?}"))?;
+        assert_eq!((shown.windows, shown.nodes), (vec!["prey"], 2));
+        Ok(())
+    }
+}

@@ -17,6 +17,7 @@ pub(crate) struct LabelGlyph {
 pub(crate) struct NameLabel {
     pub(crate) glyphs: Vec<LabelGlyph>,
     pub(crate) width: f32,
+    pub(crate) npc: bool,
 }
 
 impl NameLabel {

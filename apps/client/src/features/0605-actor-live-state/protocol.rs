@@ -446,3 +446,14 @@ mod audit_lane02 {
         Ok(())
     }
 }
+
+#[cfg(all(test, bevy_shell))]
+impl crate::play::Outbox {
+    /// The server's follow read names `target`; target movement is negotiated.
+    pub(crate) fn bevy_follow_target(&self, target: oteryn_session::EntityRef) {
+        let mut mailbox = lock(&self.0);
+        mailbox.target_move_selected = true;
+        mailbox.actor_live_state.selected = true;
+        mailbox.actor_live_state.follow = Some(Ok(Some(target)));
+    }
+}

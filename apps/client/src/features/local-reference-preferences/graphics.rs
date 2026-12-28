@@ -48,14 +48,23 @@ impl GraphicsPreferences {
         let fit = (viewport[0] / crate::scene::SCENE_COLUMNS)
             .min(viewport[1] / crate::scene::SCENE_ROWS)
             .max(1);
-        let base = crate::scene::SCENE_TILE_PX;
-        let requested = if self.fit_viewport { fit } else { base * u32::from(zoom) / 100 };
+        // At 100% fullscreen zoom, one square tile uses the largest whole-pixel
+        // side that fits both axes of the playable region (excluding the HUD).
+        // Keep the same TileView for rendering, movement and pointer picking.
+        let requested = if self.fit_viewport {
+            fit
+        } else if self.fullscreen {
+            ((u64::from(fit) * u64::from(zoom.min(100)) / 100) as u32).max(1)
+        } else {
+            crate::scene::SCENE_TILE_PX * u32::from(zoom) / 100
+        };
         if self.even_scaling {
             let step = 2 * oteryn_renderer::PAGE_CELL_PX;
             if fit < step { return fit.min(oteryn_renderer::PAGE_CELL_PX); }
             ((requested + step / 2) / step).clamp(1, fit / step) * step
         } else if self.integer_scaling {
             let cell = oteryn_renderer::PAGE_CELL_PX;
+            if fit < cell { return fit; }
             ((requested + cell / 2) / cell)
                 .max(1)
                 .min((fit / cell).max(1))

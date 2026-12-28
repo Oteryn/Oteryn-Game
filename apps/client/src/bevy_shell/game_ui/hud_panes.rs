@@ -26,9 +26,20 @@ use oteryn_client_ui_bevy as source;
 pub(super) mod context_menu;
 mod dock;
 pub(in crate::bevy_shell) mod float;
+pub(super) mod scroll;
+
+/// These actions stay accessible when the list is scrolled or its filters are hidden.
+#[derive(Component, Clone, Copy)]
+pub(super) enum BattleHeader {
+    Menu,
+    Filters,
+}
 
 /// SidebarWidget.qml geometry.
 pub(super) const HEADER: f32 = 15.;
+
+#[derive(Component)]
+pub(super) struct BattleFilterHost;
 pub(super) const BORDER: f32 = 4.;
 pub(super) const MINIMISED: f32 = 19.;
 pub(super) const MIN_CONTENT: f32 = 38.;
@@ -38,7 +49,7 @@ pub(super) const ARROW: Vec2 = Vec2::new(9., 27.);
 
 /// A sidebar column (left, second right or right).
 #[derive(Component)]
-pub(super) struct Column;
+pub(in crate::bevy_shell) struct Column;
 /// The dockable widget pane of a column.
 #[derive(Component)]
 pub(super) struct WidgetPane;
@@ -77,7 +88,8 @@ impl Widget {
         match self {
             Self::BattleList => Some(75.),
             Self::Skills | Self::Vip => Some(200.),
-            Self::Containers | Self::AnalyticsSelector => None,
+            Self::AnalyticsSelector => Some(super::otui::SELECTOR_H - HEADER - BORDER),
+            Self::Containers => None,
         }
     }
     /// Tibia sidebars.json opens battleList, container, skills and vip; analysers stay closed.
@@ -133,6 +145,21 @@ pub(in crate::bevy_shell) struct SidebarWidgets {
     saved_revision: Option<std::sync::Arc<[u8]>>,
 }
 impl SidebarWidgets {
+    #[cfg(feature = "live-ui")]
+    pub(in crate::bevy_shell) fn preview_layout(&mut self) {
+        self.set_sidebar(Side::Left, true);
+        self.set_sidebar(Side::Right, true);
+        self.set_open(Widget::AnalyticsSelector, false);
+        // Include the offline training line and all eight progress bars.
+        for (widget, height) in [(Widget::Skills, 372.), (Widget::Vip, 150.)] {
+            self.place(widget, Dock::Extra, None);
+            self.set_open(widget, true);
+            if let Some(entry) = self.entry_mut(widget) {
+                entry.height = Some(height);
+            }
+        }
+    }
+
     pub(super) fn entry(&self, widget: Widget) -> Option<&Entry> {
         self.entries.iter().find(|entry| entry.widget == widget)
     }
@@ -234,7 +261,60 @@ pub(super) struct SidebarArrow {
     add: bool,
 }
 
+#[cfg(feature = "live-ui")]
+#[derive(Component)]
+pub(super) struct PreviewTracker;
+
+#[cfg(feature = "live-ui")]
+#[path = "hud_preview_order.rs"]
+mod preview_order;
+
+// Open the actual panel owners once. Their normal close/toggle controls stay authoritative.
+#[cfg(feature = "live-ui")]
+fn open_preview_trackers(owner: NonSend<HostOwner>, mut prey: ResMut<super::PreyTracker>) {
+    let Some(play) = &owner.play else { return };
+    play.link.open_quest_tracker();
+    play.link.open_imbue_tracker();
+    prey.visible = Some(owner.generation());
+}
+
+#[cfg(feature = "live-ui")]
+fn dock_preview_trackers(
+    mut commands: Commands,
+    sidebar: Option<Res<super::Sidebar>>,
+    layout: Res<SidebarWidgets>,
+    trackers: Query<(Entity, Option<&ChildOf>), With<PreviewTracker>>,
+) {
+    let Some(sidebar) = sidebar else { return };
+    let pane = if layout.extra {
+        sidebar.extra_widgets
+    } else if layout.left {
+        sidebar.left_widgets
+    } else {
+        sidebar.right_widgets
+    };
+    for (entity, parent) in &trackers {
+        if parent.map(ChildOf::parent) != Some(pane) {
+            commands.entity(pane).add_child(entity);
+        }
+    }
+}
+
 pub(super) fn install(app: &mut App) {
+    #[cfg(feature = "live-ui")]
+    {
+        use crate::bevy_shell::hud_preview::Preview;
+        app.add_systems(
+            PostStartup,
+            open_preview_trackers.run_if(resource_exists::<Preview>),
+        )
+        .add_systems(
+            PostUpdate,
+            dock_preview_trackers
+                .before(bevy::ui::UiSystems::Prepare)
+                .run_if(resource_exists::<Preview>),
+        );
+    }
     art::install(app);
     app.add_message::<bevy::input::keyboard::KeyboardInput>()
         .init_resource::<SidebarWidgets>()
@@ -244,6 +324,7 @@ pub(super) fn install(app: &mut App) {
             Update,
             (
                 context_menu::layout,
+                scroll::shade,
                 (project, float::project).chain(),
                 float::escape,
                 super::super::ui::toolbar::grid::project,
@@ -261,14 +342,17 @@ pub(super) fn frame(
     skins: &Skins,
     widget: Widget,
     content: Entity,
+    panel_skin: bevy::asset::Handle<Image>,
 ) -> Entity {
     let outer = commands
         .spawn((
             WidgetFrame(widget),
+            #[cfg(feature = "live-ui")]
+            crate::bevy_shell::ui::toolbar::widget_styles::DockHeight,
             Name::new(widget.title()),
             WindowId(widget.window_id()),
             Scaled::default(),
-            source::frame(skins.frame.clone(), [BORDER; 4]),
+            source::frame(panel_skin, [BORDER, HEADER + 2., BORDER, BORDER]),
             Node {
                 width: percent(100.),
                 flex_shrink: 0.,
@@ -281,6 +365,7 @@ pub(super) fn frame(
         .id();
     let bar = commands
         .spawn((
+            BorderColor::all(Color::srgb_u8(25, 25, 24)),
             TitleBar {
                 widget,
                 pointer: None,
@@ -288,6 +373,7 @@ pub(super) fn frame(
             Node {
                 width: percent(100.),
                 height: px(HEADER),
+                border: UiRect::bottom(px(1.)),
                 flex_shrink: 0.,
                 column_gap: px(2.),
                 align_items: AlignItems::Center,
@@ -297,9 +383,20 @@ pub(super) fn frame(
         .observe(move_start)
         .observe(move_end)
         .id();
+    let badge = match widget {
+        Widget::BattleList => "widget-battle",
+        Widget::Containers => "widget-container",
+        Widget::Skills => "widget-skills",
+        Widget::Vip => "control-vip",
+        Widget::AnalyticsSelector => "control-analysers",
+    };
+    let icon = art::fixed(commands, &skins.font, badge, Vec2::splat(12.));
+    commands.entity(icon).try_insert(Pickable::IGNORE);
+    commands.entity(bar).add_child(icon);
+    let font = source::font(skins.font.clone(), false);
     let title = commands
         .spawn((
-            source::text(widget.title(), source::font(skins.font.clone(), false)),
+            source::text(oteryn_client_ui::localization::tr(widget.title()), font),
             Node {
                 flex_grow: 1.,
                 min_width: px(0.),
@@ -308,7 +405,38 @@ pub(super) fn frame(
             },
         ))
         .id();
+    commands
+        .entity(title)
+        .try_insert((Pickable::IGNORE, TextColor(Color::srgb_u8(224, 222, 216))));
     commands.entity(bar).add_child(title);
+    if widget == Widget::BattleList {
+        for (marker, key, label) in [
+            (BattleHeader::Menu, "battle-sort", "Battle list menu"),
+            (
+                BattleHeader::Filters,
+                "battle-fold",
+                "Toggle battle filters",
+            ),
+        ] {
+            let slot = art::spawn(
+                commands,
+                &skins.font,
+                key,
+                if key == "battle-sort" { "=" } else { "v" },
+                Vec2::splat(12.),
+            );
+            commands
+                .entity(slot)
+                .try_insert((
+                    marker,
+                    Button,
+                    bevy::input_focus::tab_navigation::TabIndex(0),
+                ))
+                .entry::<bevy::a11y::AccessibilityNode>()
+                .and_modify(move |mut node| node.set_label(label));
+            commands.entity(bar).add_child(slot);
+        }
+    }
     for (button, key) in [
         (TitleButton::Float(widget), "widget-float"),
         (TitleButton::Minimise(widget), "widget-minimise"),
@@ -318,12 +446,21 @@ pub(super) fn frame(
         commands.entity(slot).try_insert((button, Button));
         commands.entity(bar).add_child(slot);
     }
+    let scrollable = matches!(
+        widget,
+        Widget::BattleList | Widget::Skills | Widget::Vip | Widget::AnalyticsSelector
+    );
     let body = commands
         .spawn((
             Body(widget),
             Node {
                 width: percent(100.),
                 flex_direction: FlexDirection::Column,
+                padding: UiRect::right(px(if scrollable {
+                    super::otui::SCROLL_W
+                } else {
+                    0.
+                })),
                 overflow: Overflow::scroll_y(),
                 height: widget.content_height().map_or(Val::Auto, px),
                 ..default()
@@ -331,7 +468,56 @@ pub(super) fn frame(
             bevy::ui_widgets::ScrollArea,
         ))
         .id();
-    commands.entity(body).add_child(content);
+    // The filter panel and the creature viewport are siblings in battle.otui.
+    // Keep the resize handle on the whole body, including the pinned filters.
+    let scroll_target = if widget == Widget::BattleList {
+        commands
+            .entity(body)
+            .remove::<bevy::ui_widgets::ScrollArea>()
+            .entry::<Node>()
+            .and_modify(|mut node| {
+                node.padding = UiRect::default();
+                node.overflow = Overflow::clip();
+            });
+        let filters = commands
+            .spawn((
+                BattleFilterHost,
+                Node {
+                    width: percent(100.),
+                    min_height: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    flex_shrink: 1.,
+                    ..default()
+                },
+            ))
+            .id();
+        let rows = commands
+            .spawn((
+                bevy::ui_widgets::ScrollArea,
+                Node {
+                    width: percent(100.),
+                    flex_basis: px(22.),
+                    flex_grow: 1.,
+                    flex_shrink: 0.,
+                    min_height: px(22.),
+                    padding: UiRect {
+                        top: px(super::otui::BATTLE_FIRST + super::otui::BATTLE_TOP),
+                        right: px(super::otui::SCROLL_W),
+                        ..default()
+                    },
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+            ))
+            .id();
+        commands.entity(body).add_children(&[filters, rows]);
+        commands.entity(rows).add_child(content);
+        rows
+    } else {
+        commands.entity(body).add_child(content);
+        body
+    };
     let handle = commands
         .spawn((
             Handle(widget),
@@ -352,6 +538,9 @@ pub(super) fn frame(
         .observe(resize_end)
         .id();
     commands.entity(outer).add_children(&[bar, body, handle]);
+    if scrollable {
+        scroll::spawn(commands, outer, Some(widget), scroll_target);
+    }
     outer
 }
 
@@ -476,6 +665,57 @@ fn containers_revealed(owner: &HostOwner, seen: &mut Seen) -> bool {
     revealed
 }
 
+// OTUI gives the outer size. Older profiles store a 75px body for the
+// default collapsed list. Keep custom sizes and independent floating layouts.
+fn body_height(widget: Widget, saved: f32, floating: bool, available: f32) -> f32 {
+    if Some(saved) != widget.content_height() {
+        return saved;
+    }
+    let outer = match widget {
+        Widget::BattleList if !floating && available >= 720. => super::otui::BATTLE_H,
+        Widget::Skills => super::otui::SKILLS_H,
+        Widget::Vip => super::otui::VIP_H,
+        Widget::AnalyticsSelector => super::otui::SELECTOR_H,
+        _ => return saved,
+    };
+    (outer - HEADER - BORDER).max(MIN_CONTENT)
+}
+
+#[cfg(test)]
+#[test]
+fn selector_scroll_viewport_keeps_the_nine_standard_tools_visible() {
+    let widget = Widget::AnalyticsSelector;
+    let saved = widget.content_height().unwrap_or_default();
+    for floating in [false, true] {
+        let body = body_height(widget, saved, floating, 900.);
+        let frame = HEADER + BORDER;
+        assert_eq!(body + frame, 237.);
+        let last_bottom = super::otui::SELECTOR_Y - HEADER + 9. * 20. + 8. * 2.;
+        assert!(body >= last_bottom && body <= last_bottom + 2. + 22.);
+        assert_eq!(body_height(widget, 180., floating, 900.), 180.);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn native_height_respects_manual_heights_and_floating_battle_lists() {
+    for id in [Widget::Skills, Widget::Vip] {
+        assert_eq!(body_height(id, 200., false, 900.) + HEADER + BORDER, 150.);
+        assert_eq!(body_height(id, 200., true, 900.) + HEADER + BORDER, 150.);
+        assert_eq!(body_height(id, 189., false, 900.), 189.);
+    }
+    let list = Widget::BattleList;
+    for viewport in [900., 1152., 1440.] {
+        assert_eq!(
+            body_height(list, 75., false, viewport) + HEADER + BORDER,
+            166.
+        );
+    }
+    assert_eq!(body_height(list, 75., false, 540.), 75.);
+    assert_eq!(body_height(list, 99., false, 1152.), 99.);
+    assert_eq!(body_height(list, 75., true, 1152.), 75.);
+}
+
 /// Applies the widget state: open and minimised widgets, content heights, the order of every
 /// widget pane and the optional sidebars.
 // Disjoint node roles of one widget are updated together from one state snapshot.
@@ -487,6 +727,11 @@ fn project(
     mut seen: Local<Seen>,
     layouts: Option<Res<WindowLayouts>>,
     sidebar: Option<Res<super::Sidebar>>,
+    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
+    #[cfg(feature = "live-ui")] names: Query<&Name>,
+    #[cfg(feature = "live-ui")] styles: Option<
+        Res<crate::bevy_shell::ui::toolbar::widget_styles::Current>,
+    >,
     frames: Query<(Entity, &WidgetFrame)>,
     mut nodes: ParamSet<(
         Query<(&WidgetFrame, &mut Node)>,
@@ -496,7 +741,12 @@ fn project(
     )>,
     children: Query<&Children>,
     fills: Query<(), With<FillPane>>,
+    spells: Query<(), With<super::spell_dock::Root>>,
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    ui_scale: Option<Res<UiScale>>,
 ) {
+    let available = windows.single().map_or(0., |window| window.height())
+        / ui_scale.as_deref().map_or(1., |scale| scale.0.max(0.01));
     if let Some(play) = &owner.play
         && play.link.take_skills_widget_open_request()
         && let Some(entry) = state.entry_mut(Widget::Skills)
@@ -531,6 +781,17 @@ fn project(
             node.flex_grow = grow;
         }
     }
+    let compact = owner
+        .play
+        .as_ref()
+        .and_then(|play| {
+            owner
+                .settings
+                .preferences
+                .battle_lists
+                .get(play.link.active_battle_list())
+        })
+        .is_some_and(|list| list.filters_collapsed);
     for (body, mut node) in &mut nodes.p1() {
         let Some(entry) = state.entry(body.0) else {
             continue;
@@ -550,9 +811,27 @@ fn project(
             (Val::Auto, 1.)
         } else {
             (
-                entry.height.map_or(Val::Auto, |height| px(height * zoom)),
+                entry.height.map_or(Val::Auto, |height| {
+                    let adjusted = if compact && body.0 == Widget::BattleList {
+                        height
+                    } else {
+                        body_height(body.0, height, entry.floating, available)
+                    };
+                    px(adjusted * zoom)
+                }),
                 0.,
             )
+        };
+        #[cfg(feature = "live-ui")]
+        let height = if !entry.floating
+            && !entry.minimised
+            && let Some(outer) = styles
+                .as_deref()
+                .and_then(|sheet| sheet.height(body.0.title()))
+        {
+            px((outer - HEADER - BORDER).clamp(MIN_CONTENT, MAX_CONTENT) * zoom)
+        } else {
+            height
         };
         if node.display != display || node.height != height || node.flex_grow != grow {
             node.display = display;
@@ -610,16 +889,45 @@ fn project(
                 .iter()
                 .filter(|entity| !frames.contains(**entity) && !fills.contains(**entity)),
         );
+        if let Some(index) = desired.iter().position(|id| spells.contains(*id)) {
+            let spell = desired.remove(index);
+            let after = desired
+                .iter()
+                .position(|id| {
+                    frames
+                        .get(*id)
+                        .is_ok_and(|(_, frame)| frame.0 == Widget::BattleList)
+                })
+                .map_or(0, |pos| pos + 1);
+            desired.insert(after, spell);
+        }
+        #[cfg(feature = "live-ui")]
+        if preview.is_some() && dock == Dock::Extra {
+            desired.sort_by_key(|id| {
+                preview_order::rank(
+                    frames.get(*id).ok().map(|(_, frame)| frame.0),
+                    names.get(*id).ok().map(Name::as_str),
+                )
+            });
+        }
         desired.extend(current.iter().filter(|entity| fills.contains(**entity)));
         if desired != current {
             for arriving in desired.iter().filter(|entity| !current.contains(entity)) {
-                commands.entity(*arriving).remove::<ChildOf>();
+                commands.entity(*arriving).try_remove::<ChildOf>();
             }
             replaced.push((pane, desired));
         }
     }
     for (pane, desired) in replaced {
-        commands.entity(pane).replace_children(&desired);
+        commands.queue(move |world: &mut World| replace_live_widgets(world, pane, desired));
+    }
+}
+
+// A panel may be rebuilt between projection and application of deferred commands.
+fn replace_live_widgets(world: &mut World, pane: Entity, mut desired: Vec<Entity>) {
+    desired.retain(|id| world.entities().contains(*id));
+    if let Ok(mut parent) = world.get_entity_mut(pane) {
+        parent.replace_children(&desired);
     }
 }
 
@@ -629,3 +937,6 @@ mod context_menu_tests;
 #[cfg(test)]
 #[path = "hud_panes_tests.rs"]
 pub(super) mod tests;
+
+#[cfg(test)]
+mod dock_tests;

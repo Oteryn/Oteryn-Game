@@ -4,6 +4,51 @@ use bevy::picking::hover::Hovered;
 #[path = "skills_interaction.rs"]
 mod interaction;
 use crate::play::feature_0274_loyalty_skills::view::SkillsNumbers;
+
+#[cfg(feature = "live-ui")]
+use crate::bevy_shell::hud_preview::Preview;
+
+// Project local example data through the same skill preferences as server snapshots.
+// Never publish it to the play mailbox or alter an admitted character.
+#[cfg(feature = "live-ui")]
+fn preview_panel() -> oteryn_client_ui::skill_progress::SkillProgressPanel {
+    use oteryn_session::{
+        skill_display::SkillDisplay,
+        skill_progress::{SkillProgress, SkillProgressSnapshot},
+    };
+    let levels: [u16; 8] = [0, 10, 10, 10, 10, 10, 10, 10];
+    let trained = SkillProgressSnapshot {
+        skills: std::array::from_fn(|i| {
+            let progress: u16 = [25, 75, 33, 90, 10, 60, 45, 80][i];
+            SkillProgress {
+                level: levels[i],
+                progress: u64::from(progress),
+                required: 100,
+                percent: progress * 100,
+            }
+        }),
+    };
+    oteryn_client_ui::skill_progress::SkillProgressPanel {
+        selected: true,
+        complete_selected: true,
+        complete: Some(SkillDisplay {
+            trained,
+            level: 1,
+            loyalty_levels: levels,
+            current_levels: Some(levels.map(u32::from)),
+            ..default()
+        }),
+        snapshot: Some(trained),
+        ..default()
+    }
+}
+
+#[cfg(feature = "live-ui")]
+fn preview_resources() -> [Option<i64>; 9] {
+    // XP rate (hundredths), boost, HP, MP, soul, capacity, speed, food (ms), stamina (min).
+    [20_000, 0, 155, 60, 100, 400, 110, 0, 42 * 60].map(Some)
+}
+
 #[derive(Component)]
 struct Header;
 /// The value of the level (0) or experience (1) row.
@@ -21,23 +66,73 @@ struct Slot(usize);
 struct Track(usize);
 #[derive(Component)]
 struct Fill(usize);
+#[derive(Component)]
+struct SkillIcon(usize);
+use crate::bevy_shell::game_ui::art::{LocalIcons, skill_icon};
+fn skill_color(family: u8) -> Color {
+    if family == 0 {
+        Color::srgb_u8(255, 0, 0)
+    } else {
+        Color::srgb_u8(0, 255, 0)
+    }
+}
 pub(super) fn install(app: &mut App) {
     interaction::install(app);
-    app.add_systems(Startup, setup.after(super::setup))
+    app.add_systems(Update, (resources.after(project), fit_columns))
+        .add_systems(Startup, setup.after(super::setup))
         .add_systems(Update, project.after(super::project));
 }
-fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins: Res<Skins>) {
-    // skillswidget.qml: x=marginRelated(5), y=8, row spacing=1, bottom padding=5.
+fn skill_caption(label: &'static str) -> &'static str {
+    use oteryn_client_ui::localization::{Language, current, tr};
+    if current() != Language::Pl {
+        return tr(label);
+    }
+    match label {
+        "Level" => "Poziom",
+        "Experience" => "Doświadczenie",
+        "XP Gain Rate" => "Tempo PD",
+        "XP Boost" => "Premia PD",
+        "Hit Points" => "Punkty uderzeń",
+        "Mana" => "Mana",
+        "Soul Points" => "Punkty duszy",
+        "Capacity" => "Udźwig",
+        "Speed" => "Prędkość",
+        "Food" => "Jedzenie",
+        "Stamina" => "Wytrzymałość",
+        "Offline Training" => "Trening offline",
+        "Unlimited" => "Bez limitu",
+        "Magic" => "Poziom magiczny",
+        "Fist" => "Walka wręcz",
+        "Club" => "Walka obuchem",
+        "Sword" => "Atak mieczem",
+        "Axe" => "Topór",
+        "Distance" => "Dystans",
+        "Shielding" => "Tarcza",
+        "Fishing" => "Wędkarstwo",
+        _ => tr(label),
+    }
+}
+fn setup(
+    mut commands: Commands,
+    regions: Res<super::super::GameRegions>,
+    skins: Res<Skins>,
+    #[cfg(feature = "live-ui")] preview: Option<Res<Preview>>,
+) {
+    let mut font = source::font(skins.font.clone(), false);
+    font.font_size = bevy::text::FontSize::Px(11.);
+    font.font_smoothing = bevy::text::FontSmoothing::AntiAliased;
+    // The title bar already supplies the upper inset.
     let root = commands
         .spawn(Node {
             width: percent(100.),
+            flex_shrink: 0.,
             padding: UiRect {
                 left: px(5.),
                 right: px(5.),
-                top: px(8.),
-                bottom: px(5.),
+                top: px(2.),
+                bottom: px(2.),
             },
-            row_gap: px(1.),
+            row_gap: px(0.),
             flex_direction: FlexDirection::Column,
             ..default()
         })
@@ -59,23 +154,90 @@ fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins:
     for (index, caption) in ["Level", "Experience"].into_iter().enumerate() {
         let line = row_line(&mut commands);
         let label = commands
-            .spawn(source::text(
-                caption,
-                source::font(skins.font.clone(), false),
-            ))
+            .spawn(source::text(skill_caption(caption), font.clone()))
             .id();
         let value = commands
+            .spawn((Base(index), source::text("", font.clone())))
+            .id();
+        populate_line(&mut commands, line, label, value);
+        commands.entity(header).add_child(line);
+        if index == 0 {
+            let (track, fill) = progress(&mut commands);
+            commands
+                .entity(fill)
+                .try_insert((LevelFill, BackgroundColor(Color::srgb_u8(198, 40, 35))));
+            commands.entity(header).add_child(track);
+        }
+    }
+    for (index, caption) in [
+        "XP Gain Rate",
+        "XP Boost",
+        "Hit Points",
+        "Mana",
+        "Soul Points",
+        "Capacity",
+        "Speed",
+        "Food",
+        "Stamina",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let line = row_line(&mut commands);
+        let label = commands
+            .spawn(source::text(skill_caption(caption), font.clone()))
+            .id();
+        let value = commands
+            .spawn((ResourceValue(index), source::text("", font.clone())))
+            .id();
+        if index == 0 {
+            commands
+                .entity(value)
+                .try_insert(TextColor(Color::srgb_u8(91, 217, 93)));
+        }
+        let container = commands
             .spawn((
-                Base(index),
-                source::text("", source::font(skins.font.clone(), false)),
+                ResourceRow(index),
+                Node {
+                    display: Display::None,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
             ))
             .id();
-        commands.entity(line).add_children(&[label, value]);
-        commands.entity(header).add_child(line);
+        populate_line(&mut commands, line, label, value);
+        commands.entity(container).add_child(line);
+        if index == 8 {
+            let (track, fill) = progress(&mut commands);
+            commands
+                .entity(fill)
+                .try_insert((StaminaFill, BackgroundColor(Color::srgb_u8(48, 170, 54))));
+            commands.entity(container).add_child(track);
+        }
+        commands.entity(header).add_child(container);
     }
-    let (track, fill) = progress(&mut commands);
-    commands.entity(fill).try_insert(LevelFill);
-    commands.entity(header).add_child(track);
+    #[cfg(feature = "live-ui")]
+    if preview.is_some() {
+        let line = row_line(&mut commands);
+        let caption = commands
+            .spawn(source::text(
+                skill_caption("Offline Training"),
+                font.clone(),
+            ))
+            .id();
+        let value = commands.spawn(source::text("12:00", font.clone())).id();
+        populate_line(&mut commands, line, caption, value);
+        let (track, fill) = progress(&mut commands);
+        commands.entity(fill).try_insert((
+            Node {
+                width: percent(100.),
+                height: percent(100.),
+                ..default()
+            },
+            BackgroundColor(Color::srgb_u8(198, 40, 35)),
+        ));
+        commands.entity(header).add_children(&[line, track]);
+    }
     commands.entity(root).add_child(header);
     for index in 0..8 {
         let slot = commands
@@ -92,32 +254,98 @@ fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins:
             .id();
         let line = row_line(&mut commands);
         let label = commands
-            .spawn((
-                Label(index),
-                source::text("", source::font(skins.font.clone(), false)),
-            ))
+            .spawn((Label(index), source::text("", font.clone())))
             .id();
         let value = commands
-            .spawn((
-                Value(index),
-                source::text("", source::font(skins.font.clone(), false)),
-            ))
+            .spawn((Value(index), source::text("", font.clone())))
             .id();
         let (track, fill) = progress(&mut commands);
-        commands.entity(track).try_insert(Track(index));
+        let icon = commands
+            .spawn((
+                SkillIcon(index),
+                ImageNode::default(),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(-15.),
+                    top: px(-3.),
+                    width: px(9.),
+                    height: px(9.),
+                    ..default()
+                },
+                Pickable::IGNORE,
+            ))
+            .id();
+        commands
+            .entity(track)
+            .try_insert(Track(index))
+            .add_child(icon);
         commands.entity(fill).try_insert(Fill(index));
-        commands.entity(line).add_children(&[label, value]);
+        populate_line(&mut commands, line, label, value);
         commands.entity(slot).add_children(&[line, track]);
         commands.entity(root).add_child(slot);
     }
     commands.entity(regions.skills).add_child(root);
 }
+#[derive(Component)]
+struct SkillColumn;
+
+fn populate_line(commands: &mut Commands, line: Entity, label: Entity, value: Entity) {
+    commands.entity(label).try_insert((
+        SkillColumn,
+        Node {
+            min_width: px(0.),
+            ..default()
+        },
+    ));
+    commands.entity(value).try_insert((
+        SkillColumn,
+        Node {
+            min_width: px(0.),
+            max_width: percent(65.),
+            flex_shrink: 0.,
+            ..default()
+        },
+    ));
+    commands.entity(line).add_children(&[label, value]);
+}
+
+// Both widths are physical pixels. Preserve natural glyph size whenever it fits.
+// Pin the left edge so scaling cannot shift labels into the adjacent value.
+fn fit_width(width: f32, text: f32) -> UiTransform {
+    if !width.is_finite() || !text.is_finite() || width <= 0. || text <= width {
+        return UiTransform::IDENTITY;
+    }
+    let factor = width / text;
+    let mut transform = UiTransform::from_scale(Vec2::new(factor, 1.));
+    transform.translation.x = percent((factor - 1.) * 50.);
+    transform
+}
+
+#[allow(clippy::type_complexity)]
+fn fit_columns(
+    mut columns: Query<
+        (&ComputedNode, &bevy::text::TextLayoutInfo, &mut UiTransform),
+        (
+            With<SkillColumn>,
+            Or<(Changed<ComputedNode>, Changed<bevy::text::TextLayoutInfo>)>,
+        ),
+    >,
+) {
+    for (node, layout, mut transform) in &mut columns {
+        let next = fit_width(node.size().x, layout.size.x);
+        if *transform != next {
+            *transform = next;
+        }
+    }
+}
+
 /// SkillWidgetEntry.qml: one 15 px label/value line.
 fn row_line(commands: &mut Commands) -> Entity {
     commands
         .spawn(Node {
             width: percent(100.),
             height: px(ROW_HEIGHT),
+            column_gap: px(5.),
             justify_content: JustifyContent::SpaceBetween,
             align_items: AlignItems::Center,
             overflow: Overflow::clip(),
@@ -133,7 +361,7 @@ fn progress(commands: &mut Commands) -> (Entity, Entity) {
                 width: percent(100.),
                 height: px(5.),
                 border: UiRect::all(px(1.)),
-                margin: UiRect::bottom(px(2.)),
+                margin: UiRect::bottom(px(1.)),
                 ..default()
             },
             BorderColor::all(Color::BLACK),
@@ -172,10 +400,19 @@ fn grouped(value: u64) -> String {
 #[allow(clippy::type_complexity)]
 fn project(
     owner: NonSend<HostOwner>,
+    #[cfg(feature = "live-ui")] preview: Option<Res<Preview>>,
     mut text: Query<
-        (&mut Text, Option<&Base>, Option<&Label>, Option<&Value>),
+        (
+            &mut Text,
+            &mut TextColor,
+            Option<&Base>,
+            Option<&Label>,
+            Option<&Value>,
+        ),
         Or<(With<Base>, With<Label>, With<Value>)>,
     >,
+    icons: Option<Res<LocalIcons>>,
+    mut pictures: Query<(&SkillIcon, &mut ImageNode)>,
     mut nodes: Query<
         (
             &mut Node,
@@ -183,15 +420,45 @@ fn project(
             Option<&Track>,
             Option<&Fill>,
             Has<LevelFill>,
+            Option<&mut BackgroundColor>,
         ),
         Or<(With<Slot>, With<Track>, With<Fill>, With<LevelFill>)>,
     >,
 ) {
     let Some(play) = &owner.play else { return };
-    let widget = play.link.skills_widget();
-    let complete = play.link.skill_progress_panel().complete;
     let layout = &owner.settings.preferences.skills_layout;
-    for (mut text, base, label, value) in &mut text {
+    let live = || {
+        (
+            play.link.skills_widget(),
+            play.link.skill_progress_panel().complete,
+        )
+    };
+    #[cfg(feature = "live-ui")]
+    let (widget, complete) = if preview.is_some() {
+        let panel = preview_panel();
+        (layout.project(&panel, &default()), panel.complete)
+    } else {
+        live()
+    };
+    #[cfg(not(feature = "live-ui"))]
+    let (widget, complete) = live();
+    for (mut text, mut tint, base, label, value) in &mut text {
+        if let Some(slot) = value {
+            let color = widget.rows.get(slot.0).map_or(source::TEXT_COLOR, |row| {
+                let trained = u32::from(row.trained);
+                let loyalty = row.loyalty.map(u32::from);
+                match layout.numbers {
+                    SkillsNumbers::Trained => source::TEXT_COLOR,
+                    SkillsNumbers::Loyalty => modifier_tint(trained, loyalty),
+                    SkillsNumbers::Current | SkillsNumbers::All => {
+                        modifier_tint(loyalty.unwrap_or(trained), row.current)
+                    }
+                }
+            });
+            if tint.0 != color {
+                tint.0 = color;
+            }
+        }
         let next = if let Some(base) = base {
             complete.as_ref().map_or_else(
                 || "—".to_owned(),
@@ -211,6 +478,7 @@ fn project(
                     oteryn_client_ui::skill_progress::SKILL_LABELS.get(usize::from(row.family))
                 })
                 .copied()
+                .map(skill_caption)
                 .unwrap_or("")
                 .into()
         } else if let Some(value) = value {
@@ -225,6 +493,12 @@ fn project(
                         .current
                         .map_or_else(|| "—".into(), |value| value.to_string());
                     match layout.numbers {
+                        SkillsNumbers::All
+                            if row.loyalty == Some(row.trained)
+                                && row.current == Some(u32::from(row.trained)) =>
+                        {
+                            row.trained.to_string()
+                        }
                         SkillsNumbers::All => format!("{} / {loyalty} / {current}", row.trained),
                         SkillsNumbers::Trained => row.trained.to_string(),
                         SkillsNumbers::Loyalty => loyalty,
@@ -239,7 +513,23 @@ fn project(
             text.0 = next;
         }
     }
-    for (mut node, slot, track, fill, level) in &mut nodes {
+    let picture = |index: usize| {
+        let row = widget.rows.get(index)?;
+        skill_icon(icons.as_deref()?, row.family)
+    };
+    for (index, mut image) in &mut pictures {
+        let handle = picture(index.0).cloned().unwrap_or_default();
+        let tint = if picture(index.0).is_some() {
+            Color::WHITE
+        } else {
+            Color::NONE
+        };
+        if image.image != handle || image.color != tint {
+            image.image = handle;
+            image.color = tint;
+        }
+    }
+    for (mut node, slot, track, fill, level, background) in &mut nodes {
         if level {
             let width = percent(
                 widget
@@ -259,6 +549,15 @@ fn project(
                 node.display = display;
             }
         } else if let Some(track) = track {
+            let (margin, width) = if picture(track.0).is_some() {
+                (px(15.), Val::Auto)
+            } else {
+                (px(0.), percent(100.))
+            };
+            if node.margin.left != margin || node.width != width {
+                node.margin.left = margin;
+                node.width = width;
+            }
             let display = if layout.progress
                 && widget.rows.get(track.0).is_some_and(|row| {
                     row.progress.is_some() && layout.hidden_bars & (1 << row.family) == 0
@@ -271,6 +570,9 @@ fn project(
                 node.display = display;
             }
         } else if let Some(fill) = fill {
+            if let (Some(mut color), Some(row)) = (background, widget.rows.get(fill.0)) {
+                color.set_if_neq(BackgroundColor(skill_color(row.family)));
+            }
             let width = percent(
                 widget
                     .rows
@@ -288,3 +590,96 @@ fn project(
 #[cfg(test)]
 #[path = "skills_tests.rs"]
 mod tests;
+
+#[derive(Component)]
+struct ResourceRow(usize);
+#[derive(Component)]
+struct ResourceValue(usize);
+#[derive(Component)]
+struct StaminaFill;
+
+fn resource_text(index: usize, value: i64) -> String {
+    match index {
+        0 => format!("{}.{:02}%", value / 100, value % 100),
+        1 => format!("{value}%"),
+        7 if value == -1 => skill_caption("Unlimited").into(),
+        7 => {
+            let seconds = (value.max(0) + 999) / 1000;
+            format!("{}:{:02}", seconds / 60, seconds % 60)
+        }
+        8 => format!("{}:{:02}", value / 60, value % 60),
+        _ => value.to_string(),
+    }
+}
+
+fn resources(
+    owner: NonSend<HostOwner>,
+    #[cfg(feature = "live-ui")] preview: Option<Res<Preview>>,
+    mut last: Local<Option<[Option<i64>; 9]>>,
+    mut rows: Query<(&ResourceRow, &mut Node)>,
+    mut values: Query<(&ResourceValue, &mut Text)>,
+    mut stamina: Query<&mut Node, (With<StaminaFill>, Without<ResourceRow>)>,
+) {
+    let Some(play) = &owner.play else {
+        *last = None;
+        return;
+    };
+    #[cfg(feature = "live-ui")]
+    let mut next = if preview.is_some() {
+        preview_resources()
+    } else {
+        play.link.skill_resource_values()
+    };
+    #[cfg(not(feature = "live-ui"))]
+    let mut next = play.link.skill_resource_values();
+    if !owner.settings.preferences.resource_hud.values {
+        next[2] = None;
+        next[3] = None;
+    }
+    if *last == Some(next) {
+        return;
+    }
+    for (row, mut node) in &mut rows {
+        let display = if next[row.0].is_some() {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+    }
+    for (row, mut text) in &mut values {
+        if last.is_none_or(|old| old[row.0] != next[row.0]) {
+            text.0 = next[row.0]
+                .map(|value| resource_text(row.0, value))
+                .unwrap_or_default();
+        }
+    }
+    if let Some(minutes) = next[8] {
+        let width = percent(100. * minutes.clamp(0, 42 * 60) as f32 / 2520.);
+        for mut node in &mut stamina {
+            if node.width != width {
+                node.width = width;
+            }
+        }
+    }
+    *last = Some(next);
+}
+
+fn modifier_tint(base: u32, current: Option<u32>) -> Color {
+    match current {
+        Some(0) if base > 0 => Color::srgb_u8(211, 60, 60),
+        Some(n) if n > base => Color::srgb_u8(68, 173, 37),
+        Some(n) if n < base => Color::srgb_u8(255, 152, 84),
+        _ => source::TEXT_COLOR,
+    }
+}
+
+#[test]
+fn skill_modifier_tint_distinguishes_zero_from_missing() {
+    assert_eq!(modifier_tint(10, None), source::TEXT_COLOR);
+    assert_eq!(modifier_tint(10, Some(10)), source::TEXT_COLOR);
+    assert_ne!(modifier_tint(10, Some(0)), modifier_tint(10, Some(8)));
+    assert_ne!(modifier_tint(10, Some(11)), modifier_tint(10, Some(8)));
+}

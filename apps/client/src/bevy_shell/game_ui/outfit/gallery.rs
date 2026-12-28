@@ -14,7 +14,7 @@ pub(super) enum Action {
 
 #[derive(Default)]
 pub(super) struct Gallery {
-    all: bool,
+    pub(super) all: bool,
     title_visible: bool,
     title: Option<&'static str>,
     model: GalleryModel,
@@ -31,6 +31,12 @@ impl Gallery {
         {
             let label = commands
                 .spawn(source::button_caption(title, skin.font.clone()))
+                .try_insert(Node {
+                    position_type: PositionType::Absolute,
+                    top: px(70.),
+                    left: px(98.),
+                    ..default()
+                })
                 .id();
             commands.entity(picture).add_child(label);
         }
@@ -144,7 +150,7 @@ pub(super) fn build(
             .filter(|entry| entry.kind == EntryKind::Familiar)
         {
             control(
-                &format!("Preview {}", entry.key),
+                &format!("{} {}", caption("Preview"), appearance_name(&entry.key)),
                 Action::Familiar(entry.look_type),
             );
         }
@@ -178,9 +184,14 @@ pub(super) fn build(
         commands.entity(root).add_child(filters);
         for (source, name) in GalleryModel::source_filters() {
             let label = if gallery.model.outfit_source == source {
-                format!("Source: {name} (selected)")
+                format!(
+                    "{}: {} ({})",
+                    caption("Source"),
+                    caption(name),
+                    caption("selected")
+                )
             } else {
-                format!("Source: {name}")
+                format!("{}: {}", caption("Source"), caption(name))
             };
             button(
                 commands,
@@ -200,13 +211,27 @@ pub(super) fn build(
     };
     if let Some(page) = &gallery.model.page {
         if gallery.model.owned_selected && page.total == 0 {
-            label("No owned appearances found".into());
+            label(caption("No owned appearances found").into());
         }
         for entry in &page.entries {
             if search::matches(&entry.key, &state.search)
                 && let Some(ownership) = gallery.model.ownership_label(entry)
             {
-                label(format!("{} ({ownership})", entry.key));
+                let localized = ownership
+                    .split_once(" · ")
+                    .map(|(owned, sources)| {
+                        format!(
+                            "{} · {}",
+                            caption(owned),
+                            sources
+                                .split(", ")
+                                .map(caption)
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        )
+                    })
+                    .unwrap_or(ownership);
+                label(format!("{} ({localized})", appearance_name(&entry.key)));
             }
         }
     }
@@ -230,10 +255,14 @@ pub(super) fn build(
                 .chain(locked_mounts)
                 .filter(|key| search::matches(key, &state.search))
             {
-                label(format!("{key} (not owned)"));
+                label(format!(
+                    "{} ({})",
+                    appearance_name(key),
+                    caption("not owned")
+                ));
             }
         } else {
-            label("Full appearance catalogue unavailable".into());
+            label(caption("Full appearance catalogue unavailable").into());
         }
     }
 }
@@ -244,6 +273,8 @@ impl State {
         self.familiar = Default::default();
         self.preset = None;
         self.preset_riding = None;
+        self.mount_tab = false;
+        self.presets_tab = false;
         self.playback = Default::default();
         self.rendered = None;
     }

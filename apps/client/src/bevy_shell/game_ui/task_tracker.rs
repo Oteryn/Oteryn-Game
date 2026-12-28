@@ -160,9 +160,35 @@ fn content(
         rows.push(feedback.into());
     }
     rows.push("Click to open Task Board".into());
+    use oteryn_client_ui::localization::{Language, current};
+    if current() == Language::Pl {
+        for row in &mut rows {
+            let translated = match row.as_str() {
+                "Task tracker" => "Cele",
+                "Loading Prey…" => "Wczytywanie zdobyczy…",
+                "Loading tasks…" => "Wczytywanie zadań…",
+                "This action is temporarily unavailable." => {
+                    "Ta czynność jest chwilowo niedostępna."
+                }
+                "The server is busy. Try again shortly." => {
+                    "Serwer jest zajęty. Spróbuj ponownie za chwilę."
+                }
+                "You are sending requests too quickly. Try again shortly." => {
+                    "Zbyt wiele żądań. Spróbuj ponownie za chwilę."
+                }
+                "No active Prey" => "Brak aktywnej zdobyczy",
+                "No active Bounty" => "Brak aktywnego zlecenia",
+                "No active Weekly Tasks" => "Brak zadań tygodniowych",
+                "Click to open Task Board" => "Otwórz tablicę zadań",
+                _ => continue,
+            };
+            *row = translated.to_owned();
+        }
+    }
     rows.join("\n")
 }
 fn project(
+    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
     mut commands: Commands,
     owner: NonSend<HostOwner>,
     sidebar: Res<Sidebar>,
@@ -170,6 +196,10 @@ fn project(
     time: Res<Time>,
     mut state: ResMut<State>,
 ) {
+    #[cfg(feature = "live-ui")]
+    if preview.is_some() {
+        return;
+    }
     let generation = owner.play.as_ref().map(|_| owner.generation());
     if generation != state.generation {
         if let Some(root) = state.root.take() {
@@ -213,7 +243,7 @@ fn project(
         .spawn((
             Tracker(owner.generation()),
             Button,
-            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
             Node {
                 width: percent(100.),
                 flex_shrink: 0.,
@@ -228,9 +258,14 @@ fn project(
         .spawn(source::text(&text, source::font(skins.font.clone(), false)))
         .try_insert((
             TextLayout::default(),
+            // Keep the 11 px face's original 13 px leading, including wrapped
+            // lines when the live editor changes the font size.
+            bevy::text::LineHeight::RelativeToFont(13. / 11.),
             Node {
                 width: percent(100.),
                 min_width: px(0.),
+                flex_shrink: 0.,
+                padding: UiRect::bottom(px(2.)),
                 ..default()
             },
         ))

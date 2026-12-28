@@ -4,6 +4,9 @@ use oteryn_client_ui::{
     battle_instinct_status::*, condition_status::*, mechanics_status::*, rest_status::*,
 };
 
+#[path = "tests/session.rs"]
+mod session;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn conditions(entries: &[(u8, u8)]) -> ConditionStatusPanel {

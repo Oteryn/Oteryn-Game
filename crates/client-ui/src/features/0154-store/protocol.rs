@@ -280,6 +280,9 @@ fn apply_reply(panel: &mut StorePanel, result: &ServerMechanicResponse, modal_in
         panel.pending_action,
         COMMAND_TYPE_STORE_PURCHASE | store::cosmetic_tokens::PURCHASE
     ) {
+        if crate::store_refusal_reason::apply(panel, result) {
+            return;
+        }
         let code = store::decode_purchase_result_selected(
             panel.paid_awaiting_delivery_supported,
             &result.payload,

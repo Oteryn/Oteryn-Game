@@ -4,7 +4,10 @@ fn click_caption(app: &mut App, name: &str) -> Result<(), Box<dyn std::error::Er
         .world_mut()
         .query::<(&Text, &ChildOf)>()
         .iter(app.world())
-        .find_map(|(caption, parent)| (caption.0 == name).then_some(parent.parent()))
+        .find_map(|(caption, parent)| {
+            let id = parent.parent();
+            (caption.0 == name && app.world().get::<Action>(id).is_some()).then_some(id)
+        })
         .ok_or_else(|| format!("missing outfit button {name}"))?;
     app.world_mut().trigger(Activate { entity });
     app.update();
@@ -119,7 +122,8 @@ fn outfit_gallery_shows_unowned_metadata_only_for_matching_catalogue()
     let key = source["document"]["outfits"][0]["key"]
         .as_str()
         .ok_or("catalogue outfit")?;
-    let locked = format!("{key} (not owned)");
+    let locked = format!("{} (not owned)", appearance_name(key));
+    assert!(!locked.contains("oteryn:"));
     let mut value = panel();
     value.open = true;
     value
@@ -381,6 +385,14 @@ fn accepting_a_preset_after_clearing_its_mount_keeps_the_actor_on_foot()
     }
     app.update();
     click_caption(&mut app, "Mounted")?;
+    click_caption(&mut app, "Mount")?;
+    let state = app.world().resource::<State>();
+    assert!(state.mount_tab, "Mount opens the mount catalogue");
+    assert_eq!(
+        state.preset_riding,
+        Some(true),
+        "opening the catalogue must not toggle riding"
+    );
     click_caption(&mut app, "No mount")?;
     click_caption(&mut app, "OK")?;
     let crate::combat_input::PlayCommand::Feature(command) = receiver.try_recv()? else {

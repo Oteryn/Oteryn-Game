@@ -182,3 +182,22 @@ fn guild_line_colour_follows_speaker_rank() -> Result<(), Box<dyn std::error::Er
         Ok(())
     })
 }
+
+#[test]
+fn plain_npc_rows_remain_yellow_without_keyword_spans() {
+    let mut panel = ChatPanel::default();
+    panel.console.current = Some(ChannelTab::Npc);
+    panel.console.npc_lines = vec!["hello".into()];
+    let rows = transcript_rows(&panel);
+    assert_eq!(rows[0].ink(), Color::srgb_u8(255, 255, 0));
+    assert_eq!(
+        speech_color(Some(&oteryn_session::ChatLine::Dropped)),
+        Color::srgb_u8(250, 96, 96)
+    );
+    assert_eq!(
+        speech_color(Some(&oteryn_session::ChatLine::System {
+            text: "ok".into()
+        })),
+        Color::WHITE
+    );
+}

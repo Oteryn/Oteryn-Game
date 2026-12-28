@@ -205,6 +205,9 @@ impl Reentry {
                 }
                 match config {
                     Some(config) => {
+                        if config.reconnect_only {
+                            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                        }
                         crate::native_entry::enter_observed(
                             &config,
                             attempt_cancellation.clone(),
@@ -259,6 +262,25 @@ impl Reentry {
         started
     }
 
+    #[cfg(bevy_shell)]
+    pub(crate) fn reconnect_last(&mut self) -> bool {
+        let (Some(character), Some(target)) = (
+            self.admitted_character.clone(),
+            self.admitted_target.clone(),
+        ) else {
+            return false;
+        };
+        let Some(config) = self.client.native_login.as_mut() else {
+            return false;
+        };
+        config.reconnect_only = true;
+        let started = self.request_switch(character, target.channel_id);
+        if let Some(config) = self.client.native_login.as_mut() {
+            config.reconnect_only = false;
+        }
+        started
+    }
+
     /// An attempt that ends as a refusal at the next poll, without any network work.
     fn refuse_entry(&mut self) -> bool {
         if !self.state.begin() {
@@ -283,15 +305,8 @@ impl Reentry {
             tr!("Cancelling sign-in…").to_owned()
         } else {
             let wait = (*self.progress.as_mut()?.borrow_and_update())?;
-            // Keep the queue and World information together in the login form.
-            // Admission and its retries continue independently of this presentation.
-            if self
-                .world_info
-                .as_ref()
-                .is_some_and(|info| info.has_changed().is_ok() && info.borrow().is_none())
-            {
-                return None;
-            }
+            // The optional World query starts only after admission. The queue
+            // must remain visible and cancellable while that sender is idle.
             if self
                 .waiting
                 .as_ref()

@@ -11,22 +11,28 @@ use wire::{
     world_spatial_entities as entities,
 };
 
-const DEADLINE: Duration = Duration::from_secs(5);
-const CAPS: &[u32] = &[
+pub(super) const DEADLINE: Duration = Duration::from_secs(5);
+pub(super) const CAPS: &[u32] = &[
     entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
     world_spatial::CAPABILITY_PACED_MOVEMENT_V1,
     appearance::CAPABILITY_APPEARANCE_V1,
     actor_motion::CAPABILITY_ACTOR_MOTION_V1,
 ];
 
-fn id(marker: u8) -> [u8; 16] {
+pub(super) fn id(marker: u8) -> [u8; 16] {
     let mut id = [marker; 16];
     id[6] = 0x70;
     id[8] = 0x80;
     id
 }
 
-async fn send_join(peer: &mut DuplexStream, caps: &[u32]) -> TestResult {
+/// Admits the player with the `others` around it, each with its look type. The others carry
+/// appearance references 2, 3 and on, and identities above the player's, in order.
+pub(super) async fn send_join(
+    peer: &mut DuplexStream,
+    caps: &[u32],
+    others: &[(entities::WorldSpatialEntity, u32)],
+) -> TestResult {
     read_frame(peer).await?;
     write_frame(
         peer,
@@ -55,7 +61,28 @@ async fn send_join(peer: &mut DuplexStream, caps: &[u32]) -> TestResult {
         content_generation: [1; 32],
         cosmetics_digest: [2; 32],
     };
-    let snapshot = entities::WorldSpatialEntitiesSnapshot {
+    let binding = |entity, appearance_ref, look_type| appearance::Binding {
+        context,
+        appearance_ref,
+        entity,
+        root_revision: 1,
+        condition_revision: 1,
+        owner_time_us: 1,
+        look: appearance::Look::Outfit {
+            look_type,
+            colours: [0; 4],
+            addons: 0,
+        },
+        selection_revision: None,
+        forge_stacks: None,
+    };
+    let mut bindings = vec![binding(own, 1, 128)];
+    bindings.extend(
+        (2..)
+            .zip(others)
+            .map(|(reference, (other, look_type))| binding(other.entity, reference, *look_type)),
+    );
+    let mut snapshot = entities::WorldSpatialEntitiesSnapshot {
         content_generation: context.content_generation,
         actor_position: position,
         own_identity: own.identity,
@@ -72,6 +99,9 @@ async fn send_join(peer: &mut DuplexStream, caps: &[u32]) -> TestResult {
             motion: Some(actor_motion::ActorMotion::default()),
         }],
     };
+    snapshot
+        .entities
+        .extend(others.iter().map(|(other, _)| *other));
     let visibility = entities::encode_world_spatial_entities_snapshot_with_fields(
         &snapshot,
         entities::EntityFields::selected(caps),
@@ -93,22 +123,8 @@ async fn send_join(peer: &mut DuplexStream, caps: &[u32]) -> TestResult {
             }],
             mounts: Vec::new(),
         },
-        bindings: vec![appearance::Binding {
-            context,
-            appearance_ref: 1,
-            entity: own,
-            root_revision: 1,
-            condition_revision: 1,
-            owner_time_us: 1,
-            look: appearance::Look::Outfit {
-                look_type: 128,
-                colours: [0; 4],
-                addons: 0,
-            },
-            selection_revision: None,
-            forge_stacks: None,
-        }],
-        high_water: 1,
+        high_water: u32::try_from(bindings.len())?,
+        bindings,
     }
     .encode()
     .map_err(|error| format!("appearance: {error:?}"))?;
@@ -187,7 +203,7 @@ async fn refusal(world_info: Option<&str>, detailed: bool) -> TestResult {
                 deadline: DEADLINE,
             },
         ),
-        send_join(&mut peer, &caps),
+        send_join(&mut peer, &caps, &[]),
     );
     joined?;
     let (link, commands, outbox) = play_channel();
@@ -293,7 +309,7 @@ fn resume_cannot_enable_mount_refusal_detail_after_legacy_admission() -> TestRes
                                 deadline: DEADLINE,
                             }
                         ),
-                        send_join(&mut peer, &legacy),
+                        send_join(&mut peer, &legacy, &[]),
                     );
                     join?;
                     let previous = session?.disconnect();

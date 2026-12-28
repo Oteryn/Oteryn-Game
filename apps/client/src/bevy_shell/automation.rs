@@ -1,21 +1,27 @@
 //! Drives the installed desktop widgets and records the native owners' milestones.
+mod survey;
+
 use super::{
     game_ui::modal::ModalGuard,
     gameplay_dialogs::Reply,
     login::LoginControl,
     owner::{HostOwner, Phase},
-    selection::PickerControl,
+    selection::{PickerControl, PickerState},
     ui::{Control, toolbar::grid::ControlButton},
 };
 use crate::{
     automation::{
         Driver, Input, MoveReplies, Observation, Scenario, StepKind, Transition,
+        survey::{Finding, Verdict},
         trace::{Milestone, Trace},
     },
     input::StepDir,
     play::StepReceipt,
 };
-use bevy::{ecs::system::SystemParam, prelude::*, ui::InteractionDisabled, ui_widgets::Activate};
+use bevy::{
+    ecs::system::SystemParam, input::keyboard::KeyboardInput, prelude::*, ui::InteractionDisabled,
+    ui_widgets::Activate, window::PrimaryWindow,
+};
 use serde::Serialize;
 use std::{
     cell::{Cell, RefCell},
@@ -39,7 +45,13 @@ enum Event {
     MoveAccepted {
         receipt: StepReceipt,
     },
+    /// A step reply that did not move the character; its `disposition` says why.
+    MoveRefused {
+        receipt: StepReceipt,
+    },
     LoggedOut,
+    /// One result of a `survey` step.
+    Check(Finding),
     StepOk {
         index: usize,
         step: StepKind,
@@ -128,11 +140,17 @@ impl Run {
             log: Rc::clone(&self.log),
             status: Rc::clone(&self.status),
             trace,
+            keeps_sign_in: keeps_sign_in(),
             channel: std::env::var("OTERYN_CHANNEL")
                 .ok()
                 .filter(|channel| !channel.is_empty()),
             reported: 0,
             screen_ready: false,
+            step_replies: 0,
+            survey: None,
+            escaped: None,
+            broken: false,
+            leaving: false,
         })
         .add_systems(Last, drive);
     }
@@ -230,14 +248,37 @@ struct Runner {
     log: Rc<RefCell<File>>,
     status: Rc<Cell<Status>>,
     trace: Trace,
+    /// The run may use the remembered sign-in of its profile.
+    keeps_sign_in: bool,
     channel: Option<String>,
     reported: u8,
     screen_ready: bool,
+    /// The latest step reply already checked for a refusal.
+    step_replies: u64,
+    survey: Option<survey::Survey>,
+    /// When the logout step last pressed Escape to uncover its button.
+    escaped: Option<Instant>,
+    /// A survey found something that does not work.
+    broken: bool,
+    /// The run already failed and only logs the character out.
+    leaving: bool,
 }
 
 impl Runner {
     fn report(&self, event: Event) -> std::io::Result<()> {
         write_event(&mut self.log.borrow_mut(), event)
+    }
+
+    fn finish_survey(&mut self) -> std::io::Result<()> {
+        for finding in self
+            .survey
+            .take()
+            .map_or_else(Vec::new, survey::Survey::finish)
+        {
+            self.broken |= finding.result == Verdict::Broken;
+            self.report(Event::Check(finding))?;
+        }
+        Ok(())
     }
 
     fn report_milestones(&mut self, flags: u8) -> std::io::Result<()> {
@@ -278,10 +319,20 @@ impl Runner {
             self.report(Event::LoginScreenReady)?;
             self.screen_ready = true;
         }
+        if let Some(receipt) = receipt {
+            let (count, accepted_move) = receipt.accepted_move();
+            if count > self.step_replies && !accepted_move {
+                self.report(Event::MoveRefused { receipt })?;
+            }
+            self.step_replies = count;
+        }
         let observation = Observation {
             available,
-            oauth_received: Milestone::OauthRedirectReceived.observed(flags),
-            character_selected: Milestone::CharacterSelected.observed(flags),
+            // A remembered device signs in without a browser, so no redirect ever arrives.
+            oauth_received: self.keeps_sign_in || Milestone::OauthRedirectReceived.observed(flags),
+            // Quick login of a remembered device selects the saved character without a picker.
+            character_selected: Milestone::CharacterSelected.observed(flags)
+                || (self.keeps_sign_in && Milestone::Admitted.observed(flags)),
             admitted: Milestone::Admitted.observed(flags),
             snapshot_committed: Milestone::SnapshotCommitted.observed(flags),
             move_replies: receipt.map_or_else(MoveReplies::default, |receipt| {
@@ -292,6 +343,8 @@ impl Runner {
                 }
             }),
             logged_out: Milestone::LoggedOut.observed(flags),
+            surveyed: self.survey.as_ref().is_some_and(survey::Survey::done),
+            restoring: self.survey.as_ref().is_some_and(survey::Survey::restoring),
             failure: if Milestone::AdmissionFailed.observed(flags) {
                 Some("admission_failed")
             } else if Milestone::SessionEnded.observed(flags) {
@@ -324,7 +377,10 @@ impl Runner {
                 if let (StepKind::MoveOneTile, Some(receipt)) = (kind, receipt) {
                     self.report(Event::MoveAccepted { receipt })?;
                 }
-                self.report(Event::StepOk { index, step: kind })?;
+                self.finish_survey()?;
+                if !self.leaving {
+                    self.report(Event::StepOk { index, step: kind })?;
+                }
                 Ok(None)
             }
             Transition::Failed {
@@ -332,6 +388,10 @@ impl Runner {
                 kind,
                 reason,
             } => {
+                self.finish_survey()?;
+                if self.leaving {
+                    return Ok(Some(Status::Failed));
+                }
                 let class = (reason == "admission_failed")
                     .then(|| self.trace.admission_failure())
                     .flatten();
@@ -343,6 +403,20 @@ impl Runner {
                         class,
                     },
                     None => Event::ScenarioFailed { reason, class },
+                })?;
+                // A character left in the world blocks the next run until its session expires.
+                if owner.play.is_none() || kind == Some(StepKind::Logout) {
+                    return Ok(Some(Status::Failed));
+                }
+                self.leaving = true;
+                self.driver = Driver::logout(Instant::now());
+                Ok(None)
+            }
+            Transition::Finished if self.leaving => Ok(Some(Status::Failed)),
+            Transition::Finished if self.broken => {
+                self.report(Event::ScenarioFailed {
+                    reason: "survey_found_broken_checks",
+                    class: None,
                 })?;
                 Ok(Some(Status::Failed))
             }
@@ -360,7 +434,35 @@ struct Controls<'w, 's> {
     picker: Widgets<'w, 's, PickerControl>,
     toolbar: Widgets<'w, 's, ControlButton>,
     dialog: Widgets<'w, 's, Reply>,
+    directory: Option<Res<'w, PickerState>>,
     guard: ModalGuard<'w, 's>,
+    screen: survey::Screen<'w, 's>,
+    windows: Query<'w, 's, Entity, With<PrimaryWindow>>,
+    keys: MessageWriter<'w, KeyboardInput>,
+}
+
+/// `OTERYN_SCENARIO_KEEP_SIGN_IN=1` lets a run use the profile's remembered sign-in, so repeated
+/// runs of the live tester need no browser. Off by default: qualification exercises OAuth.
+pub(super) fn keeps_sign_in() -> bool {
+    std::env::var_os("OTERYN_SCENARIO_KEEP_SIGN_IN").is_some_and(|value| value == "1")
+}
+
+/// Quick login restores the last Channel without the chooser, which may not be the requested one.
+fn entered_another_channel(requested: Option<&str>, entered: Option<[u8; 16]>) -> bool {
+    requested.is_some_and(|channel| {
+        oteryn_platform_client::native_login::parse_uuid_v7(channel) != entered
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn automation_rejects_a_quick_login_into_another_channel() {
+    let requested = "01890a5d-ac96-774b-bcce-b302099a8057";
+    let entered = oteryn_platform_client::native_login::parse_uuid_v7(requested);
+    assert!(entered.is_some());
+    assert!(!entered_another_channel(Some(requested), entered));
+    assert!(entered_another_channel(Some(requested), Some([7; 16])));
+    assert!(!entered_another_channel(None, Some([7; 16])));
 }
 
 impl Controls<'_, '_> {
@@ -375,7 +477,7 @@ fn drive(
     mut commands: Commands,
     mut runner: NonSendMut<Runner>,
     mut owner: NonSendMut<HostOwner>,
-    controls: Controls,
+    mut controls: Controls,
     mut exit: MessageWriter<AppExit>,
 ) {
     if runner.status.get() != Status::Running {
@@ -393,6 +495,13 @@ fn drive(
             matches!(control, LoginControl::Submit).then_some(entity)
         }));
     let mut failure = (owner.phase == Phase::Closed).then_some("client_closed");
+    // Not for the logout of a failed run: that one must still take the character out.
+    if !runner.leaving
+        && let Some(play) = owner.play.as_ref()
+        && entered_another_channel(runner.channel.as_deref(), play.link.social_channels().0)
+    {
+        failure = Some("entered_another_channel");
+    }
     if let Some(request) = owner.selection.topology_pending() {
         let world = &owner.login.form.settings.world_ref;
         let channel = runner.channel.as_deref();
@@ -414,11 +523,23 @@ fn drive(
             });
         match (matches.next(), matches.next()) {
             (Some((world, channel)), None) => {
-                let id = format!("selection.topology.{world}.{channel}");
-                targets[Input::ChooseRoute as usize] =
-                    controls.available(controls.picker.iter().filter_map(|(entity, control)| {
-                        (control.request_id == request.id && control.id == id).then_some(entity)
-                    }));
+                let step = controls
+                    .directory
+                    .as_deref()
+                    .and_then(|state| state.directory_step(request.id, world, channel));
+                if let Some(step) = step {
+                    let target = controls.available(controls.picker.iter().filter_map(
+                        |(entity, control)| {
+                            (control.request_id == request.id && control.id == step)
+                                .then_some(entity)
+                        },
+                    ));
+                    if step == "selection.next" {
+                        targets[Input::ChooseRoute as usize] = target;
+                    } else if let Some(entity) = target {
+                        commands.trigger(Activate { entity });
+                    }
+                }
             }
             _ => failure = Some("world_or_channel_missing_or_ambiguous"),
         }
@@ -440,6 +561,25 @@ fn drive(
             .iter()
             .filter_map(|(entity, reply)| reply.confirms_logout().then_some(entity)),
     );
+    if runner.driver.logging_out()
+        && targets[Input::RequestLogout as usize].is_none()
+        && targets[Input::ConfirmLogout as usize].is_none()
+        && runner
+            .escaped
+            .is_none_or(|last| last.elapsed() >= survey::SETTLE)
+    {
+        // A window left open covers the logout button; the player closes it with Escape.
+        survey::press_escape(&mut controls);
+        runner.escaped = Some(Instant::now());
+    }
+    if runner.driver.surveying() {
+        let mut survey = runner
+            .survey
+            .take()
+            .unwrap_or_else(|| survey::Survey::new(&controls));
+        survey.advance(Instant::now(), &owner, &mut controls, &mut commands);
+        runner.survey = Some(survey);
+    }
     let status = match runner.advance(&targets, failure, &mut owner, &mut commands) {
         Ok(None) => return,
         Ok(Some(status)) => status,

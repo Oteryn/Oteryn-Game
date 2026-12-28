@@ -274,3 +274,44 @@ fn assert_gallery_cooldown_room(creature: &str, room: &str) -> Result<(), &'stat
     );
     Ok(())
 }
+
+#[test]
+fn filters_restore_ahau_unless_the_player_selects_another_boss() {
+    let entry = |name: &str, category, kills| Entry {
+        key: format!("oteryn:creature.{}", name.to_lowercase()),
+        name: name.into(),
+        category,
+        kills,
+        thresholds: [3, 10, 20],
+        points: [5, 20, 50],
+        look: 21,
+        object: false,
+    };
+    let mut panel = BossEncounterPanel {
+        selected: true,
+        catalogue: Some(Page {
+            next: None,
+            points: 0,
+            entries: vec![entry("Ahau", 2, 0), entry("A", 1, 1), entry("B", 3, 1)],
+        }),
+        ..Default::default()
+    };
+    panel.fields[0] = "oteryn:creature.ahau".into();
+    assert!(panel.toggle_visibility(true, 2));
+    assert_eq!(panel.fields[0], "oteryn:creature.a");
+    assert!(panel.toggle_visibility(true, 2));
+    assert_eq!(panel.fields[0], "oteryn:creature.ahau");
+
+    // Re-enabling a category cannot override a still-active progress filter.
+    assert!(panel.toggle_visibility(true, 2));
+    assert!(!panel.toggle_visibility(false, 0));
+    assert!(!panel.toggle_visibility(true, 2));
+    assert_eq!(panel.fields[0], "oteryn:creature.a");
+    assert!(panel.toggle_visibility(false, 0));
+    assert_eq!(panel.fields[0], "oteryn:creature.ahau");
+
+    assert!(panel.toggle_visibility(true, 2));
+    panel.select_boss(false);
+    assert!(!panel.toggle_visibility(true, 2));
+    assert_eq!(panel.fields[0], "oteryn:creature.b");
+}

@@ -1,12 +1,8 @@
 use super::*;
 pub fn row_text(entity: &WorldSpatialEntity) -> String {
-    let health = match entity.detail {
-        oteryn_client_runtime::attack::EntityDetail::Actor { health_percent, .. }
-        | oteryn_client_runtime::attack::EntityDetail::ActorWithIcons { health_percent, .. } => {
-            health_percent
-        }
-        _ => 0,
-    };
+    let health = crate::creature_health_hidden::health(entity)
+        .map(|health| format!(" — {health}%"))
+        .unwrap_or_default();
     let identity: String = entity
         .entity
         .identity
@@ -14,7 +10,7 @@ pub fn row_text(entity: &WorldSpatialEntity) -> String {
         .map(|b| format!("{b:02x}"))
         .collect();
     format!(
-        "{:?} {}:{} — {}% ({}, {}, {})",
+        "{:?} {}:{}{} ({}, {}, {})",
         entity.kind,
         identity,
         entity.entity.generation,

@@ -1,4 +1,5 @@
 use super::*;
+use std::time::{Duration, Instant};
 
 fn scenario(seconds: u32) -> Scenario {
     Scenario {
@@ -320,6 +321,204 @@ fn automation_move_tries_each_direction_after_a_reply_then_fails() {
             index: 1,
             kind: Some(StepKind::MoveOneTile),
             reason: "timeout"
+        },
+    );
+}
+
+#[test]
+fn automation_accepts_repeated_moves_and_waits_only_in_the_world() {
+    let source = |kinds: &[&str]| {
+        let steps = kinds
+            .iter()
+            .map(|kind| format!(r#"{{"kind":"{kind}","timeout_seconds":1}}"#))
+            .collect::<Vec<_>>();
+        format!(r#"{{"steps":[{}]}}"#, steps.join(","))
+    };
+    let entry = [
+        "login",
+        "select_character",
+        "await_admitted",
+        "await_snapshot",
+    ];
+    for world in [
+        vec!["move_one_tile", "wait", "move_one_tile", "wait", "logout"],
+        vec!["wait", "wait"],
+        vec!["survey", "logout"],
+    ] {
+        let kinds = [entry.as_slice(), &world].concat();
+        assert!(Scenario::parse(&source(&kinds), "json").is_ok());
+    }
+    for kinds in [
+        vec!["wait"],
+        vec!["survey"],
+        vec!["login", "wait"],
+        [entry.as_slice(), &["logout", "wait"]].concat(),
+        [entry.as_slice(), &["logout", "logout"]].concat(),
+        [entry.as_slice(), &["wait", "login"]].concat(),
+    ] {
+        assert!(Scenario::parse(&source(&kinds), "json").is_err());
+    }
+}
+
+#[test]
+fn automation_wait_ends_after_its_time_or_on_a_session_failure() {
+    let start = Instant::now();
+    let wait = || {
+        let steps = vec![Step {
+            kind: StepKind::Wait,
+            timeout_seconds: 10,
+        }];
+        Driver::new(Scenario { steps }, start)
+    };
+    let mut driver = wait();
+    let mut observation = Observation::default();
+    assert_eq!(
+        driver.advance(start + Duration::from_secs(9), &observation),
+        Transition::Wait
+    );
+    assert_eq!(
+        driver.advance(start + Duration::from_secs(10), &observation),
+        Transition::StepOk {
+            index: 1,
+            kind: StepKind::Wait
+        },
+    );
+    observation.failure = Some("session_ended");
+    assert_eq!(
+        wait().advance(start + Duration::from_secs(10), &observation),
+        Transition::Failed {
+            index: 1,
+            kind: Some(StepKind::Wait),
+            reason: "session_ended"
+        },
+    );
+}
+
+#[test]
+fn automation_survey_ends_with_its_checks_or_after_its_time() {
+    let start = Instant::now();
+    let survey = || {
+        let steps = vec![Step {
+            kind: StepKind::Survey,
+            timeout_seconds: 10,
+        }];
+        Driver::new(Scenario { steps }, start)
+    };
+    let done = Observation {
+        surveyed: true,
+        ..Observation::default()
+    };
+    assert_eq!(
+        survey().advance(start + Duration::from_secs(1), &done),
+        Transition::StepOk {
+            index: 1,
+            kind: StepKind::Survey
+        },
+    );
+    let mut driver = survey();
+    let observation = Observation::default();
+    assert_eq!(
+        driver.advance(start + Duration::from_secs(9), &observation),
+        Transition::Wait
+    );
+    assert_eq!(
+        driver.advance(start + Duration::from_secs(10), &observation),
+        Transition::StepOk {
+            index: 1,
+            kind: StepKind::Survey
+        },
+    );
+}
+
+#[test]
+fn automation_repeated_moves_each_need_a_new_reply_and_turn_the_first_direction() {
+    let start = Instant::now();
+    let steps = (0..5)
+        .map(|_| Step {
+            kind: StepKind::MoveOneTile,
+            timeout_seconds: 10,
+        })
+        .collect();
+    let mut driver = Driver::new(Scenario { steps }, start);
+    for (index, direction) in [0, 1, 2, 3, 0].into_iter().enumerate() {
+        let count = index as u64;
+        // The previous step's accepted reply does not complete this one.
+        let before = replies(count, count > 0);
+        assert_eq!(driver.advance(start, &before), Transition::Move(direction));
+        assert_eq!(driver.advance(start, &before), Transition::Wait);
+        assert_eq!(
+            driver.advance(start, &replies(count + 1, true)),
+            Transition::StepOk {
+                index: index + 1,
+                kind: StepKind::MoveOneTile
+            },
+        );
+    }
+}
+
+#[test]
+fn automation_passes_login_when_quick_login_skips_the_pickers() {
+    let start = Instant::now();
+    let mut driver = Driver::new(scenario(90), start);
+    let mut observation = Observation {
+        oauth_received: true,
+        ..Observation::default()
+    };
+    ready(&mut observation, Input::SubmitLogin, true);
+    assert_eq!(
+        driver.advance(start, &observation),
+        Transition::Activate(Input::SubmitLogin)
+    );
+    observation = Observation {
+        oauth_received: true,
+        character_selected: true,
+        admitted: true,
+        ..Observation::default()
+    };
+    for (index, kind) in [
+        (1, StepKind::Login),
+        (2, StepKind::SelectCharacter),
+        (3, StepKind::AwaitAdmitted),
+    ] {
+        assert_eq!(
+            driver.advance(start, &observation),
+            Transition::StepOk { index, kind }
+        );
+    }
+}
+
+#[test]
+fn automation_survey_out_of_time_waits_for_the_item_to_be_put_back() {
+    let start = Instant::now();
+    let end = start + Duration::from_secs(10);
+    let survey = || {
+        let steps = vec![Step {
+            kind: StepKind::Survey,
+            timeout_seconds: 10,
+        }];
+        Driver::new(Scenario { steps }, start)
+    };
+    let restoring = Observation {
+        restoring: true,
+        ..Observation::default()
+    };
+    let mut driver = survey();
+    assert_eq!(driver.advance(end, &restoring), Transition::Wait);
+    assert_eq!(
+        driver.advance(end + Duration::from_secs(1), &Observation::default()),
+        Transition::StepOk {
+            index: 1,
+            kind: StepKind::Survey
+        },
+    );
+    let mut driver = survey();
+    assert_eq!(driver.advance(end, &restoring), Transition::Wait);
+    assert_eq!(
+        driver.advance(end + super::driver::RESTORE_GRACE, &restoring),
+        Transition::Failed {
+            index: 1,
+            kind: Some(StepKind::Survey),
+            reason: "item_not_put_back"
         },
     );
 }

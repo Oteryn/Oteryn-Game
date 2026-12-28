@@ -1,0 +1,149 @@
+//! Compact HUD groups share the same preference controls as the other pages.
+use super::*;
+use crate::play::ReferencePreferences;
+
+const OWN: &[&str] = &[
+    "hud.player_enabled",
+    "hud.player_bars",
+    "hud.own_name",
+    "hud.health",
+    "hud.mana",
+    "hud.harmony_left",
+    "hud.own_marks",
+];
+const OTHER: &[&str] = &[
+    "hud.other_enabled",
+    "hud.player_names",
+    "hud.creature_names",
+    "hud.other_health",
+    "hud.other_marks",
+    "hud.npc_icons",
+];
+const ARCS: &[&str] = &[
+    "hud.health_arc",
+    "hud.mana_arc",
+    "hud.experience_arc",
+    "hud.skill_arc",
+    "hud.health_circle",
+];
+const HEADERS: &[&str] = &["hud.conditions_hud_all", "hud.conditions_bar_all"];
+
+fn compact_check(
+    commands: &mut Commands,
+    skins: &Skins,
+    checks: &CheckSkins,
+    draft: &ReferencePreferences,
+    row: Row,
+    indent: bool,
+) -> Entity {
+    let label = match row.id {
+        "hud.player_enabled" => super::localized("Show HUD for Own Character"),
+        "hud.other_enabled" => super::localized("Show HUD for Other Creatures"),
+        "hud.conditions_hud_all" => super::localized("Show in HUD"),
+        "hud.conditions_bar_all" => super::localized("Show in Bar"),
+        "hud.player_bars" => super::localized("Show Bars"),
+        "hud.own_name" => super::localized("Show Name"),
+        "hud.own_marks" | "hud.other_marks" => super::localized("Show Marks"),
+        "hud.other_health" => super::localized("Show Health"),
+        _ => super::localized(row.label),
+    };
+    let entity = checkbox(
+        commands,
+        skins,
+        checks,
+        (label, row.id),
+        Control::Check(row.id),
+        false,
+        row.value(draft) == Value::Check(true),
+    );
+    let mut node = source::checkbox_row(false);
+    node.padding.left = px(if indent { 16. } else { 0. });
+    node.width = percent(100.);
+    commands.entity(entity).try_insert(node);
+    if !row.enabled(draft) {
+        commands
+            .entity(entity)
+            .try_insert(bevy::ui::InteractionDisabled);
+    }
+    entity
+}
+
+pub(super) fn build(
+    commands: &mut Commands,
+    parent: Entity,
+    skins: &Skins,
+    checks: &CheckSkins,
+    draft: &ReferencePreferences,
+) {
+    for groups in [[OWN, OTHER], [&ARCS[..3], &ARCS[3..]]] {
+        let pair = commands
+            .spawn((
+                source::frame(skins.inset.clone(), [1.; 4]),
+                Node {
+                    display: Display::Grid,
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    grid_template_columns: vec![
+                        GridTrack::flex(1.),
+                        GridTrack::px(1.),
+                        GridTrack::flex(1.),
+                    ],
+                    padding: UiRect::all(px(4.)),
+                    column_gap: px(5.),
+                    ..default()
+                },
+            ))
+            .id();
+        commands.entity(parent).add_child(pair);
+        for (i, group) in groups.into_iter().enumerate() {
+            if i == 1 {
+                let separator = commands
+                    .spawn((
+                        Node::default(),
+                        BackgroundColor(Color::srgba(0., 0., 0., 0.4)),
+                    ))
+                    .id();
+                commands.entity(pair).add_child(separator);
+            }
+            let column = commands
+                .spawn(Node {
+                    flex_direction: FlexDirection::Column,
+                    min_width: px(0.),
+                    row_gap: px(1.),
+                    ..default()
+                })
+                .id();
+            commands.entity(pair).add_child(column);
+            for (index, id) in group.iter().enumerate() {
+                if let Some(row) = metadata::find(Page::Hud, id) {
+                    let check = compact_check(
+                        commands,
+                        skins,
+                        checks,
+                        draft,
+                        row,
+                        index > 0 && !ARCS.contains(id),
+                    );
+                    commands.entity(column).add_child(check);
+                }
+            }
+        }
+    }
+    let headers = HEADERS
+        .iter()
+        .filter_map(|id| metadata::find(Page::Hud, id))
+        .map(|row| compact_check(commands, skins, checks, draft, row, false))
+        .collect::<Vec<_>>();
+    conditions::build(commands, parent, skins, checks, draft, &headers);
+    for row in metadata::rows(Page::Hud) {
+        if [OWN, OTHER, ARCS, HEADERS]
+            .iter()
+            .any(|ids| ids.contains(&row.id))
+        {
+            continue;
+        }
+        let entity = spawn_row(commands, skins, checks, row, draft);
+        commands.entity(parent).add_child(entity);
+    }
+    order::build(commands, parent, skins, draft);
+}

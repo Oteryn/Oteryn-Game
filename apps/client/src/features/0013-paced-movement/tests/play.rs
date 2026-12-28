@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "floor_change.rs"]
+mod floor_change;
+
 #[test]
 fn arrow_key_steps_without_a_goal() -> Result<(), BatchError> {
     let mut view = view()?;
