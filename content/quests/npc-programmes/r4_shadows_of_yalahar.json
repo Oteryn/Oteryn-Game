@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest"
+    }
+  ]
+}
