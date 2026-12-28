@@ -81,6 +81,7 @@ pub mod highscores;
 pub mod hireling;
 pub mod hosted;
 pub mod hotkey_equip;
+pub mod house_eviction;
 pub mod house_item_use;
 pub mod house_query;
 pub mod house_transfer;

@@ -199,6 +199,19 @@
       "note": "Merged quest mechanics owner refusal; pending obligations are retained."
     },
     {
+      "event": "quest_stage_refused",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "key",
+        "track",
+        "value",
+        "wanted"
+      ],
+      "codes": [],
+      "note": "A quest USE was refused by a stored stage: one line for each of up to four tracks with the locked value (none when nothing is stored) and the comparison it had to meet; no character identity."
+    },
+    {
       "event": "raid_schedule_deadline",
       "level": "warn",
       "span": false,

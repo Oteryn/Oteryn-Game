@@ -480,6 +480,13 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
     ) -> Result<ActivityScopeProjection, ()> {
+        // An evicted House resident arrives behind a scope change that its snapshot repeats.
+        if let Some(payload) = self.states.house_access.arrival(
+            admitted.game_session_id,
+            admitted.continuity.connection_generation,
+        ) {
+            return Ok(ActivityScopeProjection::Snapshot(payload));
+        }
         self.project_activity_scope(admitted).await
     }
 

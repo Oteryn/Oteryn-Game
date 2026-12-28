@@ -979,6 +979,7 @@ pub mod rotten_flame;
 pub mod soul_war;
 pub mod source_deaths;
 pub mod soul_war_source;
+mod stage_refusal;
 mod step_in_reuse;
 pub(super) mod storage;
 mod task_board_use;
