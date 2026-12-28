@@ -284,6 +284,9 @@ async fn scenario(admin: String) -> TestResult {
     .await?;
     let at = approach(&owner, &admitted, positions[5]).await?;
     eprintln!("SINATUKI_BEGIN feeding");
+    // Carry both stacks and the replay stock at the fixture carrying level.
+    super::qengine_outfit_stories_fixtures::earn_level(&owner, &admitted, &authority, 250).await?;
+    Box::pin(owner.refresh_level_up_vitals(deps.actor, session)).await;
     Box::pin(feed(&mut owner, &mut admitted, &h, host, at, &rules)).await?;
     drop(seal);
     h.cleanup().await
