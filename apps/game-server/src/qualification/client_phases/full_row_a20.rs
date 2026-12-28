@@ -1,4 +1,4 @@
-//! A20: the desktop scene draws a ridden mount's glow, an equipped torch and the Perfect Shot label.
+//! A20: the desktop scene draws an equipped torch, the Perfect Shot label and a ridden mount's glow.
 
 use super::full_row_a17::{Steps, leave_hunt, require, walk_beside, within};
 use super::*;
@@ -7,8 +7,10 @@ use oteryn_dev_client::{DevClientSession, EntityRef, SessionEvent};
 use oteryn_protocol_oteryn::{
     actor_motion, appearance,
     attack::AttackIntentDisposition,
-    item_view::EquipmentSlot,
-    presentation::{PresentationEventKind, PresentationValueKind},
+    item_view::{EquipmentSlot, ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome},
+    presentation::{
+        CAPABILITY_PERFECT_SHOT_PRESENTATION_V1, PresentationEventKind, PresentationValueKind,
+    },
     world_object::{self, UseDisposition},
 };
 use std::collections::BTreeSet;
@@ -31,18 +33,19 @@ const SHOT_RANGE: i16 = 4;
 /// It stands still and outlives every shot.
 const TARGET: &str = "oteryn:creature.training_machine";
 const STEPS: &[&str] = &[
-    "glowing-mount-tamed",
-    "mount-light-drawn",
     "torch-light-drawn",
+    "torch-off-dark",
     "perfect-shot-target",
     "perfect-shot-label",
+    "glowing-mount-tamed",
+    "mount-light-drawn",
     "player-logout",
 ];
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut steps = Steps::new("A20");
     Box::pin(journey(&mut steps, clients)).await;
-    steps.finish("mount-glow-torch-light-perfect-shot-label");
+    steps.finish("torch-light-perfect-shot-label-mount-glow");
 }
 
 async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
@@ -51,21 +54,6 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
         return;
     };
     let client = &mut client;
-    // The torch is brighter than the mount, so the mount is looked at first.
-    match steps
-        .check("glowing-mount-tamed", 90, tame(client, world))
-        .await
-    {
-        Some(state) => {
-            steps
-                .check("mount-light-drawn", 40, async {
-                    ride(client, state).await?;
-                    glow(client, CRAWLER_LIGHT).await
-                })
-                .await;
-        }
-        None => steps.blocked(&["mount-light-drawn"], "glowing-mount-tamed"),
-    }
     steps
         .check("torch-light-drawn", 60, async {
             full_row_a04::torch_transition(client, TORCH, LIT_TORCH).await?;
@@ -74,6 +62,8 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
             glow(client, TORCH_LIGHT).await
         })
         .await;
+    // The torch is brighter than the mount and would hide its glow.
+    steps.check("torch-off-dark", 40, take_off(client)).await;
     match steps
         .check("perfect-shot-target", 90, shot_target(client, world))
         .await
@@ -90,6 +80,21 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
                 .await;
         }
         None => steps.blocked(&["perfect-shot-label"], "perfect-shot-target"),
+    }
+    // Last, because a crawler that stays wild would fight through the other steps.
+    match steps
+        .check("glowing-mount-tamed", 90, tame(client, world))
+        .await
+    {
+        Some(state) => {
+            steps
+                .check("mount-light-drawn", 40, async {
+                    ride(client, state).await?;
+                    glow(client, CRAWLER_LIGHT).await
+                })
+                .await;
+        }
+        None => steps.blocked(&["mount-light-drawn"], "glowing-mount-tamed"),
     }
     steps
         .check("player-logout", 120, leave_hunt(client, world))
@@ -121,6 +126,13 @@ async fn player(clients: &SeamClients<'_>) -> TestResult<(DevClientSession, &'st
     let hour = 3_600_000;
     full_row_a13::advance_to(full_row_a13::utc_ms()? / hour * hour + hour + 120 * 2500)?;
     let client = connect_character(clients, 0xbf, PLAYER).await?;
+    let missing = [
+        CAPABILITY_PERFECT_SHOT_PRESENTATION_V1,
+        actor_motion::CAPABILITY_ACTOR_MOTION_V1,
+    ]
+    .into_iter()
+    .find(|capability| !client.selected_capabilities().contains(capability));
+    require(missing.is_none(), ("capability not selected", missing))?;
     Ok((client, world))
 }
 
@@ -144,22 +156,21 @@ async fn tame(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(40);
     loop {
         let here = tile(client.world_spatial().actor_position)?;
-        let at = full_row_a18::position_of(client, crawler).ok_or("the crawler left the view")?;
-        if !within(here, at, 1) {
-            // The crawler moves too, so a lost way is tried again.
-            if let Err(error) = walk_beside(client, world, at).await {
-                evidence(&format!("A20 follow crawler: {error}"));
-            }
+        // The crawler moves too, so a lost way is tried again.
+        if let Some(at) = full_row_a18::position_of(client, crawler)
+            && !within(here, at, 1)
+            && let Err(error) = walk_beside(client, world, at).await
+        {
+            evidence(&format!("A20 follow crawler: {error}"));
         }
         client.service_liveness(Duration::from_millis(100)).await?;
         let (_, answer) = full_e2ef3::use_unless_busy(client, &payload).await?;
         if answer == UseDisposition::Committed {
             break;
         }
-        require(
-            answer == UseDisposition::TooFar && tokio::time::Instant::now() < deadline,
-            answer,
-        )?;
+        // It can also turn invisible for a while, and is then no target.
+        let again = matches!(answer, UseDisposition::TooFar | UseDisposition::NoTarget);
+        require(again && tokio::time::Instant::now() < deadline, answer)?;
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
@@ -231,6 +242,35 @@ async fn ride(client: &mut DevClientSession, mut state: appearance::Snapshot) ->
     )
     .await?;
     require(reply.status == CommandStatus::Accepted, reply)
+}
+
+/// Put the torch back into the backpack: the character gives no light any more.
+async fn take_off(client: &mut DevClientSession) -> TestResult {
+    let worn = client.inventory().and_then(|view| {
+        view.equipment
+            .iter()
+            .find(|entry| entry.slot == EquipmentSlot::Ammo)
+            .map(|entry| entry.item.handle)
+    });
+    let (moved, _, _) = character_prep::move_item_unless_busy(
+        client,
+        &ItemMoveIntent {
+            source: worn.ok_or("no torch is worn")?,
+            destination: ItemMoveDestination::MainBackpack,
+        },
+    )
+    .await?;
+    require(moved.outcome == ItemMoveOutcome::Moved, &moved)?;
+    let own = full_row_a07::own_actor(client)?;
+    character_prep::await_state(client, "own light gone", |client, _| {
+        client
+            .session_mut()
+            .visible_appearances()
+            .iter()
+            .any(|entry| entry.entity.entity == own && entry.light.is_none())
+            .then_some(())
+    })
+    .await
 }
 
 /// The server names the light of the own character, and the night scene draws it around him.
@@ -330,13 +370,14 @@ fn label(client: &mut DevClientSession, hit: PresentationEventKind) -> TestResul
     let PresentationEventKind::ValueText {
         perfect_shot,
         position,
+        secondary,
         ..
     } = &mut plain
     else {
         return Err("the hit is not a value".into());
     };
     *perfect_shot = false;
-    let position = *position;
+    let (position, lines) = (*position, 1 + u8::from(secondary.is_some()));
     let quiet = full_row_a13::view(client)?;
     let draw = |kind| -> TestResult<_> {
         let mut drawn = quiet.clone();
@@ -380,14 +421,14 @@ fn label(client: &mut DevClientSession, hit: PresentationEventKind) -> TestResul
     own_tile.y = position.y;
     let view = marked.scene().view();
     let [x, _] = view.tile_to_screen(own_tile);
-    // Letters are 6 pixels apart and 5 wide, centred over the tile, 12 pixels above the number.
+    // Letters are 6 pixels apart and 5 wide, centred over the tile, one 12-pixel line above the values.
     let text = "Perfect Shot";
     let left = x + view.tile_px() as f32 / 2. - text.len() as f32 * 3.;
     let mut letters = vec![BTreeSet::new(); text.len()];
     for quad in label {
         let (dx, dy) = (
             (quad.position[0] - left).round() as i32,
-            (quad.position[1] - moved.position[1] + 12.).round() as i32,
+            (quad.position[1] - moved.position[1] + 12. * f32::from(lines)).round() as i32,
         );
         let letter = usize::try_from(dx.div_euclid(6))
             .ok()
