@@ -4,10 +4,7 @@
 use super::*;
 use crate::durability::creature_source_items::CreatureDropCallback;
 use crate::gameplay_transport::encounter_phases::LostItem;
-
-const LOOK_EVERY: Duration = Duration::from_millis(250);
-/// A busy lane or database is asked again after this time.
-const ASK_AGAIN: Duration = Duration::from_millis(250);
+use oteryn_gameplay_dispatch_items::gameplay_transport::lost_items::{ASK_AGAIN, LOOK_EVERY};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Runs until it is dropped; it rests once the shutdown is requested.
@@ -23,14 +20,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         std::future::pending::<()>().await;
-    }
-
-    pub(super) fn take_lost_items(&self) -> Vec<LostItem> {
-        // A busy owner is asked at the next look.
-        self.states.spell_states.try_lock().map_or_else(
-            |_| Vec::new(),
-            |states| states.encounter_phases.take_lost_items(),
-        )
     }
 
     /// Repeats one commit until its answer is known. `false` when the Channel stops first.

@@ -560,6 +560,34 @@ def cover_legacy_addon_slots(outfits, legacy_outfits, mappings):
                 )
 
 
+def correction_key(row):
+    """Offers carry no key: their speaker, keywords, topic and guards identify them."""
+    if "key" in row:
+        return row["key"]
+    fields = ("npc", "keywords", "topic", "next_topic", "storage", "requires")
+    return json.dumps([row.get(field) for field in fields])
+
+
+def apply_corrections(generated):
+    """Apply the authored rows of reward-corrections.json, replacing rows by key."""
+    corrections = json.loads(
+        (ROOT / "content/quests/authoring/reward-corrections.json").read_text("utf-8")
+    )
+    for path, lists in corrections["documents"].items():
+        document = json.loads(generated[path])
+        for name, rows in lists.items():
+            target = document[name]
+            positions = {correction_key(row): i for i, row in enumerate(target)}
+            for row in rows:
+                position = positions.get(correction_key(row))
+                if position is None:
+                    target.append(row)
+                else:
+                    target[position] = row
+        generated[path] = encoded(document)
+    return generated
+
+
 def build():
     rottin = ROOT / "content/quests/npc-callbacks/rottin-wood.json"
     validate_callbacks(json.loads(rottin.read_bytes()))
@@ -1777,6 +1805,10 @@ def build():
         ],
         topic=2,
     )
+    callbacks[-1].update(minimum_level=8, requires_premium=True)
+    callbacks[-1]["sources"].append(
+        "https://tibia.fandom.com/wiki/Elementalist_Outfits_Quest"
+    )
     add(
         "l2-elementalist-base",
         "elementalist_outfits_quest",
@@ -2718,6 +2750,10 @@ def build():
         states,
         topic=2,
     )
+    callbacks[-1].update(requires_premium=True)
+    callbacks[-1]["sources"].append(
+        "https://tibia.fandom.com/wiki/Citizen_Outfits_Quest_on_Rook"
+    )
     callbacks[-1]["participants"] = [
         {
             "quest": "oteryn:quest.outfit_and_addon_quests",
@@ -2842,6 +2878,10 @@ def build():
         ["yes"],
         states,
         topic=1,
+    )
+    callbacks[-1].update(requires_premium=True)
+    callbacks[-1]["sources"].append(
+        "https://tibia.fandom.com/wiki/Citizen_Outfits_Quest_on_Rook"
     )
     offers.append(
         {
@@ -3940,9 +3980,16 @@ def build():
         [storage(tusks + "questline", 0, 1), storage(tusks + "into_the_grave", 0, 1)],
         source="Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/an_ominous_bat.lua:53-69",
     )
-    callbacks[-1].update(minimum_level=250, reply=["The grave is calling you."])
-    callbacks[-1]["sources"].append(
-        "https://tibia.fandom.com/index.php?curid=108482&oldid=1204827"
+    callbacks[-1].update(
+        minimum_level=250,
+        requires_premium=True,
+        reply=["The grave is calling you."],
+    )
+    callbacks[-1]["sources"].extend(
+        [
+            "https://tibia.fandom.com/index.php?curid=108482&oldid=1204827",
+            "https://tibia.fandom.com/wiki/Bloody_Tusks_Quest",
+        ]
     )
 
     dream = prefix + "u12_00/the_dream_courts/"
@@ -4689,6 +4736,10 @@ def build():
         ["mission"],
         [storage(wicked_prefix + "questlog", 0, 1)],
         source=wicked_source,
+    )
+    callbacks[-1].update(minimum_level=250, requires_premium=True)
+    callbacks[-1]["sources"].append(
+        "https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest"
     )
     callbacks[-1]["reply"] = [
         "Investigate the disturbance on Azzilon. Take my teleporter and speak to Lai in the castle."
@@ -6028,7 +6079,7 @@ def build():
         relocation["occupants"] = "top"
     authored["callbacks"].extend(q115_dream_warden.world_rows(access, storage))
     generated[authored_path] = encoded(authored)
-    return generated
+    return apply_corrections(generated)
 
 
 def nomads_land():
