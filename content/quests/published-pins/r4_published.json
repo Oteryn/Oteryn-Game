@@ -5967,6 +5967,13 @@
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.tibia_tales",
+      "unit": "c41bc0c269af7991629083436ab30d0f38edb3f6269466683616e1d90a80b15e",
+      "train": "1ea58d5dbc5bd3439472f384028a1ae745436e5dad34b23cbf5d82ebfbcf7416",
+      "note": "Quest repair batch. Measured with tibia_tales_before_fountain on 39b3c63787 and 9b36aa2759."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.tibia_tales",
       "unit": "2789ae6b0907bb9aeda4278b7af3956c744e6c5d2d74018dede2bfd367dc3578",
       "train": "1ea58d5dbc5bd3439472f384028a1ae745436e5dad34b23cbf5d82ebfbcf7416",
       "note": "Quest repair batch. Measured with tibia_tales_before_fountain on 39b3c63787 and 9b36aa2759."
