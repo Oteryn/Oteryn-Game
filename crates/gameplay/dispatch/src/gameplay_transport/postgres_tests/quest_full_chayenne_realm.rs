@@ -1,7 +1,7 @@
 //! One admitted character, native B3 tiles and the shipped Realm callbacks.
 use super::explorer_society_journey_fixtures::relocate;
 use super::fixture::{Harness, debug, id};
-use super::l6_world_pickups_fixtures::{NativeCrop, native_scene_with_appearances};
+use super::l6_world_pickups_fixtures::{NativeCrop, native_scene_without};
 use super::quest_world_callbacks_fixtures::{input_item, local};
 use super::questpc8_authored_programmes_fixtures::{object_target, step, use_target};
 use super::{
@@ -130,7 +130,7 @@ async fn scenario(h: &Harness) -> TestResult {
             ))
         };
     }
-    let world = native_scene_with_appearances(
+    let world = native_scene_without(
         native,
         vec![
             crop(region!("z00-x128-y123"), at(book)?, at(book)?),
@@ -147,8 +147,8 @@ async fn scenario(h: &Harness) -> TestResult {
             crop(region!("z06-x128-y123"), at(reward)?, at(reward)?),
             crop(region!("z06-x129-y127"), return_to, return_to),
         ],
-        &[],
         &[lever.lever.ok_or("switch")?[1], 9864],
+        &[16007],
     )?;
     let cells = world
         .movement_cells(content_pin.qualified_room().movement_cells())

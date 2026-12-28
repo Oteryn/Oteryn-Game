@@ -210,7 +210,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
           "minimum": 0,
-          "maximum": 2147483646,
+          "maximum": 19,
           "set": 1,
           "increment": true
         },
@@ -356,7 +356,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
           "minimum": 0,
-          "maximum": 2147483646,
+          "maximum": 19,
           "set": 1,
           "increment": true
         },
@@ -502,7 +502,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
           "minimum": 0,
-          "maximum": 2147483646,
+          "maximum": 19,
           "set": 1,
           "increment": true
         },
@@ -648,7 +648,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
           "minimum": 0,
-          "maximum": 2147483646,
+          "maximum": 19,
           "set": 1,
           "increment": true
         },
@@ -852,7 +852,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
           "minimum": 0,
-          "maximum": 2147483646,
+          "maximum": 19,
           "set": 1,
           "increment": true
         },
@@ -998,7 +998,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
           "minimum": 0,
-          "maximum": 2147483646,
+          "maximum": 19,
           "set": 1,
           "increment": true
         },
@@ -1144,7 +1144,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
           "minimum": 0,
-          "maximum": 2147483646,
+          "maximum": 19,
           "set": 1,
           "increment": true
         },
@@ -1290,7 +1290,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
           "minimum": 0,
-          "maximum": 2147483646,
+          "maximum": 19,
           "set": 1,
           "increment": true
         },
@@ -2534,9 +2534,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/elemental_spheres/quest_line",
-          "minimum": 1,
+          "minimum": 2,
           "maximum": 3,
-          "set": 1,
+          "set": 2,
           "at_least": true
         }
       ],
@@ -2639,7 +2639,7 @@
               "oteryn:item.tibia.i942"
             ],
             "track": "oteryn:quest-progress/elemental_spheres/quest_line",
-            "minimum": 1,
+            "minimum": 2,
             "maximum": 3,
             "room_min": {
               "x": 33238,
