@@ -304,14 +304,11 @@ impl BundleFacts {
         }
         let (walkable, stored) = authored;
         let stored = match callbacks.changed.get(&key) {
-            Some((_, after)) if Some(*after) != phase_ground => {
-                if after.terrain_kind != Some(TerrainKind::Ground) {
-                    return 0;
-                }
-                self.override_palette(*after)
-                    .and_then(|entry| entry.ground_speed)
-                    .unwrap_or(0)
-            }
+            // The palette gives a speed only to a ground, also to one under an Item key.
+            Some((_, after)) if Some(*after) != phase_ground => self
+                .override_palette(*after)
+                .and_then(|entry| entry.ground_speed)
+                .unwrap_or(0),
             _ => stored,
         };
         view::effective_ground_speed(walkable, stored)
