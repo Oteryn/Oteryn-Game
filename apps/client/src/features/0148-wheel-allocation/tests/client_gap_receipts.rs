@@ -4,6 +4,10 @@ use oteryn_session::{ActorPosition, Admission, CommandStatus, ItemHandle, Sessio
 use std::time::Duration;
 use tokio::io::DuplexStream;
 
+#[cfg(bevy_shell)]
+#[path = "served_view.rs"]
+pub(crate) mod served_view;
+
 pub(crate) type Error = Box<dyn std::error::Error + Send + Sync>;
 
 pub(crate) fn identity(marker: u8) -> [u8; 16] {

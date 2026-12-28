@@ -6,6 +6,9 @@ use oteryn_session::{
     ActorPosition, EntityDetail, EntityKind, EntityRef, StepDirection, WorldSpatialEntity,
 };
 
+#[path = "tests/health_steps.rs"]
+mod health_steps;
+
 #[test]
 fn otc_textmsg_bevy_health_bars_follow_visible_actors_and_settings()
 -> Result<(), Box<dyn std::error::Error>> {
