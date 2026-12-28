@@ -823,7 +823,12 @@
           "set": 4
         }
       ],
-      "take": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i14019",
+          "count": 1
+        }
+      ],
       "give": null,
       "outfit": {
         "outfit": "oteryn:outfit.deepling",
@@ -834,7 +839,9 @@
         "Thank you for your help."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/navigator.lua:sha256:cc98cf86f238fd1da617e0f77184e63900d5bee6495ba593934974d538b3aca8"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/navigator.lua:sha256:cc98cf86f238fd1da617e0f77184e63900d5bee6495ba593934974d538b3aca8",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/deeplings_worldchange/actions_golden_anchor.lua:1-19",
+        "https://tibia.fandom.com/wiki/Liquid_Black_Quest/Spoiler#Anchor_(for_addon_2)"
       ]
     },
     {
