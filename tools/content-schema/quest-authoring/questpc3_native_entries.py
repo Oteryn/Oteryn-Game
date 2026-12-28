@@ -494,24 +494,87 @@ def build_illuminator(root=ROOT):
     ]
     if len(parents) != 1:
         raise ValueError("M01C_ILLUMINATOR_PARENT_IDENTITY")
-    item = "oteryn:item.tibia.i51656"
-    items = [
-        (p.relative_to(root).as_posix(), r["definition"])
-        for p in sorted((root / "content/items/definitions").glob("items-*.json"))
-        for r in json.loads(p.read_bytes())["records"]
-        if r["definition"]["identity"]["key"] == item
-    ]
-    if (
-        len(items) != 1
-        or items[0][1]["semantics"]["presentation"]["value"]["name"]["value"]
-        != "scallop shell"
-    ):
-        raise ValueError("M01C_ILLUMINATOR_SHELL_IDENTITY")
+    shell = "oteryn:item.tibia.i51656"
+    horn = "oteryn:item.tibia.i51657"
+    expected = {shell: "scallop shell", horn: "sand-filled horn"}
+    items = {}
+    for shard in sorted((root / "content/items/definitions").glob("items-*.json")):
+        for row in json.loads(shard.read_bytes())["records"]:
+            definition = row["definition"]
+            key = definition["identity"]["key"]
+            if key in expected:
+                name = definition["semantics"]["presentation"]["value"]["name"]["value"]
+                if key in items or name != expected[key]:
+                    raise ValueError("M01C_ILLUMINATOR_ITEM_IDENTITY")
+                items[key] = shard.relative_to(root).as_posix() + ":" + key
+    if items.keys() != expected.keys():
+        raise ValueError("M01C_ILLUMINATOR_MISSING_ITEM")
+    steps = recipe["stages"]
+    if len(steps) != 5 or steps[-1]["kind"] != "complete":
+        raise ValueError("M01C_ILLUMINATOR_STAGES")
+    for index, item in enumerate((shell, shell, horn, horn)):
+        step = steps[index]
+        if (step["key"] != f"s{index + 1}" or step["count"] != 1
+                or step["kind"] != ("use" if index % 2 else "collect")
+                or step["target_items"][0]["item"]["key"] != item):
+            raise ValueError("M01C_ILLUMINATOR_STEP")
     raw = json.dumps(
         recipe, ensure_ascii=False, sort_keys=True, separators=(",", ":")
     ).encode()
     track = "oteryn:quest-progress/m01c-illuminator-route"
-    evidence = [path + ":s1", items[0][0] + ":" + item, parents[0] + ":" + parent]
+    evidence = [path + ":s1", items[shell], parents[0] + ":" + parent]
+    wiki = "https://tibia.fandom.com/index.php?curid=109156&oldid=1119531"
+    crystal = "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/scripts/actions/items/usable_outfit_items.lua"
+    outfit = "oteryn:outfit.illuminator"
+
+    def storage(before, after):
+        return [{"track": track, "minimum": before, "maximum": before, "set": after}]
+
+    def collect(stage, slug, item, sources):
+        return {
+            "key": f"s{stage}-{slug}",
+            "completes": False,
+            "trigger": {
+                "kind": "collect",
+                "collection": {
+                    "key": f"oteryn:quest-collection/m01c-illuminator-{slug}",
+                    "items": [{"item": item, "count": 1}],
+                    "storage": storage(stage - 1, stage),
+                    "sources": sources,
+                },
+            },
+        }
+
+    def use(stage, slug, item, addon):
+        reward = {"outfit": outfit, "addons": addon}
+        # Wyrdin identifies the accessories in the final report. Carried USE
+        # requires no conversation. The second grant also closes s5.
+        callback = {
+            "key": f"oteryn:quest-reward/m01c-illuminator-use-{slug}",
+            "quest": quest, "npc": "oteryn:npc.wyrdin",
+            "keywords": [], "topic": 0, "next_topic": 0,
+            "carried_item": item, "take": [{"item": item, "count": 1}],
+            "storage": storage(stage - 1, len(steps) if addon == 2 else stage),
+            "give": None, "outfit": reward, "addon_only": True,
+            "requires_outfits": [outfit], "forbids_addons": [reward],
+            "achievement": "oteryn:achievement/illuminator",
+            "achievement_requires_full_outfit": True,
+            "reply": ["Your illuminator robes look more impressive now."],
+            "sources": [
+                path + f":s{stage}", items[item], wiki,
+                "https://tibia.fandom.com/wiki/Between_the_Lines_Quest/Spoiler",
+                crystal + (":47" if addon == 1 else ":48"), crystal + ":57-101",
+            ],
+        }
+        if addon == 2:
+            callback["requires_addons"] = [{"outfit": outfit, "addons": 1}]
+            callback["sources"].append(path + ":s5")
+        return {
+            "key": f"s{stage}-use-{slug}",
+            "completes": addon == 2,
+            "trigger": {"kind": "carried_use", "callback": callback},
+        }
+
     return {
         "schema": 1,
         "quests": [
@@ -532,28 +595,12 @@ def build_illuminator(root=ROOT):
                     }
                 ],
                 "stages": [
-                    {
-                        "key": "s1-shell",
-                        "completes": False,
-                        "trigger": {
-                            "kind": "collect",
-                            "collection": {
-                                "key": "oteryn:quest-collection/m01c-illuminator-shell",
-                                "items": [{"item": item, "count": 1}],
-                                "storage": [
-                                    {
-                                        "track": track,
-                                        "minimum": 0,
-                                        "maximum": 0,
-                                        "set": 1,
-                                    }
-                                ],
-                                "sources": evidence,
-                            },
-                        },
-                    }
+                    collect(1, "shell", shell, evidence),
+                    use(2, "shell", shell, 1),
+                    collect(3, "horn", horn, [path + ":s3", items[horn], wiki]),
+                    use(4, "horn", horn, 2),
                 ],
-                "sources": evidence,
+                "sources": [*evidence, items[horn], wiki, crystal + ":47-48"],
             }
         ],
     }
