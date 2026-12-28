@@ -6,7 +6,7 @@ use super::l6_paradox_native_fixtures::at;
 use super::quest_world_callbacks_fixtures::callback;
 use super::questpc7_ferumbras_fixtures::value;
 use super::questpc7_outfit_items_fixtures::quantity;
-use super::questpc8_venore_fixtures::{arrive_near, carry};
+use super::questpc8_venore_fixtures::carry;
 use super::{ComposedFreshAdmission, Dependencies, TestResult};
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::durability::fresh_admission::FreshAdmissionStore;
@@ -15,7 +15,6 @@ use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use crate::gameplay_transport::last_position::AdmissionPosition;
-use crate::map::overlay::TilePos;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use oteryn_protocol_oteryn::world_spatial::{
@@ -26,13 +25,6 @@ use std::time::Instant;
 const NAME: &str = "sanctuary_of_the_lizard_god_slice";
 // Crystal 201189f8 register_actions.lua:599-609 and the native beach tile.
 const CRACK: Position = p(32099, 31930, 7);
-fn tile(pos: Position) -> TilePos {
-    TilePos {
-        x: pos.x,
-        y: pos.y,
-        floor: pos.floor,
-    }
-}
 fn ordinal(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     pos: Position,
@@ -244,7 +236,7 @@ async fn play(h: &Harness) -> TestResult {
     }
     assert_eq!(quantity(h, 3456).await?, 1);
     let grass = p(32102, 31930, 8);
-    arrive_near(&owner, &admitted, tile(grass)).await?;
+    walk_to(&mut owner, &mut admitted, grass, 1).await?;
     let blade = ordinal(&owner, grass, 3702, None)?;
     assert_eq!(
         use_tool(&mut owner, &mut admitted, 3308, grass, blade, 0).await?,
@@ -255,8 +247,9 @@ async fn play(h: &Harness) -> TestResult {
         y: altar_pos.y + 1,
         ..altar_pos
     };
-    relocate(&owner, &admitted, approach).await?;
+    walk_to(&mut owner, &mut admitted, approach, 0).await?;
     let eggs = altar.item_on_target.as_ref().ok_or("altar offering")?;
+    assert_eq!(eggs.count, 1);
     let egg_id = eggs
         .item
         .strip_prefix("oteryn:item.tibia.i")
@@ -339,6 +332,7 @@ async fn play(h: &Harness) -> TestResult {
     walk_to(&mut owner, &mut admitted, corpse, 1).await?;
     let body = ordinal(&owner, corpse, chest.appearance, Some(chest.unique))?;
     assert_eq!(chest.root, "oteryn:item.tibia.i3374");
+    assert_eq!(chest.quantity, 1);
     let complete = async || -> TestResult<bool> {
         Ok(sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM game_character_quest_states WHERE
