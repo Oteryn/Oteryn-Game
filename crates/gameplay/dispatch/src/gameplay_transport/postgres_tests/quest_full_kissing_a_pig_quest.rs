@@ -110,7 +110,8 @@ async fn exercise(
             .iter()
             .find(|row| row.key == source.key)
             .ok_or_else(|| format!("missing offer {}", source.key))?;
-        if row.key.contains("/tim-kiss") {
+        // The question rows only change the topic; the kiss itself needs a drunk character.
+        if row.key.ends_with("/tim-kiss-male") || row.key.ends_with("/tim-kiss-female") {
             assert_eq!(
                 row.requires_actor_conditions,
                 [ActorConditionRequirement::Drunk]

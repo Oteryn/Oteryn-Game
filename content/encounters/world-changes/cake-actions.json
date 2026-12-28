@@ -56,5 +56,40 @@
       7,
       43914
     ]
-  ]
+  ],
+  "isle_achievement": "oteryn:achievement/cake_conqueror",
+  "errand": {
+    "armed": "You feel ready to head to the next extraction machine.",
+    "armed_shout": "SPLASH!",
+    "visited": "{city} machine visited. Head back to the Cake Base isle.",
+    "visited_shout": "SWOOSH!",
+    "unarmed": "Go step on the Cake Base at the isle first.",
+    "repeated": "You already visited this machine for Brutus' errand.",
+    "effect": 52
+  },
+  "news": {
+    "golems": "A Piece of Cake: {golems}/200 Cake Golems extracted!",
+    "golem_step": 20,
+    "progress": "A Piece of Cake progress: {substances}/200 substances, {golems}/200 golems lured.",
+    "progress_every_ms": 600000,
+    "bridge": "The bridge to the Cake Keep Isle has been built! The tower of cake awaits - go take a bite!",
+    "window": [
+      "A new 30-minute eating window has started (round {round}/4)! Eat away at the ground floor - if you succeed, the first layer will crumble away! Bite goal: 1116 bites.",
+      "A new 30-minute eating window has started (round {round}/4)! Eat away at the ground floor - if you succeed, the second layer will crumble away! Bite goal: 1116 bites.",
+      "A new 30-minute eating window has started (round {round}/4)! Eat away at the ground floor - if you succeed, the third layer will crumble away! Bite goal: 1116 bites.",
+      "A new 30-minute eating window has started (round {round}/4)! Eat away at the ground floor - if you succeed, the last layer will crumble away! Bite goal: 1116 bites."
+    ],
+    "bites": "A Piece of Cake: layer progress {bites}/1116!",
+    "bite_step": 100,
+    "bite_goal": 1116,
+    "time_up": "Time's up! Only {bites}/1116 bites were taken. The cake pieces grow back on the ground floor - try again!",
+    "eaten": [
+      "One layer of the cake tower has been eaten!",
+      "Two layer of the cake tower has been eaten!",
+      "Three layer of the cake tower has been eaten!",
+      "All layers of the cake tower have been eaten! You can now step where the cake was and start extracting your mark at each city's machine."
+    ],
+    "bonus": "The whole cake is gone! As thanks, the world gains +25% health/mana regeneration and premium accounts +50% experience for the next 7 days.",
+    "ended": "The World Quest has ended for this year - the bridge to the Cake Keep Isle crumbles away, and Brutus The Baker departs. See you next year!"
+  }
 }
