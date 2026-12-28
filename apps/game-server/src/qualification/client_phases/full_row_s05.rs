@@ -259,7 +259,6 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     character_prep::declare_seeded("S05.full", "level 100 knight, Premium and opening bank gold", "make the private bid eligible");
     character_prep::prepare_build(&bidders, 0, 100, "knight").await?;
     let mut client = connect_character(&bidders, 0xb5, 0).await?;
-    character_prep::grant_premium(&client).await?;
 
     let initial = query(&mut client, world_bytes).await?;
     let Some(private) = select(&initial, 1) else {

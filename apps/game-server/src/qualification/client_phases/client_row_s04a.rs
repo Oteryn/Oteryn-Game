@@ -36,7 +36,7 @@ async fn raw(
         wire::encode_request(request).map_err(|e| format!("VIP encode: {e:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(wire::CAPABILITY_VIP_V1, kind, &payload)
+        .settled_reply(wire::CAPABILITY_VIP_V1, kind, &payload)
         .await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("VIP command status {:?}", reply.status).into());

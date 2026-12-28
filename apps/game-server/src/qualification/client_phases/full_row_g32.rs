@@ -55,7 +55,7 @@ async fn report(
         .map_err(|error| format!("step=encode observed={error:?}"))?;
     let response = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_PLAYER_REPORT_V1,
             wire::COMMAND_TYPE_PLAYER_REPORT,
             &payload,

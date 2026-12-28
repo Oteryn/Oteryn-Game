@@ -110,7 +110,7 @@ async fn command(
 ) -> TestResult<oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse> {
     Ok(client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_ANIMUS_MASTERY_V1,
             wire::COMMAND_TYPE_ANIMUS_MASTERY_QUERY,
             payload,

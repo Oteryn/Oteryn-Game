@@ -110,7 +110,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     });
     record(&mut failures, "fury-gates-complete-and-seal", completion);
 
-    let released = logout(&mut client, clients).await;
+    let released = logout(&mut client, clients, world).await;
     let can_readmit = released.is_ok();
     record(&mut failures, "logout-before-journal-recheck", released);
     drop(client);
@@ -124,7 +124,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         } else {
             completed_journal(&mut fresh, quest_index).await
         };
-        let cleanup = logout(&mut fresh, clients).await;
+        let cleanup = logout(&mut fresh, clients, world).await;
         record(&mut failures, "logout-after-journal-recheck", cleanup);
         result
     }
@@ -137,12 +137,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
 }
 
-async fn logout(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
+async fn logout(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+) -> TestResult {
     if client
         .session_mut()
         .combat_state()
         .is_some_and(|state| state.in_fight)
     {
+        // Creatures beside the gate renew the in-fight lock for as long as they are near.
+        if let Err(error) = full_row_s15b::retreat_to_protection_zone(client, world).await {
+            evidence(&format!("A06_RETREAT error={error}"));
+        }
         return full_row_p01::logout_when_ready(client, clients).await;
     }
     let (result, detail, _, _) = fixture_logout_retrying_busy(client).await?;
@@ -199,13 +207,17 @@ async fn use_fixture(
         expected_revision: world.facts().object_revision(key),
     })
     .map_err(|error| format!("fixture USE encode: {error:?}"))?;
-    let reply = character_prep::command_unless_busy(
-        client,
-        world_object::CAPABILITY_WORLD_INTERACTION_V1,
-        world_object::COMMAND_TYPE_USE_INTENT,
-        &payload,
-    )
-    .await?;
+    // The session sends USE under the interaction version that it negotiated.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    let reply = loop {
+        let reply = client.session_mut().world_context_use(&payload).await?;
+        if !character_prep::is_busy_refusal(reply.status, &reply.payload)
+            || tokio::time::Instant::now() >= deadline
+        {
+            break reply;
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    };
     if reply.status != CommandStatus::Accepted
         || client
             .session_mut()

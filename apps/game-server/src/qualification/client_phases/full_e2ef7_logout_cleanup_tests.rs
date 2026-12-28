@@ -51,6 +51,7 @@ where
     connect_peer_from(ActorPosition { x: 0, y: 0, floor: 0 }, None, script).await
 }
 
+/// With `other` in view the peer also selects `ATTACK_V1`, so the client may attack it.
 pub(in crate::qualification) async fn connect_peer_from<F, Fut>(
     position: ActorPosition,
     other: Option<spatial::WorldSpatialEntity>,
@@ -79,7 +80,22 @@ where
         let bootstrap = light_read(&mut stream).await?;
         let envelope = native::decode_wire_envelope(&bootstrap)?;
         let bootstrap = envelope.client_bootstrap()?;
-        let selected = [6, 13, 21, 64, CAPABILITY_ZONES_NOLOGOUT_V1];
+        let combat = other
+            .is_some()
+            .then(|| {
+                native::attack::encode_actor_combat_state(&native::attack::ActorCombatState {
+                    target: None,
+                    modes: native::attack::FightModes::DEFAULT,
+                    in_fight: false,
+                })
+            })
+            .transpose()
+            .map_err(|error| format!("cleanup combat snapshot: {error:?}"))?;
+        let mut selected = vec![6, 13, 21, 64, CAPABILITY_ZONES_NOLOGOUT_V1];
+        if combat.is_some() {
+            selected.push(native::attack::CAPABILITY_ATTACK_V1);
+            selected.sort_unstable();
+        }
         assert!(
             selected
                 .iter()
@@ -126,31 +142,35 @@ where
         .map_err(|error| format!("cleanup entities snapshot: {error:?}"))?;
         let overlay = native::world_object::encode_world_object_overlay_snapshot(&[])
             .map_err(|error| format!("cleanup overlay snapshot: {error:?}"))?;
-        for frame in native::encode_single_chunk_snapshot(
-            1,
-            1,
-            JOIN_SEQUENCE,
-            &[
-                DomainSnapshot {
-                    domain_id: STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
-                    revision: 0,
-                    snapshot_type: spatial::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
-                    payload: &entities,
-                },
-                DomainSnapshot {
-                    domain_id: native::world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
-                    revision: 0,
-                    snapshot_type: native::world_object::SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
-                    payload: &overlay,
-                },
-                DomainSnapshot {
-                    domain_id: STATE_DOMAIN_SERVER_MESSAGES,
-                    revision: 0,
-                    snapshot_type: 1,
-                    payload: SERVER_MESSAGES_EMPTY_SNAPSHOT,
-                },
-            ],
-        )? {
+        let mut domains = vec![
+            DomainSnapshot {
+                domain_id: STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                revision: 0,
+                snapshot_type: spatial::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+                payload: &entities,
+            },
+            DomainSnapshot {
+                domain_id: native::world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
+                revision: 0,
+                snapshot_type: native::world_object::SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
+                payload: &overlay,
+            },
+        ];
+        if let Some(combat) = &combat {
+            domains.push(DomainSnapshot {
+                domain_id: native::attack::STATE_DOMAIN_ACTOR_COMBAT_STATE,
+                revision: 0,
+                snapshot_type: native::attack::SNAPSHOT_TYPE_ACTOR_COMBAT_STATE_V1,
+                payload: combat,
+            });
+        }
+        domains.push(DomainSnapshot {
+            domain_id: STATE_DOMAIN_SERVER_MESSAGES,
+            revision: 0,
+            snapshot_type: 1,
+            payload: SERVER_MESSAGES_EMPTY_SNAPSHOT,
+        });
+        for frame in native::encode_single_chunk_snapshot(1, 1, JOIN_SEQUENCE, &domains)? {
             send(&mut stream, &frame).await?;
         }
         script(stream).await

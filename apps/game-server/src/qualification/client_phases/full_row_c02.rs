@@ -896,7 +896,7 @@ async fn general_stats(
     let tab = wire::CharacterTab::GeneralStats as u8;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
             wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
             &[tab, 0, 0, 50],

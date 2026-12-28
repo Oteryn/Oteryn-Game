@@ -23,7 +23,7 @@ async fn command(
 ) -> TestResult<Vec<u8>> {
     let reply = client
         .session_mut()
-        .gated_command(wire::CAPABILITY_WEAPON_PROFICIENCY_V1, kind, payload)
+        .settled_reply(wire::CAPABILITY_WEAPON_PROFICIENCY_V1, kind, payload)
         .await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("{name} status={:?}", reply.status).into());

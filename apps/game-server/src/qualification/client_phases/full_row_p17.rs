@@ -101,7 +101,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 async fn settings(client: &mut DevClientSession, payload: &[u8]) -> TestResult<Vec<u8>> {
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             CAPABILITY_EXIVA_SETTINGS_V1,
             COMMAND_TYPE_EXIVA_SETTINGS,
             payload,
@@ -126,7 +126,7 @@ async fn list(client: &mut DevClientSession) -> TestResult<PlayerList> {
 async fn malformed_refused(client: &mut DevClientSession) -> TestResult {
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             CAPABILITY_EXIVA_SETTINGS_V1,
             COMMAND_TYPE_EXIVA_SETTINGS,
             &[0, 32],

@@ -1181,7 +1181,7 @@ async fn current_premium(client: &mut DevClientSession) -> TestResult {
 
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             character_info::CAPABILITY_CHARACTER_INFO_V1,
             character_info::COMMAND_TYPE_CHARACTER_INFO,
             &[premium_overview::OPERATION],

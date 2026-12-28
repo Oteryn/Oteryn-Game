@@ -345,7 +345,7 @@ async fn talk_once(
     let command_id = client.next_command_id();
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             npc_wire::CAPABILITY_NPC_SERVICE_V1,
             npc_wire::COMMAND_TYPE_NPC_TALK_INTENT,
             &payload,
@@ -395,7 +395,7 @@ async fn gift_activation(client: &mut DevClientSession) -> TestResult<Option<[u8
     use oteryn_protocol_oteryn::wheel;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_GAMEPLAY_OCCURRENCES_V1,
             wheel::COMMAND_TYPE_WHEEL_GIFT_ACTIVATION,
             &[],
@@ -416,7 +416,7 @@ async fn gift_remaining_ms(
     use oteryn_protocol_oteryn::wheel_presentation as wheel;
 
     let (reply, capture) =
-        oteryn_dev_client::capture_qualification_exchange(client.session_mut().gated_command(
+        oteryn_dev_client::capture_qualification_exchange(client.session_mut().settled_reply(
             wheel::CAPABILITY_WHEEL_PRESENTATION_V1,
             wheel::COMMAND_TYPE_WHEEL_GIFT_OF_LIFE_STATUS,
             &[],
@@ -1173,7 +1173,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .map_err(|error| format!("W09 Wheel fixture encoding: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wheel::CAPABILITY_WHEEL_ALLOCATION_V1,
             wheel::COMMAND_TYPE_WHEEL_ALLOCATION,
             &payload,

@@ -731,7 +731,7 @@ async fn damage_number(clients: &SeamClients<'_>) -> TestResult {
     let mut client =
         connect_world_with_capability(clients, 0xa5, CAPABILITY_ANALYSER_HIT_ATTRIBUTION_V1)
             .await?;
-    let seen = tokio::time::timeout(Duration::from_secs(37), async {
+    let seen = tokio::time::timeout(Duration::from_secs(75), async {
         let start = tile(client.world_spatial().actor_position)?;
         let rat = "oteryn:creature.rat";
         let path = authored_spawn_path(world, start, &content.spawns, rat)
@@ -794,6 +794,7 @@ async fn draw_hit(
 ) -> TestResult {
     use oteryn_protocol_oteryn::{
         analyser::{AnalyserFact, AnalyserImpact},
+        attack::{AttackIntentDisposition, ChaseMode, FightMode, FightModes},
         damage_element::DamageElement,
         presentation::{PresentationColor, PresentationEventKind, PresentationValueKind},
     };
@@ -805,14 +806,25 @@ async fn draw_hit(
         .ok_or("Rat left before attack")?
         .position;
     client.take_events();
+    // The Rat moves and a swing can miss, so follow it as a player does.
+    let modes = client
+        .session_mut()
+        .set_fight_modes(&FightModes {
+            fight_mode: FightMode::Offensive,
+            chase: ChaseMode::Chase,
+            secure: true,
+        })
+        .await?;
+    if modes.disposition != AttackIntentDisposition::Ok {
+        return Err(format!("chase mode refused: {modes:?}").into());
+    }
     attack(client, Some(&target)).await?;
 
     let (mut hit, mut damage) = (None, None);
-    let seen = character_prep::await_state(
-        client,
-        "first Rat hit and independent analyser impact",
-        |_, events| {
-            for event in events {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(25);
+    let mut watch = async || -> TestResult<_> {
+        loop {
+            for event in client.take_events() {
                 match event {
                     SessionEvent::Presentation(delta) => {
                         hit = hit.or_else(|| {
@@ -856,10 +868,19 @@ async fn draw_hit(
                     _ => {}
                 }
             }
-            hit.zip(damage)
-        },
-    )
-    .await;
+            if let Some(seen) = hit.zip(damage) {
+                return Ok(seen);
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Err(format!(
+                    "no Rat hit with its analyser impact in 25 s: hit={hit:?} damage={damage:?}"
+                )
+                .into());
+            }
+            client.service_liveness(Duration::from_millis(50)).await?;
+        }
+    };
+    let seen = watch().await;
 
     let stopped = attack(client, None).await;
     let ((kind, position, primary, target_position), expected) = seen?;

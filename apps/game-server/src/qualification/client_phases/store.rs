@@ -11,7 +11,7 @@ async fn command(
     let payload = payload.map_err(|error| format!("store command {kind} encode: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(wire::CAPABILITY_STORE_V1, kind, &payload)
+        .settled_reply(wire::CAPABILITY_STORE_V1, kind, &payload)
         .await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!(

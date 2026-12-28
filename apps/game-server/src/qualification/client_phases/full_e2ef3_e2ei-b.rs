@@ -380,7 +380,7 @@ async fn write(
     .map_err(|error| format!("MAIL encode: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             u32::from(mail::CAPABILITY_MAIL_V1),
             u32::from(mail::COMMAND_TYPE_MAIL),
             &payload,
@@ -405,7 +405,7 @@ async fn read(
     .ok_or("inscription encode")?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             inscription::CAPABILITY_ITEM_INSCRIPTION_READ_V1,
             inscription::COMMAND_TYPE_ITEM_INSCRIPTION_READ,
             &payload,

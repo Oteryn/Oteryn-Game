@@ -24,7 +24,7 @@ async fn report(
 ) -> TestResult<(wire::PlayerReportReply, Vec<u8>)> {
     let response = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_PLAYER_REPORT_V1,
             wire::COMMAND_TYPE_PLAYER_REPORT,
             payload,

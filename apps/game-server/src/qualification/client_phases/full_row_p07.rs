@@ -143,7 +143,7 @@ pub(super) async fn live_wheel_effects(
     };
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             presentation::CAPABILITY_WHEEL_PRESENTATION_V1,
             presentation::COMMAND_TYPE_WHEEL_PRESENTATION,
             &request

@@ -1336,7 +1336,7 @@ async fn require_fists_browse<S: SessionStream>(
     let mut found = None;
     loop {
         let reply = session
-            .gated_command(
+            .settled_reply(
                 proficiency::CAPABILITY_WEAPON_PROFICIENCY_V1,
                 proficiency::COMMAND_TYPE_PROFICIENCY_BROWSE,
                 &offset.to_be_bytes(),
@@ -1419,7 +1419,7 @@ async fn require_perk_reply<S: SessionStream>(
         perk,
     };
     let reply = session
-        .gated_command(
+        .settled_reply(
             proficiency::CAPABILITY_WEAPON_PROFICIENCY_V1,
             proficiency::COMMAND_TYPE_PROFICIENCY_SELECT_PERK,
             &request.encode(),

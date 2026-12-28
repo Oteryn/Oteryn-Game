@@ -36,7 +36,7 @@ async fn talk(
     let reply = loop {
         let reply = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 wire::CAPABILITY_NPC_SERVICE_V1,
                 wire::COMMAND_TYPE_NPC_TALK_INTENT,
                 &payload,

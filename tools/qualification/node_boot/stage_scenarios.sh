@@ -286,7 +286,7 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
     [[ "$account" != "$P02_ACCOUNT" ]] || requested_vocation=Knight
     [[ "$account" != "$C03_KNIGHT_ACCOUNT" ]] || requested_vocation=Knight
     [[ "$account" != "$C03_SORCERER_ACCOUNT" ]] || requested_vocation=Sorcerer
-    [[ "$account" != "$S16A_ACCOUNT" && "$account" != "$S16B_ACCOUNT" && "$account" != "$S16B_CLIENT_ACCOUNT" && "$account" != "$S04B_FIRST_ACCOUNT" && "$account" != "$S04B_SECOND_ACCOUNT" ]] || requested_vocation=Knight
+    [[ "$account" != "$S16A_ACCOUNT" && "$account" != "$S16B_ACCOUNT" && "$account" != "$W22B_ACCOUNT" && "$account" != "$S16B_CLIENT_ACCOUNT" && "$account" != "$S04B_FIRST_ACCOUNT" && "$account" != "$S04B_SECOND_ACCOUNT" ]] || requested_vocation=Knight
     if ! timeout --kill-after=5s 60s python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
       "$WORK" "$account" "$WORLD_ID" "$operation" "${INTERPRETATION[@]}" "$name" "$requested_vocation"; then
       echo "platform intent issue failed for operation $operation"
@@ -422,7 +422,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       "NODE_BOOT_I17_ACCOUNT=$I17_ACCOUNT"
       "NODE_BOOT_W02_ACCOUNT=$W02_ACCOUNT" "NODE_BOOT_W03_ACCOUNT=$W03_ACCOUNT"
       "NODE_BOOT_W13_ACCOUNT=$W13_ACCOUNT" "NODE_BOOT_W23_ACCOUNT=$W23_ACCOUNT"
-      "NODE_BOOT_W15D_ACCOUNT=$W15D_ACCOUNT" "NODE_BOOT_W21_ACCOUNT=$W21_ACCOUNT"
+      "NODE_BOOT_W15D_ACCOUNT=$W15D_ACCOUNT" "NODE_BOOT_W22B_ACCOUNT=$W22B_ACCOUNT" "NODE_BOOT_W21_ACCOUNT=$W21_ACCOUNT"
       "NODE_BOOT_E2EF5_CASTER_ACCOUNT=$E2EF5_CASTER_ACCOUNT" "NODE_BOOT_C17D_ACCOUNT=$C17D_ACCOUNT"
       "NODE_BOOT_C20A_ACCOUNT=$C20A_ACCOUNT"
       "NODE_BOOT_P10_ACCOUNT=$P10_ACCOUNT"

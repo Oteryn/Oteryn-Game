@@ -32,7 +32,10 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
             .await
             .unwrap_or_else(|_| Err("step=journey observed=timeout".into()));
     let (status, detail) = match result {
-        Ok(()) => ("PASS", "npcs-and-animals-step-and-face-their-step".to_owned()),
+        Ok(()) => (
+            "PASS",
+            "npcs-and-animals-step-and-face-their-step".to_owned(),
+        ),
         Err(error) => (
             "FAIL",
             error
@@ -179,8 +182,7 @@ fn npc_group(world: &BundleWorld, npcs: &oteryn_world_bundle::npc::Table) -> Tes
             floor: place.floor,
         })
         .filter(|at| {
-            at.floor == TOWN.floor
-                && at.x.abs_diff(TOWN.x).max(at.y.abs_diff(TOWN.y)) <= NPC_RANGE
+            at.floor == TOWN.floor && at.x.abs_diff(TOWN.x).max(at.y.abs_diff(TOWN.y)) <= NPC_RANGE
         })
         .collect();
     near.iter()
@@ -236,6 +238,29 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             .ok_or("step=animal-route observed=no-reachable-spawn")?;
         travel_to_spawn(&mut client, world, &metadata.spawns, animal).await?;
         let name = creature_sweep::display_name(animal)?;
+        for entry in client
+            .world_entities()
+            .into_iter()
+            .flat_map(|entities| entities.others())
+            .filter(|entry| creature_sweep::creature_named(entry, name))
+        {
+            let free = tile(entry.position).map(|at| {
+                [
+                    StepDirection::North,
+                    StepDirection::East,
+                    StepDirection::South,
+                    StepDirection::West,
+                ]
+                .into_iter()
+                .filter(|&direction| destination(world, at, direction).is_some())
+                .count()
+            });
+            evidence(&format!(
+                "W25_ANIMAL key={animal} position={:?} open_neighbours={free:?} player={:?}",
+                entry.position,
+                client.world_spatial().actor_position
+            ));
+        }
         watch(&mut client, "idle-monster-movement", |entry| {
             creature_sweep::creature_named(entry, name)
         })

@@ -63,7 +63,7 @@ async fn party(
     };
     let reply = client
         .session_mut()
-        .gated_command(parties::CAPABILITY_PARTY_V1, kind, &payload)
+        .settled_reply(parties::CAPABILITY_PARTY_V1, kind, &payload)
         .await?;
     let state =
         parties::decode_party_result(&reply.payload).map_err(|e| format!("party decode: {e:?}"))?;
@@ -77,7 +77,7 @@ async fn party(
 async fn effects(client: &mut DevClientSession) -> TestResult<Vec<u8>> {
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             party_effects::CAPABILITY_PARTY_EFFECTS_V1,
             party_effects::COMMAND_TYPE_PARTY_EFFECTS_QUERY,
             &[],
@@ -176,7 +176,7 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
     .map_err(|e| format!("ranking input: {e:?}"))?;
     let reply = caster
         .session_mut()
-        .gated_command(ranking.capability, ranking.command_type, &ranking.payload)
+        .settled_reply(ranking.capability, ranking.command_type, &ranking.payload)
         .await?;
     let page = oteryn_dev_client::client_runtime::highscores::wire::decode_highscores_result(
         &reply.payload,
