@@ -1,13 +1,17 @@
 //! Premium and travel between regions are prepared. All Visitor progress and
 //! the notes come from game commands against the published world placements.
 use super::TestResult;
+use super::fixture::debug;
 use super::the_way_of_the_monk_journey_fixtures::{self as journey, Journey};
 use oteryn_gameplay_quests::quest::{
     loader::load_embedded_quest_state,
     world_callbacks::{self, Position},
 };
 use oteryn_protocol_oteryn::{
-    npc_service::NpcIntentDisposition,
+    npc_service::{
+        COMMAND_TYPE_NPC_TALK_INTENT, NpcIntentDisposition, NpcTalkIntent,
+        decode_npc_intent_result, encode_npc_talk_intent,
+    },
     world_object::UseDisposition::{Committed, Rejected},
     world_spatial::StepDirection::{North, South},
 };
@@ -170,12 +174,46 @@ fn liquid_black_visitor_unlocks_the_fiehonja_shortcut() -> TestResult {
                 NpcIntentDisposition::Ok
             );
             stage(j, 3).await?;
-            // Each talk opens a new conversation, so the third yes needs the first two again.
-            assert_eq!(
-                j.talk(inventor, &["hi", facts.machine_word, yes, yes, yes])
-                    .await?,
-                NpcIntentDisposition::Ok
-            );
+            // Reopen after the interrupted conversation. Keep all three answers on
+            // one connection and separate the greeting from the four mission intents.
+            j.advance_clock(2)?;
+            let first = j.admitted.continuity.next_command_id;
+            let commands = ["hi", facts.machine_word, yes, yes, yes]
+                .into_iter()
+                .enumerate()
+                .map(|(offset, text)| {
+                    let payload = encode_npc_talk_intent(&NpcTalkIntent {
+                        npc_actor: inventor,
+                        text: text.into(),
+                    })
+                    .map_err(debug)?;
+                    Ok((
+                        first + u64::try_from(offset)?,
+                        COMMAND_TYPE_NPC_TALK_INTENT,
+                        payload,
+                    ))
+                })
+                .collect::<TestResult<Vec<_>>>()?;
+            super::questl2_fixture::wire_sequence_observed(
+                &j.owner,
+                &mut j.admitted,
+                commands,
+                async |index, payload: &[u8]| {
+                    assert_eq!(
+                        decode_npc_intent_result(payload).map_err(debug)?,
+                        NpcIntentDisposition::Ok,
+                        "Spectulus intent {index}"
+                    );
+                    if index == 0 {
+                        tokio::time::sleep(std::time::Duration::from_micros(
+                            oteryn_gameplay_npc::npc_command::RATE_WINDOW_MICROS,
+                        ))
+                        .await;
+                    }
+                    Ok(())
+                },
+            )
+            .await?;
             stage(j, 4).await?;
             j.seat(approach).await?;
             j.step(South).await?;
