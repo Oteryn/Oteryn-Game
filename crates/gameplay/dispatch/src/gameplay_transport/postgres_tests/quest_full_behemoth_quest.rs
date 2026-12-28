@@ -306,16 +306,35 @@ async fn play(h: &Harness) -> TestResult {
         y: p.y,
         floor: p.floor,
     };
-    // Crystal door_level.lua:26-32. The two closed 6262s have no action
-    // 1030 in B3. Document the blocked approach before testing the far side.
+    // Crystal door_level.lua:26-32. Both gates carry level action 1030; each
+    // opens from its west side and moves the visitor onto the threshold.
     for y in [outer.y, outer.y + 1] {
         let gate = Position { y, ..outer };
+        relocate(
+            &owner,
+            &admitted,
+            Position {
+                x: gate.x - 1,
+                ..gate
+            },
+        )
+        .await?;
         assert!(!world.enterable(tile(gate)));
         assert_eq!(
             use_target(&mut owner, &mut admitted, &target(gate.x, y, gate.floor)?).await?,
-            UseDisposition::NothingToUse
+            UseDisposition::Committed
         );
-        assert!(!world.enterable(tile(gate)));
+        assert!(world.enterable(tile(gate)));
+        assert_eq!(
+            owner
+                .runtime
+                .lock()
+                .await
+                .read_actor_position(actor)
+                .map_err(debug)?
+                .position(),
+            local(gate)
+        );
     }
     relocate(&owner, &admitted, start).await?;
     for premium_active in [false, true] {
