@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "live_target",
+      "callback": "oteryn:quest-callback/ice-islands/ant-hill",
+      "shows": [
+        1079
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ice_islands_quest/actions_anthill.lua:6-12"
+      ]
+    },
+    {
+      "kind": "live_target",
+      "callback": "oteryn:quest-callback/ice-islands/geyser",
+      "shows": [
+        7106
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ice_islands_quest/actions_cure.lua:1-16"
+      ]
+    },
+    {
+      "kind": "live_target",
+      "callback": "oteryn:quest-callback/ice-islands/frostbite-herb",
+      "shows": [
+        7261
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:1117-1125"
+      ]
+    },
+    {
+      "kind": "live_target",
+      "callback": "oteryn:quest-callback/ice-islands/cactus-flower",
+      "shows": [
+        3647
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:1126-1136"
+      ]
+    },
+    {
+      "kind": "live_target",
+      "callback": "oteryn:quest-callback/ice-islands/bush-flower",
+      "shows": [
+        3753
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:1137-1147"
+      ]
+    },
+    {
+      "kind": "live_target",
+      "callback": "oteryn:quest-callback/ice-islands/mushroom-spores",
+      "shows": [
+        3920
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:977-986"
+      ]
+    },
+    {
+      "kind": "live_target",
+      "callback": "oteryn:quest-callback/ice-islands/lava-sulphur",
+      "shows": [
+        390
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:1002-1011"
+      ]
+    }
+  ]
+}
