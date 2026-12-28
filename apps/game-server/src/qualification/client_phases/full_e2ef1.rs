@@ -1100,10 +1100,19 @@ mod e2ef1 {
                         let from = tile(e.position)
                             .ok()
                             .filter(|at| distance(*at, here) == 1)?;
-                        let landing = DIRS
+                        // A creature may not enter a protection zone, and a tile can refuse it
+                        // for a reason only the server knows: each try takes the next tile.
+                        let free: Vec<_> = DIRS
                             .into_iter()
                             .filter_map(|d| destination(world, from, d))
-                            .find(|at| *at != here && distance(*at, from) == 1 && !occupied(*at))?;
+                            .filter(|at| {
+                                *at != here
+                                    && distance(*at, from) == 1
+                                    && !occupied(*at)
+                                    && !full_row_a18::protected(world, *at)
+                            })
+                            .collect();
+                        let landing = *free.get(refused.len() % free.len().max(1))?;
                         Some((*e, from, landing))
                     })
             });
