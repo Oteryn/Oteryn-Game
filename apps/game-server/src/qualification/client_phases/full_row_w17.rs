@@ -369,9 +369,9 @@ async fn win_pit(client: &mut DevClientSession, pit: u8) -> TestResult<ArenaStat
     loop {
         // Ten fights in a row wound even a strong Knight, so they heal as a player does.
         if let Some(vitals) = client.actor_vitals().copied() {
-            let health = u64::try_from(vitals.health)?;
+            let health = u64::from(vitals.health);
             lowest_health = lowest_health.min(health);
-            if health * 10 < u64::try_from(vitals.max_health)? * 7
+            if health * 10 < u64::from(vitals.max_health) * 7
                 && tokio::time::Instant::now() >= next_heal
             {
                 next_heal = tokio::time::Instant::now() + Duration::from_millis(1_200);
