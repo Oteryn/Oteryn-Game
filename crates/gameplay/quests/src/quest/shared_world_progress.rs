@@ -159,10 +159,10 @@ facts!(
     FLUID_POSITION: position = fluid_position,
     HATCHLING_APPEARANCE: u16 = hatchling_appearance,
     FLUID_APPEARANCE: u16 = fluid_appearance,
-    HATCHLING_COUNT: i64 = hatchling_count,
-    ACCESS_COST: i64 = access_cost,
+    pub HATCHLING_COUNT: i64 = hatchling_count,
+    pub ACCESS_COST: i64 = access_cost,
     TOOL_COUNT: u16 = tool_count,
-    CHITIN_TASK: u8 = chitin_task,
+    pub CHITIN_TASK: u8 = chitin_task,
     KOLLOS_TASK: usize = kollos_task,
     FLUID_TASK: u8 = fluid_task,
 );
