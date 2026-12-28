@@ -3146,6 +3146,110 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/deeplings-crystalvortex",
+      "quest": "oteryn:quest.deeplings_worldchange",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33415,
+          "y": 31259,
+          "floor": -15
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 14157,
+        "native": {
+          "position": {
+            "x": 33415,
+            "y": 31259,
+            "floor": -15
+          },
+          "ordinal": 1,
+          "appearance": 14157
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/deeplings_world_change/crystal",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i14162",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": "oteryn:item.tibia.i14018"
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/deeplings_worldchange/actions_crystalvortex.lua:2-13",
+        "content/world/placements/region-z15-x130-y122.b3 (33415,31259,15) ordinal 1",
+        "https://tibia.fandom.com/wiki/Liquid_Black_Quest/Spoiler#Heart_of_the_Sea"
+      ],
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/deeplings-statue",
+      "quest": "oteryn:quest.deeplings_worldchange",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33445,
+          "y": 31271,
+          "floor": -14
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 13827,
+        "native": {
+          "position": {
+            "x": 33445,
+            "y": 31271,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 13827
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/deeplings_world_change/crystal",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i14018",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/deeplings_worldchange/actions_statue.lua:2-13",
+        "content/world/placements/region-z14-x130-y122.b3 (33445,31271,14) ordinal 1",
+        "https://tibia.fandom.com/wiki/Liquid_Black_Quest/Spoiler#Heart_of_the_Sea",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/lua/creature/actions.cpp:291-307"
+      ],
+      "requires_world_admission": true,
+      "use_range": 7,
+      "success_message": "You carefully insert the blood red gem but it would take a hundred hearts to replace the original."
+    },
+    {
       "key": "oteryn:quest-callback/demon-helmet-lever",
       "quest": "oteryn:quest.demon_helmet_quest",
       "trigger": "use",
