@@ -319,6 +319,7 @@ impl PlayView {
         before: (TileCoord, i16),
         was_prewalk: bool,
     ) -> Result<(), BatchError> {
+        let previous = self.walk;
         if let Some(position) = pushed.own {
             if let Some((origin, predicted)) = self.prewalk {
                 if position != origin
@@ -355,12 +356,19 @@ impl PlayView {
                     && !pushed.scope_changed
                 {
                     self.face_confirmed_step(before.0);
+                    // A step that arrives before the last one is drawn out goes on from there.
+                    let now = std::time::Instant::now();
                     self.walk = oteryn_client_simulation::walk::Glide::new(
                         before.0,
                         self.own,
                         std::time::Duration::from_millis(u64::from(motion.step_duration_ms)),
                     )
-                    .map(|glide| (glide, std::time::Instant::now()))
+                    .map(|glide| {
+                        let glide = previous.map_or(glide, |(old, start)| {
+                            glide.continuing(old, now.saturating_duration_since(start))
+                        });
+                        (glide, now)
+                    })
                     .or(self.walk);
                 }
             }

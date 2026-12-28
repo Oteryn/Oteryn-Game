@@ -69,6 +69,43 @@ impl Client {
         Ok([own[0] - mark[0] - camera[0], own[1] - mark[1] - camera[1]])
     }
 
+    /// The server moves the own actor in one visibility delta.
+    async fn push_own(&mut self, own: WorldSpatialEntity) -> TestResult {
+        let payload = entities::encode_world_spatial_entities_delta_with_fields(
+            &WorldSpatialEntitiesDelta {
+                content_generation: [1; 32],
+                actor_position: own.position,
+                enter: Vec::new(),
+                update: vec![own],
+                leave: Vec::new(),
+            },
+            entities::EntityFields::selected(CAPS),
+            &entities::EntityLights::new(),
+        )
+        .map_err(|error| format!("visibility: {error:?}"))?;
+        let moved = wire::encode_state_delta(
+            1,
+            self.revision,
+            world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+            self.revision,
+            self.revision + 1,
+            entities::DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+            &payload,
+        )?;
+        self.revision += 1;
+        write_frame(&mut self.peer, &moved).await?;
+        while !self
+            .view
+            .appearances
+            .iter()
+            .any(|entry| entry.entity == own)
+        {
+            tokio::task::yield_now().await;
+            self.poll()?;
+        }
+        Ok(())
+    }
+
     /// Sends an arrow step west; the server accepts it, then publishes the new own position.
     async fn step_west(&mut self) -> TestResult {
         let to = ActorPosition {
@@ -227,6 +264,107 @@ fn own_step_walks_from_tile_to_tile_and_stops_on_the_new_one() -> TestResult {
                     .any(|frame| *frame < standing && art[*frame].direction == 3),
                 "the player must stand facing west when the step is over"
             );
+        }
+        Ok(())
+    }
+    let (art, standing) = citizen()?;
+    run(move |client, [_, landmark]| scenario(client, landmark, art, standing))
+}
+
+/// The server walks the player on a clicked route: each step reaches the client while the last
+/// one is still being drawn, as network jitter makes it do.
+#[test]
+fn own_steps_in_a_row_flow_without_a_jump_or_a_stop() -> TestResult {
+    const PACE_MS: u32 = 200;
+    async fn scenario(
+        mut client: Client,
+        landmark: Remote,
+        art: Vec<Art>,
+        standing: usize,
+    ) -> TestResult {
+        let now = Instant::now();
+        client.frame(now)?;
+        let side = client.view.scene().view().tile_px() as f32;
+        let mut own = client
+            .view
+            .appearances
+            .iter()
+            .find(|entry| entry.entity.kind == EntityKind::Player)
+            .ok_or("own entry")?
+            .entity;
+        let mut target = client.own_on_map(&landmark, now)?;
+        let mut leg: Option<([f32; 2], Instant)> = None;
+        // Straight, a corner, two diagonals and straight again.
+        for (step, (direction, [dx, dy])) in [
+            WEST,
+            WEST,
+            SOUTH,
+            (StepDirection::NorthWest, [-1, -1]),
+            (StepDirection::SouthEast, [1, 1]),
+            EAST,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if let Some((_, start)) = leg {
+                let due = start + Duration::from_millis(u64::from(PACE_MS * 3 / 4));
+                tokio::time::sleep_until(due.into()).await;
+            }
+            own.position.x += dx;
+            own.position.y += dy;
+            if let EntityDetail::Actor {
+                direction: facing, ..
+            } = &mut own.detail
+            {
+                *facing = direction;
+            }
+            let motion = own.motion.unwrap_or_default();
+            own.motion = Some(ActorMotion {
+                translation_revision: motion.translation_revision + 1,
+                step_duration_ms: PACE_MS,
+                ..motion
+            });
+            client.push_own(own).await?;
+            let start = client
+                .view
+                .walk_started()
+                .ok_or("the server step does not walk")?;
+            // Where the last step had brought the player when this one began.
+            let from = leg.map_or(target, |(from, began)| {
+                let part = start.duration_since(began).as_secs_f32() * 1_000. / PACE_MS as f32;
+                let part = part.min(1.);
+                [
+                    from[0] + (target[0] - from[0]) * part,
+                    from[1] + (target[1] - from[1]) * part,
+                ]
+            });
+            target = [target[0] + side * dx as f32, target[1] + side * dy as f32];
+            let facing = pattern(match direction {
+                StepDirection::NorthEast | StepDirection::SouthEast => StepDirection::East,
+                other => other,
+            });
+            for elapsed in (0..PACE_MS).step_by(20) {
+                let now = start + Duration::from_millis(u64::from(elapsed));
+                client.frame(now)?;
+                let at = client.own_on_map(&landmark, now)?;
+                let part = elapsed as f32 / PACE_MS as f32;
+                let expected = [
+                    from[0] + (target[0] - from[0]) * part,
+                    from[1] + (target[1] - from[1]) * part,
+                ];
+                assert!(
+                    (at[0] - expected[0]).abs() < 0.1 && (at[1] - expected[1]).abs() < 0.1,
+                    "{elapsed} ms into step {step} the player is at {at:?}, not at {expected:?}"
+                );
+                assert!(
+                    client
+                        .own_frames(&art)
+                        .iter()
+                        .any(|frame| *frame >= standing && art[*frame].direction == facing),
+                    "{elapsed} ms into step {step} the player must walk {direction:?}"
+                );
+            }
+            leg = Some((from, start));
         }
         Ok(())
     }
