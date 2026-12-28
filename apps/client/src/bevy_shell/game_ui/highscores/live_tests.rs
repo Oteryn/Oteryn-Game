@@ -407,6 +407,8 @@ fn highscores_refresh_keeps_the_place_and_a_new_page_starts_at_the_top() -> Resu
                 app.world_mut()
                     .entity_mut(table)
                     .insert(ScrollPosition(Vec2::new(0., 120.)));
+                // An equal reply before the next frame would leave the table as it is.
+                app.world_mut().resource_mut::<State>().seen = None;
                 let before = sent()?;
                 click(&mut app, kind)?;
                 assert_eq!(sent()?, before + 1, "{kind:?}");
