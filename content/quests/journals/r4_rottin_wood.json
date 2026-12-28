@@ -5,7 +5,7 @@
       "key": "oteryn:quest.rottin_wood_and_the_married_men_quest",
       "title": "Rottin Wood and the Married Men Quest",
       "kind": "storyline",
-      "replaces_bound_source": true,
+      "replaces_source": true,
       "start": {
         "track": "oteryn:quest-progress/crystalserver/quest/u8_7/rottin_wood_and_the_married_men/questline",
         "at_least": 1
