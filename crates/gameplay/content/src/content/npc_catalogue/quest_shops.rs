@@ -74,10 +74,34 @@ pub struct Offer {
     #[serde(default)]
     pub sub_type: Option<u16>,
     pub requirements: Vec<Requirement>,
+    /// Prices that replace `unit_price` while their own requirements hold. No two of them can
+    /// hold together, so [`price`] always finds one price.
+    #[serde(default)]
+    pub prices: Vec<ConditionalPrice>,
+}
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionalPrice {
+    pub unit_price: u64,
+    pub requirements: Vec<Requirement>,
 }
 impl Offer {
     fn project(&self) -> ProjectV2ServiceOffer {
         native_fields::project(self)
+    }
+
+    /// The catalogue carries every price. The window shows, and the trade admits, the one that
+    /// [`price`] names for the character.
+    fn projections(&self) -> impl Iterator<Item = ProjectV2ServiceOffer> {
+        self.all_prices()
+            .map(move |unit_price| ProjectV2ServiceOffer {
+                unit_price,
+                ..self.project()
+            })
+    }
+
+    fn all_prices(&self) -> impl Iterator<Item = u64> {
+        std::iter::once(self.unit_price).chain(self.prices.iter().map(|price| price.unit_price))
     }
 }
 #[derive(Debug, Clone, Deserialize)]
@@ -93,6 +117,50 @@ pub struct Shop {
 struct Document {
     schema: u8,
     shops: Vec<Shop>,
+}
+
+const MAX_CONDITIONAL_PRICES: usize = 8;
+
+fn valid_price(unit_price: u64) -> bool {
+    unit_price != 0 && unit_price <= u64::MAX / 100
+}
+
+fn valid_requirements(requirements: &[Requirement]) -> bool {
+    let mut tracks = BTreeSet::new();
+    requirements.len() <= 8
+        && requirements.iter().all(|r| {
+            r.quest.starts_with("oteryn:quest.")
+                && r.track.starts_with("oteryn:quest-progress/")
+                && r.track.len() <= 128
+                && r.minimum <= r.maximum
+                && tracks.insert(&r.track)
+        })
+}
+
+/// Both sets name one track, start it alike and accept no value of it in common.
+fn exclusive(one: &[Requirement], other: &[Requirement]) -> bool {
+    one.iter().any(|a| {
+        other.iter().any(|b| {
+            a.track == b.track
+                && a.quest == b.quest
+                && a.initial == b.initial
+                && (a.maximum < b.minimum || b.maximum < a.minimum)
+        })
+    })
+}
+
+fn valid_prices(offer: &Offer) -> bool {
+    let mut prices = BTreeSet::new();
+    offer.prices.len() <= MAX_CONDITIONAL_PRICES
+        && offer.all_prices().all(|price| prices.insert(price))
+        && offer.prices.iter().enumerate().all(|(index, price)| {
+            valid_price(price.unit_price)
+                && !price.requirements.is_empty()
+                && valid_requirements(&price.requirements)
+                && offer.prices[..index]
+                    .iter()
+                    .all(|other| exclusive(&price.requirements, &other.requirements))
+        })
 }
 
 fn parse(source: &str) -> Result<Vec<Shop>, &'static str> {
@@ -117,29 +185,23 @@ fn parse(source: &str) -> Result<Vec<Shop>, &'static str> {
         {
             return Err("quest shop identity");
         }
+        // In a shop with conditional prices an offer for everybody is meant as one.
+        let tiered = shop.offers.iter().any(|offer| !offer.prices.is_empty());
         for offer in &shop.offers {
             if offer.item.family != ProjectV2Family::Item
                 || !offer.item.key.starts_with("oteryn:item.")
                 || offer.item.revision.is_empty()
                 || !native_fields::valid(offer)
-                || offer.unit_price == 0
-                || offer.unit_price > u64::MAX / 100
+                || !valid_price(offer.unit_price)
+                || !valid_prices(offer)
                 || !items.insert((&offer.item, offer.direction))
                 // Gnomux's Lua shop names unbound storage globals. Its replacement tools
                 // use the ordinary shop prices at every stage of a mission.
-                || (offer.requirements.is_empty() && shop.npc != SHOP_EXCEPTIONS.as_ref().map_err(|_|"quest shop data")?.unconditional)
-                || offer.requirements.len() > 8
+                || (offer.requirements.is_empty() && !tiered && shop.npc != SHOP_EXCEPTIONS.as_ref().map_err(|_|"quest shop data")?.unconditional)
             {
                 return Err("quest shop offer");
             }
-            let mut tracks = BTreeSet::new();
-            if offer.requirements.iter().any(|r| {
-                !r.quest.starts_with("oteryn:quest.")
-                    || !r.track.starts_with("oteryn:quest-progress/")
-                    || r.track.len() > 128
-                    || r.minimum > r.maximum
-                    || !tracks.insert(&r.track)
-            }) {
+            if !valid_requirements(&offer.requirements) {
                 return Err("quest shop predicate");
             }
         }
@@ -185,17 +247,42 @@ pub fn required<'a>(
         .find(|o| {
             o.item == *item
                 && o.direction == direction
-                && o.unit_price == price
+                && o.all_prices().any(|known| known == price)
                 && count == o.count.unwrap_or(1)
         })
         .map(Some)
         .ok_or("unknown protected quest shop offer")
 }
 
-pub fn eligible(offer: &Offer, mut value: impl FnMut(&Requirement) -> Option<i64>) -> bool {
-    offer.requirements.iter().all(|r| {
+fn met(requirements: &[Requirement], value: &mut impl FnMut(&Requirement) -> Option<i64>) -> bool {
+    requirements.iter().all(|r| {
         let value = value(r).unwrap_or(r.initial);
         (r.minimum..=r.maximum).contains(&value)
+    })
+}
+
+pub fn eligible(offer: &Offer, mut value: impl FnMut(&Requirement) -> Option<i64>) -> bool {
+    met(&offer.requirements, &mut value)
+}
+
+/// The unit price of the offer for a character with these tracks; `None` refuses the offer. The
+/// window shows this price and the trade charges it from the same function.
+pub fn price(offer: &Offer, mut value: impl FnMut(&Requirement) -> Option<i64>) -> Option<u64> {
+    met(&offer.requirements, &mut value).then(|| {
+        offer
+            .prices
+            .iter()
+            .find(|price| met(&price.requirements, &mut value))
+            .map_or(offer.unit_price, |price| price.unit_price)
+    })
+}
+
+/// Whether a quest state can move a price of this NPC.
+pub fn has_conditional_prices(npc: &str) -> bool {
+    shops().is_ok_and(|shops| {
+        shops
+            .iter()
+            .any(|shop| shop.npc == npc && shop.offers.iter().any(|o| !o.prices.is_empty()))
     })
 }
 
@@ -257,7 +344,7 @@ pub(super) fn declarations(
                 additions.push(((**reference).clone(), declaration));
             }
         }
-        let offers = shop.offers.iter().map(Offer::project).collect();
+        let offers = shop.offers.iter().flat_map(Offer::projections).collect();
         if let Some((_, existing)) = records.iter().find(|(r, _)| **r == service) {
             // A protected merchant may already own this service in the base
             // catalogue. Publish only the reviewed offers with matching gates.
@@ -548,6 +635,104 @@ mod tests {
         );
         Ok(())
     }
+
+    const POSTMAN: &str = r#"{"schema":1,"shops":[{"npc":"oteryn:npc.kaya","service":"oteryn:service.quest_shop.kaya","sources":["fixture:source"],"offers":[{"item":{"family":"Item","key":"oteryn:item.tibia.i3503","revision":"definition-r1"},"direction":"SellToPlayer","unit_price":15,"requirements":[],"prices":[{"unit_price":10,"requirements":[{"quest":"oteryn:quest.the_postman_missions_quest","track":"oteryn:quest-progress/quest/u7_24/the_postman_missions/rank","initial":0,"minimum":5,"maximum":5}]}]}]}]}"#;
+
+    #[test]
+    fn a_quest_state_moves_the_price_that_is_shown_and_charged() -> Result<(), &'static str> {
+        let catalogue = parse(POSTMAN)?;
+        let offer = &catalogue[0].offers[0];
+        let projected: Vec<_> = offer.projections().collect();
+        assert_eq!(projected.len(), 2, "the catalogue knows both prices");
+        let shown = price(offer, |_| None).ok_or("base price")?;
+        assert_eq!(shown, 15);
+        assert_eq!(price(offer, |_| Some(4)), Some(15));
+        // The mission ends while the window still shows the old price: the offer is known, but
+        // the trade must not take the shown price any more.
+        let named = required(
+            &catalogue,
+            "oteryn:npc.kaya",
+            &offer.item,
+            offer.direction,
+            shown,
+            1,
+        )?
+        .ok_or("the shown offer")?;
+        let charged = price(named, |_| Some(5));
+        assert_eq!(charged, Some(10));
+        assert_ne!(charged, Some(shown));
+        for (unit_price, known) in [(10, true), (15, true), (12, false)] {
+            let found = required(
+                &catalogue,
+                "oteryn:npc.kaya",
+                &offer.item,
+                offer.direction,
+                unit_price,
+                1,
+            );
+            assert_eq!(found.is_ok(), known, "{unit_price}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn access_and_price_are_separate_requirements() -> Result<(), &'static str> {
+        let access = r#"{"quest":"oteryn:quest.paradise","track":"oteryn:quest-progress/access","initial":0,"minimum":1,"maximum":1}"#;
+        let source = POSTMAN.replacen(
+            r#""requirements":[]"#,
+            &format!(r#""requirements":[{access}]"#),
+            1,
+        );
+        let catalogue = parse(&source)?;
+        let offer = &catalogue[0].offers[0];
+        let with = |entered, rank| {
+            price(offer, |r| {
+                Some(if r.track.ends_with("/access") {
+                    entered
+                } else {
+                    rank
+                })
+            })
+        };
+        assert_eq!(with(0, 0), None);
+        assert_eq!(with(0, 5), None);
+        assert_eq!(with(1, 0), Some(15));
+        assert_eq!(with(1, 5), Some(10));
+        Ok(())
+    }
+
+    #[test]
+    fn conditional_prices_must_exclude_each_other() -> Result<(), &'static str> {
+        let tier = |price: u64, initial: i64, minimum: i64, maximum: i64| {
+            format!(
+                r#"{{"unit_price":{price},"requirements":[{{"quest":"oteryn:quest.the_postman_missions_quest","track":"oteryn:quest-progress/quest/u7_24/the_postman_missions/rank","initial":{initial},"minimum":{minimum},"maximum":{maximum}}}]}}"#
+            )
+        };
+        let first = tier(10, 0, 5, 5);
+        assert!(POSTMAN.contains(&first));
+        let with = |tiers: &[String]| parse(&POSTMAN.replace(&first, &tiers.join(",")));
+        let two = with(&[tier(12, 0, 3, 4), first.clone()])?;
+        let offer = &two[0].offers[0];
+        for (rank, expected) in [(2, 15), (3, 12), (4, 12), (5, 10), (6, 15)] {
+            assert_eq!(price(offer, |_| Some(rank)), Some(expected));
+        }
+        for refused in [
+            [tier(12, 0, 3, 5), first.clone()],
+            [tier(12, 4, 3, 4), first.clone()],
+            [tier(10, 0, 3, 4), first.clone()],
+            [tier(15, 0, 3, 4), first.clone()],
+            [tier(0, 0, 3, 4), first.clone()],
+        ] {
+            assert!(with(&refused).is_err(), "{refused:?}");
+        }
+        assert!(
+            with(&[r#"{"unit_price":10,"requirements":[]}"#.to_owned()]).is_err(),
+            "a price without a condition"
+        );
+        assert!(with(&[]).is_err(), "an open offer needs a tiered shop");
+        Ok(())
+    }
+
     #[test]
     fn quest_shops_native_fields_preserve_charge_count_and_exact_offer_match()
     -> Result<(), &'static str> {

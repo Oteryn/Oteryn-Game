@@ -112,6 +112,8 @@ def build():
                     row["effects"]["reset_after_ms"] = 600_000
                 if final:
                     row["effects"]["mount_reward"] = {"mount": "oteryn:content.mount.ursagrodon"}
+                    row["achievements"] = ["oteryn:achievement/icy_glare"]
+                    row["sources"].append("https://tibia.fandom.com/wiki/Icy_Glare")
                 rows.append(row)
     return {"schema": 1, "callbacks": sorted(rows, key=lambda row: row["key"])}
 
