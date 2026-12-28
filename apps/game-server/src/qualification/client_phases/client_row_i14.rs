@@ -29,9 +29,14 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         .map(|entry| entry.handle)
         .ok_or("I14 full journey left no server-issued meat")?;
     client.take_events();
-    let reply = client.use_item(handle).await?;
-    if reply.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
-        return Err(format!("I14 replay action reply={:?}", reply.disposition).into());
+    let (reply, disposition, _) =
+        character_prep::use_item_unless_busy(&mut client, handle, Duration::from_secs(5)).await?;
+    if disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
+        return Err(format!(
+            "I14 replay action reply={disposition:?} payload={:?}",
+            reply.payload
+        )
+        .into());
     }
     let delta = character_prep::await_state(&mut client, "I14 food debit", |_, events| {
         events.into_iter().find_map(|event| match event {

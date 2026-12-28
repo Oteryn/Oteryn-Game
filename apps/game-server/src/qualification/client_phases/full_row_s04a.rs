@@ -394,6 +394,44 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     row.pass("duplicate-refusal", duplicate.code);
 
+    // Presence is shown only with the target's consent, so the target accepts the request.
+    let unconsented = watcher
+        .session_mut()
+        .vip_presence()
+        .and_then(|batch| batch.entries.into_iter().find(|item| item.entry == entry))
+        .map(|item| item.status);
+    if unconsented.is_some_and(|status| status != Status::Unconfirmed) {
+        return Err(format!(
+            "step=online-presence observed=status-before-consent:{unconsented:?} need=Unconfirmed"
+        )
+        .into());
+    }
+    let requester = peer_name(&target, &watcher)?;
+    let requests = ok(
+        &mut target,
+        &request(wire::Operation::Query, 0, ""),
+        "query-consent-requests",
+    )
+    .await?;
+    let requests = view(&requests, "query-consent-requests")?;
+    let invite = requests["consents"]
+        .as_array()
+        .and_then(|items| {
+            items
+                .iter()
+                .find(|item| item["name"].as_str() == Some(requester.as_str()))
+        })
+        .and_then(|item| item["handle"].as_u64())
+        .ok_or_else(|| {
+            format!("step=online-presence observed=view:{requests} need=consent-request")
+        })?;
+    ok(
+        &mut target,
+        &request(wire::Operation::Accept, invite, ""),
+        "accept-consent",
+    )
+    .await?;
+
     let online = wait_presence(
         &mut watcher,
         entry,

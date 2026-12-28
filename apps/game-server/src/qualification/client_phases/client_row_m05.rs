@@ -13,6 +13,19 @@ struct Door {
     appearance: u16,
 }
 
+/// The donor's plain closed doors of the wooden, stone and framed walls.
+const BASIC_DOORS: [u16; 14] = [
+    1638, 1640, 1656, 1658, 1685, 1694, 2177, 2179, 5082, 5084, 5100, 5109, 5118, 5127,
+];
+
+fn family(appearance: u16) -> Option<&'static str> {
+    match appearance {
+        1629 => Some("key"),
+        id if BASIC_DOORS.contains(&id) => Some("basic"),
+        _ => None,
+    }
+}
+
 fn doors(bytes: &[u8], world: &BundleWorld) -> TestResult<Vec<Door>> {
     let mut found = Vec::new();
     oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
@@ -25,7 +38,7 @@ fn doors(bytes: &[u8], world: &BundleWorld) -> TestResult<Vec<Door>> {
                     y: tile.y,
                     floor: sector.floor,
                 };
-                if appearance.is_some_and(|appearance| matches!(appearance, 1638 | 1629))
+                if appearance.is_some_and(|appearance| family(appearance).is_some())
                     && world.facts().doors().at(at)
                 {
                     found.push(Door {
@@ -208,11 +221,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let doors = doors(&bytes, world)?;
     let mut client = connect_world(clients, 0xc5).await?;
     let mut captured = Vec::new();
-    for (appearance, family) in [(1638, "basic"), (1629, "key")] {
+    for family in ["basic", "key"] {
         let from = tile(client.world_spatial().actor_position)?;
-        let candidates = doors.iter().copied().filter(|d| d.appearance == appearance);
+        let candidates = doors
+            .iter()
+            .copied()
+            .filter(|d| self::family(d.appearance) == Some(family));
         let (door, beside) = nearest_public_door(world, from, candidates, |door| door.at)
             .ok_or_else(|| format!("M05 client capture has no public {family} door"))?;
+        let appearance = door.appearance;
         stand_beside(clients, &mut client, "M05.client", 0xc5, beside).await?;
         let placement = placement(world, door)?;
         let bundle_map = client

@@ -276,18 +276,40 @@ async fn checked_castle_step(
     check_route_events(client.take_events())
 }
 
+/// A passer-by can stand on the planned tile and be gone again before the reply is read.
+const PASSER_BY_TRIES: usize = 6;
+
 async fn walk_castle_floor(
     client: &mut DevClientSession,
     world: &BundleWorld,
     target: TilePos,
 ) -> TestResult {
-    let from = tile(client.world_spatial().actor_position)?;
-    let plan = castle_floor_route(world, from, target)?;
-    let mut at = from;
-    for direction in plan {
-        at = destination_with_teleports(world, at, direction, false)
+    let mut at = tile(client.world_spatial().actor_position)?;
+    let mut refused = 0;
+    let mut plan = std::collections::VecDeque::from(castle_floor_route(world, at, target)?);
+    while let Some(direction) = plan.pop_front() {
+        let landing = destination_with_teleports(world, at, direction, false)
             .ok_or("W09 planned walking hop lost its landing")?;
-        checked_castle_step(client, direction, at).await?;
+        match checked_castle_step(client, direction, landing).await {
+            Ok(()) => {
+                at = landing;
+                refused = 0;
+            }
+            // Refused in place: wait for the passer-by and take the same step again.
+            Err(error)
+                if refused < PASSER_BY_TRIES
+                    && tile(client.world_spatial().actor_position)? == at =>
+            {
+                refused += 1;
+                evidence(&format!(
+                    "ROUTE row=W09.full step={direction:?} refused at={at:?} try={refused}: {error}"
+                ));
+                client.service_liveness(Duration::from_secs(1)).await?;
+                check_route_events(client.take_events())?;
+                plan.push_front(direction);
+            }
+            Err(error) => return Err(error),
+        }
     }
     if tile(client.world_spatial().actor_position)? != target {
         return Err(format!("W09 did not reach the planned castle waypoint {target:?}").into());

@@ -105,7 +105,12 @@ async fn look_at_starter_backpack(client: &mut DevClientSession) -> TestResult {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    let mut client = connect_world(clients, 0xb3).await?;
+    character_prep::declare_seeded(
+        "I03.full",
+        "ten platinum coins",
+        "the row buys its spellbook from an NPC",
+    );
+    let mut client = character_prep::connect_world_with_items(clients, 0xb3, &[(3035, 10)]).await?;
     let mut failures = Vec::new();
     match look_at_self(&mut client).await {
         Ok(()) => evidence("I03_CHECK look-at-self PASS"),
