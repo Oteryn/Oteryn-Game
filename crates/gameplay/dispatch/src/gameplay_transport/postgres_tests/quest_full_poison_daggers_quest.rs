@@ -78,6 +78,8 @@ async fn journey(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         claims(walk.h, walk.admitted, &[], 0).await?;
     }
     walk_to(walk.owner, walk.admitted, tile(x + 2, y, floor)).await?;
+    super::annihilator_route_fixtures::refuse_distant_use(walk.owner, walk.admitted, &target)
+        .await?;
     claims(walk.h, walk.admitted, &[], 0).await?;
     assert!(rewards(walk.h, walk.admitted).await?.is_empty());
 
