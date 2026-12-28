@@ -116,7 +116,7 @@ additional units.
   at proven expiry. Reconcile pause/resume and replacement without accruing
   elapsed time twice.
   The later vitals pass cannot be the first durable activation write.
-  [0625_character_wheel_gift.sql:13](../../apps/game-server/migrations/0625_character_wheel_gift.sql#L13) [actor_conditions.rs:1152](../../crates/gameplay/spell/src/spell/actor_conditions.rs#L1152) [wheel_gift.rs:118](../../crates/gameplay/spell/src/spell/wheel_gift.rs#L118) [vitals.rs:209](../../crates/gameplay/dispatch/src/gameplay_transport/composed_admission/vitals.rs#L209) [wheel_gift.rs:35](../../crates/gameplay/dispatch/src/gameplay_transport/composed_admission/wheel_gift.rs#L35)
+  [0625_character_wheel_gift.sql:13](../../apps/game-server/migrations/0625_character_wheel_gift.sql#L13) [actor_conditions.rs:1152](../../crates/gameplay/spell/src/spell/actor_conditions.rs#L1152) [wheel_gift.rs:118](../../crates/gameplay/spell/src/spell/wheel_gift.rs#L118) [vitals.rs:209](../../crates/gameplay/dispatch/src/gameplay_transport/composed_admission/vitals.rs#L209) [wheel_gift.rs:35](../../crates/gameplay/dispatch-core/src/gameplay_transport/composed_admission/wheel_gift.rs#L35)
 - **Effective charges.** Start from live instances and their pinned typed
   definitions. Apply explicit live timed overrides and admitted wrapped or
   frozen charge state. With neither, open the definition's full charge count.

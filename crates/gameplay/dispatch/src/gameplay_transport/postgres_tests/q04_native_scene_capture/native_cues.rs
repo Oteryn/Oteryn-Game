@@ -69,14 +69,14 @@ async fn qualify(
     )
     .await?;
     {
-        let runtime = owner.runtime.lock().await;
+        let runtime = owner.owners.runtime.lock().await;
         let offers = with_native_map_presentation_offer(
             BUNDLE_WORLD_OFFERED_CAPABILITIES,
             owner.active_generation,
             Some(&scene.room),
             runtime.content_pin(),
         );
-        owner.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
+        owner.owners.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
             &[11, 18, 30],
             runtime.binding().runtime_scope(),
             runtime.binding().scope_generation().get(),

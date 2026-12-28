@@ -96,9 +96,22 @@ pub struct SeasonalItem {
     pub closes: i32,
     pub bonus_ends: i32,
     pub world_goal: i64,
+    /// Stages the quest log counts after the last care cycle.
+    pub return_stages: i64,
+    /// Granted on every return; the last one only from `last_achievement_returns` seasons on.
+    pub achievements: [&'static str; 3],
+    pub last_achievement_returns: i64,
+    pub bonus_percent: i64,
+    pub care_topic: &'static str,
+    pub return_topic: &'static str,
 }
 
 impl SeasonalItem {
+    /// The stored stage of a returned item.
+    pub fn last_stage(&self) -> i64 {
+        i64::from(self.rules.goal) + self.return_stages
+    }
+
     pub fn demand(&self, satisfied: u8) -> &Demand {
         &self.demands[usize::from(satisfied) % self.demands.len()]
     }
@@ -122,6 +135,11 @@ super::const_facts::facts!(include_str!("../../../../../content/quests/demons-lu
     bonus_ends: i32,
     world_goal: i64,
     return_stages: i64,
+    achievements: [Key; 3],
+    last_achievement_returns: i64,
+    bonus_percent: i64,
+    care_topic: Key,
+    return_topic: Key,
 );
 
 const fn demand((item, quantity, consumes, prompt): (u32, u8, bool, Key)) -> Demand {
@@ -152,6 +170,12 @@ pub const DEMONS_LULLABY: SeasonalItem = SeasonalItem {
     closes: DATA.closes,
     bonus_ends: DATA.bonus_ends,
     world_goal: DATA.world_goal,
+    return_stages: DATA.return_stages,
+    achievements: DATA.achievements,
+    last_achievement_returns: DATA.last_achievement_returns,
+    bonus_percent: DATA.bonus_percent,
+    care_topic: DATA.care_topic,
+    return_topic: DATA.return_topic,
 };
 
 pub const LULLABY_NPC: &str = DATA.npc;
@@ -166,7 +190,7 @@ pub(super) fn extend(
         quest: DEMONS_LULLABY.quest.into(),
         initial: 0,
         min: 0,
-        max: i64::from(DEMONS_LULLABY.rules.goal) + DATA.return_stages,
+        max: DEMONS_LULLABY.last_stage(),
     });
     super::QuestStateCatalogue::new(
         catalogue.content_revision,
