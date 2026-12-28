@@ -398,10 +398,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let soul_interval = states
                 .get(&runtime, actor, game_session_id)
                 .map_or(120, |state| {
-                    super::super::resting_area::soul_interval(
-                        state.character_facts().vocation,
-                        premium,
-                    )
+                    super::super::resting_area::soul_interval(state.effective_vocation(), premium)
                 });
             let (stamina_due, soul_due) = self.states.resting_areas.cadence_at(
                 game_session_id,

@@ -101,7 +101,7 @@ impl WheelFormulaMagic {
                         .value
                         .contains(&conjurer.key)
                 } else {
-                    conjurer.vocations.is_empty() || conjurer.vocations.contains(&caster.vocation)
+                    conjurer.vocations.is_empty() || caster.vocation_has(conjurer)
                 };
                 result.runic_percent = if can_cast { 20 } else { 10 };
             }

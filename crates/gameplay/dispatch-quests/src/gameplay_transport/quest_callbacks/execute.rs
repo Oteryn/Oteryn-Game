@@ -3413,7 +3413,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     // fenced delivery may still find its undelivered encounter.
                     recover_ordinary_coffin = true;
                 }
-                _ => {
+                ended => {
+                    crate::gameplay_transport::quest_callbacks::refusal::note_unpaid(&ended);
                     if oteryn_gameplay_quests::quest::death_objectives::load().is_ok_and(|objectives|
                         objectives.iter().any(|objective| objective.quest == callback.quest && objective.guardian.is_some()))
                     {
