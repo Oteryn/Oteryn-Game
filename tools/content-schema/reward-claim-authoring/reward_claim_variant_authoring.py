@@ -253,7 +253,9 @@ def derive_definitions(packet, items, stack_problem, root=Path(__file__).resolve
                 # The donor projection retains the original once-only recipe.
                 # BR wiki revision 428720 documents a seven-day replacement.
                 definition['claim']['repeat'] = {'kind': 'cooldown', 'hours': 7 * 24}
-        if marker == 'quest.u8_1.strong_potions.reward':
+        # Parchment Room Quest, Tibia Fandom page 3794 rev 1090710 (premium=yes).
+        # Preserve the original Crystal chest claim in source_variant.
+        if marker in ('quest.u7_2.parchment_room.bag', 'quest.u8_1.strong_potions.reward'):
             definition['claim']['requires_premium'] = True
         key = definition['identity']['key']
         if key in identities:
