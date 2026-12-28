@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.tibia_tales.troll_sabotage",
+      "title": "Tibia Tales: Troll Sabotage",
+      "kind": "storyline",
+      "parent_quest": "oteryn:quest.troll_sabotage_quest",
+      "start": {
+        "track": "oteryn:quest-progress/quest/u8_2/troll_sabotage_quest/questline",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Troll Sabotage",
+          "track": "oteryn:quest-progress/quest/u8_2/troll_sabotage_quest/questline",
+          "start_value": 1,
+          "end_value": 3,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Jerom saw a troll in the ruins of his house. Find the troll in the mountains near Edron and recover Jerom's family necklace."
+            },
+            {
+              "value": 2,
+              "text": "Chief Grarkharok gave you Jerom's family necklace for a troll lady. Return to Jerom and ask him about your mission."
+            },
+            {
+              "value": 3,
+              "text": "Jerom has his family necklace back. Chief Grarkharok is still waiting for a troll lady."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
