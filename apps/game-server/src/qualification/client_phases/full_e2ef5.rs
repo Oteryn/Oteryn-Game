@@ -4731,6 +4731,48 @@ async fn companion_speech_refusal(client: &mut DevClientSession, words: &str) ->
     Ok(reply.result_server_sequence)
 }
 
+/// Walk four tiles away, or three in a narrow place. The owner can neither push nor attack its own
+/// companion out of a corridor, so no route leads through it, and a step it blocks plans anew.
+async fn walk_away_from_companion(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    owned: oteryn_dev_client::EntityRef,
+) -> TestResult {
+    let here = tile(client.world_spatial().actor_position)?;
+    let mut last = None;
+    for _ in 0..6 {
+        let from = tile(client.world_spatial().actor_position)?;
+        let companion = tile(creature(client, owned)?.position)?;
+        let standing = visible_blocking_tiles(client);
+        let path = [4, 3].into_iter().find_map(|distance| {
+            let away = |at: TilePos| {
+                at.floor == here.floor
+                    && at.x.abs_diff(here.x).max(at.y.abs_diff(here.y)) == distance
+                    && world
+                        .base()
+                        .tile(at.x, at.y, at.floor)
+                        .is_some_and(|tile| !tile.protection_zone())
+            };
+            route_avoiding(world, from, away, |at| !standing.contains(&at))
+                .or_else(|| route_avoiding(world, from, away, |at| at != companion))
+        });
+        match path {
+            Some(path) => match walk(client, world, &path).await {
+                Ok(()) => return Ok(()),
+                Err(error) => last = Some(error),
+            },
+            None => last = Some("no ordinary companion follow route".into()),
+        }
+        let occupied = tile(creature(client, owned)?.position)?;
+        let owner = tile(client.world_spatial().actor_position)?;
+        if occupied.x.abs_diff(owner.x).max(occupied.y.abs_diff(owner.y)) > 1 {
+            break;
+        }
+        client.service_liveness(Duration::from_secs(1)).await?;
+    }
+    Err(last.unwrap_or_else(|| "no ordinary companion follow route".into()))
+}
+
 // Ownership is behavioral: this exact creature follows the owner's movement,
 // then attacks the owner's exact selected enemy. No master bit is inferred
 // from a name, placement or a successful cast command.
@@ -4742,22 +4784,8 @@ async fn companion_behavior(
 ) -> TestResult<u64> {
     select_monster(client, None).await?;
     let start = creature(client, owned)?.position;
-    let here = tile(client.world_spatial().actor_position)?;
-    let away = |at: TilePos| {
-        at.floor == here.floor
-            && at.x.abs_diff(here.x).max(at.y.abs_diff(here.y)) == 4
-            && world
-                .base()
-                .tile(at.x, at.y, at.floor)
-                .is_some_and(|tile| !tile.protection_zone())
-    };
-    // The owner cannot push or attack its own companion out of a corridor.
-    let standing = visible_blocking_tiles(client);
-    let path = route_avoiding(world, here, away, |at| !standing.contains(&at))
-        .or_else(|| route(world, here, away))
-        .ok_or("no four-tile ordinary companion follow route")?;
     client.take_events();
-    walk(client, world, &path).await?;
+    walk_away_from_companion(client, world, owned).await?;
     let until = tokio::time::Instant::now() + Duration::from_secs(15);
     let mut followed = false;
     loop {

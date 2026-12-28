@@ -609,6 +609,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     if rested.mana >= rested.max_mana {
         spend_mana(&mut client).await?;
+        // The server uses no item while it still saves a cast.
+        client.service_liveness(Duration::from_secs(1)).await?;
     }
     let handle = client
         .inventory()

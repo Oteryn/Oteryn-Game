@@ -197,10 +197,13 @@ async fn prepare(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
     character_prep::prepare_build(clients, 0, 100, "g23").await?;
     let mut seed = connect_character(clients, 0xa5, 0).await?;
     character_prep::grant_items(&seed, &[(gem, 2), (46625, fragments)]).await?;
+    // Two equal grants in one session are one request with a conflicting cause.
+    let mut most = 100;
     while coins > 0 {
-        let pieces = coins.min(100);
+        let pieces = coins.min(most);
         character_prep::grant_item(&seed, 3043, pieces).await?;
         coins -= pieces;
+        most = pieces - 1;
     }
     harness_support::seed_logout(&mut seed).await?;
     drop(seed);
