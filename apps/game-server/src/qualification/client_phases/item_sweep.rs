@@ -510,7 +510,7 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestR
     let started = std::time::Instant::now();
     let mut queue: std::collections::VecDeque<Vec<&Item>> =
         selected.chunks(LOGIN).map(<[&Item]>::to_vec).collect();
-    let mut lost = 0;
+    let (mut lost, mut broken) = (0, 0);
     while let Some(group) = queue.pop_front() {
         verdict::Harness::global().progress("item-sweep-login");
         let budget = Duration::from_secs(600);
@@ -521,9 +521,7 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestR
                 if let [item] = group[..] {
                     sweep.tally.row::<()>(item.id, "grant", Err(error.into()));
                 } else {
-                    let (left, right) = group.split_at(group.len() / 2);
-                    queue.push_front(right.to_vec());
-                    queue.push_front(left.to_vec());
+                    halve(&mut queue, &group);
                 }
             }
             outcome => {
@@ -531,13 +529,20 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestR
                     Ok(Err(error)) => error.to_string(),
                     _ => format!("deadline exceeded ({}s)", budget.as_secs()),
                 };
-                for item in &group {
-                    sweep
-                        .tally
-                        .row::<()>(item.id, "session", Err(error.clone().into()));
+                // The server can end a session some seconds after the Item that broke it, so the
+                // group is halved until that Item stands alone.
+                if let [item] = group[..] {
+                    sweep.tally.row::<()>(item.id, "session", Err(error.into()));
+                } else {
+                    let ids: Vec<_> = group.iter().map(|item| item.id).collect();
+                    evidence(&format!(
+                        "item_sweep session status=FAIL ids={ids:?} observed={error:?}"
+                    ));
+                    broken += 1;
+                    halve(&mut queue, &group);
                 }
                 lost += 1;
-                if lost == 3 {
+                if lost == 6 {
                     evidence(&format!("item_sweep stopped open={}", queue.len()));
                     break;
                 }
@@ -545,8 +550,11 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestR
         }
     }
     let open: usize = queue.iter().map(Vec::len).sum();
-    let tally = sweep.tally;
-    for (step, ids) in &tally.failed {
+    let mut tally = sweep.tally;
+    for (step, ids) in &mut tally.failed {
+        // A halved group tests its Items again.
+        ids.sort_unstable();
+        ids.dedup();
         evidence(&format!(
             "item_sweep failed step={step} count={} ids={ids:?}",
             ids.len()
@@ -554,15 +562,25 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestR
     }
     let failed: usize = tally.failed.values().map(Vec::len).sum();
     evidence(&format!(
-        "item_sweep summary vocation={vocation} start={start} selected={} open={open} steps_pass={} steps_fail={failed} seconds={:.1}",
+        "item_sweep summary vocation={vocation} start={start} selected={} open={open} steps_pass={} steps_fail={failed} lost_sessions={broken} seconds={:.1}",
         selected.len(),
         tally.pass,
         started.elapsed().as_secs_f64()
     ));
-    if failed > 0 || open > 0 {
-        return Err(format!("item sweep: {failed} FAIL steps, {open} Items not reached").into());
+    if failed > 0 || open > 0 || broken > 0 {
+        return Err(format!(
+            "item sweep: {failed} FAIL steps, {broken} lost sessions, {open} Items not reached"
+        )
+        .into());
     }
     Ok(())
+}
+
+/// Test both halves of a group next.
+fn halve<'a>(queue: &mut std::collections::VecDeque<Vec<&'a Item>>, group: &[&'a Item]) {
+    let (left, right) = group.split_at(group.len() / 2);
+    queue.push_front(right.to_vec());
+    queue.push_front(left.to_vec());
 }
 
 enum Granted {
@@ -703,10 +721,11 @@ impl Sweep<'_> {
             }
             kept += 1;
             let key = entry.item_definition_ref;
+            let id = self.forms.get(&key).map_or(0, |item| item.id);
             evidence(&format!(
-                "item_sweep drop status=FAIL ref={key} observed={outcome:?}"
+                "item_sweep drop status=FAIL id={id} ref={key} observed={outcome:?}"
             ));
-            self.tally.failed.entry("drop").or_default().push(key.get());
+            self.tally.failed.entry("drop").or_default().push(id);
         }
         // Eight new Items must fit into the next login's backpack.
         full_row_a17::require(kept + LOGIN < 20, ("the backpack fills up", kept))
