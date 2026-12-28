@@ -814,7 +814,7 @@ async fn resting_bonuses(
         }
         let initial_vitals = client.actor_vitals().copied().ok_or("P10 deficit vitals missing")?;
         row.pass("player-earned-deficits", (initial_vitals, resting_stamina(&mut client).await?));
-        resting_walk(&mut client, world, inside).await?;
+        let started = resting_reentry(&mut client, world, inside).await?;
         daily_wall(&mut client).await?; // Install the saved streak; do not reset cadence during observation.
         client.take_events();
         let mut previous = client.actor_vitals().copied().ok_or("P10 resting vitals missing")?;
@@ -823,9 +823,9 @@ async fn resting_bonuses(
         let mut health = false;
         let mut mana = false;
         let mut soul = false;
-        let started = tokio::time::Instant::now();
-        let deadline = started + Duration::from_secs(390);
-        let mut next_stamina_read = started;
+        // The server counts whole seconds from the step into the protection zone.
+        let mut next_stamina_read = tokio::time::Instant::now();
+        let deadline = next_stamina_read + Duration::from_secs(390);
         let mut stamina = stamina_before;
         let stamina_after = loop {
             verdict::Harness::global().bounded_wait(deadline, "p10-resting-bonus");
