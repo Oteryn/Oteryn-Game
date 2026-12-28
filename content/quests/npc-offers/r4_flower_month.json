@@ -1,0 +1,66 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.rosemarie",
+      "keywords": [
+        "blessing",
+        "job",
+        "offer"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "any_topic": true,
+      "preserve_topic": true,
+      "storage": [],
+      "reply": [
+        "I'm here to celebrate life. I will stay with you mortals for a while. I exchange {seeds}, which you might have found on your adventures, for flowerpots with rare seedlings."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.rosemarie",
+      "keywords": [
+        "no"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Perhaps you are interested when you have more seeds."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.rosemarie",
+      "keywords": [
+        "plant"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "any_topic": true,
+      "preserve_topic": true,
+      "storage": [],
+      "reply": [
+        "You will have to water it regularly, then it will flourish and grow. There are several stages of growth that your plant has to pass ...",
+        "With good care and luck, it will grow into the next stage until it finally becomes a fully blooming flower. ...",
+        "Of course plants won't grow in the darkness of a depot box. On the other hand, it won't dry out there either ...",
+        "So if you know you can't take care of your plant for a longer time, it might be a good idea to store it into your depot box."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.rosemarie",
+      "keywords": [
+        "seed",
+        "seeds"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "any_topic": true,
+      "msg_contains": true,
+      "storage": [],
+      "reply": [
+        "Each seed is like a baby to us dryads. For every 5 seeds you bring me, I'll reward you with a flowerpot that contains a seedling that might flourish into a rare and beautiful plant if you care for it. ...",
+        "Do you have any seeds that you would like to exchange?"
+      ]
+    }
+  ]
+}
