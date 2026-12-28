@@ -1912,6 +1912,12 @@ async fn return_to_town(
     world: &BundleWorld,
 ) -> TestResult {
     client.session_mut().attack_target(None).await?;
+    // The rats are reached through a sewer grate, and a ladder leads back. Without this way the
+    // placement below would wait for a logout while the rats keep the fight lock running.
+    let from = tile(client.world_spatial().actor_position)?;
+    if let Some(path) = town_actions::town_action_route(world, from, |at| at == TOWN, true) {
+        return walk_town_actions(client, world, &path).await;
+    }
     reach(client, slot, world, Some(TOWN), "town", |at| at == TOWN).await
 }
 
