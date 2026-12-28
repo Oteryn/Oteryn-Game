@@ -613,6 +613,7 @@ async fn merchants(
     );
     for (n, &(p, _)) in (1..).zip(&sites) {
         travel(owner, &admitted, p).await?;
+        let map = owner.bundle_map().ok_or("entrance")?;
         let entries = map.facts.movement_items(tile(p));
         let captured = entries
             .iter()
@@ -621,6 +622,8 @@ async fn merchants(
         let EntrySource::Added(id) = captured.source else {
             return Err("merchant handle".into());
         };
+        // World uses share a one-second action clock.
+        owner.clock_origin -= std::time::Duration::from_secs(2);
         let used = owner
             .use_craft(
                 actor,

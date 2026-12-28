@@ -6,13 +6,15 @@ use super::item_ref_admission::{NativeItemWeights, definition_ref};
 use super::item_view::ItemKey;
 use crate::durability::item_loop_move::{DepotMove, LoopMoveRefusal, LoopMoveReplay};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
-use crate::map::boot::BundleMap;
-use crate::map::overlay::TilePos;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::depot::locker;
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::depot::{
+    LOCKER_REACH, locker_in,
+};
 use oteryn_protocol_oteryn::depot::{
     DepotAction, DepotEntry, DepotIntent, DepotOutcome, DepotReply, DepotRequest,
     encode_depot_request,
 };
-use oteryn_protocol_oteryn::world_spatial::ActorPosition;
 use sha2::{Digest, Sha256};
 
 fn empty(intent: DepotIntent, outcome: DepotOutcome) -> DepotObservation {
@@ -29,64 +31,15 @@ fn empty(intent: DepotIntent, outcome: DepotOutcome) -> DepotObservation {
     }
 }
 
-pub(super) const LOCKER_REACH: i32 = 1;
-
-/// The nearest visible authored locker, with deterministic position/ordinal tie-breaking.
-pub(super) fn locker(at: &super::bundle_map_position::BundleMapPosition<'_>) -> Option<u16> {
-    locker_in(&at.map.overlay, &at.map.facts, at.at, LOCKER_REACH)
-}
-
-pub(super) fn locker_within(map: &BundleMap, center: ActorPosition, radius: i32) -> Option<u16> {
-    locker_in(&map.overlay, &map.facts, center, radius)
-}
-
-pub(super) fn locker_in(
-    overlay: &crate::map::overlay::ChannelOverlay,
-    facts: &crate::map::facts::BundleFacts,
-    center: ActorPosition,
-    radius: i32,
-) -> Option<u16> {
-    let mut found = Vec::new();
-    for dy in -radius..=radius {
-        for dx in -radius..=radius {
-            let pos = TilePos {
-                x: match center.x.checked_add(dx).and_then(|x| u16::try_from(x).ok()) {
-                    Some(x) => x,
-                    None => continue,
-                },
-                y: match center.y.checked_add(dy).and_then(|y| u16::try_from(y).ok()) {
-                    Some(y) => y,
-                    None => continue,
-                },
-                floor: i8::try_from(center.floor).ok()?,
-            };
-            let Some(tile) = overlay.base().tile(pos.x, pos.y, pos.floor) else {
-                continue;
-            };
-            let tile_overlay = overlay.tile(pos);
-            for (ordinal, _) in tile
-                .depths()
-                .iter()
-                .filter(|depth| **depth == 0)
-                .enumerate()
-            {
-                let Ok(ordinal) = u8::try_from(ordinal) else {
-                    continue;
-                };
-                if tile_overlay
-                    .as_ref()
-                    .is_some_and(|overlay| overlay.is_hidden(ordinal))
-                {
-                    continue;
-                }
-                if let Some(town) = facts.depot_at(pos, ordinal) {
-                    found.push((dx.abs().max(dy.abs()), pos.x, pos.y, ordinal, town));
-                }
-            }
-        }
-    }
-    found.sort_unstable();
-    found.first().map(|entry| entry.4)
+/// The value of a step, or a log line that names the step the command could not pass.
+fn passed<T, E: std::fmt::Debug>(step: &str, answer: Result<T, E>) -> Option<T> {
+    answer
+        .inspect_err(|error| {
+            super::operator_event(&format!(
+                "event=depot_command_unavailable step={step} reason={error:?}"
+            ));
+        })
+        .ok()
 }
 
 pub(super) async fn execute(
@@ -104,11 +57,12 @@ pub(super) async fn execute(
     let Some(fence) = command.item_fence else {
         return Some(empty(intent, DepotOutcome::Rejected));
     };
-    let current = super::FreshAdmissionStore::from_root(admission.root.clone())
-        .current_session_at(command.game_session_id)
-        .await
-        .ok()?
-        .0;
+    let (current, _) = passed(
+        "session",
+        super::FreshAdmissionStore::from_root(admission.root.clone())
+            .current_session_at(command.game_session_id)
+            .await,
+    )?;
     if current.session_state() != super::GameSessionState::Active
         || super::item_fence_of(current) != Some(fence)
     {
@@ -130,11 +84,18 @@ pub(super) async fn execute(
     let replay = if intent.action == DepotAction::Browse {
         LoopMoveReplay::Absent
     } else {
-        admission
-            .root
-            .read_depot_move_replay(admission.character, fence.character_id, command_ref, access)
-            .await
-            .ok()?
+        passed(
+            "replay",
+            admission
+                .root
+                .read_depot_move_replay(
+                    admission.character,
+                    fence.character_id,
+                    command_ref,
+                    access,
+                )
+                .await,
+        )?
     };
     if replay == LoopMoveReplay::Conflicting {
         return Some(empty(intent, DepotOutcome::Rejected));
@@ -149,7 +110,13 @@ pub(super) async fn execute(
             },
         )
     };
-    let permit = admission.optional_spell_lane_permit().await?;
+    let permit = passed(
+        "spell_lane",
+        admission
+            .optional_spell_lane_permit()
+            .await
+            .ok_or("no_permit"),
+    )?;
     if intent.action != DepotAction::Browse
         && !admission
             .states
@@ -196,14 +163,14 @@ pub(super) async fn execute(
     let moves = replay == LoopMoveReplay::Absent && intent.action != DepotAction::Browse;
     let (root, character) = (admission.root, admission.character);
     let (owner, chest, number) = (fence.character_id, intent.box_number, intent.page);
-    let mut page = if moves {
+    let page = if moves {
         root.read_depot_page(character, owner, town, chest, number)
             .await
     } else {
         root.look_at_depot_page(character, owner, town, chest, number)
             .await
-    }
-    .ok()?;
+    };
+    let mut page = passed("page", page)?;
     if moves {
         let item = match intent.action {
             DepotAction::Deposit(_) => match selected_item {
@@ -252,9 +219,8 @@ pub(super) async fn execute(
                     item,
                     slot,
                 )
-                .await
-                .ok()?;
-            match committed {
+                .await;
+            match passed("commit", committed)? {
                 Ok(_) => DepotOutcome::Moved,
                 Err(LoopMoveRefusal::Stale) => DepotOutcome::Stale,
                 Err(LoopMoveRefusal::NoRoom) => DepotOutcome::Full,
@@ -298,14 +264,14 @@ pub(super) async fn execute(
     // displaces this connection. Retain the lane and recheck the full session
     // fence before publishing any current town/page identities. A committed
     // move still keeps its terminal result, without granting an open view.
-    let Ok((current, _)) = super::AdmissionRetryBudget::for_command(admission.root)
+    let read = super::AdmissionRetryBudget::for_command(admission.root)
         .retry_command_guard(async || {
             super::FreshAdmissionStore::from_root(admission.root.clone())
                 .current_session_at(command.game_session_id)
                 .await
         })
-        .await
-    else {
+        .await;
+    let Some((current, _)) = passed("final_session", read) else {
         return (outcome == DepotOutcome::Moved).then(|| empty(intent, outcome));
     };
     if current.session_state() != super::GameSessionState::Active

@@ -100,8 +100,27 @@ pub fn get(npc: &str) -> Option<&'static Greeting> {
     data()?.iter().find(|entry| entry.npc == npc)
 }
 
-pub(crate) const ARITO_GREETING: &str = "Be mourned, pilgrim in flesh. Be mourned in my tavern.";
-pub(crate) const ARITO_FAREWELL: &str = "Do visit us again.";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../content/npcs/arito-focus.json"),
+    greeting: Key,
+    farewell: Key,
+);
+
+#[test]
+fn loads_arito_focus() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../content/npcs/arito-focus.json"))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "greeting": PROFILE.greeting,
+            "farewell": PROFILE.farewell,
+        })
+    );
+    Ok(())
+}
+
+pub(crate) const ARITO_GREETING: &str = PROFILE.greeting;
+pub(crate) const ARITO_FAREWELL: &str = PROFILE.farewell;
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
