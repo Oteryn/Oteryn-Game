@@ -230,6 +230,12 @@ pub fn check(look: &Look<'_>, turn: &Turn, check: &Check) -> Option<bool> {
                 .iter()
                 .any(|key| crate::spell::Vocation::from_key(key) == Some(vocation))
         }
+        Check::KnowsSpell { any_of } => {
+            let state = look.states.get(look.runtime, turn.actor, turn.session?)?;
+            any_of
+                .iter()
+                .any(|key| state.learned_spells().contains(key))
+        }
         Check::Object {
             position,
             appearance,
