@@ -334,7 +334,7 @@ async fn exercise(h: &Harness) -> TestResult {
         owner.clock_origin -= Duration::from_secs(2);
         let command = admitted.continuity.next_command_id;
         let response = wire(
-            &mut owner,
+            &owner,
             &mut admitted,
             command,
             COMMAND_TYPE_USE_INTENT,

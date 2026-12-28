@@ -29,5 +29,9 @@
   "voice_slots": 25,
   "voice_goal": 100,
   "hive_goal": 200,
-  "voice_waves": 25
+  "voice_waves": 25,
+  "hive_first_tasks": 4,
+  "hive_later_task_weight": 2,
+  "hive_second_stage_days": 3,
+  "hive_third_stage_days": 5
 }

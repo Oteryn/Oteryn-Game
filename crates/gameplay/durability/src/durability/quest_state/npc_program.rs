@@ -518,7 +518,11 @@ impl DurabilityRoot {
                 let berry = oteryn_gameplay_quests::quest::npc_rules::teleport::WINTERBERRY_BUNCH;
                 Some(fathers_burden::inventory_for(&mut tx, fence, &[berry.into()]).await?)
             } else if let Some(keys) = plain_keys.filter(|_| generic_items) {
-                Some(fathers_burden::inventory_for(&mut tx, fence, &keys).await?)
+                let mut carried = fathers_burden::inventory_for(&mut tx, fence, &keys).await?;
+                if inventory::reads_equipment(&source, &request.npc) {
+                    carried.equipped = equipped::inventory(&mut tx, &recovery, &node, fence, request.command, content.loop_content_digest()).await?.equipped;
+                }
+                Some(carried)
             } else { None };
             let vocation: Option<String> = sqlx::query_scalar("SELECT vocation FROM game_character_build_state WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
                 .bind(id).fetch_optional(&mut **tx).await?;

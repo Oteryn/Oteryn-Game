@@ -64,8 +64,10 @@
         "Good luck below. Keep your ears covered if you find a way to break the crystal."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/one_eyed_joe.lua:128-135"
-      ]
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/one_eyed_joe.lua:128-135",
+        "https://tibia.fandom.com/wiki/The_Cursed_Crystal_Quest"
+      ],
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/djinn-greeting-word",
@@ -120,6 +122,7 @@
     },
     {
       "key": "oteryn:quest-reward/efreet-passage",
+      "completes": true,
       "quest": "oteryn:quest.factions",
       "npc": "oteryn:npc.ubaid",
       "keywords": [
