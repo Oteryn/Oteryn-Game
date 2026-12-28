@@ -1,0 +1,115 @@
+# Points of lane gb
+
+Batch 2, batch 3 lines 1-166 and the named batch 4 items. Sn = slice n of the report. TRUE-DONE = the engine code is written in that slice; "+ row" or "+ text" means that the content row is still to be written, so a player sees nothing yet. Nothing was compiled or run. TRUE-CONTENT = the engine (with the slices) can express it; the row was not tried in a build. "Donor" is Crystal 201189f8. Where Crystal and Fandom differ, Crystal decides, so a claim with Fandom alone is WRONG by donor. Sections of lane ga: spider_nest, chyllfroest, deeplings, nightmare_isles, kingsday, horse_station, twisted_waters, overhunting, a_piece_of_cake, royal_costume (memorial board).
+
+## Batch 2
+- postman: assistant discounts: WRONG by donor (no discount script in Crystal; Fandom only), trade content if wanted
+- postman: Markwin guards at first greeting: TRUE-DONE S1/S2 (greeting encounter limit 9) + row in CONTENT.md
+- postman: rabbit summons: TRUE-CONTENT (script `spawn`)
+- postman: present is destroyed when opened (actions_present.lua:3): TRUE-NOT-DONE. A carried row that only takes an item and may repeat is refused by the validator (reward_callbacks.rs: repeatable needs give or experience); belongs to the item consume owner. No gain for a player
+- barbarian_arena: premium / prerequisite before entry: Halvar payment is an NPC row, TRUE-CONTENT; admission order in arena_match.rs:705 and doors, enter teleport, pit chicken, trophy tiles: FOR_GC
+- children: temple and camp markers: TRUE-NOT-DONE (needs mark kinds on the wire = capability 804 and a migration of CHECK(kind='cross') of 2070)
+- children: Phantom Army acceptance: TRUE, OWNER DECISION. A test pins the hold as PARTIAL until the arena exists; release it only together with the arena script. Technically it needs no code: the hold lists two KEYS (native-facts/reward-callbacks.json:49-52); a new row with a new key is not held. See CONTENT.md
+- children: four plates, stairs, waves, evacuation: TRUE-CONTENT (one `step` script), the stairs as a floor change: FOR_GC
+- desert_dungeon: Monk / basin / switch order: WRONG by donor
+- desert_dungeon: Paladin condition: TRUE-DONE S4 (`vocation` check) + row; the native lever path execute.rs:2190 is not changed
+- desert_dungeon: Golden Bag per vocation: WRONG by donor (Crystal gives 100 platinum)
+- yalahar: item exchange excludes money: ALREADY for reward rows (`fee {gold, include_bank}` and coins in `give`), TRUE-CONTENT; the npc_rules planner stays closed on purpose
+- yalahar: map marks: TRUE-NOT-DONE (as above). The assignment itself does not need the mark: write it as a reward row
+- yalahar: three more pipe repairs with timed transform and rats: TRUE-CONTENT (`tool` script)
+- yalahar: diseased trio, formula, Morik summon, ghost charge, helmet vortex, quara, matrix: TRUE-CONTENT (`death`, `tool`, `step`, `credit`); West door: FOR_GC
+- yalahar: level 80 entrance, arena teleport, death portal: FOR_GC
+- no_rest: world mist, ranks, agony: TRUE-NOT-DONE (Fandom only, world threshold unknown)
+- no_rest: four crystals in order: TRUE-CONTENT (script with locks, as the puzzles)
+- no_rest: five-player challenges: TRUE-NOT-DONE (Fandom only; three shared counters)
+- no_rest: Arbaziloth admission and respawning demons: FOR_GC (boss room, death effects)
+- no_rest: outfit at once: WRONG by donor
+- obsidian: hard-coded cooldown, quantities, two keywords: TRUE-NOT-DONE (moves only, no behaviour)
+- obsidian: silent refusal for missing items: TRUE-DONE S2 (`missing` on the exchange recipe) + text in CONTENT.md
+- obsidian: donor completion transition never dispatched: ALREADY (the trade receipt is the live owner by design)
+- primal_ordeal, three points: TRUE-NOT-DONE (a whole instance journey: 3 charges, 10 minutes, hazard selection). A design of its own
+- spike_task: spawn grants before the kill: TRUE-CONTENT (`death` script with `credit`, `killers`)
+- spike_task: untested daily journey: no code point
+- troll_sabotage: Jerom routing hard-coded: TRUE-NOT-DONE (move only)
+- world_passages: elevator, departure effects, refusal flash: FOR_GC
+- yalaharian_outfits: disguises and rats at repairs: TRUE-CONTENT (`disguise`, `spawn`, `roll`)
+- pits_of_inferno: blood on Goshnar's tombstone: TRUE-DONE S5 (`fluid` on a tool script) + row
+- make_believe: titles of Lamp Breaker, Pit Fighter, Light Reaver, Djinn Dominator, Eclipse Bringer are excluded (character_info.rs:574-583): TRUE-NOT-DONE (title rules, Fandom only)
+- make_believe: moving guards, inactivity, gong for the whole room: TRUE-NOT-DONE (Fandom only; gong effect code make_believe.rs:142-190)
+- make_believe: hard-coded keys and numbers: TRUE-NOT-DONE (moves only). Cannon window 40 s against 45 s in mimar.json and the Maior credit: boss owner, FOR_GC
+- royal_bounacean_advisor: two callbacks on one crossing: TRUE-CONTENT (delete `royal-bounacean-advisor/forest-entry` and `forest-return`, equal to `galthen-forest-*`)
+- bloody_tusks: "described above", no text: not a claim that can be checked
+- fire_fighter: supply objectives without binding: TRUE-CONTENT
+- illuminator: outfit items do not move the track: TRUE-CONTENT (a carried reward row with `outfit` and `storage` instead of the plain cosmetic use)
+- power_bolts: no stage binding: TRUE-CONTENT
+- poltergeist: Death Tolls, Greater Hex, Weak Spot: TRUE-NOT-DONE (Fandom only, boss lane)
+- cursed_crystal: reusable wax: WRONG by donor (actions_MedusaOil.lua:29-43 removes it)
+- cursed_crystal: two-item break without reward, stage 3, pillar: TRUE-DONE S7 + row
+- cursed_crystal: item recipes said nothing: TRUE-DONE S7
+- cursed_crystal: final reward missing in the talk: TRUE-CONTENT
+- vampire_hunter: rank prefix hard-coded: TRUE-NOT-DONE (move only)
+- vampire_hunter: Castlemania: TRUE-CONTENT (castlemania.lua:3-48; script with `track` checks and a `credit` to a row with the achievement; the donor checks at login, a script needs a place)
+- rift_runner: silent repeat: TRUE-DONE S2 (`failure_reply` on a carried row) + text
+
+## Batch 3
+- rottin_wood: `quest` alias: WRONG by donor
+- rottin_wood: seven successes a day: WRONG by donor
+- rottin_wood: ribbon after 30 minutes: WRONG by donor (rottin_wood.lua:156 only says "come back and ask")
+- first_dragon: FOR_GC (rooms, boss)
+- schrodingers_island: goblet: TRUE-CONTENT (Fandom only)
+- insectoid: three hard-coded points: TRUE-NOT-DONE (moves only); 1,500 XP: WRONG by donor (Fandom only)
+- ravenous_madness: killer in the doorway: FOR_GC
+- brotherhood: hard-coded key and rank: TRUE-NOT-DONE (moves only; the digest must not change)
+- brotherhood: replies and green effects of the documents: TRUE-DONE S2 + rows
+- fiend_slayer: hard-coded association: TRUE-NOT-DONE (move only)
+- ornamented_shield: Destroy Field on 2123: TRUE-NOT-DONE (combat rune owner, see behemoth)
+- ornamented_shield: journal text 6062: WRONG by donor (chest.lua:1042 is a blank book)
+- roshamuul: kill bindings, pick mining, shrine, chamber, Mend, Waters: TRUE-CONTENT for the kill bindings, mining (`tool`, `roll`, `lock`) and shrine (`spawn`, `lock`); chamber waves and reward room: FOR_GC
+- ancient_tombs: 20 minutes against 4 minutes, shared or personal switches: TRUE-CONTENT where the donor differs; Fandom numbers WRONG by donor
+- ancient_tombs: Cobra needs poison: TRUE-DONE S1/S3/S4 (`poison` condition, reward script) + rows; the Thalas tile: FOR_GC
+- ancient_tombs: fire hazards, 300 damage: FOR_GC; instruments' reset with 20 damage, carrot trial: TRUE-CONTENT (`tool` with `otherwise` and `harm`); its door: FOR_GC
+- ancient_tombs: no completion transition: TRUE-CONTENT
+- gravedigger: altar with item reward: TRUE-DONE S5 + row. The item goes to the backpack; Crystal puts it on the ground
+- gravedigger: five-minute rooms, Tomruk delay: WRONG by donor (Fandom only)
+- gravedigger: disguise, shrine retry, chicken: TRUE-CONTENT (`outfit` check, `roll`, `spawn`)
+- wrath: Children prerequisite: TRUE-CONTENT (Phantom Army above)
+- wrath: M01, M03, M10, M12: TRUE-CONTENT (tools, corpse rows, timed `transform`, `track`); M08, M09 doors, lifts and teleports: FOR_GC. The dream topics of wrath_sleeping_dragon.rs are lost at logout: TRUE-NOT-DONE
+- banshees: the kiss: TRUE-DONE S3 (`zone_locked`, reward scripts on NPC talk) + row; classic_talk.rs:501-503 already leaves it to the rows
+- issavi: messages of both addon uses: TRUE-DONE S2 + rows
+- feaster: hard-coded texts: TRUE-NOT-DONE (moves only); damage-triggered sampling: TRUE-CONTENT (`hurt`); rooms, vortices, tolls: FOR_GC / Fandom only
+- falconer: shop purchases: TRUE-NOT-DONE (authored_bindings is closed for this lane)
+- hot_cuisine: greeting and level texts: TRUE-CONTENT as reward rows or quest greetings; the validator of npc_rules stays closed. Season run: test only
+- rascoohan: water shield of Ratmiral: FOR_GC (creature hurt/death)
+- order_of_the_lion: level 250 use teleport with premium: FOR_GC (`premium` and `level` checks exist since S4 for scripts)
+- order_of_the_lion: programme test pins the inventory: no defect
+- order_of_the_lion: escort, night cycle, jail, squads: FOR_GC / TRUE-NOT-DONE
+- cave_explorer: two facts: TRUE-NOT-DONE (moves only)
+- cradle_of_monsters, all rows: TRUE-NOT-DONE (rebuild of five trials and two bosses, Fandom only for most); FOR_GC for Marrow and The Monster
+- krailos: carafes, powders, bag: TRUE-CONTENT; exclusion, reset, 20 hours: TRUE-CONTENT (`requires`, `timer`); common completion and achievement: TRUE-CONTENT (a completion set)
+- parchment_room: spawn count in SQL facts: TRUE-NOT-DONE (move only)
+- behemoth: Destroy Field on 2123: TRUE-NOT-DONE. True by donor (destroy_field_rune.lua:2,14-18), but the target is a base-map object and the lookup is in dispatch-combat
+- ancient_aucar: four hard-coded points: TRUE-NOT-DONE (moves only); Warrior of the Iks: TRUE-CONTENT (`achievement_requires_full_outfit` exists)
+- bigfoot: premium for Alpha: TRUE-DONE S4 (`premium` check on a script) ; world_callbacks.rs:2579 on read-only portals: FOR_GC
+- bigfoot: endurance 20 attempts: WRONG by donor (Fandom only); rewards and two achievements: TRUE-CONTENT
+
+## Batch 4 items
+- ice_islands: husky counter: TRUE-CONTENT (`death` + `credit`), effects FOR_GC; Iskan's 500 gold: ALREADY (`fee`)
+- ice_islands: Sven 1500 gold for each husky (sven.lua:118-122): TRUE-NOT-DONE for any count (the fee is part of the paid receipt and its key); TRUE-CONTENT with one row for each count, for example 1 to 10
+- ice_islands: chakoya spawns, crack back after 60 s: TRUE-CONTENT; five-minute wait: WRONG by donor
+- ice_islands: greetings by state: ALREADY (quest greetings), S1 adds the count texts
+- targuna: counted replies: TRUE-DONE S1 (`reply_count`, `reply_remaining`)
+- targuna: Adrian's deposit and withdrawal: TRUE-DONE S6 + rows
+- targuna: red map mark: TRUE-NOT-DONE (804); sandcastles: TRUE-CONTENT; plates, Herald portal: FOR_GC
+- kissing_a_pig: Tim's questions to a sober player: TRUE-DONE S1 (`requires_actor_conditions` on offers) + rows
+
+# Batch 1 (S/gaps/server-gaps-1.md, base 651e36be)
+- 3 Kissing a Pig, prerequisite: TRUE-CONTENT. Nothing completes the Banshees quest; its kiss row needs `completes`.
+- 5 Blood Brothers, Julius: TRUE-CONTENT, by reading, no rule was loaded. The hold is on the prepared data (it waits for an adapter for the donor keyword nodes: job, yalahar, map, diary). An NPC rule has what they need: `topics`, `exclude_keywords`, `keyword_mode` exact and substring, `set_topic`, item, experience and storage effects, and the first match wins. Slice 9 lets his amulet rules and his item rules have the same owner. The encounter belongs to gc.
+- 6 The Beginning, worn coat: TRUE-DONE slice 9 + rows. Branch and cart: TRUE-CONTENT; the donor has only Zirella's words, no script.
+- 9 Skull of Ratha: TRUE-CONTENT.
+- 10 Feral Trappers, Falconer: TRUE-DONE slice 8 + patches/10-authored-task-board-purchase.patch + stages. Without the patch nothing changes for players.
+- 13 Sea of Light, bank payment and map mark: TRUE-CONTENT (`fee.include_bank`, `map_mark` Cross).
+- 15 Kissing a Pig, burning basin: TRUE-CONTENT, by reading. Three beverages: TRUE-NOT-DONE. The accepted recipe names them (stage 13), the server checks only that the player is drunk; the donor has no such quest and both wikis refuse automatic reading, so which drinks count and when the count ends is not known.
+- 17 Demon's Lullaby: TRUE-NOT-DONE, only the code side is checked. The donor has no such quest, both wikis refuse automatic reading, the repository does not hold the login texts or the separate uses. Needs the page text; not invented.
+- 21 Hunting for Tokens: TRUE-DONE slice 10 (topics 1 and 101 and the word "souvenir"; the entry file content/quests/reward-dialogue.json holds them already, no content change). The souvenir names were in JSON before.
+- 25 Demon's Lullaby: ALREADY for quest, item, times, demands, rewards, season, world goal and speech (demons-lullaby-care.json, demons-lullaby-speech.json). Still in Rust: three achievement keys, "5 returns", 10:00 Berlin, the last stage goal + 2 (storage.rs:1092), the bonus of one half (party_kill_xp.rs:482), the talk words "challenge" and "baby". TRUE-NOT-DONE: the fixed-order reader refuses a file with a missing or a new field, so code and content must change in one commit.
