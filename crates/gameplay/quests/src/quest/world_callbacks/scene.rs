@@ -86,6 +86,9 @@ pub struct SceneEdits {
     pub relocate_items_close: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ground_move: Option<SceneGroundMove>,
+    /// The lever turns on every pull; the scene plays only when it is complete.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub idle_turn: bool,
     /// Consume one Ground item and publish its immovable scene replacement.
     #[serde(default, skip_serializing_if = "is_false")]
     pub ground_conversion: bool,
@@ -96,6 +99,18 @@ impl Callback {
     /// before the character transaction starts.
     pub fn has_fenced_scene(&self) -> bool {
         self.effects.scene.is_some() && self.lever.is_none()
+    }
+
+    /// The appearance of a lever that turns without playing its scene, because it is thrown
+    /// already or the scene is not `complete` (Crystal 201189f actions_power_switch.lua:9-14).
+    pub fn idle_lever(&self, appearance: u16, complete: bool) -> Option<u16> {
+        self.effects.scene.as_ref().filter(|s| s.idle_turn)?;
+        let [resting, thrown] = self.lever?;
+        if appearance == thrown {
+            Some(resting)
+        } else {
+            (appearance == resting && !complete).then_some(thrown)
+        }
     }
 }
 
@@ -279,6 +294,8 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
         && ((callback.trigger == Trigger::Use && valid_control) || movement_scene)
         && pads_valid
         && (!scene.ground_conversion || ground_conversion)
+        && (!scene.idle_turn
+            || (scene.ground_move.is_some() && callback.lever.is_some() && !callback.reversible))
         && scene.ground_move.as_ref().is_none_or(|movement| {
             (-15..=0).contains(&movement.from.floor)
                 && (-15..=0).contains(&movement.to.floor)
