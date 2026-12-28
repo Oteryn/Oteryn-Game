@@ -425,8 +425,7 @@
           "y": 31473,
           "floor": -14
         },
-        "respawn_ms": 60000,
-        "phase": "ferumbras"
+        "respawn_ms": 60000
       },
       "sources": [
         "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/35/definition:sha256:42d952d40aebaf7e0c0e3e7396b729bbec2a4351285e2575b8839c6cbb74805e",

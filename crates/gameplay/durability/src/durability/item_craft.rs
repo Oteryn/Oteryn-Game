@@ -89,6 +89,20 @@ struct GatheringRules {
     empty_container: String,
     charm_tracks: [String; 2],
     desert_achievement: String,
+    /// First and last dirty lake water whose catch follows the Shimmer cooldown.
+    shimmer_waters: [u32; 2],
+    recipes: GatheringRecipes,
+}
+
+/// Recipe names stored in the craft records.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GatheringRecipes {
+    corpse_deposit: String,
+    energy_soil: String,
+    elemental_soil: String,
+    planting: String,
+    gathering: String,
 }
 
 // Invalid embedded data is a build defect. Never serve a partial catalogue.
@@ -106,6 +120,7 @@ fn loads_gathering_rules() {
         matches!(row.progress, GatheringProgress::DesertFisher)
             && row.yield_item == Some(fishing::SANDFISH)
     }));
+    assert_eq!(GATHERING_RULES.shimmer_waters, [12561, 12563]);
 }
 
 // Crystal skinning.lua:153-191 and register_actions.lua:418-444. Match the
@@ -654,7 +669,10 @@ async fn write<C: ItemLoopContent>(
         {
             return Ok(UseDisposition::StaleState);
         }
-        let yield_item = if (12561..=12563).contains(&gathering.mutation.before) && !corpse_deposit {
+        let [first_water, last_water] = GATHERING_RULES.shimmer_waters;
+        let yield_item = if (first_water..=last_water).contains(&gathering.mutation.before)
+            && !corpse_deposit
+        {
             let Some(catch) = twisted_waters::prepare(tx, fence, gathering).await? else {
                 return Ok(UseDisposition::NothingToUse);
             };
@@ -665,18 +683,18 @@ async fn write<C: ItemLoopContent>(
         };
         gathering_outputs(native, yield_item).map(|outputs| CookingConversion {
             recipe: if corpse_deposit {
-                twisted_waters::DEPOSIT_RECIPE
+                &GATHERING_RULES.recipes.corpse_deposit
             } else if soil_is_qualified && definition.production_key == GATHERING_RULES.energy_soil
             {
-                "oteryn:elemental_energy_soil.crystal"
+                &GATHERING_RULES.recipes.energy_soil
             } else if soil_is_qualified {
-                "oteryn:elemental_soil.crystal"
+                &GATHERING_RULES.recipes.elemental_soil
             } else if seed_is_qualified {
-                "oteryn:planting.crystal"
+                &GATHERING_RULES.recipes.planting
             } else {
-                "oteryn:gathering.crystal"
+                &GATHERING_RULES.recipes.gathering
             }
-            .into(),
+            .clone(),
             outputs,
         })
     } else {
@@ -801,7 +819,7 @@ async fn write<C: ItemLoopContent>(
     {
         return Ok(UseDisposition::NothingToUse);
     }
-    if conversion.recipe == "oteryn:elemental_energy_soil.crystal"
+    if conversion.recipe == GATHERING_RULES.recipes.energy_soil
         && !elemental_energy::has_room(
             tx,
             permit,
@@ -1162,7 +1180,7 @@ async fn write<C: ItemLoopContent>(
         )?
     };
     if let Some(gathering) = &request.gathering
-        && conversion.recipe != twisted_waters::DEPOSIT_RECIPE
+        && conversion.recipe != GATHERING_RULES.recipes.corpse_deposit
         && !super::terrain_tool::apply_in_transaction(
             tx,
             fence,
@@ -1184,7 +1202,7 @@ async fn write<C: ItemLoopContent>(
     }
     sqlx::query("INSERT INTO game_item_craft_records(transaction_id,event_id,game_session_id,command_id,character_id,world_id,intent,recipe,source_item_instance_id,parent_item_instance_id,source_ordinal,before_item,outputs,occurred_at,envelope_sha256,consume_source,ingredient_item_instance_id,ingredient_before_item,event_source_location,ingredient_count,ingredient_consumed_quantity,ingredient_location) VALUES($1::uuid,$2::uuid,encode($3,'hex')::uuid,$4::text::numeric,encode($5,'hex')::uuid,encode($6,'hex')::uuid,$7,$8,encode($9,'hex')::uuid,encode($10,'hex')::uuid,$11::text::numeric,$12,$13,$14,sha256($15),$16,encode($17,'hex')::uuid,$18,$19,$20,$21,$22)")
         .bind(&transaction).bind(&event).bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string()).bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).bind(&request.intent).bind(&conversion.recipe).bind(request.source.as_slice()).bind(&parent).bind(source.try_get::<String,_>("ordinal")?).bind(&before).bind(json!(outputs)).bind(occurred).bind(&envelope).bind(consumes_source).bind(request.ingredient.map(|id| id.to_vec())).bind(ingredient_before).bind(&nested_source).bind(i32::try_from(ingredient_count).map_err(|_| DurabilityError::InvalidStoredState)?).bind(i64::from(ingredient_debit)).bind(&ingredient_location).execute(&mut ***tx).await?;
-    if conversion.recipe == twisted_waters::DEPOSIT_RECIPE
+    if conversion.recipe == GATHERING_RULES.recipes.corpse_deposit
         && let Some(gathering) = &request.gathering
         && !twisted_waters::deposit(tx, fence, gathering, &transaction).await?
     {
@@ -1305,7 +1323,7 @@ async fn write<C: ItemLoopContent>(
             &super::item_mint::uuid_text(&event)?,
         ).await?;
     }
-    if conversion.recipe == "oteryn:planting.crystal"
+    if conversion.recipe == GATHERING_RULES.recipes.planting
         && request
             .gathering
             .as_ref()
@@ -1381,7 +1399,7 @@ async fn write<C: ItemLoopContent>(
         )
         .await?;
     }
-    if conversion.recipe == "oteryn:elemental_energy_soil.crystal" {
+    if conversion.recipe == GATHERING_RULES.recipes.energy_soil {
         elemental_energy::create(tx, permit, fence, request, native, &transaction, occurred)
             .await?;
     }
