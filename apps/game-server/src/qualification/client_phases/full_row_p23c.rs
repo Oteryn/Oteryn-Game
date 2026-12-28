@@ -100,7 +100,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
 
     if retired {
-        return Err("step=hunting-task-reward observed=options-0,select-refused,claim-refused need=Prey-Hunting-Task-options-kill-credit-and-reward-claim; source:crates/gameplay/dispatch/src/gameplay_transport/task_board.rs:82".into());
+        return Err("step=hunting-task-reward observed=options-0,select-refused,claim-refused need=Prey-Hunting-Task-options-kill-credit-and-reward-claim; source:crates/gameplay/dispatch-progression/src/gameplay_transport/task_board.rs:77".into());
     }
     Ok(())
 }

@@ -71,6 +71,9 @@ fn puzzle_effects_are_admitted_and_bounded() {
     ]);
     leave["effects"] = json!({"eject_players": eject.clone()});
     assert!(accepted(&[leave.clone()]));
+    // Crystal's Hellgate lever sends the monsters on the bridge away as well.
+    leave["effects"]["eject_players"]["creatures"] = json!(true);
+    assert!(accepted(&[leave.clone()]));
     leave["effects"]["timed_swap"] = swap(60_000, json!([775]));
     assert!(!accepted(&[leave]));
     let mut inside = eject;
