@@ -3552,6 +3552,31 @@
       ]
     },
     {
+      "npc": "oteryn:npc.eshaya",
+      "keywords": [
+        "wanted"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/kilmaresh_quest/s21",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "reward_order": "before",
+      "reply": [
+        "The poster names Amenef, Neferi, Petaris and Hetai. Will you help the Sapphire Blade find them?"
+      ]
+    },
+    {
       "npc": "oteryn:npc.fa_hradin",
       "keywords": [
         "mission",

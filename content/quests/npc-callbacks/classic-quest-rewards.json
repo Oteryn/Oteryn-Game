@@ -24,6 +24,61 @@
       ]
     },
     {
+      "key": "oteryn:quest-progress/chosen-source/kilmaresh_quest/s21",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/kilmaresh/wanted/amenef",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/kilmaresh/wanted/hetai",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/kilmaresh/wanted/neferi",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/kilmaresh/wanted/phase",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 5,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted"
+      ]
+    },
+    {
       "key": "oteryn:quest-progress/chosen-trial/cave_explorer/phase",
       "quest": "oteryn:quest.cave_explorer_outfits_quest",
       "initial": 0,
@@ -278,6 +333,181 @@
     }
   ],
   "callbacks": [
+    {
+      "key": "oteryn:quest-reward/kilmaresh-wanted-accept",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.eshaya",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "One of them may be innocent. Speak to Kallimae of the Midnight Flame before you pursue the outlaws."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/chosen-source/kilmaresh_quest/s21",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/kilmaresh-wanted-petaris",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.eshaya",
+      "keywords": [
+        "wanted"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/amenef",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/hetai",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/neferi",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Good to know that Petaris is innocent. My heart could not betray me! Bring the rest of them to justice now."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/kilmaresh-wanted-report",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.eshaya",
+      "keywords": [
+        "wanted"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen-source/kilmaresh_quest/s21",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/amenef",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/hetai",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/neferi",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": {
+        "outfit": "oteryn:outfit.citizen_of_issavi",
+        "addons": 0
+      },
+      "achievement": null,
+      "reply": [
+        "Thank you for your help."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Citizen_of_Issavi_Outfits_Quest"
+      ],
+      "minimum_level": 250,
+      "requires_premium": true,
+      "forbids_outfits": [
+        "oteryn:outfit.citizen_of_issavi"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/kilmaresh-wanted-ritual",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.kallimae",
+      "keywords": [
+        "wanted"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Find a golden hand mirror and blacken it over a fire. Take an ivory mask to the shrine of Suon north-west of Issavi.",
+        "Wear the mask and scratch the soot from the mirror before the Benevolent King's statue. Ask Suon which of the four is innocent."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted"
+      ]
+    },
     {
       "key": "oteryn:quest-reward/l12-cave-explorer-base",
       "quest": "oteryn:quest.cave_explorer_outfits_quest",

@@ -244,16 +244,6 @@
       ]
     },
     {
-      "key": "oteryn:quest-progress/chosen-source/kilmaresh_quest/s21",
-      "quest": "oteryn:quest.kilmaresh_quest",
-      "initial": 0,
-      "min": 0,
-      "max": 1,
-      "sources": [
-        "owner:chosen-Kilmaresh-s21:report-three-Wanted-outlaws:read-only"
-      ]
-    },
-    {
       "key": "oteryn:quest-progress/chosen-trial/dragon_slayer/phase",
       "quest": "oteryn:quest.authored.dragon_slayer_outfits_quest",
       "initial": 0,
