@@ -120,7 +120,7 @@ impl SpawnCell {
                     "../../../../../content/world/npc-placements/placements-00500-00999.json"
                 ),
                 include_str!(
-                    "../../../../../content/world/npc-placements/placements-01000-01201.json"
+                    "../../../../../content/world/npc-placements/placements-01000-01203.json"
                 ),
             ]
             .into_iter()

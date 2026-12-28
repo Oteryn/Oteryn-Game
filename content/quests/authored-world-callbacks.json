@@ -14158,7 +14158,7 @@
       },
       "sources": [
         "oteryn-authored:nomads/northeast_ancient_ruins_tomb; Oteryn/Oteryn-Game@ee09ac3592fa0ce5b794cc3c97d542bd7f6a7e34:content/encounters/world-changes/variants.json; https://tibia.fandom.com/index.php?curid=76252&oldid=1128611; Crystal9f5a72:data-global/world/world-monster.xml:45684,46164-46169,46786,46791 SHA256 0f034cccf3e52cbc9e628ce2c581267c37b0d3904b0921c76cae2955d82e8657; Crystal201189f:data-global/world/world.otbm SHA256 c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85",
-        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:9b6900d1cf67af6826f1de2085f1eb18ac3f356b124ec36267e498e852c333bd",
+        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:269f86ca597c8ac84971347a5a2a2b0a207057215e64b154a19346a681bd038f",
         "oteryn:source-map:content/world/placements/region-z07-x129-y127.b3:sha256:eeb94318074066fe60d0c8ef5c325bff9501613b3f8b6480e923a83180e9c7c6"
       ],
       "track_initials": {
@@ -14206,7 +14206,7 @@
       },
       "sources": [
         "oteryn-authored:nomads/northeast_ancient_ruins_tomb; Oteryn/Oteryn-Game@ee09ac3592fa0ce5b794cc3c97d542bd7f6a7e34:content/encounters/world-changes/variants.json; https://tibia.fandom.com/index.php?curid=76252&oldid=1128611; Crystal9f5a72:data-global/world/world-monster.xml:45684,46164-46169,46786,46791 SHA256 0f034cccf3e52cbc9e628ce2c581267c37b0d3904b0921c76cae2955d82e8657; Crystal201189f:data-global/world/world.otbm SHA256 c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85",
-        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:9b6900d1cf67af6826f1de2085f1eb18ac3f356b124ec36267e498e852c333bd",
+        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:269f86ca597c8ac84971347a5a2a2b0a207057215e64b154a19346a681bd038f",
         "oteryn:source-map:content/world/placements/region-z07-x129-y127.b3:sha256:eeb94318074066fe60d0c8ef5c325bff9501613b3f8b6480e923a83180e9c7c6"
       ],
       "track_initials": {
@@ -14259,7 +14259,7 @@
       },
       "sources": [
         "oteryn-authored:nomads/northeast_shadow_tomb; Oteryn/Oteryn-Game@ee09ac3592fa0ce5b794cc3c97d542bd7f6a7e34:content/encounters/world-changes/variants.json; https://tibia.fandom.com/index.php?curid=76252&oldid=1128611; Crystal9f5a72:data-global/world/world-monster.xml:45684,46164-46169,46786,46791 SHA256 0f034cccf3e52cbc9e628ce2c581267c37b0d3904b0921c76cae2955d82e8657; Crystal201189f:data-global/world/world.otbm SHA256 c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85",
-        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:9b6900d1cf67af6826f1de2085f1eb18ac3f356b124ec36267e498e852c333bd",
+        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:269f86ca597c8ac84971347a5a2a2b0a207057215e64b154a19346a681bd038f",
         "oteryn:source-map:content/world/placements/region-z07-x129-y127.b3:sha256:eeb94318074066fe60d0c8ef5c325bff9501613b3f8b6480e923a83180e9c7c6"
       ],
       "track_initials": {
@@ -14307,7 +14307,7 @@
       },
       "sources": [
         "oteryn-authored:nomads/northeast_shadow_tomb; Oteryn/Oteryn-Game@ee09ac3592fa0ce5b794cc3c97d542bd7f6a7e34:content/encounters/world-changes/variants.json; https://tibia.fandom.com/index.php?curid=76252&oldid=1128611; Crystal9f5a72:data-global/world/world-monster.xml:45684,46164-46169,46786,46791 SHA256 0f034cccf3e52cbc9e628ce2c581267c37b0d3904b0921c76cae2955d82e8657; Crystal201189f:data-global/world/world.otbm SHA256 c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85",
-        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:9b6900d1cf67af6826f1de2085f1eb18ac3f356b124ec36267e498e852c333bd",
+        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:269f86ca597c8ac84971347a5a2a2b0a207057215e64b154a19346a681bd038f",
         "oteryn:source-map:content/world/placements/region-z07-x129-y127.b3:sha256:eeb94318074066fe60d0c8ef5c325bff9501613b3f8b6480e923a83180e9c7c6"
       ],
       "track_initials": {
@@ -14360,7 +14360,7 @@
       },
       "sources": [
         "oteryn-authored:nomads/south_ancient_ruins_tomb; Oteryn/Oteryn-Game@ee09ac3592fa0ce5b794cc3c97d542bd7f6a7e34:content/encounters/world-changes/variants.json; https://tibia.fandom.com/index.php?curid=76252&oldid=1128611; Crystal9f5a72:data-global/world/world-monster.xml:45684,46164-46169,46786,46791 SHA256 0f034cccf3e52cbc9e628ce2c581267c37b0d3904b0921c76cae2955d82e8657; Crystal201189f:data-global/world/world.otbm SHA256 c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85",
-        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:9b6900d1cf67af6826f1de2085f1eb18ac3f356b124ec36267e498e852c333bd",
+        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:269f86ca597c8ac84971347a5a2a2b0a207057215e64b154a19346a681bd038f",
         "oteryn:source-map:content/world/placements/region-z07-x129-y127.b3:sha256:eeb94318074066fe60d0c8ef5c325bff9501613b3f8b6480e923a83180e9c7c6"
       ],
       "track_initials": {
@@ -14408,7 +14408,7 @@
       },
       "sources": [
         "oteryn-authored:nomads/south_ancient_ruins_tomb; Oteryn/Oteryn-Game@ee09ac3592fa0ce5b794cc3c97d542bd7f6a7e34:content/encounters/world-changes/variants.json; https://tibia.fandom.com/index.php?curid=76252&oldid=1128611; Crystal9f5a72:data-global/world/world-monster.xml:45684,46164-46169,46786,46791 SHA256 0f034cccf3e52cbc9e628ce2c581267c37b0d3904b0921c76cae2955d82e8657; Crystal201189f:data-global/world/world.otbm SHA256 c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85",
-        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:9b6900d1cf67af6826f1de2085f1eb18ac3f356b124ec36267e498e852c333bd",
+        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:269f86ca597c8ac84971347a5a2a2b0a207057215e64b154a19346a681bd038f",
         "oteryn:source-map:content/world/placements/region-z07-x129-y127.b3:sha256:eeb94318074066fe60d0c8ef5c325bff9501613b3f8b6480e923a83180e9c7c6"
       ],
       "track_initials": {
