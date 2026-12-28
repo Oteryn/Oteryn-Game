@@ -1,3 +1,4 @@
+use super::super::otui;
 use super::*;
 use bevy::{
     input_focus::tab_navigation::TabGroup, ui::InteractionDisabled, ui_widgets::ScrollArea,
@@ -6,12 +7,63 @@ use oteryn_client_ui::daily_reward::{
     CYCLE_DAYS, cycle_day, daily_reward::details::Tier, details_text, streak_bonus_text,
 };
 use oteryn_client_ui_bevy as source;
+fn polish() -> bool {
+    use oteryn_client_ui::localization::{Language, current};
+    current() == Language::Pl
+}
+macro_rules! localized_format {
+    ($en:literal, $pl:literal $(, $arg:expr)* $(,)?) => {
+        if polish() { format!($pl $(, $arg)*) } else { format!($en $(, $arg)*) }
+    };
+}
+
+fn local(en: &'static str, pl: &'static str) -> &'static str {
+    if polish() { pl } else { en }
+}
+
+fn history_text(panel: &DailyRewardPanel) -> String {
+    let text = details_text(panel);
+    if !polish() {
+        return text;
+    }
+    let mut translated = String::new();
+    if let Some(wall) = panel.wall {
+        let prefix = streak_bonus_text(wall.streak);
+        translated.push_str(&bonus(wall.streak));
+        translated.push_str(text.strip_prefix(&prefix).unwrap_or(&text));
+    } else {
+        translated = text;
+    }
+    translated
+        .replace(
+            "Recent account/World history (latest 30 durable receipts)",
+            "Historia konta na tym świecie (ostatnie 30 odbiorów)",
+        )
+        .replace("No recorded claims", "Brak odebranych nagród")
+        .replace(": day ", ": dzień ")
+        .replace(", streak ", ", seria ")
+        .replace(", jokers spent ", ", zużyte jokery: ")
+        .replace("this character", "ta postać")
+        .replace("another account character", "inna postać na koncie")
+}
+
+fn bonus(streak: u32) -> String {
+    if !polish() {
+        return streak_bonus_text(streak);
+    }
+    let chance = oteryn_client_ui::daily_reward::streak_bonus_percent(streak);
+    format!(
+        "Premia za serię\nSzansa na podwójne doświadczenie w posługiwaniu się bronią wynosi {chance}%. Odbieraj nagrodę raz między kolejnymi zapisami serwera, aby zwiększyć szansę do 7%.\n"
+    )
+}
+
 pub(super) fn build(
     commands: &mut Commands,
     skin: &Skins,
     panel: &DailyRewardPanel,
     history: bool,
     help: Option<Help>,
+    preview: Option<u8>,
     control: Control,
 ) -> Entity {
     let root = commands
@@ -37,16 +89,17 @@ pub(super) fn build(
     let window = commands
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
-            source::frame(skin.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
             Node {
-                width: px(760.),
+                width: px(super::super::otui::REWARDWALL[0]),
+                height: px(super::super::otui::REWARDWALL[1]),
                 max_width: percent(95.),
                 max_height: percent(95.),
                 padding: UiRect {
-                    top: px(24.),
-                    bottom: px(10.),
-                    left: px(12.),
-                    right: px(12.),
+                    top: px(26.),
+                    bottom: px(14.),
+                    left: px(otui::REWARD_PADDING),
+                    right: px(otui::REWARD_PADDING),
                 },
                 flex_direction: FlexDirection::Column,
                 row_gap: px(6.),
@@ -55,19 +108,30 @@ pub(super) fn build(
         ))
         .id();
     commands.entity(root).add_child(window);
-    source::dialog_caption(commands, window, "Daily Reward", skin.font.clone());
+    source::dialog_caption(
+        commands,
+        window,
+        local("Daily Reward", "Nagrody dzienne"),
+        skin.font.clone(),
+    );
+    let summary = section(commands, skin, window);
     if let Some(wall) = panel.wall {
         label(
             commands,
             skin,
-            window,
-            &format!(
+            summary,
+            &localized_format!(
                 "Streak: {}    Jokers: {}    Day {} of {}{}",
+                "Seria: {}    Jokery: {}    Dzień {} z {}{}",
                 wall.streak,
                 wall.jokers,
                 cycle_day(wall.lane_day),
                 CYCLE_DAYS,
-                if wall.claimed { " — claimed" } else { "" }
+                if wall.claimed {
+                    local(" — claimed", " — odebrano")
+                } else {
+                    ""
+                }
             ),
         );
     }
@@ -77,31 +141,15 @@ pub(super) fn build(
             source::text("", source::font(skin.font.clone(), false)),
         ))
         .id();
-    commands.entity(window).add_child(clock);
-    let tabs = row(commands, window);
-    for (kind, text) in [
-        (Kind::Wall, "Rewards"),
-        (Kind::History, "History"),
-        (Kind::Help(Help::RewardRules), "Reward rules"),
-        (Kind::Help(Help::Jokers), "Jokers"),
-        (Kind::Help(Help::Access), "Access"),
-    ] {
-        button(
-            commands,
-            skin,
-            tabs,
-            Control { kind, ..control },
-            text,
-            true,
-        );
-    }
+    commands.entity(summary).add_child(clock);
     let body = commands
         .spawn((
             ScrollArea,
             crate::bevy_shell::game_ui::install::RememberScroll("reward_wall", 0),
             Node {
                 width: percent(100.),
-                max_height: px(420.),
+                flex_basis: px(0.),
+                flex_grow: 1.,
                 min_height: px(0.),
                 overflow: Overflow::scroll_y(),
                 flex_direction: FlexDirection::Column,
@@ -111,16 +159,10 @@ pub(super) fn build(
         ))
         .id();
     commands.entity(window).add_child(body);
-    if !history
-        && help.is_none()
-        && let Some(wall) = panel.wall
-    {
-        label(commands, skin, body, &streak_bonus_text(wall.streak));
-    }
     if let Some(kind) = help {
         label(commands, skin, body, &help_text(panel, kind));
     } else if history {
-        let text = details_text(panel);
+        let text = history_text(panel);
         if !text.is_empty() {
             label(commands, skin, body, &text);
         }
@@ -129,57 +171,186 @@ pub(super) fn build(
                 commands,
                 skin,
                 body,
-                "Refresh to load account/World history.",
+                local(
+                    "Refresh to load account/World history.",
+                    "Odśwież, aby wczytać historię konta na tym świecie.",
+                ),
             );
         }
     } else if let Some(details) = &panel.details {
-        let header = row(commands, body);
-        for text in ["Day", "Free", "Premium"] {
-            label(commands, skin, header, text);
+        let today = panel.wall.map(|wall| cycle_day(wall.lane_day));
+        let selected = preview.or(today).unwrap_or(1);
+        if let Some(wall) = panel.wall {
+            let streak = section(commands, skin, body);
+            let chance = oteryn_client_ui::daily_reward::streak_bonus_percent(wall.streak);
+            centered(
+                commands,
+                skin,
+                streak,
+                local("Reward Streak Bonus", "Premia za serię"),
+                true,
+            );
+            let steps = row(commands, streak);
+            for level in 1..=CYCLE_DAYS {
+                let active = level <= chance;
+                let step = commands
+                    .spawn((
+                        Name::new(format!("reward.streak.{level}")),
+                        Node {
+                            width: px(otui::REWARD_CELL),
+                            height: px(otui::REWARD_TIER),
+                            align_items: AlignItems::Center,
+                            border: px(1.).all(),
+                            ..default()
+                        },
+                        BorderColor::all(if active {
+                            Color::srgb_u8(185, 149, 82)
+                        } else {
+                            Color::srgb_u8(19, 19, 19)
+                        }),
+                        BackgroundColor(if active {
+                            Color::srgb_u8(65, 59, 44)
+                        } else {
+                            Color::srgb_u8(44, 44, 44)
+                        }),
+                    ))
+                    .id();
+                commands.entity(steps).add_child(step);
+                centered(commands, skin, step, &format!("{level}%"), active);
+            }
+            centered(
+                commands,
+                skin,
+                streak,
+                &localized_format!(
+                    "Double weapon proficiency XP chance: {}%",
+                    "Szansa na podwójne doświadczenie w posługiwaniu się bronią: {}%",
+                    chance
+                ),
+                false,
+            );
         }
+        let group = section(commands, skin, body);
+        centered(
+            commands,
+            skin,
+            group,
+            local(
+                "Daily rewards · Free / Premium",
+                "Nagrody dzienne · Darmowe / Premium",
+            ),
+            false,
+        );
+        let strip = row(commands, group);
         for (index, day) in details
             .days
             .iter()
             .take(usize::from(CYCLE_DAYS))
             .enumerate()
         {
-            let cell = row(commands, body);
-            commands.entity(cell).try_insert(DayCell);
-            let today = panel
-                .wall
-                .is_some_and(|wall| usize::from(cycle_day(wall.lane_day)) == index + 1);
-            if today {
-                commands
-                    .entity(cell)
-                    .try_insert(BackgroundColor(Color::srgb_u8(65, 65, 45)));
+            let number = index as u8 + 1;
+            let column = commands
+                .spawn(Node {
+                    width: px(otui::REWARD_CELL),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(2.),
+                    ..default()
+                })
+                .id();
+            commands.entity(strip).add_child(column);
+            centered(
+                commands,
+                skin,
+                column,
+                &localized_format!("Day {}", "Dzień {}", number),
+                today == Some(number),
+            );
+            for premium in [false, true] {
+                let tier = if premium { day.premium } else { day.free };
+                let tile = commands
+                    .spawn((
+                        bevy::ui_widgets::Button,
+                        Control {
+                            kind: Kind::Preview(number),
+                            ..control
+                        },
+                        Name::new(format!(
+                            "reward_wall.{}.{}",
+                            if premium { "premium" } else { "free" },
+                            number
+                        )),
+                        Node {
+                            width: percent(100.),
+                            height: px(otui::REWARD_TIER),
+                            min_width: px(0.),
+                            flex_direction: FlexDirection::Column,
+                            justify_content: JustifyContent::SpaceEvenly,
+                            align_items: AlignItems::Center,
+                            border: px(1.).all(),
+                            ..default()
+                        },
+                        BorderColor::all(if selected == number {
+                            Color::srgb_u8(219, 180, 95)
+                        } else {
+                            Color::srgb_u8(18, 18, 18)
+                        }),
+                        BackgroundColor(if selected == number {
+                            Color::srgb_u8(62, 58, 43)
+                        } else {
+                            Color::srgb_u8(36, 36, 36)
+                        }),
+                    ))
+                    .observe(activate)
+                    .id();
+                if !premium {
+                    commands.entity(tile).try_insert(DayCell);
+                }
+                commands.entity(column).add_child(tile);
+                let (title, value) = compact_reward(tier);
+                centered(commands, skin, tile, title, false);
+                centered(commands, skin, tile, &value, premium);
             }
+        }
+        if let Some(day) = details.days.get(usize::from(selected.saturating_sub(1))) {
+            let detail = section(commands, skin, body);
+            let status = if today == Some(selected) {
+                if panel.wall.is_some_and(|w| w.claimed) {
+                    local(" - claimed", " - odebrano")
+                } else {
+                    local(" - today", " - dziś")
+                }
+            } else {
+                local(" - preview", " - podgląd")
+            };
+            centered(
+                commands,
+                skin,
+                detail,
+                &localized_format!("Day {}{}", "Dzień {}{}", selected, status),
+                true,
+            );
             label(
                 commands,
                 skin,
-                cell,
-                &format!(
-                    "Day {}{}",
-                    index + 1,
-                    if today {
-                        if panel.wall.is_some_and(|wall| wall.claimed) {
-                            " — claimed"
-                        } else {
-                            " — today"
-                        }
-                    } else {
-                        ""
-                    }
-                ),
+                detail,
+                &localized_format!("Free: {}", "Darmowe: {}", tier_text(day.free)),
             );
-            label(commands, skin, cell, &tier_text(day.free));
-            label(commands, skin, cell, &tier_text(day.premium));
+            label(
+                commands,
+                skin,
+                detail,
+                &format!("Premium: {}", tier_text(day.premium)),
+            );
         }
     } else {
         label(
             commands,
             skin,
             body,
-            "Reward catalogue has not loaded. Refresh to request it.",
+            local(
+                "Reward catalogue has not loaded. Refresh to request it.",
+                "Nie wczytano listy nagród. Kliknij „Odśwież”, aby ją pobrać.",
+            ),
         );
     }
     if !panel.selected {
@@ -187,11 +358,19 @@ pub(super) fn build(
             commands,
             skin,
             window,
-            "Daily rewards are unavailable in this session.",
+            local(
+                "Daily rewards are unavailable in this session.",
+                "Nagrody dzienne są niedostępne w tej sesji.",
+            ),
         );
     }
     if panel.pending {
-        label(commands, skin, window, "Waiting for the server…");
+        label(
+            commands,
+            skin,
+            window,
+            local("Waiting for the server…", "Oczekiwanie na serwer…"),
+        );
     }
     if let Some(feedback) = panel.feedback {
         label(commands, skin, window, feedback);
@@ -201,8 +380,9 @@ pub(super) fn build(
             commands,
             skin,
             window,
-            &format!(
+            &localized_format!(
                 "Instant Reward Access tokens: {}",
+                "Żetony zdalnego odbioru: {}",
                 access.instant_access_tokens
             ),
         );
@@ -215,7 +395,10 @@ pub(super) fn build(
             commands,
             skin,
             window,
-            "Instant Reward Access token balance pending. Refresh to check.",
+            local(
+                "Instant Reward Access token balance pending. Refresh to check.",
+                "Odśwież, aby sprawdzić liczbę żetonów zdalnego odbioru.",
+            ),
         );
     }
     if !panel.remote_claim_available()
@@ -227,10 +410,33 @@ pub(super) fn build(
             commands,
             skin,
             window,
-            "Collect unavailable. Open a reward shrine within reach, then refresh.",
+            local(
+                "Collect unavailable. Open a reward shrine within reach, then refresh.",
+                "Podejdź do kapliczki nagród, otwórz ją i kliknij „Odśwież”.",
+            ),
         );
     }
-    let actions = row(commands, window);
+    let tabs = controls(commands, window, JustifyContent::Center);
+    for (kind, text) in [
+        (Kind::Wall, local("Rewards", "Nagrody")),
+        (Kind::History, local("History", "Historia")),
+        (
+            Kind::Help(Help::RewardRules),
+            local("Reward rules", "Zasady"),
+        ),
+        (Kind::Help(Help::Jokers), local("Jokers", "Jokery")),
+        (Kind::Help(Help::Access), local("Access", "Dostęp")),
+    ] {
+        button(
+            commands,
+            skin,
+            tabs,
+            Control { kind, ..control },
+            text,
+            true,
+        );
+    }
+    let actions = controls(commands, window, JustifyContent::FlexEnd);
     button(
         commands,
         skin,
@@ -239,8 +445,8 @@ pub(super) fn build(
             kind: Kind::Collect,
             ..control
         },
-        "Collect",
-        collectable(panel),
+        local("Collect", "Odbierz"),
+        !preview_only(panel, preview) && collectable(panel),
     );
     if panel.access_selected {
         button(
@@ -251,8 +457,11 @@ pub(super) fn build(
                 kind: Kind::CollectRemotely,
                 ..control
             },
-            "Collect remotely (1 token)",
-            panel.selected && !panel.pending && panel.remote_claim_available(),
+            local("Collect remotely (1 token)", "Odbierz zdalnie (1 żeton)"),
+            !preview_only(panel, preview)
+                && panel.selected
+                && !panel.pending
+                && panel.remote_claim_available(),
         );
     }
     button(
@@ -263,12 +472,15 @@ pub(super) fn build(
             kind: Kind::Refresh,
             ..control
         },
-        "Refresh",
+        local("Refresh", "Odśwież"),
         panel.selected && !panel.pending,
     );
     for (label, search) in [
-        ("Premium offers", "Premium"),
-        ("Instant reward offers", "Instant Reward"),
+        (local("Premium offers", "Oferty premium"), "Premium"),
+        (
+            local("Instant reward offers", "Oferty zdalnego odbioru"),
+            "Instant Reward",
+        ),
     ] {
         button(
             commands,
@@ -282,19 +494,28 @@ pub(super) fn build(
             panel.selected,
         );
     }
-    button(commands, skin, actions, control, "Close", true);
+    button(
+        commands,
+        skin,
+        actions,
+        control,
+        local("Close", "Zamknij"),
+        true,
+    );
     root
 }
 fn help_text(panel: &DailyRewardPanel, kind: Help) -> String {
     match kind {
         Help::RewardRules => {
-            let mut text = String::from(
+            let mut text = String::from(local(
                 "Rewards are fixed for each day. No item selection is required. Collect grants today's rewards; your account's Free or Premium tier is determined when you collect.\n",
-            );
+                "Każdy dzień ma ustalone nagrody. Nie musisz wybierać przedmiotów. Kliknij „Odbierz”. Rodzaj konta w chwili odbioru decyduje, które nagrody otrzymasz.\n",
+            ));
             if let (Some(wall), Some(details)) = (panel.wall, &panel.details) {
                 let day = details.days[usize::from(cycle_day(wall.lane_day) - 1)];
-                text.push_str(&format!(
+                text.push_str(&localized_format!(
                     "Day {}\nFree: {}\nPremium: {}",
+                    "Dzień {}\nDarmowe: {}\nPremium: {}",
                     cycle_day(wall.lane_day),
                     tier_text(day.free),
                     tier_text(day.premium)
@@ -304,12 +525,22 @@ fn help_text(panel: &DailyRewardPanel, kind: Help) -> String {
         }
         Help::Jokers => {
             let mut text = match panel.wall {
-                Some(wall) => format!("Available jokers: {}\n", wall.jokers),
-                None => String::from("Refresh to load your joker balance.\n"),
+                Some(wall) => localized_format!(
+                    "Available jokers: {}\n",
+                    "Dostępne jokery: {}\n",
+                    wall.jokers
+                ),
+                None => String::from(local(
+                    "Refresh to load your joker balance.\n",
+                    "Odśwież, aby sprawdzić liczbę jokerów.\n",
+                )),
             };
-            text.push_str("When you collect, jokers are automatically spent to cover missed days if your balance covers the entire gap. Otherwise your streak and reward cycle restart at day 1. Viewing this wall does not spend jokers.\n");
+            text.push_str(local("When you collect, jokers are automatically spent to cover missed days if your balance covers the entire gap. Otherwise your streak and reward cycle restart at day 1. Viewing this wall does not spend jokers.\n", "Podczas odbioru gra automatycznie zużywa jokery za pominięte dni. Jeśli nie wystarczy ich na całą przerwę, seria i cykl nagród zaczynają się od pierwszego dnia. Przeglądanie nagród nie zużywa jokerów.\n"));
             if let Some(details) = &panel.details {
-                text.push_str("Joker spending in the loaded account/World claim history:\n");
+                text.push_str(local(
+                    "Joker spending in the loaded account/World claim history:\n",
+                    "Zużycie jokerów na tym świecie według historii konta:\n",
+                ));
                 let mut found = false;
                 for receipt in details
                     .history
@@ -318,41 +549,67 @@ fn help_text(panel: &DailyRewardPanel, kind: Help) -> String {
                     .filter(|r| r.jokers_spent > 0)
                 {
                     found = true;
-                    text.push_str(&format!(
+                    text.push_str(&localized_format!(
                         "Day {}: {} joker(s) spent; streak {} — {}\n",
+                        "Dzień {}: zużyte jokery: {}, seria {} — {}\n",
                         cycle_day(receipt.lane_day),
                         receipt.jokers_spent,
                         receipt.streak,
                         if receipt.own_character {
-                            "this character"
+                            local("this character", "ta postać")
                         } else {
-                            "another account character"
+                            local("another account character", "inna postać na koncie")
                         }
                     ));
                 }
                 if !found {
-                    text.push_str("No joker spending in the loaded claim history.\n");
+                    text.push_str(local(
+                        "No joker spending in the loaded claim history.\n",
+                        "W tej historii nie zużyto żadnego jokera.\n",
+                    ));
                 }
             } else {
-                text.push_str("Refresh to load joker spending history.\n");
+                text.push_str(local(
+                    "Refresh to load joker spending history.\n",
+                    "Odśwież, aby wczytać historię zużycia jokerów.\n",
+                ));
             }
             text
         }
         Help::Access => {
             let status = match panel.wall {
-                Some(wall) if wall.claimed => "Today's reward has already been collected.",
-                Some(wall) if wall.claim_enabled => "Shrine access is ready. Use Collect to claim.",
-                _ => "Shrine access is not ready. Open a reward shrine, then use Refresh.",
+                Some(wall) if wall.claimed => local(
+                    "Today's reward has already been collected.",
+                    "Dzisiejszą nagrodę już odebrano.",
+                ),
+                Some(wall) if wall.claim_enabled => local(
+                    "Shrine access is ready. Use Collect to claim.",
+                    "Kapliczka jest dostępna. Kliknij „Odbierz”.",
+                ),
+                _ => local(
+                    "Shrine access is not ready. Open a reward shrine, then use Refresh.",
+                    "Otwórz kapliczkę nagród i kliknij „Odśwież”.",
+                ),
             };
             let remote = if panel.remote_claim_available() {
-                "You can spend one Instant Reward Access token to collect from here."
+                local(
+                    "You can spend one Instant Reward Access token to collect from here.",
+                    "Możesz odebrać nagrodę stąd za jeden żeton zdalnego odbioru.",
+                )
             } else if panel.access_selected {
-                "Remote collection is currently unavailable."
+                local(
+                    "Remote collection is currently unavailable.",
+                    "Zdalny odbiór jest teraz niedostępny.",
+                )
             } else {
-                "Portable Instant Reward Access is unavailable in this session."
+                local(
+                    "Portable Instant Reward Access is unavailable in this session.",
+                    "Zdalny odbiór jest niedostępny w tej sesji.",
+                )
             };
-            format!(
-                "To collect at a shrine, stand within reach of a reward shrine, open it, and stay nearby. You can browse rewards and history from anywhere.\n{status}\n{remote}"
+            localized_format!(
+                "To collect at a shrine, stand within reach of a reward shrine, open it, and stay nearby. You can browse rewards and history from anywhere.\n{status}\n{remote}",
+                "Podejdź do kapliczki nagród, otwórz ją i pozostań w pobliżu. Nagrody i historię możesz przeglądać z dowolnego miejsca.\n{status}\n{remote}"
             )
         }
     }
@@ -360,32 +617,46 @@ fn help_text(panel: &DailyRewardPanel, kind: Help) -> String {
 fn tier_text(tier: Tier) -> String {
     let mut parts = Vec::new();
     for (count, name) in [
-        (tier.cosmetic_tokens, "Cosmetic Tokens"),
-        (tier.prey_wildcards, "Prey Wildcards"),
-        (tier.temple_scrolls, "Temple Teleport Scroll"),
-        (tier.bounty_tokens, "Bounty Reroll Token"),
+        (
+            tier.cosmetic_tokens,
+            local("Cosmetic Tokens", "× żeton kosmetyczny"),
+        ),
+        (tier.prey_wildcards, local("Prey Wildcards", "× karta Prey")),
+        (
+            tier.temple_scrolls,
+            local("Temple Teleport Scroll", "× zwój teleportacji do świątyni"),
+        ),
+        (
+            tier.bounty_tokens,
+            local("Bounty Reroll Token", "× żeton zmiany zlecenia"),
+        ),
     ] {
         if count > 0 {
             parts.push(format!("{count} {name}"));
         }
     }
     if tier.xp_percent > 0 {
-        parts.push(format!(
+        parts.push(localized_format!(
             "{} minutes XP Boost {}%",
-            tier.xp_minutes, tier.xp_percent
+            "{} min premii do doświadczenia: {}%",
+            tier.xp_minutes,
+            tier.xp_percent
         ));
     }
     if parts.is_empty() {
-        "No reward".into()
+        local("No reward", "Brak nagrody").into()
     } else {
         parts.join("\n")
     }
 }
-fn row(commands: &mut Commands, parent: Entity) -> Entity {
+fn controls(commands: &mut Commands, parent: Entity, justify_content: JustifyContent) -> Entity {
     let entity = commands
         .spawn(Node {
             width: percent(100.),
             column_gap: px(6.),
+            row_gap: px(4.),
+            flex_wrap: FlexWrap::Wrap,
+            justify_content,
             flex_shrink: 0.,
             ..default()
         })
@@ -393,20 +664,101 @@ fn row(commands: &mut Commands, parent: Entity) -> Entity {
     commands.entity(parent).add_child(entity);
     entity
 }
+fn row(commands: &mut Commands, parent: Entity) -> Entity {
+    let entity = commands
+        .spawn(Node {
+            justify_content: JustifyContent::Center,
+            width: percent(100.),
+            column_gap: px(otui::REWARD_GAP),
+            flex_shrink: 0.,
+            ..default()
+        })
+        .id();
+    commands.entity(parent).add_child(entity);
+    entity
+}
+// Keep the full server catalogue in the detail pane even when a day grants several items.
+fn compact_reward(tier: Tier) -> (&'static str, String) {
+    let mut parts = [
+        (local("Tokens", "Żetony"), u32::from(tier.cosmetic_tokens)),
+        ("Prey", u32::from(tier.prey_wildcards)),
+        (local("Scroll", "Zwój"), u32::from(tier.temple_scrolls)),
+        (local("Bounty", "Zlecenie"), u32::from(tier.bounty_tokens)),
+        ("XP", u32::from(tier.xp_percent)),
+    ]
+    .into_iter()
+    .filter(|(_, count)| *count > 0);
+    let Some((name, amount)) = parts.next() else {
+        return (local("None", "Brak"), String::from("-"));
+    };
+    let mut summary = if name == "XP" {
+        format!("+{amount}%")
+    } else {
+        format!("×{amount}")
+    };
+    if parts.next().is_some() {
+        summary.push_str(" +");
+    }
+    (name, summary)
+}
+
+fn section(commands: &mut Commands, skin: &Skins, parent: Entity) -> Entity {
+    let group = commands
+        .spawn((
+            source::frame(skin.inset.clone(), [1.; 4]),
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                padding: UiRect::axes(px(4.), px(5.)),
+                row_gap: px(3.),
+                ..default()
+            },
+        ))
+        .id();
+    commands.entity(parent).add_child(group);
+    group
+}
+
+fn centered(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str, gold: bool) {
+    let mut child = commands.spawn(source::text(text, source::font(skin.font.clone(), false)));
+    child.try_insert((
+        Pickable::IGNORE,
+        TextLayout::justify(Justify::Center),
+        Node {
+            width: percent(100.),
+            flex_shrink: 0.,
+            ..default()
+        },
+    ));
+    if gold {
+        child.try_insert(TextColor(Color::srgb_u8(242, 205, 127)));
+    }
+    let id = child.id();
+    commands.entity(parent).add_child(id);
+}
 fn label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) {
     let entity = commands
         .spawn(source::text(text, source::font(skin.font.clone(), false)))
         .try_insert((
             TextLayout::default(),
             Node {
-                flex_basis: px(0.),
-                flex_grow: 1.,
                 min_width: px(0.),
+                flex_shrink: 0.,
                 ..default()
             },
         ))
         .id();
     commands.entity(parent).add_child(entity);
+}
+fn button_width(kind: Kind) -> f32 {
+    match kind {
+        Kind::CollectRemotely => 184.,
+        Kind::Offers("Premium") => 132.,
+        Kind::Offers(_) => 162.,
+        Kind::Close => 72.,
+        _ => 96.,
+    }
 }
 fn button(
     commands: &mut Commands,
@@ -416,11 +768,7 @@ fn button(
     text: &str,
     enabled: bool,
 ) {
-    let width = if control.kind == Kind::CollectRemotely {
-        164.
-    } else {
-        90.
-    };
+    let width = button_width(control.kind);
     let entity = commands
         .spawn((source::button(skin.buttons.clone(), width), control))
         .observe(activate)

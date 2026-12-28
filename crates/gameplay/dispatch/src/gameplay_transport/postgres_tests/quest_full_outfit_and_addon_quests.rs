@@ -119,8 +119,8 @@ async fn play(h: &Harness) -> TestResult {
         .collect();
     let first = placements[steps[0].npc.as_str()];
     let start = TilePos {
-        x: first.x,
-        y: first.y + 1,
+        x: first.x - 1,
+        y: first.y,
         floor: first.floor,
     };
     let request = super::prepare_current_session(h).await?;

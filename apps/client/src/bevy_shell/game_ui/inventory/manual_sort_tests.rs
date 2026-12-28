@@ -180,6 +180,16 @@ fn the_fallback_backpack_panel_sends_its_slot_in_manual_sort_mode() -> Result {
                 .any(|text| text.0 == "Backpack"),
             "fallback panel"
         );
+        let wells = app
+            .world_mut()
+            .query::<(&Name, Option<&Slot>, Option<&bevy::ui_widgets::Button>)>()
+            .iter(app.world())
+            .filter(|(name, _, _)| name.as_str() == "Backpack well")
+            .inspect(|(_, slot, button)| {
+                assert!(slot.is_none() && button.is_none());
+            })
+            .count();
+        assert_eq!(wells, 9, "three rows including the three real items");
         if manual {
             shift_s(&mut app)?;
         }

@@ -261,7 +261,7 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
         {
             return TaskBoardReply::Rejected;
         }
-        let programme_acceptance = matches!(action, TaskBoardAction::StartWeekly { .. });
+        let taken = action.clone();
         let delivery = matches!(action, TaskBoardAction::Deliver { .. });
         let request = TaskBoardCommand {
             cause: QuestCause::Command(CommandRef::new(admitted.game_session_id, command)),
@@ -320,8 +320,7 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
                 self.host
                     .refresh_quest_session(admitted.game_session_id, false)
                     .await;
-                if programme_acceptance
-                    && result.refusal.is_none()
+                if crate::durability::task_board::proves_quest_step(&taken, result.refusal.as_ref())
                     && let Some(actor) = admitted.runtime_actor
                 {
                     return quest_entries::after_acceptance(
@@ -332,6 +331,7 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
                             command_id: id,
                             item_fence: Some(item_fence),
                         },
+                        &taken,
                     )
                     .await;
                 }

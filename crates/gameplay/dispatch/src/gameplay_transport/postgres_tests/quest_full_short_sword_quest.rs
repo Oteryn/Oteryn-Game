@@ -89,10 +89,10 @@ async fn play(h: &Harness) -> TestResult {
         floor: -serde_json::from_value::<i8>(cell["floor"].clone())?,
     };
     let (x, y, floor) = chest.position;
-    // Start two tiles west on the dock. Only the trip back to the Academy is repositioned.
+    // Start north-west of the chest on the dock. Only the trip back to the Academy is repositioned.
     let start = TilePos {
-        x: x.checked_sub(2).ok_or("dock approach")?,
-        y,
+        x: x.checked_sub(1).ok_or("dock approach")?,
+        y: y.checked_sub(1).ok_or("dock approach")?,
         floor,
     };
     let admission = super::prepare_current_session(h).await?;
@@ -233,7 +233,7 @@ async fn play(h: &Harness) -> TestResult {
 
     let character = fence.character_id.as_bytes();
     assert!(backpack_entries(h, character).await?.is_empty());
-    super::desert_earned_route_fixtures::step(&mut owner, &mut admitted, StepDirection::East)
+    super::desert_earned_route_fixtures::step(&mut owner, &mut admitted, StepDirection::South)
         .await?;
     let target = chest_target(&owner, chest)?;
     let notebook = [(book.item.clone(), i64::from(book.count))];
@@ -261,7 +261,7 @@ async fn play(h: &Harness) -> TestResult {
         deps.actor,
         admitted.game_session_id,
         Position {
-            y: contact.y.checked_add(1).ok_or("Academy approach")?,
+            x: contact.x.checked_add(1).ok_or("Academy approach")?,
             ..contact
         },
     )

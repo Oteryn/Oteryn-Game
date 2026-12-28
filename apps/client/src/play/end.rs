@@ -26,6 +26,7 @@ pub(crate) struct TerminalReport {
     pub(crate) switch: Option<SwitchTarget>,
     pub(crate) training: bool,
     pub(crate) diagnostic: Option<Diagnostic>,
+    pub(crate) transport_lost: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -45,6 +46,7 @@ impl TerminalReport {
             switch: None,
             training: false,
             diagnostic: None,
+            transport_lost: false,
         }
     }
 }

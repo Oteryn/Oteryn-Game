@@ -8,15 +8,43 @@ pub(in crate::bevy_shell) struct MeshAssets<'w> {
     meshes: ResMut<'w, Assets<Mesh>>,
     materials: ResMut<'w, Assets<ColorMaterial>>,
 }
+/// Retain the exact inputs instead of using a hash or assuming server ticks
+/// cover local changes such as camera interpolation and floor fades.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Input {
+    pub(super) quad: QuadInstance,
+    pub(super) fade: f32,
+    pub(super) order: usize,
+    pub(super) source_index: usize,
+    pub(super) source_layer: QuadLayer,
+    pub(super) viewport: QuadViewport,
+}
 #[derive(Default)]
 pub(super) struct Cache {
     batches: Vec<(Entity, Handle<Mesh>)>,
     material: Option<Handle<ColorMaterial>>,
+    pending: [Vec<Input>; 2],
+    drawn: [Vec<Input>; 2],
+    world_light: Option<(SceneLighting, Vec2)>,
+    visible: bool,
+    rebind: u8,
+    samples: Samples,
 }
 impl Cache {
-    pub fn hide(&self, commands: &mut Commands) {
-        for (entity, _) in &self.batches {
-            commands.entity(*entity).insert(Visibility::Hidden);
+    pub(super) fn invalidate_atlas(&mut self) {
+        self.world_light = None;
+        self.drawn.iter_mut().for_each(Vec::clear);
+        self.rebind = 2;
+    }
+    pub(super) fn queue(&mut self, minimap: bool, input: Input) {
+        self.pending[usize::from(minimap)].push(input);
+    }
+    pub fn hide(&mut self, commands: &mut Commands) {
+        if self.visible {
+            for (entity, _) in &self.batches {
+                commands.entity(*entity).insert(Visibility::Hidden);
+            }
+            self.visible = false;
         }
     }
 
@@ -25,7 +53,9 @@ impl Cache {
         commands: &mut Commands,
         assets: &mut MeshAssets,
         image: &Handle<Image>,
-        batches: [Vertices; 2],
+        atlas: &AtlasImage,
+        lighting: &SceneLighting,
+        camera: Vec2,
     ) {
         let (meshes, materials) = (&mut assets.meshes, &mut assets.materials);
         let material = self.material.get_or_insert_with(|| {
@@ -35,19 +65,96 @@ impl Cache {
                 ..default()
             })
         });
-        // Bevy binds the texture when it prepares the material, not when the atlas image
-        // changes. An atlas of a new size is a new GPU texture, so the material is prepared
-        // again on every lit frame, like the meshes, and after the image (see `install`).
-        if let Some(mut material) = materials.get_mut(&*material) {
-            material.texture = Some(image.clone());
+        // Refresh on atlas replacement and the following lit frame, even when
+        // the replacement happened in daylight and mesh rendering was hidden.
+        if self.rebind > 0 {
+            if let Some(mut material) = materials.get_mut(&*material) {
+                material.texture = Some(image.clone());
+            }
+            self.rebind -= 1;
         }
-        for (index, vertices) in batches.into_iter().enumerate() {
+        let light_changed = self
+            .world_light
+            .as_ref()
+            .is_none_or(|(old, scroll)| old != lighting || *scroll != camera);
+        if self
+            .world_light
+            .as_ref()
+            .is_none_or(|(old, _)| old != lighting)
+        {
+            self.samples.clear();
+        }
+        if light_changed {
+            self.world_light = Some((lighting.clone(), camera));
+        }
+        for index in 0..2 {
+            let inputs = &mut self.pending[index];
+            if self.visible
+                && self.rebind == 0
+                && !(index == 0 && light_changed)
+                && self.drawn[index] == *inputs
+            {
+                inputs.clear();
+                continue;
+            }
+            let mut vertices = self
+                .batches
+                .get(index)
+                .and_then(|(_, handle)| meshes.get_mut(handle))
+                .map(|mut mesh| Vertices::recycle(&mut mesh))
+                .unwrap_or_default();
+            for input in inputs.iter() {
+                let viewport = input.viewport;
+                let origin = Vec2::from(input.quad.position) + viewport.scroll;
+                let start = origin.max(Vec2::ZERO);
+                let end = (origin + Vec2::from(input.quad.size)).min(viewport.clip_size);
+                let size = end - start;
+                if !size.cmpgt(Vec2::ZERO).all() {
+                    continue;
+                }
+                let [u, v, s, t] = input.quad.uv;
+                let alpha = if u == s && v == t {
+                    let x = (u * atlas.width() as f32)
+                        .floor()
+                        .clamp(0., atlas.width() as f32 - 1.) as usize;
+                    let y = (v * atlas.height() as f32)
+                        .floor()
+                        .clamp(0., atlas.height() as f32 - 1.) as usize;
+                    let Some(a) = atlas.rgba().get((y * atlas.width() as usize + x) * 4 + 3) else {
+                        continue;
+                    };
+                    f32::from(*a) / 255. * input.fade
+                } else {
+                    input.fade
+                };
+                let center = start + size * 0.5 + viewport.offset;
+                let translation = Vec3::new(
+                    (center.x - viewport.size.x * 0.5) / viewport.scale,
+                    (viewport.size.y * 0.5 - center.y) / viewport.scale,
+                    input.order as f32 * 0.001,
+                );
+                vertices.emit(
+                    lighting,
+                    &input.quad,
+                    input.source_index,
+                    input.source_layer,
+                    (alpha, translation, viewport),
+                    (index == 0).then_some(camera),
+                    &mut self.samples,
+                );
+            }
+            std::mem::swap(inputs, &mut self.drawn[index]);
+            inputs.clear();
             let mesh = vertices.mesh();
-            if let Some((entity, handle)) = self.batches.get(index) {
+            if let Some((_, handle)) = self.batches.get(index) {
                 if let Some(mut existing) = meshes.get_mut(handle) {
                     *existing = mesh;
                 }
-                commands.entity(*entity).insert(Visibility::Visible);
+                if !self.visible {
+                    commands
+                        .entity(self.batches[index].0)
+                        .insert(Visibility::Visible);
+                }
             } else {
                 let handle = meshes.add(mesh);
                 let entity = commands
@@ -56,13 +163,13 @@ impl Cache {
                         MeshMaterial2d(material.clone()),
                         Transform::default(),
                         RenderLayers::layer(index + 1),
-                        // Geometry is clipped to its camera viewport before upload.
                         bevy::camera::visibility::NoFrustumCulling,
                     ))
                     .id();
                 self.batches.push((entity, handle));
             }
         }
+        self.visible = true;
     }
 }
 
@@ -83,17 +190,72 @@ pub(in crate::bevy_shell) fn install(app: &mut App) {
     }
 }
 
+// Only non-emissive variable lighting reaches this cache. Matches require
+// exact world coordinates, brightness and opacity. Hash conflicts just evict.
 #[derive(Default)]
-pub(super) struct Vertices {
+struct Samples(
+    Vec<([f32; 4], [f32; 4])>,
+    oteryn_renderer::lighting::LightGridCache,
+);
+impl Samples {
+    fn clear(&mut self) {
+        self.0.clear();
+        self.1.clear();
+    }
+    fn sample(
+        &mut self,
+        light: &oteryn_renderer::lighting::QuadLighting<'_>,
+        p: [f32; 2],
+    ) -> [f32; 4] {
+        if self.0.is_empty() {
+            self.0.resize(16384, ([f32::NAN; 4], [0.; 4]));
+        }
+        let [brightness, alpha] = light.vertex_parameters();
+        let k = [p[0], p[1], brightness, alpha];
+        let h = p[0].to_bits().wrapping_mul(0x9e3779b9) ^ p[1].to_bits().wrapping_mul(0x85ebca6b);
+        let slot = &mut self.0[(h >> 18) as usize];
+        if slot.0 != k {
+            *slot = (k, light.tint_with_grid(p, Some(&mut self.1)));
+        }
+        slot.1
+    }
+}
+
+#[derive(Default)]
+pub(in crate::bevy_shell) struct Vertices {
     positions: Vec<[f32; 3]>,
     uv: Vec<[f32; 2]>,
     colors: Vec<[f32; 4]>,
     indices: Vec<u32>,
 }
 impl Vertices {
+    /// These meshes retain their CPU attributes. Reuse their allocations on
+    /// dirty frames without keeping a second copy of the large vertex arrays.
+    pub(in crate::bevy_shell) fn recycle(mesh: &mut Mesh) -> Self {
+        use bevy::mesh::{Indices, VertexAttributeValues::*};
+        let mut v = Self::default();
+        if let Some(Float32x3(mut a)) = mesh.remove_attribute(Mesh::ATTRIBUTE_POSITION) {
+            a.clear();
+            v.positions = a;
+        }
+        if let Some(Float32x2(mut a)) = mesh.remove_attribute(Mesh::ATTRIBUTE_UV_0) {
+            a.clear();
+            v.uv = a;
+        }
+        if let Some(Float32x4(mut a)) = mesh.remove_attribute(Mesh::ATTRIBUTE_COLOR) {
+            a.clear();
+            v.colors = a;
+        }
+        if let Some(Indices::U32(mut a)) = mesh.remove_indices() {
+            a.clear();
+            v.indices = a;
+        }
+        v
+    }
     /// `light_scroll` is the scroll of the world coordinates that the lights use, also for a
     /// quad which itself does not scroll. `None` leaves the quad unlit.
-    pub fn push(
+    #[cfg(test)]
+    pub(super) fn push(
         &mut self,
         lighting: &SceneLighting,
         quad: &QuadInstance,
@@ -103,15 +265,53 @@ impl Vertices {
         light_scroll: Option<Vec2>,
     ) {
         let (sprite, transform, viewport) = projection;
+        self.emit(
+            lighting,
+            quad,
+            index,
+            layer,
+            (sprite.color.alpha(), transform.translation, viewport),
+            light_scroll,
+            &mut Samples::default(),
+        );
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn emit(
+        &mut self,
+        lighting: &SceneLighting,
+        quad: &QuadInstance,
+        index: usize,
+        layer: QuadLayer,
+        projection: (f32, Vec3, QuadViewport),
+        light_scroll: Option<Vec2>,
+        samples: &mut Samples,
+    ) {
+        let (alpha, translation, viewport) = projection;
         let origin = Vec2::from(quad.position) + viewport.scroll;
         let start = origin.max(Vec2::ZERO);
         let end = (origin + Vec2::from(quad.size)).min(viewport.clip_size);
         let size = end - start;
-        let columns = (size.x / 8.).ceil() as usize;
-        let rows = (size.y / 8.).ceil() as usize;
+        let prepared =
+            light_scroll.map(|scroll| (lighting.prepare_quad(quad, index, layer), scroll));
+        let constant = match &prepared {
+            None => Some([1.; 4]),
+            Some((light, scroll)) => {
+                let min = (start - *scroll).to_array();
+                let max = (end - *scroll).to_array();
+                (!light.varies_in(min, max)).then(|| light.tint_at(min))
+            }
+        };
+        let (columns, rows) = if constant.is_some() {
+            (1, 1)
+        } else {
+            ((size.x / 8.).ceil() as usize, (size.y / 8.).ceil() as usize)
+        };
         // Crop UVs with screen geometry; constant palette UVs stay constant.
         let uv_start = Vec2::from_slice(&quad.uv[..2]);
         let uv_size = Vec2::new(quad.uv[2] - quad.uv[0], quad.uv[3] - quad.uv[1]);
+        // The sprite carries floor fade and palette alpha. Painter-order
+        // opacity comes from the same prepared light as the vertex RGB.
+
         let base = self.positions.len() as u32;
         for row in 0..=rows {
             for column in 0..=columns {
@@ -119,21 +319,22 @@ impl Vertices {
                 let drawn = start + size * fraction;
                 let unscrolled = drawn - viewport.scroll;
                 let local = (fraction - Vec2::splat(0.5)) * size / viewport.scale;
-                self.positions.push(
-                    transform
-                        .transform_point(Vec3::new(local.x, -local.y, 0.))
-                        .to_array(),
-                );
+                self.positions
+                    .push((translation + Vec3::new(local.x, -local.y, 0.)).to_array());
                 self.uv.push(
                     (uv_start
                         + uv_size * (unscrolled - Vec2::from(quad.position))
                             / Vec2::from(quad.size))
                     .to_array(),
                 );
-                let mut tint = light_scroll.map_or([1.; 4], |scroll| {
-                    lighting.quad_tint_at(quad, index, layer, (drawn - scroll).to_array())
-                });
-                tint[3] = sprite.color.alpha();
+                let mut tint = match (&prepared, constant) {
+                    (_, Some(tint)) => tint,
+                    (Some((light, scroll)), None) => {
+                        samples.sample(light, (drawn - *scroll).to_array())
+                    }
+                    (None, None) => [1.; 4],
+                };
+                tint[3] *= alpha;
                 self.colors.push(tint);
             }
         }
@@ -153,7 +354,27 @@ impl Vertices {
         }
     }
 
-    fn mesh(self) -> Mesh {
+    pub(in crate::bevy_shell) fn solid(&mut self, corner: Vec2, size: Vec2, color: Color) {
+        self.solid_gradient(corner, size, [color.to_linear().to_f32_array(); 4]);
+    }
+
+    pub(in crate::bevy_shell) fn solid_gradient(
+        &mut self,
+        corner: Vec2,
+        size: Vec2,
+        colors: [[f32; 4]; 4],
+    ) {
+        let i = self.positions.len() as u32;
+        for delta in [Vec2::ZERO, Vec2::X, Vec2::Y, Vec2::ONE] {
+            let at = corner + delta * size;
+            self.positions.push([at.x, -at.y, 0.]);
+        }
+        self.uv.extend([[0., 0.]; 4]);
+        self.colors.extend(colors);
+        self.indices.extend([i, i + 2, i + 1, i + 1, i + 2, i + 3]);
+    }
+
+    pub(in crate::bevy_shell) fn mesh(self) -> Mesh {
         Mesh::new(
             PrimitiveTopology::TriangleList,
             RenderAssetUsages::default(),
@@ -169,6 +390,109 @@ impl Vertices {
 mod tests {
     use super::*;
     use oteryn_renderer::lighting::PointLight;
+
+    #[test]
+    fn cached_tint_matches_direct_sampling() {
+        let mut scene = SceneLighting {
+            ambient: [64, 32, 12],
+            sources: vec![PointLight {
+                floor: 0,
+                position: [8., 8.],
+                radius: 32.,
+                color: [255, 202, 198],
+            }],
+            opacity: vec![(1..2, 50)],
+            dimmed: vec![(2..3, 25)],
+            ..default()
+        };
+        let quad = QuadInstance {
+            position: [0.; 2],
+            size: [32.; 2],
+            uv: [0., 0., 1., 1.],
+        };
+        let mut samples = Samples::default();
+        for (tile, level) in [(None, 255), (None, 128), (Some(16.), 255), (Some(16.), 128)] {
+            scene.world_tile_px = tile;
+            scene.sources[0].color[0] = level;
+            samples.clear();
+            for index in [0, 0, 1, 2, 0] {
+                let light = scene.prepare_quad(&quad, index, QuadLayer::Overlay);
+                for p in [[8., 8.], [2.5, 4.], [1032., 8.], [7., 8.], [8., 8.]] {
+                    assert_eq!(samples.sample(&light, p), light.tint_at(p));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn ambient_dominates_outer_part_of_a_light_radius() {
+        let lighting = SceneLighting {
+            ambient: [128; 3],
+            sources: vec![PointLight {
+                floor: 0,
+                position: [0.; 2],
+                radius: 100.,
+                color: [255, 0, 0],
+            }],
+            ..default()
+        };
+        let quad = QuadInstance {
+            position: [55., 0.],
+            size: [32.; 2],
+            uv: [0., 0., 1., 1.],
+        };
+        let light = lighting.prepare_quad(&quad, 0, QuadLayer::Terrain);
+        assert!(!light.varies_in([55., 0.], [87., 32.]));
+        assert_eq!(light.tint_at([55., 0.]), light.tint_at([87., 32.]));
+        assert!(light.varies_in([49., 0.], [81., 32.]));
+    }
+
+    #[test]
+    fn distant_light_keeps_one_quad_with_dimmed_corners() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let lighting = SceneLighting {
+            ambient: [64; 3],
+            sources: vec![PointLight {
+                floor: 0,
+                position: [128.; 2],
+                radius: 32.,
+                color: [255; 3],
+            }],
+            dimmed: vec![(0..1, 25)],
+            opacity: vec![(0..1, 50)],
+            ..default()
+        };
+        let quad = QuadInstance {
+            position: [0.; 2],
+            size: [32.; 2],
+            uv: [0., 0., 1., 1.],
+        };
+        let viewport = QuadViewport {
+            scale: 1.,
+            size: Vec2::splat(32.),
+            offset: Vec2::ZERO,
+            clip_size: Vec2::splat(32.),
+            scroll: Vec2::ZERO,
+        };
+        let tint = lighting.quad_tint(&quad, 0, QuadLayer::Overlay);
+        let atlas = AtlasImage::new(1, 1, 1, vec![255; 4])?;
+        let (sprite, transform) =
+            project_quad(&quad, [1.; 4], 0, &Handle::default(), &atlas, viewport)
+                .ok_or("visible quad")?;
+        let mut vertices = Vertices::default();
+        vertices.push(
+            &lighting,
+            &quad,
+            0,
+            QuadLayer::Overlay,
+            (&sprite, transform, viewport),
+            Some(Vec2::ZERO),
+        );
+        assert_eq!(vertices.colors, vec![tint; 4]);
+        assert_eq!(vertices.indices.len(), 6);
+        assert_eq!(vertices.uv, vec![[0., 0.], [1., 0.], [0., 1.], [1., 1.]]);
+        Ok(())
+    }
 
     #[test]
     fn scrolled_smooth_mesh_crops_uvs_and_samples_light_in_world_coordinates()
@@ -188,6 +512,7 @@ mod tests {
         let lighting = SceneLighting {
             ambient: [0; 3],
             sources: vec![PointLight {
+                floor: 0,
                 position: [0., 16.],
                 radius: 64.,
                 color: [255; 3],
@@ -238,6 +563,7 @@ mod tests {
         let lighting = SceneLighting {
             ambient: [0; 3],
             sources: vec![PointLight {
+                floor: 0,
                 position: [0., 16.],
                 radius: 64.,
                 color: [255; 3],
@@ -255,7 +581,7 @@ mod tests {
         let atlas = AtlasImage::new(32, 1, 1, vec![255; 32 * 32 * 4])?;
         let (sprite, transform) = project_quad(
             &quad,
-            lighting.quad_tint(&quad, 0, QuadLayer::Overlay),
+            [1., 1., 1., 0.75],
             7,
             &Handle::default(),
             &atlas,
@@ -288,12 +614,11 @@ mod tests {
             assert_eq!(position[2], 0.007);
             assert!((0.25..=1.).contains(&uv[0]));
             assert!((0. ..=1.).contains(&uv[1]));
-            assert_eq!(color[3], 0.5);
+            assert_eq!(color[3], 0.375);
             let screen = [position[0] * 2. + 24., 24. - position[1] * 2.];
-            assert_eq!(
-                *color,
-                lighting.quad_tint_at(&quad, 0, QuadLayer::Overlay, screen)
-            );
+            let mut expected = lighting.quad_tint_at(&quad, 0, QuadLayer::Overlay, screen);
+            expected[3] *= 0.75;
+            assert_eq!(*color, expected);
         }
         Ok(())
     }

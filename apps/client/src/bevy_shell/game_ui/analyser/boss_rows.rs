@@ -17,7 +17,7 @@ pub(super) fn replace(
     for (key, label) in rows {
         let row = commands
             .spawn((
-                source::button(skins.buttons.clone(), 240.),
+                source::button(skins.buttons.clone(), 150.),
                 BossLink(generation, key.clone()),
             ))
             .observe(open)

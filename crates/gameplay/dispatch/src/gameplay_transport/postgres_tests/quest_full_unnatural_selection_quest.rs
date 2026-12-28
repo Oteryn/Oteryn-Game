@@ -250,7 +250,7 @@ async fn play(
         .initialize_pinned_test_position(actor, start)
         .map_err(debug)?;
     *o.runtime.lock().await = runtime;
-    o.rooms = crate::gameplay_transport::SeamRooms::owned(Arc::new(room), true);
+    o.rooms = crate::gameplay_transport::SeamRooms::owned(Arc::new(room), false);
     o.movement_cells = Arc::new(cells).into();
     super::qd_world_fixtures::select_talk_capabilities(
         o,

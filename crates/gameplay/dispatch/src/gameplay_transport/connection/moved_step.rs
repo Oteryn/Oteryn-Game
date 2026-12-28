@@ -7,7 +7,12 @@ use crate::gameplay_transport::tcp_tls::queue_frame as write_frame;
 /// step out of reach or to another floor closes (ITEM-VIEW-1b §4.3); and the tiles the step
 /// brought into, kept in or took out of view (MAP-WIRE-2). Open container trees are
 /// reobserved at the committed position, closing external views that left reach. A client step sends them after its
-/// result, a chase step (CHASE-1) on its own. `None` ends the connection.
+/// result, a chase step (CHASE-1) on its own.
+///
+/// The step is committed, so its position is published even when the reads around it are slow
+/// or busy: names, appearances, open containers and the map share one command window, and what
+/// did not answer keeps its last sent state until the next refresh. An error names the part
+/// that could not be published and ends the connection.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn moved_step_frames<S, A>(
     stream: &mut S,
@@ -23,14 +28,16 @@ pub(super) async fn moved_step_frames<S, A>(
     revision: &mut u64,
     appearances: &mut SessionAppearance,
     observation: WorldSpatialObservation,
-) -> Option<()>
+) -> Result<(), &'static str>
 where
     S: AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    let deadline = super::super::operation_deadline(super::super::COMMAND_HOLDER_WINDOW);
-    super::super::within_operation(
-        deadline,
+    let reads = super::super::operation_deadline(super::super::COMMAND_HOLDER_WINDOW);
+    // A command that used up its own window still publishes the step it committed.
+    let publish = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+    crate::durability::outside_holder_deadline(super::super::within_operation(
+        publish,
         moved_step_frames_at(
             stream,
             authority,
@@ -45,11 +52,17 @@ where
             revision,
             appearances,
             observation,
+            reads,
         ),
-    )
+    ))
     .await
-    .ok()
-    .flatten()
+    .unwrap_or(Err("deadline"))
+}
+
+/// Half of what is left of `reads`: one slow read leaves time for the next.
+fn share(reads: tokio::time::Instant) -> tokio::time::Instant {
+    let now = tokio::time::Instant::now();
+    now + reads.saturating_duration_since(now) / 2
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -67,23 +80,27 @@ async fn moved_step_frames_at<S, A>(
     revision: &mut u64,
     appearances: &mut SessionAppearance,
     observation: WorldSpatialObservation,
-) -> Option<()>
+    reads: tokio::time::Instant,
+) -> Result<(), &'static str>
 where
     S: AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
     let (frames_out, delta_sequence, new_revision) = if let Some(view) = visibility {
-        let mut channel = match crate::gameplay_transport::entity_names::observe_result(
-            authority,
-            actor,
-            admitted.continuity.selected_capabilities,
+        let named = super::super::within_operation(
+            share(reads),
+            crate::gameplay_transport::entity_names::observe_result(
+                authority,
+                actor,
+                admitted.continuity.selected_capabilities,
+            ),
         )
-        .await
-        {
-            Ok(channel) => channel,
-            Err(AdmissionRefusal::Unavailable) => {
-                // The naming read already used its bounded retry. The move's committed
-                // position can still publish with the exact names previously observed.
+        .await;
+        let mut channel = match named {
+            Ok(Ok(channel)) => channel,
+            // A busy or slow name read, or a peer that left while it was named. The move's
+            // committed position still publishes with the names previously observed.
+            Ok(Err(_)) | Err(_) => {
                 let without_names = admitted
                     .continuity
                     .selected_capabilities
@@ -93,11 +110,10 @@ where
                 let mut channel = authority
                     .observe_projected_entities(actor, without_names)
                     .await
-                    .ok()?;
+                    .map_err(|_| "entities")?;
                 view.defer_unnamed_actors(&mut channel);
                 channel
             }
-            Err(_) => return None,
         };
         // The step's committed position is the observer's own.
         let observer = channel.observer;
@@ -108,8 +124,10 @@ where
         {
             own.position = observation.actor_position;
         }
-        let (next_sequence, next_revision) = appearances
-            .refresh_result(
+        // Its frames are written here, so the window bounds its reads and cancels nothing.
+        let (next_sequence, next_revision) = crate::durability::with_holder_deadline(
+            reads,
+            appearances.refresh_result(
                 stream,
                 authority,
                 actor,
@@ -119,15 +137,16 @@ where
                 item_view.as_deref_mut(),
                 (*sequence, *revision),
                 (true, false),
-            )
-            .await
-            .ok()?;
+            ),
+        )
+        .await
+        .map_err(|_| "appearances")?;
         (Vec::new(), next_sequence, next_revision)
     } else {
         let (Some(delta_sequence), Some(new_revision)) =
             (sequence.checked_add(1), revision.checked_add(1))
         else {
-            return None;
+            return Err("sequence");
         };
         let delta = encode_state_delta(
             generation,
@@ -138,13 +157,13 @@ where
             DELTA_TYPE_WORLD_SPATIAL_V1,
             &encode_world_spatial(&observation),
         )
-        .ok()?;
+        .map_err(|_| "encode")?;
         (vec![delta], delta_sequence, new_revision)
     };
     *sequence = delta_sequence;
     admitted.continuity.server_sequence = *sequence;
     for frame in &frames_out {
-        write_frame(stream, frame).await.ok()?;
+        write_frame(stream, frame).await.map_err(|_| "write")?;
     }
     // r4122508665: only record the new spatial revision once the delta that carries it has
     // actually been transmitted.
@@ -155,11 +174,12 @@ where
             to: observation.actor_position,
         });
         admitted.continuity.item_view = view.continuity();
-        if let Some(delta) = closed.ok()? {
-            let (delta_sequence, frame) = item_view_delta(generation, *sequence, &delta)?;
+        if let Some(delta) = closed.map_err(|_| "item_view")? {
+            let (delta_sequence, frame) =
+                item_view_delta(generation, *sequence, &delta).ok_or("item_view")?;
             *sequence = delta_sequence;
             admitted.continuity.server_sequence = *sequence;
-            write_frame(stream, &frame).await.ok()?;
+            write_frame(stream, &frame).await.map_err(|_| "write")?;
         }
     }
     // Capability 14 views retain entry handles independently of the map view.
@@ -168,33 +188,47 @@ where
     // in the wider map view. Carried views remain open. The view set is bounded
     // by MAX_CONTAINER_VIEWS; with no open views there are no owner reads.
     if let (Some(views), Some(view)) = (container_views, item_view.as_deref_mut()) {
-        let refreshed = super::super::container_view::refresh::refresh(
-            authority,
-            actor,
-            Some(*admitted),
-            views,
-            view,
+        let refreshed = super::super::within_operation(
+            share(reads),
+            super::super::container_view::refresh::refresh(
+                authority,
+                actor,
+                Some(*admitted),
+                views,
+                view,
+            ),
         )
         .await;
+        let refreshed = refreshed.unwrap_or_else(|_| {
+            view.inventory_refresh_pending = true;
+            Ok(None)
+        });
         admitted.continuity.item_view = view.continuity();
-        if let Some(delta) = refreshed.ok()? {
-            let (delta_sequence, frame) = item_view_delta(generation, *sequence, &delta)?;
+        if let Some(delta) = refreshed.map_err(|_| "containers")? {
+            let (delta_sequence, frame) =
+                item_view_delta(generation, *sequence, &delta).ok_or("containers")?;
             *sequence = delta_sequence;
             admitted.continuity.server_sequence = *sequence;
-            write_frame(stream, &frame).await.ok()?;
+            write_frame(stream, &frame).await.map_err(|_| "write")?;
         }
     }
     if let (Some(view), Some(items)) = (world_map, item_view) {
-        let update = world_map_frames(authority, actor, generation, *sequence, view, items).await;
+        let open = items.open_map_corpse();
+        let update =
+            super::super::within_operation(reads, authority.observe_world_map(actor, view, items))
+                .await;
+        // The view changes only with its answer: an unanswered map is read by the next poll.
+        let update = update.ok().flatten().unwrap_or(Ok(None));
+        let update = world_map_update_frames(update, open, generation, *sequence, items);
         admitted.continuity.item_view = items.continuity();
-        if let Some((next_sequence, frames)) = update? {
+        if let Some((next_sequence, frames)) = update.ok_or("world_map")? {
             *sequence = next_sequence;
             admitted.continuity.server_sequence = *sequence;
             admitted.continuity.world_map_revision = view.revision();
             for frame in frames {
-                write_frame(stream, &frame).await.ok()?;
+                write_frame(stream, &frame).await.map_err(|_| "write")?;
             }
         }
     }
-    Some(())
+    Ok(())
 }

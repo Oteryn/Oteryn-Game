@@ -234,3 +234,77 @@ fn a_submitted_search_is_not_kept_as_a_draft_when_it_ends() -> Result {
     assert_eq!(value, "");
     Ok(())
 }
+
+#[test]
+fn a_charm_reset_without_enough_gold_says_so_and_keeps_the_charms() -> Result {
+    use progression::{
+        CharmProgressionAction as Action, CharmProgressionOutcome as Outcome,
+        CharmRemoveDisposition as Removed,
+    };
+    let (mut app, mut receiver, outbox) = open(false)?;
+    let mut sequence = 0;
+    let mut publish = |command: &FeatureCommand, payload: Vec<u8>| {
+        sequence += 1;
+        outbox.bevy_bestiary_result(
+            command,
+            &GatedCommandResult {
+                command_id: sequence,
+                server_sequence: sequence,
+                status: oteryn_session::CommandStatus::Accepted,
+                payload,
+            },
+        );
+    };
+    publish(
+        &command(&mut receiver)?,
+        charm_reply(Outcome::Query, 0, (1, Some(9), 200), Some(7))?,
+    );
+    app.update();
+    let catalogue = wire::Page {
+        next: None,
+        categories: vec!["Amphibic".into()],
+        cards: vec![wire::Card {
+            race: 9,
+            name: "Frog".into(),
+            category: "Amphibic".into(),
+            ..Default::default()
+        }],
+    };
+    for page in [catalogue, charm_page(0), charm_page(1)] {
+        publish(
+            &command(&mut receiver)?,
+            wire::encode_page(&page).map_err(|e| format!("{e:?}"))?,
+        );
+        app.update();
+    }
+    // The character level sets the shown fee.
+    outbox.bevy_hud_skills_fixture()?;
+    app.update();
+    assert!(labels(&mut app).contains("stage 1/3, next cost 200, Frog"));
+
+    click(&mut app, Kind::CharmAction(Intent::ResetAll))?;
+    app.update();
+    assert!(labels(&mut app).contains("Reset all charms for 100000 gold?"));
+    click(&mut app, Kind::Confirm(Intent::ResetAll))?;
+    let reset = command(&mut receiver)?;
+    assert_eq!(
+        progression::decode_charm_progression_request(&reset.payload)
+            .map_err(|e| format!("{e:?}"))?,
+        Action::ResetAll
+    );
+    publish(
+        &reset,
+        charm_reply(
+            Outcome::ResetAll(Removed::NotEnoughGold),
+            0,
+            (1, Some(9), 200),
+            Some(7),
+        )?,
+    );
+    app.update();
+    let shown = labels(&mut app);
+    assert!(shown.contains("You do not have enough gold to pay the charm assignment fee."));
+    assert!(!shown.contains("All charm assignments reset."));
+    assert!(shown.contains("stage 1/3, next cost 200, Frog"));
+    Ok(())
+}

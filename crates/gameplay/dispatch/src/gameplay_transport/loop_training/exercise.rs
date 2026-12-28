@@ -8,6 +8,7 @@ use oteryn_gameplay_foundation::scheduled_events::{
 };
 use oteryn_protocol_oteryn::loop_training::{COMMAND_TYPE_EXERCISE_TRAINING, ExerciseIntent};
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::flag_checkout;
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_training::exercise::Checkpoint;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::loop_training::exercise::Run;
 #[cfg(test)]
@@ -454,8 +455,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let (Some(actor), Some(item)) = (admitted.runtime_actor, admitted.item_fence) else {
             return Some(TrainingResult::REFUSED);
         };
-        if command.item_fence != Some(item) || self.training_fence(item).await.is_none() {
+        if command.item_fence != Some(item) {
             return Some(TrainingResult::REFUSED);
+        }
+        match self.training_fence_durable(item).await {
+            Ok(Some(_)) => {}
+            Ok(None) => return Some(TrainingResult::REFUSED),
+            Err(error) => {
+                // A busy holder says nothing about the training: the command is repeated.
+                flag_checkout(error);
+                return Some(TrainingResult::REFUSED);
+            }
         }
         let mut exercise = self
             .states

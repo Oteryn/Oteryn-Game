@@ -250,18 +250,30 @@ pub(super) fn project_regions(
     if let Ok(entity) = toolbar.single()
         && let Ok(mut node) = nodes.get_mut(entity)
     {
-        node.display = if owner.settings.preferences.top_menu_visible {
+        let display = if owner.settings.preferences.top_menu_visible {
             Display::Flex
         } else {
             Display::None
         };
+        if node.display != display {
+            node.display = display;
+        }
     }
     if let Some(bar) = status
         && let Ok(parent) = positions.get(bar.0)
         && let Ok(siblings) = children.get(parent.parent())
     {
-        let index = usize::from(owner.settings.preferences.status_bar_bottom);
-        if siblings.get(index).is_some_and(|entity| *entity != bar.0) {
+        // The bottom slot is directly below the action bars, the top one above the map.
+        let index = if owner.settings.preferences.status_bar_bottom {
+            let mut others = siblings.iter().filter(|entity| *entity != bar.0);
+            let count = siblings.len() - 1;
+            others
+                .position(|entity| entity == regions.bars)
+                .map_or(count, |position| position + 1)
+        } else {
+            0
+        };
+        if siblings.iter().position(|entity| entity == bar.0) != Some(index) {
             commands
                 .entity(parent.parent())
                 .insert_children(index, &[bar.0]);
@@ -282,19 +294,25 @@ pub(super) fn project_regions(
                         .play
                         .as_ref()
                         .is_some_and(|play| play.link.vip_is_open());
-            node.display = if visible {
+            let display = if visible {
                 Display::Flex
             } else {
                 Display::None
             };
+            if node.display != display {
+                node.display = display;
+            }
         }
     }
     if let Ok(mut node) = nodes.get_mut(regions.vitals) {
-        node.display = if owner.settings.preferences.status_panel_visible {
+        let display = if owner.settings.preferences.status_panel_visible {
             Display::Flex
         } else {
             Display::None
         };
+        if node.display != display {
+            node.display = display;
+        }
     }
 }
 

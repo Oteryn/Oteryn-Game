@@ -216,8 +216,8 @@ async fn exercise(
         Ok(sqlx::query_scalar("SELECT coalesce(sum(i.quantity),0)::bigint FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c JOIN game_item_instances i ON i.item_instance_id=c.item WHERE i.lifecycle=1 AND i.definition_production_key=$3")
         .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(&reward.item).fetch_one(&h.pool).await?)
     };
-    // The four silent contacts have placements but no dialogue. Ghorza
-    // has a greeting, but neither of her two requests opens a mission.
+    // The four contacts without a dialogue of their own give the default greeting and
+    // nothing else. Ghorza has a greeting, but neither of her two requests opens a mission.
     let [larek, ghorza, grubokk, nibble, vuzrog] = install_with_offsets(
         o,
         a,
@@ -233,13 +233,10 @@ async fn exercise(
     .await?;
     let before = tracks(h).await?;
     for (npc, n) in [(larek, 100), (grubokk, 110), (nibble, 120), (vuzrog, 130)] {
-        for (id, word) in [(n, "hi"), (n + 1, "quest")] {
-            assert!(
-                talk_expecting(o, a, npc, id, word, NpcIntentDisposition::NoConversation)
-                    .await?
-                    .is_empty()
-            );
-        }
+        assert!(!talk(o, a, npc, n, "hi").await?.is_empty());
+        assert!(talk(o, a, npc, n + 1, "quest").await?.is_empty());
+        talk(o, a, npc, n + 2, "bye").await?;
+        assert_eq!(tracks(h).await?, before);
     }
     // No acceptance before greeting or offer.
     assert!(

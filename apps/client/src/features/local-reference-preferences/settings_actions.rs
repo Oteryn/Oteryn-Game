@@ -7,7 +7,50 @@ pub(crate) struct PreferenceSaveCompletion {
     pub(crate) error: Option<String>,
 }
 
+/// Exact equality also catches direct edits to the public preferences field.
+pub(super) struct LocalProjection {
+    preferences: ReferencePreferences,
+    order: Vec<u8>,
+    hidden: Vec<u8>,
+}
+
 impl SettingsState {
+    fn local_projection(&self) -> Option<std::sync::Arc<LocalProjection>> {
+        let mut cache = self
+            .local_projection
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(previous) = cache.as_ref()
+            && previous.preferences == self.preferences
+        {
+            return Some(std::sync::Arc::clone(previous));
+        }
+        self.preferences.validate().ok()?;
+        let order = self
+            .preferences
+            .ordered_condition_keys()
+            .iter()
+            .filter_map(|key| {
+                (1..=27).find(|icon| oteryn_client_ui::condition_status::icon_key(*icon) == key)
+            })
+            .collect();
+        let hidden = (1..=27)
+            .filter(|icon| {
+                self.preferences
+                    .condition_status_hidden
+                    .iter()
+                    .any(|key| key == oteryn_client_ui::condition_status::icon_key(*icon))
+            })
+            .collect();
+        let projection = std::sync::Arc::new(LocalProjection {
+            preferences: self.preferences.clone(),
+            order,
+            hidden,
+        });
+        *cache = Some(std::sync::Arc::clone(&projection));
+        Some(projection)
+    }
+
     pub fn request_hud_toggle(&mut self, panel: crate::play::HudPanel) {
         self.hud_toggle = Some(panel);
     }
@@ -45,30 +88,20 @@ impl SettingsState {
     }
 
     pub fn sync_local_preferences(&self, link: &crate::play::PlayLink) {
-        if self.preferences.validate().is_err() {
+        // An unchanged set still needs to reach new sessions and reset panels.
+        let Some(projection) = self.local_projection() else {
             return;
-        }
+        };
         let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
         mailbox
             .skill_progress
             .order
             .clone_from(&self.preferences.skill_order);
-        mailbox.condition_status.order = self
-            .preferences
-            .ordered_condition_keys()
-            .iter()
-            .filter_map(|key| {
-                (1..=27).find(|icon| oteryn_client_ui::condition_status::icon_key(*icon) == key)
-            })
-            .collect();
-        mailbox.condition_status.hidden = (1..=27)
-            .filter(|icon| {
-                self.preferences
-                    .condition_status_hidden
-                    .iter()
-                    .any(|key| key == oteryn_client_ui::condition_status::icon_key(*icon))
-            })
-            .collect();
+        mailbox.condition_status.order.clone_from(&projection.order);
+        mailbox
+            .condition_status
+            .hidden
+            .clone_from(&projection.hidden);
         #[cfg(bevy_shell)]
         let scope_ready = !self.preference_transfer_pending();
         #[cfg(not(bevy_shell))]
@@ -248,6 +281,7 @@ impl SettingsState {
             base_path: base_path.clone(),
             character: None,
             skills_edit: 0,
+            local_projection: Default::default(),
             item_hotkeys_edit: 0,
             bar_actions_edit: 0,
             minimap_edit: 0,
@@ -449,10 +483,8 @@ impl SettingsState {
             self.preferences.impact_records = records;
             if let Some(store) = &mut self.store {
                 #[cfg(bevy_shell)]
-                let result = store.save_impact_records(
-                    self.preferences.clone(),
-                    self.background_preferences,
-                );
+                let result = store
+                    .save_impact_records(self.preferences.clone(), self.background_preferences);
                 #[cfg(not(bevy_shell))]
                 let result = store.apply(self.preferences.clone());
                 if let Err(error) = result {
@@ -590,4 +622,23 @@ impl SettingsState {
         }
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn unchanged_local_projection_is_reused_and_invalid_edits_are_rejected() -> Result<(), &'static str>
+{
+    let mut settings = SettingsState::new(None);
+    let first = settings.local_projection().ok_or("initial projection")?;
+    let same = settings.local_projection().ok_or("second projection")?;
+    assert!(std::sync::Arc::ptr_eq(&first, &same));
+    settings.preferences.interface_scale = 0;
+    assert!(settings.local_projection().is_none());
+    settings.preferences.interface_scale = 125;
+    let changed = settings.local_projection().ok_or("updated projection")?;
+    assert!(!std::sync::Arc::ptr_eq(&first, &changed));
+    let (link, _commands, _outbox) = crate::play::play_channel();
+    settings.sync_local_preferences(&link);
+    assert_eq!(link.condition_status_panel().order, changed.order);
+    Ok(())
 }

@@ -93,7 +93,11 @@ async fn play(h: &Harness) -> TestResult {
     let native = generation.native_gameplay().ok_or("native gameplay")?;
     let world = super::source_world_crop::compiled_regions(
         TilePos { y: at.y, ..start },
-        tile(last.position),
+        TilePos {
+            x: last.position.x + 1,
+            y: last.position.y + 2,
+            ..tile(last.position)
+        },
         start,
         native,
     )?;
@@ -197,7 +201,19 @@ async fn play(h: &Harness) -> TestResult {
         );
         check(state, open)?;
     }
-    // Take the stairs and cross all the way to the east bank.
+    // The way up is a rope spot (386) under 32626,31700. Continue from where the rope lands and
+    // cross all the way to the east bank.
+    super::l6_native_signs_fixtures::relocate(
+        &owner,
+        deps.actor,
+        session,
+        Position {
+            x: first.position.x - 1,
+            y: first.position.y + 2,
+            floor: first.position.floor,
+        },
+    )
+    .await?;
     walk(
         &mut owner,
         &mut admitted,

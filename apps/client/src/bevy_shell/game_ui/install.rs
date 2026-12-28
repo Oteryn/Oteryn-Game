@@ -1,4 +1,5 @@
 //! Installation of the shared in-game presentations.
+mod layout_gate;
 mod tools;
 use super::{
     actions, analyser, bestiary, bosstiary, bug_report, chat, coin_market, cyclopedia,
@@ -12,7 +13,32 @@ use super::{
 use bevy::prelude::*;
 use tools::project_tools;
 
+#[derive(Component)]
+struct OtuiDialog;
+
+pub(in crate::bevy_shell) fn dialog_frame(fallback: Handle<Image>) -> impl Bundle {
+    (
+        OtuiDialog,
+        oteryn_client_ui_bevy::frame(fallback, [4., 17., 4., 4.]),
+    )
+}
+
+// The HUD skin becomes available after some dialogs have already been spawned.
+fn apply_dialog_skin(
+    frame: Option<Res<analyser::ReportFrame>>,
+    mut dialogs: Query<&mut ImageNode, With<OtuiDialog>>,
+) {
+    let Some(frame) = frame else { return };
+    for mut dialog in &mut dialogs {
+        if dialog.image != frame.0 {
+            dialog.image = frame.0.clone();
+        }
+    }
+}
+
 pub(in crate::bevy_shell) fn install(app: &mut App) {
+    layout_gate::install(app);
+    app.add_systems(PostUpdate, apply_dialog_skin);
     install_scroll_memory(app);
     bosstiary::install(app);
     actions::install(app);
@@ -34,11 +60,13 @@ pub(in crate::bevy_shell) fn install(app: &mut App) {
     hotkeys::install(app);
     hud::install(app);
     hud_panes::install(app);
+    super::regions::install_guide(app);
     imbuement_tracker::install(app);
     imbuing::install(app);
     inventory::install(app);
     item_details::install(app);
     journal::install(app);
+    super::spell_dock::install(app);
     layout::install(app);
     market::install(app);
     minimap::install(app);

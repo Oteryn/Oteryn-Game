@@ -223,3 +223,45 @@ fn crv10_typed_wheel_field_keeps_focus_when_the_panel_refreshes() -> TestResult 
     }
     Ok(())
 }
+
+#[test]
+fn importing_a_build_keeps_the_socketed_gem() -> TestResult {
+    let gem = [5; 16];
+    let mut p = model();
+    p.points[14] = 7;
+    let code = p.build_code();
+    p.points = [0; 36];
+    p.vessels[1] = Some(gem);
+    let vessels = p.vessels;
+    p.confirmed_wheel.as_mut().ok_or("wheel")?.vessels = Some(vessels);
+    p.diagram.reply.as_mut().ok_or("diagram")?.request.vessels = vessels;
+    p.confirmed_atelier
+        .as_mut()
+        .ok_or("atelier")?
+        .gems
+        .push(atelier::GemView {
+            id: gem,
+            domain: 1,
+            quality: 0,
+            vessel: true,
+            locked: false,
+            modifiers: vec![1],
+        });
+    let (mut app, mut commands, _outbox) = fixture(p)?;
+    preset_field(&mut app, 1, &code);
+    preset_action(&mut app, 5)?;
+    app.update();
+    let shown = panel(&app)?;
+    assert_eq!(shown.points[14], 7);
+    assert_eq!(shown.vessels, vessels);
+    let preview = std::iter::from_fn(|| commands.try_recv().ok())
+        .find_map(|command| match command {
+            PlayCommand::Feature(command) => {
+                wire::Request::decode(&command.payload).filter(|request| request.points[14] == 7)
+            }
+            _ => None,
+        })
+        .ok_or("preview of the imported build")?;
+    assert_eq!(preview.vessels, vessels);
+    Ok(())
+}

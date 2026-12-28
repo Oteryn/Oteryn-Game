@@ -135,7 +135,7 @@ fn project(
                 row_gap: px(8.),
                 ..default()
             },
-            source::frame(skin.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
         ))
         .id();
     let caption = commands

@@ -159,6 +159,27 @@ mod display_name_tests {
     }
 
     #[test]
+    fn a_promoted_knight_with_premium_is_served_the_elite_knight_spells() -> Result<(), String> {
+        use crate::spell::Vocation;
+        let (_, mut challenge) = rune_and_creator(3153, "antidote rune", "Challenge")?;
+        challenge.vocations = [Vocation::EliteKnight].into();
+        let book = SpellBook::new(vec![challenge]).map_err(|e| e.to_string())?;
+        let mut facts = crate::gameplay_transport::actor_spell::tests::FACTS;
+        facts.vocation = Vocation::Knight;
+        let mut state = PlayerSpellState::new(facts, 0, 0).ok_or("state")?;
+        let mut served = |promoted, premium: bool| {
+            state
+                .apply_owner_promotion_transition(promoted, premium, premium.then_some(100))
+                .map_err(|e| format!("{e:?}"))?;
+            Ok::<_, String>(catalog(&book, &state, 0).ok_or("catalog")?.len())
+        };
+        assert_eq!(served(false, true)?, 0);
+        assert_eq!(served(true, true)?, 1);
+        assert_eq!(served(true, false)?, 0);
+        Ok(())
+    }
+
+    #[test]
     fn oversized_creator_label_keeps_visible_rune_catalog_encodable() -> Result<(), String> {
         use crate::spell::Vocation;
         let label = "x".repeat(wire::MAX_TEXT_BYTES + 1);

@@ -1,12 +1,42 @@
-//! Observe an accepted native programme after its receipt commits.
+//! Observe an accepted native programme or shop purchase after its receipt commits.
 use crate::foundation::ExactActorRef;
 use crate::gameplay_transport::host::{ProgressionHost, ProgressionOwner, UseCommand};
-use oteryn_gameplay_quests::quest::authored_bindings::Trigger;
+use oteryn_gameplay_quests::quest::authored_bindings::{Bindings, Trigger};
+use oteryn_gameplay_quests::quest::task_board::full::TaskBoardAction;
+use std::collections::BTreeMap;
+
+/// The authored steps that `action` settles for a player with the tracks `held`.
+fn settled_keys(
+    bindings: &Bindings,
+    action: &TaskBoardAction,
+    held: &BTreeMap<String, i64>,
+    initial: impl Fn(&str) -> Option<i64>,
+) -> Vec<String> {
+    bindings
+        .quests
+        .iter()
+        .flat_map(|quest| &quest.stages)
+        .filter_map(|stage| match &stage.trigger {
+            Trigger::TaskBoardUse { usage } if usage.programme.accepts(action) => Some(usage),
+            _ => None,
+        })
+        .filter(|usage| {
+            usage.storage.iter().all(|guard| {
+                initial(&guard.track).is_some_and(|initial| {
+                    let value = held.get(&guard.track).copied().unwrap_or(initial);
+                    (guard.minimum..=guard.maximum).contains(&value)
+                })
+            })
+        })
+        .map(|usage| usage.key.clone())
+        .collect()
+}
 
 pub async fn after_acceptance(
     owner: &ProgressionOwner<'_, '_, '_, '_, impl ProgressionHost>,
     actor: ExactActorRef,
     command: UseCommand,
+    action: &TaskBoardAction,
 ) -> bool {
     let Some(catalogue) = owner.quest_catalogue.as_ref() else {
         return true;
@@ -24,31 +54,13 @@ pub async fn after_acceptance(
         else {
             return false;
         };
-        bindings
-            .quests
-            .iter()
-            .flat_map(|quest| &quest.stages)
-            .filter_map(|stage| {
-                let Trigger::TaskBoardUse { usage } = &stage.trigger else {
-                    return None;
-                };
-                usage
-                    .storage
-                    .iter()
-                    .all(|guard| {
-                        catalogue.track(&guard.track).is_some_and(|track| {
-                            let value = copy
-                                .tracks()
-                                .get(&guard.track)
-                                .copied()
-                                .unwrap_or(track.initial);
-                            (guard.minimum..=guard.maximum).contains(&value)
-                        })
-                    })
-                    .then(|| usage.key.clone())
-            })
-            .collect()
+        settled_keys(bindings, action, copy.tracks(), |key| {
+            catalogue.track(key).map(|track| track.initial)
+        })
     };
+    if keys.is_empty() {
+        return true;
+    }
     // Root independently verifies this exact command's immutable native receipt.
     owner
         .host

@@ -3,7 +3,6 @@ mod bootstrap_character;
 mod creation_integrity;
 pub mod creation_policy;
 
-use crate::durability::db::commit_semantic_read;
 use super::db::{begin_semantic_transaction, commit_semantic_transaction};
 use super::runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarnation};
 use super::{DurabilityError, DurabilityRoot};
@@ -16,8 +15,9 @@ use crate::character_recovery_fence::{
     recovery_record_digest,
 };
 use crate::domain::{AccountId, CharacterId, CharacterRevision, WorldId};
-use crate::native_admission_source::restore_notice::{self, Report, RestoreNotice};
+use crate::durability::db::commit_semantic_read;
 use crate::foundation::{AuthenticatedTransportRefV1, GameSessionAuthoritySnapshot};
+use crate::native_admission_source::restore_notice::{self, Report, RestoreNotice};
 use oteryn_gameplay_characters::character_authority_audit::{
     EVENT_SCHEMA_REVISION, EVENT_TYPE_CHARACTER_AUTHORITY_BOOTSTRAPPED, RETENTION_PROFILE,
     encode_bootstrap,
@@ -102,12 +102,17 @@ async fn gameplay_fence_from_session_result(
             )
             .bind(session.as_bytes().as_slice()).fetch_one(&mut **tx).await
             .map_err(DurabilityError::from)?;
-            return if exists { Err(DurabilityError::Unavailable.into()) } else { Ok(None) };
+            return if exists {
+                Err(DurabilityError::Unavailable.into())
+            } else {
+                Ok(None)
+            };
         }
         Err(error) => return Err(error.into()),
     };
     if current.session_state() == crate::foundation::GameSessionState::Terminal
-        || (!reconnectable && current.session_state() != crate::foundation::GameSessionState::Active)
+        || (!reconnectable
+            && current.session_state() != crate::foundation::GameSessionState::Active)
     {
         return Ok(None);
     }
@@ -121,21 +126,23 @@ async fn gameplay_fence_from_current_session(
     current: &GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>,
 ) -> Result<super::character_progression::CurrentCharacterGameplayFence> {
     let character = *current.commit().character_id().as_bytes();
-    let character_id = CharacterId::from_bytes(character)
-        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    let character_id =
+        CharacterId::from_bytes(character).map_err(|_| DurabilityError::InvalidStoredState)?;
     let Some(record) = read_current_character_in_transaction(tx, character).await? else {
         return Err(CharacterAuthorityError::Rejected);
     };
-    Ok(super::character_progression::CurrentCharacterGameplayFence {
-        character_id,
-        // An activity replacement can retain the immutable source receipt.
-        game_session_id: current.current_game_session_id(),
-        connection_generation: current.current_connection_generation(),
-        character_lease_generation: current.current_character_lease().generation(),
-        runtime_scope: current.current_runtime_scope(),
-        scope_ownership_generation: current.current_scope_generation(),
-        expected_character_revision: record.revision,
-    })
+    Ok(
+        super::character_progression::CurrentCharacterGameplayFence {
+            character_id,
+            // An activity replacement can retain the immutable source receipt.
+            game_session_id: current.current_game_session_id(),
+            connection_generation: current.current_connection_generation(),
+            character_lease_generation: current.current_character_lease().generation(),
+            runtime_scope: current.current_runtime_scope(),
+            scope_ownership_generation: current.current_scope_generation(),
+            expected_character_revision: record.revision,
+        },
+    )
 }
 
 fn uuid_v7_shape(value: &[u8; 16]) -> bool {
@@ -376,6 +383,24 @@ impl DurabilityRoot {
         )
     }
 
+    /// The gameplay fence of an active session: on a read connection when the root has them, so
+    /// that a login need not queue behind the writers of the Channel.
+    pub async fn read_active_gameplay_fence(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        session: crate::foundation::GameSessionId,
+    ) -> Result<Option<super::character_progression::CurrentCharacterGameplayFence>> {
+        if self.has_read_connections() {
+            return self
+                .observe_current_gameplay_fence(authority, session, false)
+                .await;
+        }
+        self.read_gameplay_fence_matching(authority, session, |current| {
+            current.session_state() == crate::foundation::GameSessionState::Active
+        })
+        .await
+    }
+
     /// Check the operation's exact session binding and read its Character fence
     /// in one holder pass. Only a current row can disprove the binding.
     pub async fn read_gameplay_fence_matching(
@@ -395,9 +420,13 @@ impl DurabilityRoot {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     super::db::lock_admission_relations(&mut tx).await?;
-                    let current = store.current_session_in_transaction(&mut tx, session).await?;
+                    let current = store
+                        .current_session_in_transaction(&mut tx, session)
+                        .await?;
                     let fence = if matches(&current) {
-                        gameplay_fence_from_current_session(&mut tx, &current).await.map(Some)
+                        gameplay_fence_from_current_session(&mut tx, &current)
+                            .await
+                            .map(Some)
                     } else {
                         Ok(None)
                     };
@@ -470,48 +499,53 @@ impl DurabilityRoot {
             },
             caller,
         };
-        let read = self
-            .issue_tagged_step_pass(tag)
-            .await?
-            .run_read_as_task(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = if observation {
-                        let mut tx =
-                            super::db::begin_observation_transaction(holder, deadline).await?;
-                        observe_recovery_fence(&mut tx, &recovery).await?;
-                        tx
-                    } else {
-                        let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                        assert_recovery_fence(&mut tx, &recovery).await?;
-                        super::db::lock_admission_relations(&mut tx).await?;
-                        tx
-                    };
-                    let fence = if observation {
-                        current_gameplay_fence_in_transaction(
-                            &store,
-                            &mut tx,
-                            session,
-                            reconnectable,
-                        )
-                        .await
-                    } else {
-                        // Only the explicit admission relation fence above authorizes
-                        // reusing the reconnect row from the origin receipt statement.
-                        let current = store
-                            .current_session_with_locked_origin_state(&mut tx, session)
-                            .await;
-                        gameplay_fence_from_session_result(&mut tx, session, reconnectable, current)
+        let read =
+            self.issue_tagged_step_pass(tag)
+                .await?
+                .run_read_as_task(move |holder, deadline| {
+                    Box::pin(async move {
+                        let mut tx = if observation {
+                            let mut tx =
+                                super::db::begin_observation_transaction(holder, deadline).await?;
+                            observe_recovery_fence(&mut tx, &recovery).await?;
+                            tx
+                        } else {
+                            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                            assert_recovery_fence(&mut tx, &recovery).await?;
+                            super::db::lock_admission_relations(&mut tx).await?;
+                            tx
+                        };
+                        let fence = if observation {
+                            current_gameplay_fence_in_transaction(
+                                &store,
+                                &mut tx,
+                                session,
+                                reconnectable,
+                            )
                             .await
-                    };
-                    if let Err(CharacterAuthorityError::Unavailable(error)) = fence {
-                        return Err(error);
-                    }
-                    if fence.is_ok() {
-                        commit_semantic_read(tx, deadline).await?;
-                    }
-                    Ok(fence)
-                })
-            });
+                        } else {
+                            // Only the explicit admission relation fence above authorizes
+                            // reusing the reconnect row from the origin receipt statement.
+                            let current = store
+                                .current_session_with_locked_origin_state(&mut tx, session)
+                                .await;
+                            gameplay_fence_from_session_result(
+                                &mut tx,
+                                session,
+                                reconnectable,
+                                current,
+                            )
+                            .await
+                        };
+                        if let Err(CharacterAuthorityError::Unavailable(error)) = fence {
+                            return Err(error);
+                        }
+                        if fence.is_ok() {
+                            commit_semantic_read(tx, deadline).await?;
+                        }
+                        Ok(fence)
+                    })
+                });
         self.with_periodic_lock_budget(read).await?
     }
 
@@ -716,21 +750,30 @@ impl DurabilityRoot {
             return Err(CharacterAuthorityError::Conflict);
         }
         let body = restore_notice::encode(notice).map_err(|_| CharacterAuthorityError::Rejected)?;
-        self.reconcile_character_recovery_with_notice(&transition, None, Some(body.clone())).await?;
+        self.reconcile_character_recovery_with_notice(&transition, None, Some(body.clone()))
+            .await?;
         let report = publish.await;
         if report.result.is_ok() {
             let generation = record.recovery_generation.to_string();
-            self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-                let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                let updated = sqlx::query(
-                    "UPDATE game_character_restore_notices SET platform_recorded=true
+            self.try_issue_semantic_pass()?
+                .run(move |holder, deadline| {
+                    Box::pin(async move {
+                        let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                        let updated = sqlx::query(
+                            "UPDATE game_character_restore_notices SET platform_recorded=true
                      WHERE recovery_generation=$1::numeric AND notice=$2",
-                ).bind(generation).bind(body).execute(&mut *tx).await?;
-                if updated.rows_affected() != 1 {
-                    return Err(DurabilityError::Unavailable);
-                }
-                commit_semantic_transaction(tx, deadline).await
-            })).await?;
+                        )
+                        .bind(generation)
+                        .bind(body)
+                        .execute(&mut *tx)
+                        .await?;
+                        if updated.rows_affected() != 1 {
+                            return Err(DurabilityError::Unavailable);
+                        }
+                        commit_semantic_transaction(tx, deadline).await
+                    })
+                })
+                .await?;
         }
         drop(transition);
         Ok(report)
@@ -752,7 +795,8 @@ impl DurabilityRoot {
             std::sync::Arc<dyn super::character_proficiency::ProficiencyDefinitions>,
         >,
     ) -> Result<()> {
-        self.reconcile_character_recovery_with_notice(recovery, definitions, None).await
+        self.reconcile_character_recovery_with_notice(recovery, definitions, None)
+            .await
     }
 
     async fn reconcile_character_recovery_with_notice(
@@ -945,7 +989,10 @@ async fn restore_notice_pending(
     Ok(sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM game_character_restore_notices
                         WHERE recovery_generation=$1::numeric AND NOT platform_recorded)",
-    ).bind(generation.to_string()).fetch_one(&mut **tx).await?)
+    )
+    .bind(generation.to_string())
+    .fetch_one(&mut **tx)
+    .await?)
 }
 
 /// Compare the latest admission with `record`, holding it FOR SHARE.
@@ -1091,10 +1138,7 @@ pub(super) async fn read_root_interpretation_in_transaction(
         let latest = current.revisions();
         let world: Vec<u8> = row.try_get("world_bytes")?;
         stored[..3] == latest[..3]
-            && starter_revision_is_current_or_registered(
-                tx, &world, stored[3], latest[3],
-            )
-            .await?
+            && starter_revision_is_current_or_registered(tx, &world, stored[3], latest[3]).await?
     } else {
         false
     };
@@ -1328,8 +1372,7 @@ const RECEIPT_CHAIN_TABLES: &[&str] = &[
 
 // Migration 0539 corrects declaration metadata without rewriting immutable receipts.
 // Accept only its exact historical-to-current pair; live writers still require equality.
-const DECLARATION_REVISION_MATCH_SQL: &str =
-    "(x.declaration_revision = s.declaration_revision \
+const DECLARATION_REVISION_MATCH_SQL: &str = "(x.declaration_revision = s.declaration_revision \
       OR (x.declaration_revision = 'character-progression-differences-v1-c6d0829911772c01b4a229a5bb0aa8f9' \
           AND s.declaration_revision = 'character-progression-differences-v1-aa9d260834741d235ba9bd77e14888bf'))";
 
@@ -1681,9 +1724,9 @@ async fn verify_character_integrity(
     // receipt remains bound to initial revision 1.
     observe_character_authority_check(
         CharacterAuthorityCheck::RevisionChain,
-        verify_revision_chain(tx).await.and_then(|violation| {
-            violation.map_or(Ok(()), |_| Err(DurabilityError::Unavailable))
-        }),
+        verify_revision_chain(tx)
+            .await
+            .and_then(|violation| violation.map_or(Ok(()), |_| Err(DurabilityError::Unavailable))),
     )?;
     observe_character_authority_check(
         CharacterAuthorityCheck::Appearance,

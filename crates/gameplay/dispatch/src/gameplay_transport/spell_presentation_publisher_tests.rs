@@ -802,6 +802,48 @@ fn qm46_quest_speech_is_public_player_monster_say_and_session_fenced() {
     assert!(chat.drain(other_session).is_empty());
 }
 
+/// Crystal data-global/scripts/quests/demon_oak/actions_demon_oak.lua:122-124 and
+/// globalevents_demon_oak_voices.lua:23-31.
+#[test]
+fn a_place_shouts_to_the_players_in_yell_range_of_it() {
+    use oteryn_protocol_oteryn::chat::ChatLine;
+    let (runtime, actor, other, session) = runtime();
+    let other_session = runtime
+        .positioned_actor_census()
+        .unwrap()
+        .into_iter()
+        .find(|(a, _, _)| *a == other)
+        .unwrap()
+        .2
+        .unwrap();
+    let chat = crate::gameplay_transport::chat_intent::ChatRuntime::default();
+    let now = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(1);
+    chat.admit(session, "Cutter", now);
+    chat.admit(other_session, "Observer", now);
+    let at = runtime.read_actor_position(actor).unwrap().position();
+    chat.publish_place_cry(&runtime, Some((actor, other_session)), at, "forged");
+    assert!(chat.drain(session).is_empty());
+    chat.publish_place_cry(&runtime, Some((actor, session)), at, "CURSE YOU!");
+    chat.publish_place_cry(&runtime, None, at, "free me");
+    for (listener, own_name) in [(session, "Cutter"), (other_session, "Observer")] {
+        let lines = chat.drain(listener);
+        let said = lines
+            .iter()
+            .filter_map(|line| match line {
+                ChatLine::Local {
+                    speaker_name, text, ..
+                } => Some((speaker_name.as_str(), text.as_str())),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(said, [("Cutter", "CURSE YOU!"), (own_name, "free me")]);
+    }
+    let mut far = at;
+    far.x += 40;
+    chat.publish_place_cry(&runtime, None, far, "free me");
+    assert!(chat.drain(session).is_empty());
+}
+
 #[test]
 fn qm46_quest_speech_is_public_player_monster_say_and_session_fenced_lane_1() {
     let (runtime, actor, other, session) = runtime();

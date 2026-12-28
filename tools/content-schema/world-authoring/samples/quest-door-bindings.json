@@ -721,7 +721,7 @@
         9
       ],
       "action": 43381,
-      "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/unholy_crypt_door",
+      "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission10",
       "item": null,
       "table_line": 666,
       "storage_line": 1700,
@@ -4659,11 +4659,12 @@
         14
       ],
       "action": 47975,
-      "track": "oteryn:quest-progress/storage/47975",
+      "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/forge_master/access_door",
       "item": 5122,
       "table_line": 1082,
       "storage_line": null,
-      "repository": "zimbadev/crystalserver"
+      "repository": "zimbadev/crystalserver",
+      "minimum": 1
     }
   ]
 }

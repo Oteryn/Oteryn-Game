@@ -151,7 +151,7 @@ pub(super) async fn exercise(
     let target = object_target(owner, hole, 0)?;
     assert_eq!(
         use_target(owner, admitted, 2, &target).await?,
-        UseDisposition::Rejected,
+        UseDisposition::NothingToUse,
         "opening the passage must require a carried pick"
     );
     assert_eq!(progress(h).await?, 1);

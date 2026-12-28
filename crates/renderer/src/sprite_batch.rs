@@ -13,6 +13,8 @@ impl SpriteBatch {
                 opacity: Vec::new(),
                 ambient: [255; 3],
                 sources: Vec::new(),
+                world_tile_px: None,
+                cover: crate::lighting::LightCover::empty(),
                 palette: None,
                 emissive_from: None,
                 dimmed: Vec::new(),

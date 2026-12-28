@@ -1,4 +1,7 @@
 use super::*;
+#[path = "captions.rs"]
+mod captions;
+use captions::{caption, polish};
 
 pub(super) fn build(
     commands: &mut Commands,
@@ -31,13 +34,18 @@ pub(super) fn build(
     let window = commands
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
-            source::frame(skin.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
             Node {
-                width: px(820.),
-                height: px(620.),
+                width: px(super::super::otui::CYCLOPEDIA[0]),
+                height: px(super::super::otui::CYCLOPEDIA[1]),
                 max_width: percent(95.),
                 max_height: percent(94.),
-                padding: UiRect::all(px(22.)),
+                padding: UiRect {
+                    top: px(34.),
+                    bottom: px(10.),
+                    left: px(14.),
+                    right: px(14.),
+                },
                 flex_direction: FlexDirection::Column,
                 row_gap: px(6.),
                 ..default()
@@ -45,14 +53,24 @@ pub(super) fn build(
         ))
         .id();
     commands.entity(overlay).add_child(window);
-    source::dialog_caption(commands, window, "Cyclopedia Items", skin.font.clone());
+    source::dialog_caption(
+        commands,
+        window,
+        caption("Cyclopedia Items"),
+        skin.font.clone(),
+    );
     use crate::bevy_shell::game_ui::cyclopedia_navigation::{Subject, bar};
     bar(commands, skin, window, control.generation, Subject::Items);
+    let controls = viewport(commands, window, true);
     label(
         commands,
         skin,
-        window,
-        "Search item name; choose a category, then Browse. Prices include market offers and completed trades.",
+        controls,
+        if polish() {
+            "Wpisz nazwę, wybierz kategorię i kliknij „Przeglądaj”. Ceny uwzględniają oferty i zawarte transakcje."
+        } else {
+            "Search item name; choose a category, then Browse. Prices include market offers and completed trades."
+        },
     );
     let search = commands
         .spawn((
@@ -62,9 +80,13 @@ pub(super) fn build(
             EditableText::new(search_value),
             source::font(skin.font.clone(), false),
             TextColor(source::TEXT_COLOR),
+            BackgroundColor(Color::srgb_u8(34, 34, 34)),
             Node {
                 width: percent(100.),
                 min_height: px(24.),
+                flex_shrink: 0.,
+                padding: UiRect::all(px(4.)),
+                overflow: Overflow::clip(),
                 ..default()
             },
         ))
@@ -72,10 +94,15 @@ pub(super) fn build(
     if panel.pending || !panel.selected {
         commands.entity(search).try_insert(InteractionDisabled);
     }
-    commands.entity(window).add_child(search);
+    commands.entity(controls).add_child(search);
     commands.spawn((
-        ChildOf(window),
+        ChildOf(controls),
         Notice,
+        Node {
+            width: percent(100.),
+            flex_shrink: 0.,
+            ..default()
+        },
         Text::new(""),
         source::font(skin.font.clone(), false),
         TextColor(source::TEXT_COLOR),
@@ -83,11 +110,12 @@ pub(super) fn build(
     label(
         commands,
         skin,
-        window,
+        controls,
         &format!(
-            "Category: {}",
+            "{}: {}",
+            caption("Category"),
             if panel.category.is_empty() {
-                "All"
+                caption("All")
             } else {
                 &panel.category
             }
@@ -95,30 +123,51 @@ pub(super) fn build(
     );
     let buttons = commands
         .spawn(Node {
+            width: percent(100.),
+            flex_shrink: 0.,
             flex_wrap: FlexWrap::Wrap,
             column_gap: px(4.),
             row_gap: px(4.),
             ..default()
         })
         .id();
-    commands.entity(window).add_child(buttons);
+    commands.entity(controls).add_child(buttons);
     let selected = panel
         .catalogue_definition
         .parse::<u32>()
         .ok()
         .is_some_and(|id| panel.catalogue.contains_key(&id));
     if selected && loot.analyser {
-        label(
-            commands,
-            skin,
-            window,
-            &loot.source.zip(loot.value).map_or_else(
-                || "Loot unit value".into(),
-                |(source, value)| format!("Loot unit value: {value} gold ({source:?})"),
-            ),
+        let price_row = commands
+            .spawn((
+                ChildOf(controls),
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    column_gap: px(6.),
+                    ..default()
+                },
+            ))
+            .id();
+        let price_label = loot.source.zip(loot.value).map_or_else(
+            || caption("Loot unit value").into(),
+            |(source, value)| captions::unit_price(source, value),
         );
+        commands
+            .spawn((
+                ChildOf(price_row),
+                source::text(price_label, source::font(skin.font.clone(), false)),
+                Node {
+                    min_width: px(0.),
+                    ..default()
+                },
+            ))
+            .try_insert(TextLayout::linebreak(
+                bevy::text::LineBreak::WordOrCharacter,
+            ));
         commands.spawn((
-            ChildOf(window),
+            ChildOf(price_row),
             OwnPrice,
             TextInput,
             bevy::input_focus::tab_navigation::TabIndex(1),
@@ -129,14 +178,18 @@ pub(super) fn build(
             ),
             source::font(skin.font.clone(), false),
             TextColor(source::TEXT_COLOR),
+            BackgroundColor(Color::srgb_u8(34, 34, 34)),
             Node {
                 width: px(160.),
                 min_height: px(24.),
+                flex_shrink: 0.,
+                padding: UiRect::all(px(4.)),
+                overflow: Overflow::clip(),
                 ..default()
             },
         ));
     }
-    for (action, caption, enabled) in [
+    for (action, key, enabled) in [
         (Action::Browse, "Browse", true),
         (Action::Next, "Next page", panel.catalogue_next.is_some()),
         (
@@ -246,25 +299,11 @@ pub(super) fn build(
             skin,
             buttons,
             Control { action, ..control },
-            caption,
+            caption(key),
             action != Action::Close && (!enabled || panel.pending || !panel.selected),
         );
     }
-    let scroll = commands
-        .spawn((
-            ScrollArea,
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                min_height: px(0.),
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
-                ..default()
-            },
-        ))
-        .id();
-    commands.entity(window).add_child(scroll);
+    let scroll = viewport(commands, window, false);
     for item in panel.catalogue.values() {
         button(
             commands,
@@ -278,20 +317,64 @@ pub(super) fn build(
             panel.pending || !panel.selected,
         );
     }
-    label(commands, skin, scroll, &details.replace("\r\n", "\n"));
+    label(commands, skin, scroll, &captions::details_text(details));
     if panel.pending {
-        label(commands, skin, scroll, "Waiting for the server");
+        label(commands, skin, scroll, caption("Waiting for the server"));
     }
     overlay
+}
+
+// Keep navigation fixed and let narrow windows scroll the wrapped tools independently.
+// Height follows the preferred content size until the controls reach their cap.
+fn viewport(commands: &mut Commands, window: Entity, controls: bool) -> Entity {
+    use crate::bevy_shell::game_ui::{hud_panes, otui};
+    let frame = commands
+        .spawn((
+            ChildOf(window),
+            Node {
+                width: percent(100.),
+                min_height: px(0.),
+                max_height: if controls { percent(54.) } else { Val::Auto },
+                flex_basis: if controls { Val::Auto } else { px(0.) },
+                flex_grow: if controls { 0. } else { 1. },
+                flex_direction: FlexDirection::Column,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ))
+        .id();
+    let area = commands
+        .spawn((
+            ChildOf(frame),
+            ScrollArea,
+            ScrollPosition::default(),
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                min_height: px(0.),
+                padding: UiRect::right(px(otui::SCROLL_W + otui::SCROLL_RIGHT + 3.)),
+                overflow: Overflow::scroll_y(),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(4.),
+                ..default()
+            },
+        ))
+        .id();
+    hud_panes::scroll::spawn(commands, frame, None, area);
+    area
 }
 fn label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) {
     let child = commands
         .spawn((
             source::text(text, source::font(skin.font.clone(), false)),
             Node {
+                width: percent(100.),
                 flex_shrink: 0.,
                 ..default()
             },
+        ))
+        .try_insert(TextLayout::linebreak(
+            bevy::text::LineBreak::WordOrCharacter,
         ))
         .id();
     commands.entity(parent).add_child(child);
@@ -308,12 +391,61 @@ fn button(
         .spawn((source::button(skin.buttons.clone(), 130.), control))
         .observe(activate)
         .id();
+    commands
+        .entity(button)
+        .entry::<Node>()
+        .and_modify(move |mut node| {
+            size_button(&mut node, control.action);
+        });
     if disabled {
         commands.entity(button).try_insert(InteractionDisabled);
     }
     let caption = commands
         .spawn(source::button_caption(caption, skin.font.clone()))
+        .try_insert((
+            TextLayout::linebreak(bevy::text::LineBreak::WordOrCharacter),
+            Node {
+                min_width: px(0.),
+                max_width: percent(100.),
+                ..default()
+            },
+        ))
         .id();
     commands.entity(button).add_child(caption);
     commands.entity(parent).add_child(button);
+}
+
+fn size_button(node: &mut Node, action: Action) {
+    node.width = if matches!(action, Action::Select(_)) {
+        percent(100.)
+    } else {
+        Val::Auto
+    };
+    node.min_width = if matches!(action, Action::Select(_)) {
+        px(0.)
+    } else {
+        px(72.)
+    };
+    node.max_width = percent(100.);
+    node.height = Val::Auto;
+    node.min_height = px(20.);
+    node.flex_shrink = 0.;
+    node.padding = UiRect::axes(px(6.), px(3.));
+}
+
+#[test]
+fn catalogue_items_fill_available_width_and_controls_can_wrap() {
+    let mut node = Node {
+        width: px(130.),
+        height: px(20.),
+        ..default()
+    };
+    size_button(&mut node, Action::Select(42));
+    assert_eq!(node.width, percent(100.));
+    assert_eq!(node.height, Val::Auto);
+    assert_eq!(node.flex_shrink, 0.);
+    size_button(&mut node, Action::ExcludeSale);
+    assert_eq!(node.width, Val::Auto);
+    assert_eq!(node.max_width, percent(100.));
+    assert_eq!(node.min_height, px(20.));
 }

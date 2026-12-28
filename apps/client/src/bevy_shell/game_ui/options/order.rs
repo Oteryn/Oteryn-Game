@@ -30,16 +30,48 @@ pub(super) fn build(
 ) {
     section::label(commands, parent, skins, tr!("Skill Order"));
     for (index, family) in families(draft).into_iter().enumerate() {
-        let bar = section::bar(commands, parent);
+        let bar = commands
+            .spawn((
+                Node {
+                    width: percent(100.),
+                    align_items: AlignItems::Center,
+                    flex_shrink: 0.,
+                    min_height: px(20.),
+                    column_gap: px(2.),
+                    padding: px(3.).horizontal(),
+                    ..default()
+                },
+                BackgroundColor(if index % 2 == 0 {
+                    Color::srgba(1., 1., 1., 0.07)
+                } else {
+                    Color::srgba(0., 0., 0., 0.09)
+                }),
+            ))
+            .id();
+        commands.entity(parent).add_child(bar);
         let name = SKILL_LABELS.get(family).copied().unwrap_or_default();
-        section::label(commands, bar, skins, name);
+        let label = commands
+            .spawn(source::text(
+                widgets::localized(name),
+                source::font(skins.font.clone(), false),
+            ))
+            .try_insert((
+                TextLayout::default(),
+                Node {
+                    flex_grow: 1.,
+                    min_width: px(0.),
+                    ..default()
+                },
+            ))
+            .id();
+        commands.entity(bar).add_child(label);
         for (caption, down) in [(tr!("Up"), false), (tr!("Down"), true)] {
             let button = section::action(
                 commands,
                 bar,
                 skins,
-                caption,
-                60.,
+                if down { "▼" } else { "▲" },
+                if down { 34. } else { 30. },
                 &format!("hud.skill_order.{index}.{caption}"),
                 false,
             );
@@ -47,6 +79,11 @@ pub(super) fn build(
                 .entity(button)
                 .try_insert(Move { index, down })
                 .observe(shift);
+            if (!down && index == 0) || (down && index + 1 == SKILL_LABELS.len()) {
+                commands
+                    .entity(button)
+                    .try_insert(bevy::ui::InteractionDisabled);
+            }
         }
     }
 }

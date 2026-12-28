@@ -21,6 +21,8 @@ pub struct BossEncounterPanel {
     pub boss_search: String,
     pub fields: [String; 3],
     pub catalogue_history: Vec<u32>,
+    /// Remember the preferred card while filters force a temporary selection.
+    pub filtered_selection: Option<String>,
     pub hidden_stages: u8,
     pub hidden_rarities: u8,
     pub browser_search: String,
@@ -33,10 +35,60 @@ pub struct BossEncounterPanel {
 }
 
 impl BossEncounterPanel {
+    /// Returns true only when the active boss changed and needs new difficulty data.
+    pub fn toggle_visibility(&mut self, rarity: bool, bit: u8) -> bool {
+        if self.pending
+            || !self.selected
+            || (if rarity {
+                !(1..=3).contains(&bit)
+            } else {
+                bit > 4
+            })
+        {
+            return false;
+        }
+        if rarity {
+            self.hidden_rarities ^= 1 << bit;
+        } else {
+            self.hidden_stages ^= 1 << bit;
+        }
+        let visible = super::catalogue_cards(self);
+        let contains = |key: &str| visible.iter().any(|e| e.key == key);
+        if let Some(key) = self
+            .filtered_selection
+            .as_deref()
+            .filter(|key| contains(key))
+        {
+            let restored = key.to_owned();
+            self.filtered_selection = None;
+            self.fields[0] = restored;
+            return true;
+        }
+        if contains(&self.fields[0]) {
+            return false;
+        }
+        let fallback = visible.first().map(|e| e.key.clone()).unwrap_or_default();
+        if self.filtered_selection.is_none()
+            && self
+                .catalogue
+                .iter()
+                .flat_map(|page| &page.entries)
+                .any(|e| e.key == self.fields[0])
+        {
+            self.filtered_selection = Some(self.fields[0].clone());
+        }
+        if self.fields[0] == fallback {
+            return false;
+        }
+        self.fields[0] = fallback;
+        true
+    }
+
     pub fn select_boss(&mut self, previous: bool) {
         if self.pending {
             return;
         }
+        self.filtered_selection = None;
         let cards = super::boss_records(self);
         if cards.is_empty() {
             self.fields[0].clear();

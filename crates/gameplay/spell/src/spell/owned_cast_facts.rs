@@ -587,7 +587,10 @@ impl OwnedCastFacts {
                 )
                 .and_then(|value| value.checked_add(self.access.proficiency_skills[7]))
                 .ok_or(OwnedFactsError::BuildMismatch)?,
-            premium: super::CasterPremium::from_current(premium.is_some_and(|p| p.value)),
+            premium: super::CasterPremium::from_projection(
+                premium.is_some_and(|p| p.value),
+                state.wheel_promoted(),
+            ),
             mana: vitals.mana,
             max_mana: vitals.max_mana,
             soul: vitals.soul,

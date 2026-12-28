@@ -186,7 +186,11 @@ pub trait SocialHost: Sync {
 
     fn leveled_character(&self, outcome: &ExperienceCommitOutcome) -> Option<CharacterId>;
 
-    fn local_iriana_greeting(
+    /// Whether `npc` greets by quest state (`local_quest_greeting`). Called under the
+    /// runtime lock once per opened conversation.
+    fn has_quest_greeting(&self, npc: &str) -> bool;
+
+    fn local_quest_greeting(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,

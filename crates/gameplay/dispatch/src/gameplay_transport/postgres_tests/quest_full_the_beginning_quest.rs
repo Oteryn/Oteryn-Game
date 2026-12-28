@@ -95,7 +95,7 @@ fn the_beginning_quest_to_firewood() -> TestResult {
             assert_eq!(j.talk(santiago, &["hi"]).await?, NpcIntentDisposition::Ok);
             stage(j, "santiago", 1, 1).await?;
             assert_eq!(
-                j.talk(santiago, &["yes", "yes"]).await?,
+                j.talk(santiago, &["hi", "yes", "yes"]).await?,
                 NpcIntentDisposition::Ok
             );
             stage(j, "santiago", 2, 2).await?;
@@ -122,7 +122,7 @@ fn the_beginning_quest_to_firewood() -> TestResult {
             );
             stage(j, "santiago", 4, 3).await?;
             assert_eq!(
-                j.talk(santiago, &["action"]).await?,
+                j.talk(santiago, &["hi", "yes", "action"]).await?,
                 NpcIntentDisposition::Ok
             );
             stage(j, "santiago", 5, 4).await?;
@@ -183,7 +183,10 @@ fn the_beginning_quest_to_firewood() -> TestResult {
                 ("right", 12, 10),
                 ("zirella", 13, 11),
             ] {
-                assert_eq!(j.talk(santiago, &[word]).await?, NpcIntentDisposition::Ok);
+                assert_eq!(
+                    j.talk(santiago, &["hi", word]).await?,
+                    NpcIntentDisposition::Ok
+                );
                 stage(j, "santiago", greet, log).await?;
                 if greet == 11 {
                     kit.push(("oteryn:item.tibia.i3578".into(), 1));
@@ -191,15 +194,19 @@ fn the_beginning_quest_to_firewood() -> TestResult {
                 assert_eq!(j.inventory().await?, kit);
             }
             j.seat(Position { x: z.x - 1, ..z }).await?;
-            assert_eq!(
-                j.talk(zirella, &["hi", "quest"]).await?,
-                NpcIntentDisposition::Ok
-            );
-            for (idx, word) in ["yes", "help", "yes", "yes", "yes", "yes"]
-                .iter()
-                .enumerate()
+            // Each talk opens a new conversation, so each one starts with the greeting.
+            for (idx, words) in [
+                &["hi", "quest", "yes"][..],
+                &["hi", "help"],
+                &["hi", "yes"],
+                &["hi", "yes"],
+                &["hi", "yes"],
+                &["hi", "yes"],
+            ]
+            .iter()
+            .enumerate()
             {
-                assert_eq!(j.talk(zirella, &[word]).await?, NpcIntentDisposition::Ok);
+                assert_eq!(j.talk(zirella, words).await?, NpcIntentDisposition::Ok);
                 let value = i64::try_from(idx)? + 1;
                 stage(j, "zirella", value, value).await?;
             }

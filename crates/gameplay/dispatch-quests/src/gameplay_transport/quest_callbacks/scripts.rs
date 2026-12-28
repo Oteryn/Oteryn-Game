@@ -39,6 +39,7 @@ use oteryn_gameplay_quests::quest::quest_scripts::{
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_gameplay_quests::quest::world_callbacks::boss_room::interned;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};
+use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -212,6 +213,28 @@ pub fn check(look: &Look<'_>, turn: &Turn, check: &Check) -> Option<bool> {
                     z: i32::from(at.floor),
                 },
             )?
+        }
+        Check::ZoneLocked {} => {
+            oteryn_gameplay_dispatch_core::gameplay_transport::pvp_live::locks::pz_blocked(
+                look.states,
+                turn.actor,
+                turn.session?,
+                SemanticTimeMicros::from_micros(look.now_us),
+            )
+        }
+        Check::Premium {} => turn.premium?,
+        Check::Vocation { any_of } => {
+            let state = look.states.get(look.runtime, turn.actor, turn.session?)?;
+            let vocation = state.character_facts().vocation;
+            any_of
+                .iter()
+                .any(|key| crate::spell::Vocation::from_key(key) == Some(vocation))
+        }
+        Check::KnowsSpell { any_of } => {
+            let state = look.states.get(look.runtime, turn.actor, turn.session?)?;
+            any_of
+                .iter()
+                .any(|key| state.learned_spells().contains(key))
         }
         Check::Object {
             position,
@@ -538,6 +561,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                         map.facts.emit_movement_effect(tile(at), effect);
                     }
                 }
+            }
+            Action::Wave(wave) => {
+                self.strike_before((&*runtime, &mut *states), map, (turn, place), wave);
             }
             Action::Lock {
                 lock,
@@ -1039,15 +1065,18 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 )
             })
             .find_map(|item| {
-                quest_scripts::of_tools()
-                    .iter()
-                    .find(|(tool, _)| tool.takes(&item.definition.production_key, at, shown))
+                let fluid = inventory.fluids.get(&item.item_instance_id).copied();
+                quest_scripts::of_tools().iter().find(|(tool, _)| {
+                    tool.takes(&item.definition.production_key, at, shown)
+                        && tool.accepts_fluid(fluid)
+                })
             })
             .map(|(_, script)| *script)?;
         let session = command.game_session_id;
         let command = CommandRef::new(session, CommandId::new(command.command_id).ok()?);
         let mut turn = Turn::of_player(actor, command, at);
         turn.carried = script.asks_carried().then(|| carried_keys(&inventory));
+        let turn = self.with_premium(turn, &[script]).await;
         let waits = self.boss_waits(&turn, &[script]).await;
         let (mut runtime, mut states) = self.lock_callback_guards().await;
         let near = place_of(&runtime, actor).is_some_and(|player| {

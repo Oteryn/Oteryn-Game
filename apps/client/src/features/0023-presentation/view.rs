@@ -12,6 +12,11 @@ mod icons;
 mod resources;
 #[path = "visual.rs"]
 mod visual;
+#[cfg(feature = "live-ui")]
+#[path = "view/combat_trace.rs"]
+mod combat_trace;
+#[path = "view/strike.rs"]
+mod strike;
 #[path = "view/numbers.rs"]
 mod numbers;
 #[path = "view/floors.rs"]

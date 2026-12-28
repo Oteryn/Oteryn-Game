@@ -146,13 +146,10 @@ fn loads_reward_dialogue() {
     );
 }
 
-pub fn iriana_npc() -> &'static str {
-    DIALOGUE.iriana
-}
-
 #[cfg(any(test, feature = "test-support"))]
 pub mod fixture_offers;
 pub mod offer_match;
+pub mod offer_reply;
 pub mod offer_topic;
 
 use super::quest_dialogue::Choice;
@@ -232,6 +229,23 @@ pub struct Offer {
     pub failure_reply: Vec<String>,
     #[serde(default)]
     pub failure_topic: Option<u16>,
+    /// Conditions the speaker must show now: Tim asks a sober player nothing.
+    #[serde(default)]
+    pub requires_actor_conditions: Vec<reward_callbacks::ActorConditionRequirement>,
+    #[serde(default)]
+    pub reply_count: Option<ReplyCount>,
+    /// `$remaining` in a line is the time left until `seconds` after `track`.
+    #[serde(default)]
+    pub reply_remaining: Option<ElapsedRequirement>,
+}
+
+/// `$count` in a line is the saved value of `track`; `$missing` is what it lacks to `target`.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReplyCount {
+    pub track: String,
+    #[serde(default)]
+    pub target: Option<i64>,
 }
 
 #[derive(Clone, Deserialize)]

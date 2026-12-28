@@ -827,6 +827,13 @@ fn speech_colors_survive_message_projection() -> Result<(), Box<dyn std::error::
     let private = color(&mut app, "private-color")?;
     let room = color(&mut app, "room-color")?;
     assert_ne!(private, room);
+    assert!(
+        app.world_mut()
+            .query_filtered::<&EditableText, With<Transcript>>()
+            .iter(app.world())
+            .all(|text| !text.value().to_string().ends_with('\n')),
+        "a trailing entry separator must not reserve an empty display line"
+    );
     Ok(())
 }
 
@@ -919,6 +926,8 @@ fn private_channel_reentry_deduplicates_membership_and_replayed_message()
 mod ended_draft;
 #[path = "tests/export.rs"]
 mod export;
+#[path = "tests/motd_shown.rs"]
+mod motd_shown;
 mod review;
 
 #[test]

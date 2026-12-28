@@ -102,7 +102,9 @@ pub struct AtlasImage {
     cell_px: u32,
     columns: u32,
     rows: u32,
-    rgba: Vec<u8>,
+    // Scene snapshots share immutable pixels. Arc equality short-circuits for clones,
+    // while independently constructed atlases still compare by content.
+    rgba: std::sync::Arc<Vec<u8>>,
 }
 
 impl AtlasImage {
@@ -125,7 +127,7 @@ impl AtlasImage {
             cell_px,
             columns,
             rows,
-            rgba,
+            rgba: std::sync::Arc::new(rgba),
         })
     }
 

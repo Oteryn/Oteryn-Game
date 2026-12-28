@@ -156,7 +156,9 @@ pub(super) fn animate(
 pub(super) fn image(mut pixels: Vec<u8>) -> Image {
     for pixel in pixels.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
-        pixel[3] = 255;
+        // The portrait compositor initializes its empty pixels with alpha 32.
+        // Leave the preview panel visible behind unpainted sprite cells.
+        pixel[3] = if pixel[3] == 32 { 0 } else { 255 };
     }
     Image::new(
         bevy::render::render_resource::Extent3d {

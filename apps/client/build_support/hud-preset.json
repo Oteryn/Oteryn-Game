@@ -1,0 +1,107 @@
+{
+  "grid": [
+    20,
+    2
+  ],
+  "rules": [
+    {
+      "names": [
+        "Skills",
+        "VIP",
+        "Battle List",
+        "Containers"
+      ],
+      "style": {
+        "padding": [
+          0,
+          2,
+          0,
+          2
+        ]
+      }
+    },
+    {
+      "names": [
+        "window.reward_wall"
+      ],
+      "style": {
+        "width": 538,
+        "height": 522
+      }
+    },
+    {
+      "names": [
+        "window.highscores"
+      ],
+      "style": {
+        "width": 698,
+        "height": 590
+      }
+    },
+    {
+      "names": [
+        "window.prey"
+      ],
+      "style": {
+        "width": 688,
+        "height": 520
+      }
+    },
+    {
+      "names": [
+        "prey.details"
+      ],
+      "style": {
+        "background": [
+          73,
+          73,
+          73,
+          255
+        ]
+      }
+    },
+    {
+      "names": [
+        "imbuement_tracker.window",
+        "hud.action_bars",
+        "hud.console",
+        "hud.chat_mirror"
+      ],
+      "style": {
+        "background": [
+          73,
+          73,
+          73,
+          255
+        ]
+      }
+    },
+    {
+      "names": [
+        "Control buttons"
+      ],
+      "style": {
+        "padding": [
+          0,
+          4,
+          0,
+          8
+        ]
+      }
+    },
+    {
+      "names": [
+        "Minimap"
+      ],
+      "style": {
+        "padding": [
+          0,
+          0,
+          0,
+          8
+        ],
+        "column_gap": 2
+      }
+    }
+  ]
+}

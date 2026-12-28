@@ -227,11 +227,14 @@ pub(super) fn project(
     mut fills: Query<(&mut Node, Option<&BarFill>), Or<(With<BarFill>, With<XpFill>)>>,
 ) {
     for mut node in &mut roots {
-        node.display = if owner.settings.preferences.status_bar_visible {
+        let display = if owner.settings.preferences.status_bar_visible {
             Display::Flex
         } else {
             Display::None
         };
+        if node.display != display {
+            node.display = display;
+        }
     }
     let Some(play) = &owner.play else { return };
     let vitals = play.link.actor_vitals();
@@ -307,11 +310,14 @@ pub(super) fn project_skills(
     if let Some(region) = region
         && let Ok(mut node) = nodes.get_mut(region.0)
     {
-        node.display = if prefs.status_bar_visible {
+        let display = if prefs.status_bar_visible {
             Display::Flex
         } else {
             Display::None
         };
+        if node.display != display {
+            node.display = display;
+        }
     }
     let Some(play) = &owner.play else { return };
     let Ok((mut node, mut text)) = skills.single_mut() else {
@@ -342,11 +348,14 @@ pub(super) fn project_skills(
                 })
         })
         .collect();
-    node.display = if values.is_empty() {
+    let display = if values.is_empty() {
         Display::None
     } else {
         Display::Flex
     };
+    if node.display != display {
+        node.display = display;
+    }
     let next = values.join("   ");
     if text.0 != next {
         text.0 = next;
@@ -366,8 +375,12 @@ pub(super) fn project_style(
     let large = matches!(prefs.status_bar_style, 2 | 3);
     let stacked_vitals = prefs.status_bar_style == 3;
     for mut track in &mut tracks {
-        track.width = percent(if stacked_vitals { 100. } else { 50. });
-        track.height = percent(if stacked_vitals { 50. } else { 100. });
+        let width = percent(if stacked_vitals { 100. } else { 50. });
+        let height = percent(if stacked_vitals { 50. } else { 100. });
+        if track.width != width || track.height != height {
+            track.width = width;
+            track.height = height;
+        }
     }
     for mut body in &mut bodies {
         let direction = if parallel {
@@ -389,11 +402,14 @@ pub(super) fn project_style(
     }
     for (line, mut node) in &mut lines {
         if matches!(line, BarLine::Vitals) {
-            node.flex_direction = if stacked_vitals {
+            let flex_direction = if stacked_vitals {
                 FlexDirection::Column
             } else {
                 FlexDirection::Row
             };
+            if node.flex_direction != flex_direction {
+                node.flex_direction = flex_direction;
+            }
         }
         let width = if parallel && prefs.status_bar_experience {
             percent(50.)

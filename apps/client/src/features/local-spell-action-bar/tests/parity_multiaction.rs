@@ -393,7 +393,7 @@ fn multiaction_uses_restored_mana_with_the_shortened_gift_cooldown()
 }
 
 #[test]
-fn multiaction_tries_first_spell_when_cooldown_delivery_is_delayed()
+fn multiaction_respects_local_cooldowns_and_handles_server_races()
 -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_session::{
         ActorCooldown, ActorCooldownKind, ActorCooldownUpdate, ActorCooldowns,
@@ -432,6 +432,16 @@ fn multiaction_tries_first_spell_when_cooldown_delivery_is_delayed()
         )?,
     ));
 
+    for replies in [
+        &[(1, SpellCastDisposition::Cast)][..],
+        &[(1, SpellCastDisposition::Rejected)],
+        &[(1, SpellCastDisposition::CoolingDown), (2, SpellCastDisposition::Cast)],
+    ] {
+        view.cast(NonZeroU32::MIN);
+        view.tick(&link).map_err(|_| "tick")?;
+        run_spell_multiaction(&outbox, commands.try_recv()?, replies)?;
+        assert!(commands.try_recv().is_err());
+    }
     let pressed_at = Instant::now();
     let encoded_at = pressed_at - Duration::from_millis(1100);
     outbox.push(vec![SessionEvent::ActorCooldowns(AppliedDelta {
@@ -445,7 +455,7 @@ fn multiaction_tries_first_spell_when_cooldown_delivery_is_delayed()
                 entries: vec![ActorCooldown {
                     kind: ActorCooldownKind::Spell,
                     id: 1,
-                    expires_at_ms: 1000,
+                    expires_at_ms: 60000,
                 }],
             },
             received_at: encoded_at + Duration::from_millis(200),
@@ -453,16 +463,14 @@ fn multiaction_tries_first_spell_when_cooldown_delivery_is_delayed()
         },
     })]);
     assert!(link.spell_slot_labels()[0].contains("Next 2/2: Spell2"));
-    for replies in [
-        &[(1, SpellCastDisposition::Cast)][..],
-        &[(1, SpellCastDisposition::Rejected)],
-        &[(1, SpellCastDisposition::CoolingDown), (2, SpellCastDisposition::Cast)],
-    ] {
-        view.cast(NonZeroU32::MIN);
-        view.tick(&link).map_err(|_| "tick")?;
-        run_spell_multiaction(&outbox, commands.try_recv()?, replies)?;
-        assert!(commands.try_recv().is_err());
-    }
+    view.cast(NonZeroU32::MIN);
+    view.tick(&link).map_err(|_| "tick")?;
+    run_spell_multiaction(
+        &outbox,
+        commands.try_recv()?,
+        &[(2, SpellCastDisposition::Cast)],
+    )?;
+    assert!(commands.try_recv().is_err());
     Ok(())
 }
 

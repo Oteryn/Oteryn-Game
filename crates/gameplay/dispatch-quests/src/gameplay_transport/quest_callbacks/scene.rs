@@ -1,13 +1,16 @@
 //! Part of `gameplay_transport::quest_callbacks::scene`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use crate::foundation::ChannelRuntimeV1;
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementPositionSnapshot};
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use crate::map::boot::BundleMap;
 use crate::map::facts::{QuestCallbackProjection, QuestSceneMutation};
-use crate::map::overlay::TilePos;
-use crate::map::view::{MapFacts, placement_key};
+use crate::map::overlay::{AddedItem, TilePos};
+use crate::map::view::{EntryFacts, MapFacts, placement_key};
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
-use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{local, tile};
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::pinned_index;
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{
+    local, tile, world_requirements_match,
+};
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Trigger};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
@@ -85,6 +88,66 @@ pub fn visible_scene_placement(map: &BundleMap, position: TilePos, appearance: u
 }
 
 impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    /// Turn a lever whose scene cannot play now. `None` leaves the pull to the scene.
+    pub async fn turn_idle_lever(
+        &self,
+        (actor, session, expected): (ExactActorRef, GameSessionId, MovementPositionSnapshot),
+        map: &BundleMap,
+        callback: &Callback,
+        (key, revision): (u64, u64),
+    ) -> Option<UseDisposition> {
+        let scene = callback.effects.scene.as_ref().filter(|s| s.idle_turn)?;
+        let (_, before) = super::callback_source_entry(map, callback, key)?;
+        let complete = world_requirements_match(map, callback)
+            && self.prepare_quest_scene(map, callback, false).is_ok()
+            && match &scene.ground_move {
+                Some(movement) => {
+                    let index = {
+                        let runtime = self.runtime.lock().await;
+                        pinned_index(&runtime, self.active_generation)?
+                    };
+                    let ground = self
+                        .host
+                        .loop_ground(map.overlay.base(), Some(index))
+                        .await?;
+                    ground
+                        .overlay()
+                        .tile(tile(movement.from))
+                        .into_iter()
+                        .flat_map(|tile| tile.added())
+                        .filter(|entry| matches!(entry.item(), AddedItem::Ground(_)))
+                        .filter_map(|entry| ground.facts(&map.facts).added_entry(entry.item()))
+                        .any(|facts| facts.appearance_id == movement.appearance)
+                }
+                None => true,
+            };
+        let appearance_id = callback.idle_lever(before.appearance_id, complete)?;
+        let (runtime, states) = self.lock_callback_guards().await;
+        if runtime.read_actor_position(actor) != Ok(expected)
+            || !runtime
+                .player_control_facts(actor, session)
+                .is_ok_and(|facts| facts.control_loss.is_none())
+            || states.is_dead(actor)
+            || !states.spell_idle(&runtime, actor, session)
+        {
+            return Some(UseDisposition::Rejected);
+        }
+        let after = EntryFacts {
+            appearance_id,
+            ..before
+        };
+        Some(
+            if map
+                .facts
+                .apply_quest_callback(key, revision, after, &[], &[], false, None)
+            {
+                UseDisposition::Committed
+            } else {
+                UseDisposition::StaleState
+            },
+        )
+    }
+
     pub fn prepare_quest_scene(
         &self,
         map: &BundleMap,

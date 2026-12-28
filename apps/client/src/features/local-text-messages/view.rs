@@ -43,9 +43,16 @@ impl crate::play::mailbox::Mailbox {
         // Each category contributes at most its newest notice between frames.
         self.window_notices.retain(|notice| notice.kind != kind);
         let private_receipt = (kind == NoticeKind::Private).then(|| {
-            self.chat.received.wrapping_add(self.chat.pending_lines).wrapping_add(1)
+            self.chat
+                .received
+                .wrapping_add(self.chat.pending_lines)
+                .wrapping_add(1)
         });
-        self.window_notices.push_back(WindowNotice { kind, text, private_receipt });
+        self.window_notices.push_back(WindowNotice {
+            kind,
+            text,
+            private_receipt,
+        });
     }
 }
 #[cfg(bevy_shell)]
@@ -67,7 +74,9 @@ impl crate::play::PlayLink {
         let panel = &mailbox.chat;
         let previous = cursor.replace((panel.scope, panel.received));
         let reset = previous.is_none_or(|(scope, _)| scope != panel.scope);
-        let received = previous.filter(|(scope, _)| *scope == panel.scope).map_or(0, |(_, n)| n);
+        let received = previous
+            .filter(|(scope, _)| *scope == panel.scope)
+            .map_or(0, |(_, n)| n);
         let count = usize::try_from(panel.received.wrapping_sub(received)).unwrap_or(usize::MAX);
         let Some(receipt) = notices.iter().find_map(|notice| notice.private_receipt) else {
             return (reset, notices);
@@ -98,7 +107,9 @@ impl crate::play::PlayLink {
             });
         // Published history carries recipient metadata for the sender’s own echoes.
         notices.retain_mut(|notice| {
-            if notice.kind != NoticeKind::Private { return true; }
+            if notice.kind != NoticeKind::Private {
+                return true;
+            }
             if let Some(text) = &latest {
                 notice.text.clone_from(text);
                 return true;
@@ -219,7 +230,16 @@ impl crate::play::PlayLink {
         for item in &mailbox.screen_loot.items {
             let id = item.item_type.get();
             let info = mailbox.analyser.item_info.get(&id);
-            let name = info.map_or_else(|| format!("#{id}"), |info| info.name.clone());
+            // A partial receipt is not a label. Wait for the item catalogue or
+            // the authoritative corpse report rather than painting "14 × Item".
+            let Some(name) = info.map(|info| info.name.trim()).filter(|name| {
+                !name.is_empty()
+                    && !name.starts_with('#')
+                    && !name.eq_ignore_ascii_case("item")
+                    && !name.eq_ignore_ascii_case("przedmiot")
+            }) else {
+                return Vec::new();
+            };
             let worth = mailbox
                 .analyser
                 .loot_prices
@@ -242,11 +262,101 @@ impl crate::play::PlayLink {
                         .max()
                 })
                 .unwrap_or(0);
-            values.push((format!("{} × {name}", item.count), worth));
+            let item_label = format!("{} × {name}", item.count);
+            let item_label = if oteryn_client_ui::localization::current()
+                == oteryn_client_ui::localization::Language::Pl
+            {
+                polish_loot_item(&item_label)
+            } else {
+                item_label
+            };
+            values.push((item_label, worth));
         }
         if mailbox.screen_loot.gold > 0 {
-            values.push((format!("{} gold", mailbox.screen_loot.gold), 1));
+            let gold = mailbox.screen_loot.gold;
+            let name = if oteryn_client_ui::localization::current()
+                == oteryn_client_ui::localization::Language::Pl
+            {
+                polish_loot_item(&format!("{gold} gold coins"))
+            } else {
+                format!("{gold} gold")
+            };
+            values.push((name, 1));
         }
         values
     }
+}
+
+/// Match only the personal server report grammar. Player speech and unknown
+/// canonical item names must not be rewritten by generic substring matches.
+#[cfg(bevy_shell)]
+pub(crate) fn localized_loot(text: &str) -> Option<String> {
+    let (source, items) = text.strip_prefix("Loot of ")?.split_once(": ")?;
+    if source.is_empty() || items.is_empty() {
+        return None;
+    }
+    if oteryn_client_ui::localization::current() != oteryn_client_ui::localization::Language::Pl {
+        return Some(text.to_owned());
+    }
+    let source = source
+        .strip_prefix("a ")
+        .or_else(|| source.strip_prefix("an "))
+        .unwrap_or(source);
+    let list = items.strip_suffix('.').unwrap_or(items);
+    let suffix = if items.ends_with('.') { "." } else { "" };
+    let names = list
+        .split(", ")
+        .map(polish_loot_item)
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(format!("Łup ({source}): {names}{suffix}"))
+}
+
+#[cfg(bevy_shell)]
+fn polish_loot_item(item: &str) -> String {
+    if item == "nothing" {
+        return "brak".into();
+    }
+    let (count, name) = match item.split_once(' ') {
+        Some(("a" | "an", name)) => (None, name),
+        Some((n, name)) if n.parse::<u64>().is_ok() => {
+            (Some(n), name.strip_prefix("× ").unwrap_or(name))
+        }
+        _ => (None, item),
+    };
+    let forms = match name.to_ascii_lowercase().as_str() {
+        "bone" | "bones" => ["kość", "kości", "kości"],
+        "dagger" | "daggers" => ["sztylet", "sztylety", "sztyletów"],
+        "short sword" | "short swords" => ["krótki miecz", "krótkie miecze", "krótkich mieczy"],
+        "leather helmet" | "leather helmets" => {
+            ["skórzany hełm", "skórzane hełmy", "skórzanych hełmów"]
+        }
+        "leather armor" | "leather armors" | "leather armour" | "leather armours" => {
+            ["skórzana zbroja", "skórzane zbroje", "skórzanych zbroi"]
+        }
+        "simple arrow" | "simple arrows" => ["prosta strzała", "proste strzały", "prostych strzał"],
+        "arrow" | "arrows" => ["strzała", "strzały", "strzał"],
+        "gold coin" | "gold coins" => ["złota moneta", "złote monety", "złotych monet"],
+        "platinum coin" | "platinum coins" => {
+            ["platynowa moneta", "platynowe monety", "platynowych monet"]
+        }
+        "crystal coin" | "crystal coins" => [
+            "kryształowa moneta",
+            "kryształowe monety",
+            "kryształowych monet",
+        ],
+        _ => return item.to_owned(),
+    };
+    let Some(n) = count else {
+        return forms[0].to_owned();
+    };
+    let value = n.parse::<u64>().unwrap_or_default();
+    let form = if value == 1 {
+        0
+    } else if (2..=4).contains(&(value % 10)) && !(12..=14).contains(&(value % 100)) {
+        1
+    } else {
+        2
+    };
+    format!("{n} {}", forms[form])
 }

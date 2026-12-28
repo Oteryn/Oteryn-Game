@@ -7,11 +7,14 @@ pub(super) enum Page {
     Basic,
     Controls,
     GeneralHotkeys,
+    ActionBarHotkeys,
+    CustomHotkeys,
     Interface,
     Hud,
     Console,
     GameWindow,
     ActionBars,
+    Shortcuts,
     Graphics,
     Effects,
     Sound,
@@ -20,38 +23,56 @@ pub(super) enum Page {
     Misc,
     Gameplay,
     Screenshots,
+    Help,
     Diagnostics,
 }
 impl Page {
-    pub const BASIC_NAV: [Self; 1] = [Self::Basic];
-    pub const ADVANCED: [Self; 16] = [
-        Self::Controls,
+    pub const BASIC_NAV: [Self; 4] = [
+        Self::Basic,
         Self::GeneralHotkeys,
-        Self::Interface,
-        Self::Hud,
-        Self::Console,
-        Self::GameWindow,
-        Self::ActionBars,
-        Self::Graphics,
-        Self::Effects,
-        Self::Sound,
-        Self::BattleSounds,
-        Self::UiSounds,
-        Self::Misc,
-        Self::Gameplay,
-        Self::Screenshots,
-        Self::Diagnostics,
+        Self::Shortcuts,
+        Self::Help,
     ];
-    pub const fn label(self) -> &'static str {
+    /// The advanced accordion; the first page of a category is the one its own button opens.
+    pub const CATEGORIES: [&'static [Self]; 5] = [
+        &[
+            Self::Controls,
+            Self::GeneralHotkeys,
+            Self::ActionBarHotkeys,
+            Self::CustomHotkeys,
+        ],
+        &[
+            Self::Interface,
+            Self::Hud,
+            Self::Console,
+            Self::GameWindow,
+            Self::ActionBars,
+            Self::Shortcuts,
+        ],
+        &[Self::Graphics, Self::Effects],
+        &[Self::Sound, Self::BattleSounds, Self::UiSounds],
+        &[
+            Self::Misc,
+            Self::Gameplay,
+            Self::Screenshots,
+            Self::Help,
+            Self::Diagnostics,
+        ],
+    ];
+    pub const fn label(self, advanced: bool) -> &'static str {
         match self {
             Self::Basic => "Basic Options",
             Self::Controls => "Controls",
-            Self::GeneralHotkeys => "General Hotkeys",
+            Self::GeneralHotkeys if advanced => "General Hotkeys",
+            Self::GeneralHotkeys => "Hotkeys",
+            Self::ActionBarHotkeys => "Action Bar Hotkeys",
+            Self::CustomHotkeys => "Custom Hotkeys",
             Self::Interface => "Interface",
             Self::Hud => "HUD",
             Self::Console => "Console",
             Self::GameWindow => "Game Window",
             Self::ActionBars => "Action Bars",
+            Self::Shortcuts => "Shortcuts",
             Self::Graphics => "Graphics",
             Self::Effects => "Effects",
             Self::Sound => "Sound",
@@ -60,22 +81,17 @@ impl Page {
             Self::Misc => "Misc.",
             Self::Gameplay => "Gameplay",
             Self::Screenshots => "Screenshots",
+            Self::Help => "Help",
             Self::Diagnostics => "Diagnostics",
         }
     }
-    pub const fn child(self) -> bool {
-        matches!(
-            self,
-            Self::GeneralHotkeys
-                | Self::Hud
-                | Self::Console
-                | Self::GameWindow
-                | Self::ActionBars
-                | Self::Effects
-                | Self::BattleSounds
-                | Self::UiSounds
-                | Self::Gameplay
-        )
+    /// The pages that list key bindings.
+    pub const fn lists_bindings(self) -> bool {
+        matches!(self, Self::GeneralHotkeys | Self::ActionBarHotkeys)
+    }
+    /// The pages that edit the selected hotkey set.
+    pub const fn edits_hotkey_set(self) -> bool {
+        self.lists_bindings() || matches!(self, Self::CustomHotkeys)
     }
 }
 #[derive(Clone, Copy)]
@@ -136,11 +152,6 @@ impl Row {
             | "action_bars.left_3"
             | "action_bars.right_2"
             | "action_bars.right_3" => !p.action_bar.three_rows,
-            // Nothing on screen reads these yet; the saved value is kept.
-            "hud.status_compact"
-            | "hud.resource_soul"
-            | "hud.resource_stamina"
-            | "hud.resource_combo" => false,
             _ => true,
         }
     }
@@ -204,8 +215,13 @@ pub(super) fn rows(page: Page) -> &'static [Row] {
     match page {
         Page::Basic => &BASIC,
         Page::Controls => &controls::ROWS,
-        // Hotkey sets and key bindings are list editors (`profiles.rs`, `keys.rs`).
-        Page::GeneralHotkeys => &[],
+        // Hotkey sets, key bindings and custom hotkeys are list editors (`profiles.rs`,
+        // `keys.rs`, `hotkeys.rs`); Shortcuts and Help have no preference rows.
+        Page::GeneralHotkeys
+        | Page::ActionBarHotkeys
+        | Page::CustomHotkeys
+        | Page::Shortcuts
+        | Page::Help => &[],
         Page::Interface => &interface::MAIN,
         Page::Hud => &hud::HUD,
         Page::Console => &interface::CONSOLE,
@@ -268,8 +284,25 @@ pub(super) fn rows(page: Page) -> &'static [Row] {
             ),
             check!(
                 "screenshots.death",
-                "Capture on death",
+                "All deaths (overrides PvE/PvP)",
                 screenshots.on_death
+            ),
+            check!(
+                "screenshots.kill",
+                "Player Kill",
+                screenshots.on_player_kill
+            ),
+            check!(
+                "screenshots.assist",
+                "Player Kill Assist",
+                screenshots.on_player_assist
+            ),
+            check!("screenshots.pve", "Death PvE", screenshots.on_death_pve),
+            check!("screenshots.pvp", "Death PvP", screenshots.on_death_pvp),
+            check!(
+                "screenshots.gift",
+                "Gift of Life Triggered",
+                screenshots.on_gift_of_life
             ),
             check!(
                 "screenshots.game-only",
@@ -314,16 +347,54 @@ pub(super) fn rows(page: Page) -> &'static [Row] {
         ],
     }
 }
-const BASIC: [Row; 7] = [
-    controls::ROWS[0],
-    controls::ROWS[1],
+// Quick access uses the very same adapters and validation as advanced pages.
+const BASIC: [Row; 22] = [
+    controls::ROWS[6],
+    miscellaneous::GAMEPLAY[0],
+    miscellaneous::GAMEPLAY[5],
+    miscellaneous::GAMEPLAY[6],
+    hud::HUD[4],
+    hud::HUD[30],
+    interface::ACTION_BARS[15],
+    interface::ACTION_BARS[16],
+    interface::ACTION_BARS[17],
+    interface::ACTION_BARS[18],
+    interface::ACTION_BARS[19],
+    interface::ACTION_BARS[20],
+    interface::ACTION_BARS[21],
+    interface::ACTION_BARS[22],
+    interface::ACTION_BARS[23],
+    interface::ACTION_BARS[24],
+    interface::ACTION_BARS[25],
+    interface::ACTION_BARS[26],
+    interface::GAME_WINDOW[17],
+    graphics::MAIN[10],
     graphics::MAIN[0],
-    graphics::MAIN[1],
-    graphics::MAIN[2],
-    sound::MAIN[0],
-    sound::MAIN[1],
+    sound::MAIN[2],
 ];
+const THEME: Row = Row {
+    id: "interface.theme",
+    label: "Interface Theme",
+    editor: Editor::Choice {
+        values: &["Oteryn", "Soft", "Classic"],
+        read: |p| match p.miscellaneous.interface_theme {
+            crate::play::InterfaceTheme::Oteryn => 0,
+            crate::play::InterfaceTheme::Soft => 1,
+            crate::play::InterfaceTheme::Classic => 2,
+        },
+        write: |p, i| {
+            p.miscellaneous.interface_theme = [
+                crate::play::InterfaceTheme::Oteryn,
+                crate::play::InterfaceTheme::Soft,
+                crate::play::InterfaceTheme::Classic,
+            ][i]
+        },
+    },
+};
 pub(super) use miscellaneous::LOGIN_CHOICES;
 pub(super) fn find(page: Page, id: &str) -> Option<Row> {
+    if page == Page::Interface && id == THEME.id {
+        return Some(THEME);
+    }
     rows(page).iter().find(|row| row.id == id).copied()
 }

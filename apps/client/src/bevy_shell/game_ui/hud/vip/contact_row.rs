@@ -27,6 +27,8 @@ pub(super) fn spawn(
             Node {
                 width: percent(100.),
                 min_height: px(16.),
+                flex_shrink: 0.,
+                column_gap: px(4.),
                 align_items: AlignItems::Center,
                 ..default()
             },
@@ -75,6 +77,8 @@ pub(super) fn spawn(
             GlobalZIndex(280),
         ));
     }
+    let mut font = source::font(skins.font.clone(), false);
+    font.font_size = bevy::text::FontSize::Px(11.);
     let name = commands
         .spawn((
             VipNameLabel {
@@ -82,7 +86,7 @@ pub(super) fn spawn(
                 generation,
                 entry: entry.entry,
             },
-            source::text(&entry.name, source::font(skins.font.clone(), false)),
+            source::text(&entry.name, font),
             Node {
                 flex_grow: 1.,
                 min_width: px(0.),
@@ -91,6 +95,9 @@ pub(super) fn spawn(
             },
         ))
         .id();
+    commands
+        .entity(name)
+        .try_insert(TextLayout::linebreak(bevy::text::LineBreak::NoWrap));
     let icon = commands
         .spawn((
             presentation::Icon(entry.entry),
@@ -117,6 +124,16 @@ pub(super) fn spawn(
         18.,
         "vip.context",
     );
+    // Retain the keyboard-accessible action as a compact alternative to right-click.
+    commands
+        .entity(context)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.height = px(16.);
+            node.min_height = px(16.);
+            node.flex_shrink = 0.;
+            node.padding = UiRect::all(px(0.));
+        });
     commands
         .entity(row)
         .add_children(&[icon, glyph, name, context]);

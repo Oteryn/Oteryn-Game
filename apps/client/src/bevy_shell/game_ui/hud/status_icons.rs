@@ -179,11 +179,20 @@ pub(super) fn project_live_feedback(
         });
         if text.0 != caption.unwrap_or_default() {
             text.0 = caption.unwrap_or_default().into();
-            node.display = if caption.is_some() {
-                Display::Flex
-            } else {
-                Display::None
-            };
+        }
+        // Keep the text for accessibility and inspection. In compact mode
+        // only failed requests warrant a permanent line next to the map.
+        let idle = actor.as_ref().is_some_and(|state| match kind {
+            LiveFeedback::Follow => matches!(state.follow, Some(Ok(None))),
+            LiveFeedback::Shield => matches!(state.shield, Some(Ok(0))),
+        });
+        let display = if caption.is_some() && !(owner.settings.preferences.compact_status && idle) {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
         }
     }
 }

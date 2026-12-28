@@ -1,8 +1,14 @@
 use super::AtlasImage;
 /// Blend a visual weather overlay into RGB, preserving alpha and atlas geometry.
 pub fn weather_atlas(atlas: &AtlasImage, color: [u8; 3], strength: u8) -> AtlasImage {
+    if strength == 0 {
+        return atlas.clone();
+    }
     let mut weather = atlas.clone();
-    for pixel in weather.rgba.as_chunks_mut::<4>().0 {
+    for pixel in std::sync::Arc::make_mut(&mut weather.rgba)
+        .as_chunks_mut::<4>()
+        .0
+    {
         for channel in 0..3 {
             pixel[channel] = ((u16::from(pixel[channel]) * (255 - u16::from(strength))
                 + u16::from(color[channel]) * u16::from(strength))

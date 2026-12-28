@@ -27,8 +27,9 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
         let actor = admitted.runtime_actor.ok_or(DurabilityError::Unavailable)?;
         let fence = current_fence(&admitted)?;
         let (scope, generation) = {
-            let runtime = self.runtime.lock().await;
-            assert_observer(&runtime, &admitted, actor, &fence)?;
+            let (runtime, states) =
+                lock_runtime_and_spell_states(&self.runtime, self.host.spell_states()).await;
+            assert_observer(&runtime, &states, &admitted, actor, &fence)?;
             let binding = runtime.binding();
             (binding.runtime_scope(), binding.scope_generation())
         };

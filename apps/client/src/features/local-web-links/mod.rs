@@ -6,6 +6,7 @@ use oteryn_client_ui::localization::Language;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WebLink {
+    Register,
     SupportTickets,
     CookiePolicy,
     CoinHistory,
@@ -14,6 +15,7 @@ pub enum WebLink {
 impl WebLink {
     const fn path(self) -> &'static str {
         match self {
+            Self::Register => "register",
             Self::SupportTickets => "support/tickets",
             Self::CookiePolicy => "legal/cookies",
             Self::CoinHistory => "shop/history",

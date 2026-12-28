@@ -27,7 +27,8 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
         let updates = self.host.party_icon_updates();
         let (scope, generation) = {
             let runtime = self.runtime.try_lock().map_err(busy)?;
-            assert_observer(&runtime, &admitted, actor, &fence)?;
+            let states = self.host.spell_states().try_lock().map_err(busy)?;
+            assert_observer(&runtime, &states, &admitted, actor, &fence)?;
             let binding = runtime.binding();
             (binding.runtime_scope(), binding.scope_generation())
         };

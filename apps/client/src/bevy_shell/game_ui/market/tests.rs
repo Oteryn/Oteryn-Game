@@ -416,7 +416,7 @@ fn market_window_has_global_geometry_bottom_row_and_category_icon_slots() -> Tes
             .ok_or(format!("{name} absent"))
     };
     let (_, window) = named(&mut app, "market.window")?;
-    assert_eq!((window.width, window.height), (px(1000.), px(634.)));
+    assert_eq!((window.width, window.height), (px(1000.), px(645.)));
     let (footer, _) = named(&mut app, "market.footer")?;
     let world = app.world();
     let buttons: Vec<(String, Val)> = world

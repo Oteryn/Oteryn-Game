@@ -163,72 +163,6 @@ pub(super) async fn prefer_source_start<H: NpcHost>(
     }
 }
 
-/// Complete a greeting accepted by local chat using the addressed dialogue writer.
-#[allow(clippy::result_unit_err)]
-pub async fn local_iriana_greeting<H: NpcHost>(
-    admission: &NpcOwner<'_, '_, '_, '_, H>,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    command_id: u64,
-    joined: u64,
-    intent: NpcTalkIntent,
-) -> Result<Option<Vec<String>>, ()> {
-    let mut command = UseCommand {
-        game_session_id: session,
-        command_id,
-        item_fence: None,
-    };
-    let step = {
-        let runtime = admission.runtime.lock().await;
-        let conversations = admission.host.npc_conversations();
-        let context = conversations
-            .current_npc(admission.host.chat(), &runtime, actor, session, &intent)
-            .ok_or(())?;
-        if context.1 != joined || context.2 != DIALOGUE.iriana {
-            return Err(());
-        }
-        // A local greeting can be the session's first NPC interaction.
-        conversations
-            .sessions
-            .lock()
-            .map_err(|_| ())?
-            .entry(session)
-            .or_default();
-        prepare(
-            admission,
-            actor,
-            command,
-            &intent,
-            &runtime,
-            RewardObservation {
-                inventory: None,
-                quest_now: None,
-            },
-            Phase::Rewards { skip_opening: None },
-        )
-    };
-    let Some(mut step) = step else {
-        return Ok(None);
-    };
-    step.local_chat = true;
-    command.item_fence = Some(
-        admission
-            .current_quest_fence(session)
-            .await?
-            .ok_or(())?
-            .item_fence(),
-    );
-    let outcome = quest_dialogue::apply(admission, actor, command, intent, step).await;
-    if outcome.unknown || outcome.disposition != NpcIntentDisposition::Ok {
-        return Err(());
-    }
-    Ok(Some(
-        outcome
-            .conversation
-            .map_or_else(Vec::new, |reply| reply.lines),
-    ))
-}
-
 pub(super) fn needs_quest_clock<H: NpcHost>(
     admission: &NpcOwner<'_, '_, '_, '_, H>,
     command: UseCommand,
@@ -241,6 +175,52 @@ pub(super) fn needs_quest_clock<H: NpcHost>(
             offer.elapsed_at_least.is_some()
                 && offer.matches_npc(npc)
                 && offer.matches_keyword(&text)
+        })
+    })
+}
+
+/// The live conditions a question row may ask for. An owner in use admits no such row.
+fn actor_conditions<H: NpcHost>(
+    admission: &NpcOwner<'_, '_, '_, '_, H>,
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+    command: UseCommand,
+) -> Option<std::collections::BTreeSet<reward_callbacks::ActorConditionRequirement>> {
+    let states = admission.host.spell_states().try_lock().ok()?;
+    let state = states.get(runtime, actor, command.game_session_id)?;
+    crate::durability::reward_claim_mint::active_conditions(
+        runtime,
+        actor,
+        command.game_session_id,
+        state.owned_conditions(),
+        admission.host.owner_now().get(),
+    )
+}
+
+/// Whether local chat hands `npc`'s first "hi" to its quest dialogue.
+pub(super) fn answers_greeting<H: NpcHost>(
+    admission: &NpcOwner<'_, '_, '_, '_, H>,
+    catalogue: &oteryn_gameplay_quests::quest::QuestStateCatalogue,
+    npc: &str,
+) -> bool {
+    const GREETINGS: [&str; 3] = ["hi", "hello", "hail"];
+    let callbacks = reward_callbacks::offered_rows(catalogue).unwrap_or_default();
+    #[cfg(any(test, feature = "test-support"))]
+    let callbacks = admission
+        .host
+        .npc_conversations()
+        .fixture_callback_rows
+        .get()
+        .map_or(callbacks, |rows| rows.iter().collect());
+    GREETINGS.iter().any(|word| {
+        callbacks
+            .iter()
+            .any(|callback| matches_reward_request(callback, npc, 0, word))
+    }) || offers::load(admission).is_some_and(|offers| {
+        offers.iter().any(|offer| {
+            offer.matches_npc(npc)
+                && offer.matches_topic(0)
+                && GREETINGS.iter().any(|word| offer.matches_keyword(word))
         })
     })
 }
@@ -609,6 +589,26 @@ pub(super) fn prepare<H: NpcHost>(
                     premium == required
                 })
             };
+            let conditions = std::cell::OnceCell::new();
+            let conditions_match = |offer: &Offer| {
+                offer.requires_actor_conditions.is_empty()
+                    || conditions
+                        .get_or_init(|| actor_conditions(admission, runtime, actor, command))
+                        .as_ref()
+                        .is_some_and(|active| {
+                            offer
+                                .requires_actor_conditions
+                                .iter()
+                                .all(|condition| active.contains(condition))
+                        })
+            };
+            let said = |offer: &Offer, lines: &[String]| {
+                offer.said(lines, catalogue, tracks, super::host::unix_seconds())
+            };
+            let spoken = |offer: &Offer| Choice {
+                reply: said(offer, &offer.reply),
+                ..offer.choice()
+            };
             let carried_matches = |offer: &Offer| {
                 offer
                     .inventory
@@ -630,11 +630,12 @@ pub(super) fn prepare<H: NpcHost>(
                         )
                         && carried_matches(offer)
                         && account_matches(offer)
+                        && conditions_match(offer)
                 });
                 if let Some(offer) = earlier {
                     if !meets_level(offer.minimum_level, offer.maximum_level) {
                         return refusal(
-                            &offer.failure_reply,
+                            &said(offer, &offer.failure_reply),
                             offer.failure_topic.or(failure_topic),
                         );
                     }
@@ -643,7 +644,7 @@ pub(super) fn prepare<H: NpcHost>(
                     }
                     if offer.reward_order == Some(RewardOrder::Before) {
                         open_shop = offer.open_shop;
-                        return Some(offer.choice());
+                        return Some(spoken(offer));
                     }
                 }
                 let amulet = context.2 == offer_topic::CYCLOPS && text == DIALOGUE.amulet;
@@ -842,10 +843,11 @@ pub(super) fn prepare<H: NpcHost>(
                 })();
                 if let Some(offer) = earlier {
                     if let Some(choice) = &mut choice {
-                        choice.reply.splice(..0, offer.reply.iter().cloned());
-                        failure_reply.splice(..0, offer.reply.iter().cloned());
+                        let opening = said(offer, &offer.reply);
+                        choice.reply.splice(..0, opening.iter().cloned());
+                        failure_reply.splice(..0, opening);
                     } else {
-                        choice = Some(offer.choice());
+                        choice = Some(spoken(offer));
                     }
                 }
                 if choice.is_some() || !spike_commission {
@@ -870,6 +872,7 @@ pub(super) fn prepare<H: NpcHost>(
                     )
                     && carried_matches(c)
                     && account_matches(c)
+                    && conditions_match(c)
             }) {
                 let cave_purchase =
                     offer.npc == DIALOGUE.gnommander && offer.topic == DIALOGUE.cave_topic;
@@ -905,11 +908,14 @@ pub(super) fn prepare<H: NpcHost>(
                         };
                         return refusal(&[line], None);
                     }
-                    return refusal(&offer.failure_reply, offer.failure_topic.or(failure_topic));
+                    return refusal(
+                        &said(offer, &offer.failure_reply),
+                        offer.failure_topic.or(failure_topic),
+                    );
                 }
                 // An active commission refusal leaves any pending offer in place.
                 if offer.cooldown.is_some() && offer.next_topic == 0 {
-                    return refusal(&offer.reply, None);
+                    return refusal(&said(offer, &offer.reply), None);
                 }
                 if cave_purchase {
                     let owned = inventory?.cave_explorer_addons;
@@ -944,10 +950,10 @@ pub(super) fn prepare<H: NpcHost>(
                             && callback.carried_item.is_none()
                             && callback.world_claim.is_none()
                     })?;
-                    failure_reply = offer.failure_reply.clone();
+                    failure_reply = said(offer, &offer.failure_reply);
                     failure_topic = offer.failure_topic.or(failure_topic);
                 }
-                let mut choice = offer.choice();
+                let mut choice = spoken(offer);
                 choice.transition.clone_from(&offer.transition);
                 if context.2 == collection.npc
                     && text == collection.mission
@@ -985,12 +991,15 @@ pub(super) fn prepare<H: NpcHost>(
                     && eligible(&offer.storage)
                     && carried_matches(offer)
                     && account_matches(offer)
+                    && conditions_match(offer)
                     && !offer.requires.iter().all(|r| r.holds(catalogue, tracks))
             });
             if let Some(offer) = blocked.next()
                 && blocked.next().is_none()
-                && let Some(choice) =
-                    refusal(&offer.failure_reply, offer.failure_topic.or(failure_topic))
+                && let Some(choice) = refusal(
+                    &said(offer, &offer.failure_reply),
+                    offer.failure_topic.or(failure_topic),
+                )
             {
                 return Some(choice);
             }
@@ -1006,6 +1015,13 @@ pub(super) fn prepare<H: NpcHost>(
                     && !DIALOGUE.eligible_hand_ins.contains(&c.key.as_str())
             });
             let mut callback = matching.next()?;
+            // A greeting stage that does not apply leaves the NPC's ordinary welcome.
+            if matches!(text.as_str(), "hi" | "hello" | "hail")
+                && !(eligible(&callback.storage)
+                    && callback.meets_track_requirements(catalogue, tracks))
+            {
+                return None;
+            }
             // Iriana greets normally until a wrong bridge has actually lost the pursuit.
             if callback.key == DIALOGUE.restart_pursuit && !eligible(&callback.storage) {
                 return None;

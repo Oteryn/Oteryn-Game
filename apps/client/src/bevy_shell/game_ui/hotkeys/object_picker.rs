@@ -20,11 +20,14 @@ pub(super) fn project(
             .map_or_else(Vec::new, |play| carried(&play.link))
     });
     for (root, mut node) in &mut roots {
-        node.display = if picking {
+        let display = if picking {
             Display::Flex
         } else {
             Display::None
         };
+        if node.display != display {
+            node.display = display;
+        }
         if items == *previous {
             continue;
         }

@@ -4,6 +4,7 @@ use oteryn_foundation::{BoundedText, Cancellable, CancellationToken, cancellable
 use sha2::{Digest, Sha256};
 use std::fmt::{self, Debug, Display, Formatter};
 use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -233,13 +234,19 @@ impl LoopbackRedirect {
 
     /// Serves the redirect until `flow` accepts or rejects the first callback, times out or is
     /// cancelled. The listener is closed on return.
+    ///
+    /// `landing` is the page the browser tab goes to afterwards, so that no tab keeps the
+    /// loopback address with the code. It must be an absolute `http` or `https` URL; any other
+    /// value leaves the tab on the answer page.
     pub async fn await_code(
         self,
         flow: &IdentityFlow,
+        landing: &str,
         cancellation: CancellationToken,
     ) -> Result<AuthorizationCode, IdentityError> {
         let (sender, mut receiver) = mpsc::channel(1);
         let listener = self.listener;
+        let page: Arc<str> = callback_page(landing).into();
         // Raw spawn kept in logging-raw-spawn-baseline.json: client-only crate, and the server is
         // always aborted on return, which the supervisor would report as a cancelled task.
         let server = tokio::spawn(async move {
@@ -258,8 +265,9 @@ impl LoopbackRedirect {
                     continue;
                 }
                 let sender = sender.clone();
+                let page = Arc::clone(&page);
                 connections.spawn(async move {
-                    if let Some(query) = serve_redirect(stream).await {
+                    if let Some(query) = serve_redirect(stream, &page).await {
                         let _ = sender.try_send(query);
                     }
                 });
@@ -272,8 +280,31 @@ impl LoopbackRedirect {
     }
 }
 
+/// The answer to the callback. It drops the code from the address and the history, closes the tab
+/// where the browser allows it and otherwise moves it to `landing`. An HTTP redirect would do less:
+/// it cannot close the tab, and a `form-action` policy of the sign-in page also binds redirects.
+fn callback_page(landing: &str) -> String {
+    let absolute = landing.starts_with("https://") || landing.starts_with("http://");
+    let refresh = if absolute {
+        let escaped = landing
+            .replace('&', "&amp;")
+            .replace('"', "&quot;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        format!("<meta http-equiv=\"refresh\" content=\"1;url={escaped}\">")
+    } else {
+        String::new()
+    };
+    format!(
+        "<!doctype html><html lang=\"pl\"><head><meta charset=\"utf-8\">\
+         <meta name=\"referrer\" content=\"no-referrer\">{refresh}<title>Oteryn</title>\
+         <script>history.replaceState(null,\"\",\"/\");window.close();</script></head>\
+         <body><p>Możesz wrócić do gry Oteryn.</p><p>You can return to Oteryn.</p></body></html>"
+    )
+}
+
 /// Answers one loopback request. Returns the query of a `GET /callback?...` request.
-async fn serve_redirect(mut stream: TcpStream) -> Option<String> {
+async fn serve_redirect(mut stream: TcpStream, page: &str) -> Option<String> {
     let request = tokio::time::timeout(CALLBACK_READ_TIMEOUT, read_request_line(&mut stream))
         .await
         .ok()
@@ -292,13 +323,13 @@ async fn serve_redirect(mut stream: TcpStream) -> Option<String> {
         let _ = tokio::time::timeout(CALLBACK_READ_TIMEOUT, drain_request_head(&mut stream, rest))
             .await;
     }
-    let (status, body) = if query.is_some() {
-        ("200 OK", "Sign-in received. You can return to Oteryn.")
+    let (status, kind, body) = if query.is_some() {
+        ("200 OK", "text/html", page)
     } else {
-        ("404 Not Found", "Not found.")
+        ("404 Not Found", "text/plain", "Not found.")
     };
     let response = format!(
-        "HTTP/1.1 {status}\r\ncontent-type: text/plain; charset=utf-8\r\ncontent-length: {}\r\ncache-control: no-store\r\nconnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\ncontent-type: {kind}; charset=utf-8\r\ncontent-length: {}\r\ncache-control: no-store\r\nreferrer-policy: no-referrer\r\nconnection: close\r\n\r\n{body}",
         body.len()
     );
     let _ = tokio::time::timeout(CALLBACK_READ_TIMEOUT, async {
@@ -454,6 +485,15 @@ mod tests {
         );
     }
 
+    const LANDING: &str = "https://login.example/";
+
+    #[test]
+    fn callback_page_escapes_the_landing_and_ignores_other_schemes() {
+        let page = callback_page("https://a.example/?x=1&y=\"><script>");
+        assert!(page.contains("url=https://a.example/?x=1&amp;y=&quot;&gt;&lt;script&gt;\""));
+        assert!(!callback_page("javascript:alert(1)").contains("refresh"));
+    }
+
     async fn get(redirect_uri: &str, path: &str) -> Result<String, std::io::Error> {
         let address = redirect_uri
             .trim_start_matches("http://")
@@ -481,22 +521,31 @@ mod tests {
             let flow = IdentityFlow::new(StateNonce::new("state-1")?, Duration::from_secs(5));
             let waiting = tokio::spawn({
                 let flow = flow.clone();
-                async move { redirect.await_code(&flow, CancellationToken::new()).await }
+                async move {
+                    redirect
+                        .await_code(&flow, LANDING, CancellationToken::new())
+                        .await
+                }
             });
             let not_found = get(&uri, "/favicon.ico").await?;
             assert!(not_found.starts_with("HTTP/1.1 404"));
             let accepted = get(&uri, "/callback?code=abc&state=state-1").await?;
             assert!(accepted.starts_with("HTTP/1.1 200"));
+            let (_, page) = accepted.split_once("\r\n\r\n").ok_or("page")?;
+            assert!(!page.contains("abc") && !page.contains("state-1"));
+            assert!(page.contains("history.replaceState(null,\"\",\"/\")"));
+            assert!(page.contains("content=\"1;url=https://login.example/\""));
             let code = waiting.await??;
             assert_eq!(code.expose().expose(), "abc");
             assert!(get(&uri, "/callback?code=abc&state=state-1").await.is_err());
 
             let redirect = LoopbackRedirect::bind().await?;
             let uri = redirect.redirect_uri();
-            let waiting =
-                tokio::spawn(
-                    async move { redirect.await_code(&flow, CancellationToken::new()).await },
-                );
+            let waiting = tokio::spawn(async move {
+                redirect
+                    .await_code(&flow, LANDING, CancellationToken::new())
+                    .await
+            });
             get(&uri, "/callback?code=abc&state=other").await?;
             assert_eq!(waiting.await?, Err(IdentityError::StateMismatch));
             Ok(())
@@ -515,7 +564,11 @@ mod tests {
             let flow = IdentityFlow::new(StateNonce::new("state-1")?, Duration::from_secs(5));
             let waiting = tokio::spawn({
                 let flow = flow.clone();
-                async move { redirect.await_code(&flow, CancellationToken::new()).await }
+                async move {
+                    redirect
+                        .await_code(&flow, LANDING, CancellationToken::new())
+                        .await
+                }
             });
             let address = uri
                 .trim_start_matches("http://")
@@ -559,7 +612,9 @@ mod tests {
                 let uri = redirect.redirect_uri();
                 let flow = IdentityFlow::new(StateNonce::new("state-1")?, Duration::from_secs(5));
                 let waiting = tokio::spawn(async move {
-                    redirect.await_code(&flow, CancellationToken::new()).await
+                    redirect
+                        .await_code(&flow, LANDING, CancellationToken::new())
+                        .await
                 });
                 let address = uri
                     .trim_start_matches("http://")
@@ -593,10 +648,11 @@ mod tests {
             let idle = TcpStream::connect(redirect.address).await?;
             let uri = redirect.redirect_uri();
             let flow = IdentityFlow::new(StateNonce::new("state-1")?, CALLBACK_READ_TIMEOUT);
-            let waiting =
-                tokio::spawn(
-                    async move { redirect.await_code(&flow, CancellationToken::new()).await },
-                );
+            let waiting = tokio::spawn(async move {
+                redirect
+                    .await_code(&flow, LANDING, CancellationToken::new())
+                    .await
+            });
             let response = tokio::time::timeout(
                 Duration::from_secs(2),
                 get(&uri, "/callback?code=abc&state=state-1"),
@@ -620,10 +676,11 @@ mod tests {
             let redirect = LoopbackRedirect::bind().await?;
             let address = redirect.address;
             let flow = IdentityFlow::new(StateNonce::new("state-1")?, Duration::from_secs(3600));
-            let waiting =
-                tokio::spawn(
-                    async move { redirect.await_code(&flow, CancellationToken::new()).await },
-                );
+            let waiting = tokio::spawn(async move {
+                redirect
+                    .await_code(&flow, LANDING, CancellationToken::new())
+                    .await
+            });
             let mut idle = Vec::new();
             for _ in 0..MAX_LOOPBACK_CONNECTIONS {
                 idle.push(TcpStream::connect(address).await?);
@@ -655,10 +712,11 @@ mod tests {
             let redirect = LoopbackRedirect::bind().await?;
             let address = redirect.address;
             let flow = IdentityFlow::new(StateNonce::new("state-1")?, Duration::from_secs(3600));
-            let waiting =
-                tokio::spawn(
-                    async move { redirect.await_code(&flow, CancellationToken::new()).await },
-                );
+            let waiting = tokio::spawn(async move {
+                redirect
+                    .await_code(&flow, LANDING, CancellationToken::new())
+                    .await
+            });
             let mut idle = Vec::new();
             for _ in 0..MAX_LOOPBACK_CONNECTIONS {
                 idle.push(TcpStream::connect(address).await?);
@@ -686,10 +744,11 @@ mod tests {
             let redirect = LoopbackRedirect::bind().await?;
             let mut stream = TcpStream::connect(redirect.address).await?;
             let flow = IdentityFlow::new(StateNonce::new("state-1")?, CALLBACK_READ_TIMEOUT * 2);
-            let waiting =
-                tokio::spawn(
-                    async move { redirect.await_code(&flow, CancellationToken::new()).await },
-                );
+            let waiting = tokio::spawn(async move {
+                redirect
+                    .await_code(&flow, LANDING, CancellationToken::new())
+                    .await
+            });
             let started = tokio::time::Instant::now();
             stream
                 .write_all(b"GET /callback?code=abc&state=state-1 HTTP/1.1\r\nhost: localhost\r\n")

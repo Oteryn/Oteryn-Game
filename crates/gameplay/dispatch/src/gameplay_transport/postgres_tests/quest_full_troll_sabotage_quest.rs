@@ -71,7 +71,7 @@ fn troll_sabotage_full_journey() -> TestResult {
     let rules: Value = serde_json::from_str(RULES)?;
     let sites = npc_sites(&rules)?;
     let mut entrance = cell(sites[0]);
-    entrance.y += 1;
+    entrance.x += 1;
     let mut place = Place {
         from: entrance,
         to: entrance,

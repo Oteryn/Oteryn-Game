@@ -23,6 +23,8 @@ fn picker_arrow_navigation_and_double_click_use_current_request()
         let rows = (0..3)
             .map(|index| crate::character_selection::CharacterRow {
                 character: OwnerCharacter {
+                    level: None,
+                    vocation: None,
                     character_id: format!("character{index}"),
                     world_id: "world".into(),
                     name: format!("Player {index}"),
@@ -48,6 +50,7 @@ fn picker_arrow_navigation_and_double_click_use_current_request()
         thread::yield_now();
     }
     app.update();
+    choose_route(&mut app)?;
     for (code, selected) in [
         (KeyCode::ArrowDown, 1),
         (KeyCode::ArrowUp, 0),
@@ -122,7 +125,7 @@ fn picker_arrow_navigation_and_double_click_use_current_request()
 }
 
 #[test]
-fn picker_is_the_global_character_list_with_columns_scroll_and_outfits()
+fn character_roster_scrolls_and_shows_server_names_and_optional_emblems()
 -> Result<(), Box<dyn std::error::Error>> {
     let (bridge, callback) = SelectionBridge::new();
     let mut owner = HostOwner::new(None)?;
@@ -148,6 +151,8 @@ fn picker_is_the_global_character_list_with_columns_scroll_and_outfits()
         let rows = (0..12)
             .map(|index| crate::character_selection::CharacterRow {
                 character: OwnerCharacter {
+                    level: None,
+                    vocation: None,
                     character_id: format!("server-{index}"),
                     world_id: "world".into(),
                     name: format!("Character {index}"),
@@ -173,6 +178,7 @@ fn picker_is_the_global_character_list_with_columns_scroll_and_outfits()
         thread::yield_now();
     }
     app.update();
+    choose_route(&mut app)?;
     let node = |app: &mut App, name: &str| {
         app.world_mut()
             .query::<(Entity, &Name, &Node)>()
@@ -182,25 +188,11 @@ fn picker_is_the_global_character_list_with_columns_scroll_and_outfits()
             })
             .ok_or(format!("{name} absent"))
     };
-    assert_eq!(node(&mut app, "selection.window")?.1.width, px(745.));
+    assert_eq!(node(&mut app, "selection.window")?.1.width, px(484.));
     let (list, list_node) = node(&mut app, "selection.list")?;
-    assert_eq!(list_node.height, px(340.));
+    assert!(list_node.flex_grow > 0.);
     assert_eq!(list_node.overflow, Overflow::scroll_y());
-    let headings = |app: &mut App| -> Result<Vec<String>, String> {
-        let (columns, _) = node(app, "selection.columns")?;
-        let world = app.world();
-        Ok(world
-            .get::<Children>(columns)
-            .into_iter()
-            .flat_map(|children| children.iter())
-            .filter_map(|cell| world.get::<Text>(cell).map(|text| text.0.clone()))
-            .collect())
-    };
-    assert_eq!(
-        headings(&mut app)?,
-        ["Character", "Status", "Level", "Vocation", "World"]
-    );
-    // All twelve rows are in the list (no paging), each 29px high.
+    // The full roster is in one scroll area, with the selected player's real identity.
     let rows = app
         .world()
         .get::<Children>(list)
@@ -241,7 +233,7 @@ fn picker_is_the_global_character_list_with_columns_scroll_and_outfits()
     assert!(rows.iter().all(|row| {
         app.world()
             .get::<Node>(*row)
-            .is_some_and(|node| node.height == px(29.))
+            .is_some_and(|node| node.height == px(48.))
     }));
     let labels: Vec<String> = app
         .world_mut()
@@ -250,20 +242,23 @@ fn picker_is_the_global_character_list_with_columns_scroll_and_outfits()
         .map(|text| text.0.clone())
         .collect();
     for label in [
-        "Create Character",
-        "Manage Account",
-        "Refresh",
-        "Offline Training",
-        "Ok",
-        "Cancel",
-        "Show Outfits",
+        "Nowa postać",
+        "Konto",
+        "Odśwież",
+        "Trening offline",
+        "Wejdź do gry",
+        "Anuluj",
+        "Pokaż emblematy",
+        "Character 0",
+        "Antica",
+        "Antica  /  Automatyczny",
     ] {
         assert!(labels.iter().any(|text| text == label), "{label}");
     }
     assert!(
-        !labels
+        labels
             .iter()
-            .any(|text| text == "Play" || text.starts_with("Page "))
+            .all(|text| text != "Level" && text != "Vocation")
     );
     let toggle = app
         .world_mut()
@@ -278,16 +273,15 @@ fn picker_is_the_global_character_list_with_columns_scroll_and_outfits()
             is_final: true,
         });
     app.update();
+    let emblems = app
+        .world_mut()
+        .query::<&Name>()
+        .iter(app.world())
+        .filter(|name| name.as_str() == "selection.crest")
+        .count();
     assert_eq!(
-        headings(&mut app)?,
-        [
-            "Outfit",
-            "Character",
-            "Status",
-            "Level",
-            "Vocation",
-            "World"
-        ]
+        emblems, 12,
+        "one emblem per roster row"
     );
     let (list, _) = node(&mut app, "selection.list")?;
     let first = app

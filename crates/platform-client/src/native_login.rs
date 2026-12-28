@@ -512,6 +512,12 @@ impl NativeLoginClient {
         )
     }
 
+    /// The website page a browser tab is left on after a sign-in.
+    #[must_use]
+    pub fn website(&self) -> &str {
+        self.platform_web.as_str()
+    }
+
     /// The system-browser authorization URL: code flow, PKCE S256, one exact `state`, scope
     /// `game:ticket`, loopback `redirect_uri`.
     pub fn authorization_url(

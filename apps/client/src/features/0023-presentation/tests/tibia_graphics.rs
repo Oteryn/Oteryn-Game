@@ -10,6 +10,9 @@ use oteryn_session::{
 use std::collections::BTreeSet;
 use std::time::Instant;
 
+#[path = "combat_numbers.rs"]
+mod combat_numbers;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn bundle_root() -> std::io::Result<(tempfile::TempDir, GraphicsPins)> {

@@ -2,15 +2,20 @@
   "mechanic": "0803-creature-health-hidden",
   "kind": "handlers",
   "id": "0803-creature-health-hidden-handler",
-  "status": "unsupported",
+  "status": "supported",
   "commands": [],
   "direction": "server_to_client",
-  "reason": "Hidden creature health native client consumer pending.",
+  "capability": 803,
+  "entry": "protocol.rs::health",
   "not_applicable": {
     "state": "The mark is part of the existing entity snapshot and delta.",
-    "protocol": "The mark extends the existing world spatial entity entry.",
-    "view": "Extends the creature bars of 0006-world-spatial-entities.",
+    "view": "Extends the creature bars and names of 0006-world-spatial-entities and the battle list.",
     "input": "Server-owned entity observations have no client command.",
     "settings": "The source decides which creature hides its health."
-  }
+  },
+  "push_messages": [
+    "WorldSpatialEntities"
+  ],
+  "reducer": "protocol.rs::hidden",
+  "test": "protocol.rs::a_hidden_creature_shows_neither_name_nor_health"
 }

@@ -87,6 +87,8 @@ pub(super) fn install(app: &mut App) {
             (
                 keyboard,
                 project.after(super::cyclopedia::Projection),
+                update_communication,
+                communication_buttons,
                 podium::project,
                 hireling_preview,
             )
@@ -129,6 +131,7 @@ struct ShownWidgets<'w, 's> {
     controls: Query<'w, 's, (Entity, &'static Control)>,
 }
 
+#[allow(clippy::too_many_arguments)] // Projection owns the retained form, its fields and input focus together.
 fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
@@ -137,6 +140,7 @@ fn project(
     mut focus: ResMut<InputFocus>,
     fields: Query<(), With<Field>>,
     mut shown_widgets: ShownWidgets,
+    sidebar_frame: Option<Res<super::analyser::ReportFrame>>,
 ) {
     let generation = owner.generation();
     if state.generation != Some(generation) || owner.play.is_none() {
@@ -221,6 +225,13 @@ fn project(
         &view.text,
         view.pending,
     );
+    if layout.title == "Communication lists"
+        && let Some(frame) = sidebar_frame
+    {
+        commands
+            .entity(panel)
+            .try_insert(source::frame(frame.0.clone(), [4., 17., 4., 4.]));
+    }
     state.shown = Some(Shown {
         layout,
         root,
@@ -320,6 +331,10 @@ fn finish(
         return;
     }
     let mut values = shown.layout.fields.clone();
+    let communication = shown.layout.title == "Communication lists";
+    if communication {
+        values.resize(2, String::new());
+    }
     if values.len() < shown.layout.labels.len() {
         values.resize(shown.layout.labels.len(), String::new());
     }
@@ -327,6 +342,9 @@ fn finish(
         if let Some(value) = values.get_mut(field.0) {
             *value = text.value().to_string();
         }
+    }
+    if communication && matches!(action, 1 | 10) {
+        values.swap(0, 1);
     }
     let limit = match shown.layout.title {
         "Timed items" => 64,
@@ -349,6 +367,7 @@ fn finish(
 }
 
 fn build_window(commands: &mut Commands, skin: &Skins, title: &str) -> (Entity, Entity) {
+    let communication = title == "Communication lists";
     let root = commands
         .spawn((
             GameModal,
@@ -373,14 +392,32 @@ fn build_window(commands: &mut Commands, skin: &Skins, title: &str) -> (Entity, 
             crate::bevy_shell::window_drag::DraggableDialog,
             source::frame(skin.frame.clone(), [4., 17., 4., 4.]),
             Node {
-                width: px(560.),
+                width: px(if title == "Communication lists" {
+                    super::otui::COMMUNICATION[0]
+                } else {
+                    560.
+                }),
+                height: if title == "Communication lists" {
+                    px(super::otui::COMMUNICATION[1])
+                } else {
+                    Val::Auto
+                },
                 max_width: percent(96.),
                 max_height: percent(94.),
-                padding: UiRect {
-                    top: px(24.),
-                    bottom: px(10.),
-                    left: px(12.),
-                    right: px(12.),
+                padding: if communication {
+                    UiRect {
+                        top: px(36.),
+                        bottom: px(16.),
+                        left: px(16.),
+                        right: px(19.),
+                    }
+                } else {
+                    UiRect {
+                        top: px(24.),
+                        bottom: px(10.),
+                        left: px(12.),
+                        right: px(12.),
+                    }
                 },
                 flex_direction: FlexDirection::Column,
                 row_gap: px(5.),
@@ -389,7 +426,38 @@ fn build_window(commands: &mut Commands, skin: &Skins, title: &str) -> (Entity, 
         ))
         .id();
     commands.entity(root).add_child(panel);
-    source::dialog_caption(commands, panel, title, skin.font.clone());
+    let title = if title == "Communication lists" {
+        communication_caption("Communication lists")
+    } else {
+        title
+    };
+    if communication {
+        let header = commands
+            .spawn((
+                source::DialogCaption,
+                Pickable::IGNORE,
+                BackgroundColor(Color::srgba_u8(0, 0, 0, 48)),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(3.),
+                    right: px(3.),
+                    top: px(2.),
+                    height: px(21.),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ))
+            .id();
+        let caption = commands
+            .spawn(source::text(title, source::font(skin.font.clone(), false)))
+            .try_insert(TextColor(Color::srgb_u8(201, 201, 201)))
+            .id();
+        commands.entity(header).add_child(caption);
+        commands.entity(panel).add_child(header);
+    } else {
+        source::dialog_caption(commands, panel, title, skin.font.clone());
+    }
     (root, panel)
 }
 
@@ -433,15 +501,29 @@ fn build(
         ))
         .id();
     commands.entity(panel).add_child(content);
+    if layout.title == "Communication lists" {
+        build_communication(commands, skin, root, content, generation, layout);
+        return (root, panel);
+    }
     let summary = commands
         .spawn((
             Summary,
             source::text(text, source::font(skin.font.clone(), false)),
         ))
         .id();
+    commands.entity(summary).try_insert((
+        TextLayout::default(),
+        Node {
+            width: percent(100.),
+            flex_shrink: 0.,
+            ..default()
+        },
+    ));
     commands.entity(content).add_child(summary);
     let caption = |source: &'static str| {
-        if layout.localized_captions || matches!(layout.host, Host::TitlesTab(_)) {
+        if layout.title == "Communication lists" {
+            communication_caption(source)
+        } else if layout.localized_captions || matches!(layout.host, Host::TitlesTab(_)) {
             oteryn_client_ui::localization::tr(source)
         } else {
             source
@@ -675,3 +757,8 @@ mod podium;
 #[cfg(test)]
 #[path = "feature_forms/tests.rs"]
 mod tests;
+
+mod communication;
+use communication::{
+    build_communication, communication_buttons, communication_caption, update_communication,
+};

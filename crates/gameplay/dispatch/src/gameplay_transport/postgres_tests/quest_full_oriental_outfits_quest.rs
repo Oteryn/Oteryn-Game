@@ -1,6 +1,6 @@
 //! One continuous Calassa trip and both Darashia addons for each creation sex.
 use super::fixture::{Harness, debug, id, run};
-use super::qengine_outfit_stories_fixtures::{commit_fixture, quantity, supply};
+use super::qengine_outfit_stories_fixtures::{quantity, supply};
 use super::questpc7_ferumbras_fixtures::walk;
 use super::{AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult};
 use crate::durability::{item_mint::TypedDefinitionRef, starter_grant::StarterTemplate};
@@ -13,7 +13,6 @@ use crate::gameplay_transport::{
     spell_premium_coordinator::{SpellPremiumCoordinator, purchase_fixture},
 };
 use oteryn_gameplay_quests::quest::{
-    QuestComparison, QuestEffect, QuestEffectKind, QuestTransition,
     loader::load_embedded_quest_state, reward_callbacks::offered_for, world_callbacks::Position,
 };
 use oteryn_protocol_oteryn::{npc_service::NpcIntentDisposition, world_object::UseDisposition};
@@ -201,25 +200,14 @@ async fn play(h: &Harness, sex: &str) -> TestResult {
         gate.track,
         "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder"
     );
-    let setup = "oteryn:quest-transition/fixture/explorer-rank";
-    let prior = loaded
-        .catalogue()
-        .with_fixture_transition(QuestTransition {
-            key: setup.into(),
-            quest: prerequisite.quest.clone(),
-            world_change: None,
-            effects: vec![QuestEffect {
-                track: gate.track.clone(),
-                from: QuestComparison::Any,
-                effect: QuestEffectKind::Set(gate.minimum),
-            }],
-            completes: false,
-            experience: None,
-        })
-        .map_err(debug)?;
-    let canonical = owner.quest_catalogue.replace(Arc::new(prior));
-    commit_fixture(&owner, &admitted, setup, 9300).await?;
-    owner.quest_catalogue = canonical;
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        &owner,
+        &admitted,
+        &[(gate.track.clone(), gate.minimum)],
+        93,
+    )
+    .await?;
     owner.refresh_quest_session(session, false).await;
 
     // Stage the two distant NPC contacts next to the native Calassa crop.

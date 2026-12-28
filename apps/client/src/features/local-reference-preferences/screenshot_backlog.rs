@@ -11,6 +11,8 @@ use std::{
     sync::{Arc, Mutex, Weak},
     time::{Duration, Instant},
 };
+#[path = "screenshot_credits.rs"]
+mod credits;
 #[path = "screenshot_pvp.rs"]
 mod pvp;
 
@@ -20,6 +22,7 @@ pub(in super::super) struct ScreenshotRuntime {
     frames: VecDeque<(Instant, Arc<Pixels>)>,
     last_frame: Option<Instant>,
     last_pvp_query: Option<Instant>,
+    credits: credits::Tracker,
     pvp: pvp::Engagements,
     placed_pvp: pvp::PlacedEngagements,
     pvp_mailbox: Weak<Mutex<Mailbox>>,
@@ -27,11 +30,11 @@ pub(in super::super) struct ScreenshotRuntime {
     last_bestiary_query: Option<Instant>,
     activity: Option<u64>,
     previous: Option<Signals>,
-    options: Option<[bool; 13]>,
-    trigger_revisions: [u64; 13],
+    options: Option<[bool; 18]>,
+    trigger_revisions: [u64; 18],
     queried_kills: Option<u64>,
     stages_at_request: Option<oteryn_client_ui::charm_progression::BestiaryStages>,
-    automatic_pending: [bool; 13],
+    automatic_pending: [bool; 18],
     game_only: Option<bool>,
 }
 struct Signals {
@@ -44,6 +47,12 @@ struct Signals {
     skills: Option<[u16; 8]>,
 }
 impl Signals {
+    fn typed_death_since(&self, previous: &Self, pvp: bool) -> bool {
+        self.deaths != 0
+            && self.events.confirmed_death == Some((self.deaths, pvp))
+            && previous.events.confirmed_death != self.events.confirmed_death
+    }
+
     fn read(link: &PlayLink, bestiary: bool) -> Self {
         let panel = link.skill_progress_panel();
         let facts = link.screenshot_facts();
@@ -110,7 +119,9 @@ impl ScreenshotRuntime {
 
 fn set_pvp_capture(mailbox: &mut Mailbox, enabled: bool) {
     if enabled {
-        mailbox.capture_pvp_reports.get_or_insert_with(Default::default);
+        mailbox
+            .capture_pvp_reports
+            .get_or_insert_with(Default::default);
     } else {
         mailbox.capture_pvp_reports = None;
     }
@@ -126,7 +137,7 @@ impl SettingsState {
         );
     }
 
-    pub(in super::super) fn change_screenshot_triggers(&mut self, next: [bool; 13]) {
+    pub(in super::super) fn change_screenshot_triggers(&mut self, next: [bool; 18]) {
         let previous = self.preferences.screenshots.triggers();
         let runtime = &mut self.screenshot_runtime;
         for i in 0..next.len() {
@@ -147,7 +158,7 @@ impl SettingsState {
         }
     }
     #[cfg(bevy_shell)]
-    pub(crate) fn pending_screenshot_triggers(&self) -> [Option<u64>; 13] {
+    pub(crate) fn pending_screenshot_triggers(&self) -> [Option<u64>; 18] {
         let runtime = &self.screenshot_runtime;
         let enabled = self.preferences.screenshots.triggers();
         std::array::from_fn(|i| {
@@ -156,12 +167,15 @@ impl SettingsState {
     }
     pub fn cancel_screenshot(&mut self) {
         self.screenshot_runtime.pvp_pending = 0;
-        self.screenshot_runtime.automatic_pending = [false; 13];
+        self.screenshot_runtime.automatic_pending = [false; 18];
         self.screenshot_requested = false;
     }
 
     fn consume_screenshot(&mut self, now: Instant, pvp: bool) {
-        let remaining = self.screenshot_runtime.pvp_pending.saturating_sub(usize::from(pvp));
+        let remaining = self
+            .screenshot_runtime
+            .pvp_pending
+            .saturating_sub(usize::from(pvp));
         self.cancel_screenshot();
         self.screenshot_runtime.last_frame = Some(now);
         self.screenshot_runtime.pvp_pending = remaining;
@@ -267,11 +281,18 @@ impl SettingsState {
         }
         let triggers = preferences.triggers();
         let previous = runtime.options.replace(triggers).unwrap_or(triggers);
-        let enabled: [bool; 13] = std::array::from_fn(|i| previous[i] && triggers[i]);
+        let enabled: [bool; 18] = std::array::from_fn(|i| previous[i] && triggers[i]);
         for (pending, active) in runtime.automatic_pending.iter_mut().zip(enabled) {
             *pending &= active;
         }
         if let (Some(link), Some(signals)) = (link, signals) {
+            if triggers[16] || triggers[17] {
+                let fresh = runtime.credits.poll(now, link);
+                runtime.automatic_pending[16] |= enabled[16] && fresh[0];
+                runtime.automatic_pending[17] |= enabled[17] && fresh[1];
+            } else {
+                runtime.credits = Default::default();
+            }
             let bestiary = !preferences.automatic_disabled
                 && (preferences.on_bestiary_complete || preferences.on_bestiary_unlock);
             let killed = runtime.queried_kills != Some(signals.events.credited_kills);
@@ -394,6 +415,12 @@ impl SettingsState {
                     (9, level),
                     (10, death),
                     (11, achievement),
+                    (
+                        13,
+                        signals.events.gift_of_life > previous.events.gift_of_life,
+                    ),
+                    (14, signals.typed_death_since(previous, false)),
+                    (15, signals.typed_death_since(previous, true)),
                 ];
                 for (i, advanced) in events {
                     runtime.automatic_pending[i] |= enabled[i] && advanced;

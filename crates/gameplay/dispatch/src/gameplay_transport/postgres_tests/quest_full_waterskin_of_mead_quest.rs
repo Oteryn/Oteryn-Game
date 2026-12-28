@@ -97,7 +97,7 @@ async fn scenario(h: &Harness) -> TestResult {
         .ok_or("side quest")?;
     let start = TilePos {
         x: lurik.x,
-        y: lurik.y - 1,
+        y: lurik.y + 1,
         floor: lurik.floor,
     };
     let patches = [lurik, target].map(|p| (p.x - 3, p.y - 3, p.x + 3, p.y + 3, p.floor));

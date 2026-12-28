@@ -31,6 +31,8 @@ impl SessionAppearance {
                 attach_spatial_handles(staged_items.as_mut(), entities)
             })
             .map_err(|_| Unavailable)?;
+        // The observer's own step is committed: it publishes whatever its reads answer.
+        let own_step = moved;
         let moved = moved || view.has_actor_movement(&update);
         let generation = admitted.continuity.connection_generation;
         let selected = admitted.continuity.selected_capabilities;
@@ -96,7 +98,7 @@ impl SessionAppearance {
             observation.await
         };
         let observation = match observation {
-            Err(ObservationError::SlowReads) => Err(self.defer_slow_refresh()),
+            Err(ObservationError::SlowReads) if !own_step => Err(self.defer_slow_refresh()),
             Ok(observation) => {
                 self.slow_refreshes = 0;
                 candidate.slow_refreshes = 0;
@@ -105,7 +107,11 @@ impl SessionAppearance {
             other => other,
         };
         let mut observation = match observation {
-            Err(HolderBusy | ObservationError::Changed { .. }) if moved => {
+            Err(error)
+                if own_step
+                    || (moved
+                        && matches!(error, HolderBusy | ObservationError::Changed { .. })) =>
+            {
                 // The movement already committed. Publish the new position using the
                 // exact incarnations the client knows. A later refresh will bind entrants.
                 let mut bindings = Vec::new();

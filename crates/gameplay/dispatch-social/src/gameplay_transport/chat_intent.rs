@@ -91,7 +91,7 @@ pub fn chat_with_quest_greetings<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
     intent: &ChatIntent,
     now: SemanticTimeMicros,
     quest_tracks: Option<&BTreeMap<String, i64>>,
-    iriana: Option<&mut Option<IrianaGreeting>>,
+    quest_greeting: Option<&mut QuestGreetingRequest<'_>>,
     jimmy_greeting: impl FnOnce(&mut R) -> Option<Result<&'static str, NpcIntentDisposition>>,
 ) -> ChatIntentResult {
     let ChatIntent::Say { mode, text } = intent else {
@@ -166,7 +166,7 @@ pub fn chat_with_quest_greetings<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
             &text,
             &listeners,
             quest_tracks,
-            iriana,
+            quest_greeting,
             jimmy_greeting,
         );
     }
@@ -188,7 +188,7 @@ pub fn npc_answer<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
     text: &ChatText,
     listeners: &[(GameSessionId, ChatPosition)],
     quest_tracks: Option<&BTreeMap<String, i64>>,
-    iriana: Option<&mut Option<IrianaGreeting>>,
+    quest_greeting: Option<&mut QuestGreetingRequest<'_>>,
     jimmy_greeting: impl FnOnce(&mut R) -> Option<Result<&'static str, NpcIntentDisposition>>,
 ) {
     let visible = runtime.visible_players_and_npcs();
@@ -297,13 +297,13 @@ pub fn npc_answer<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
         identity: actor.placement_identity(),
         generation: *generation,
     };
-    if let Some(iriana) = iriana
+    if let Some(request) = quest_greeting
         && prior != Some(reply.id)
         && let Some(speaking) = sessions.get(&session)
         && speaking.engaged == Some(reply.id)
-        && runtime.npc_key(reply.id) == Some(oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::reward_callbacks::iriana_npc())
+        && runtime.npc_key(reply.id).is_some_and(request.wanted)
     {
-        *iriana = Some(IrianaGreeting {
+        request.greeting = Some(QuestGreeting {
             joined: speaking.joined,
             intent: oteryn_protocol_oteryn::npc_service::NpcTalkIntent {
                 npc_actor: oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
@@ -333,7 +333,14 @@ pub fn npc_answer<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
     );
 }
 
-pub struct IrianaGreeting {
+/// Which NPCs greet by quest state, and the greeting held for the one just met.
+pub struct QuestGreetingRequest<'a> {
+    pub wanted: &'a dyn Fn(&str) -> bool,
+    pub greeting: Option<QuestGreeting>,
+}
+
+/// An opened conversation whose first line waits for the quest dialogue owner.
+pub struct QuestGreeting {
     pub joined: u64,
     pub intent: oteryn_protocol_oteryn::npc_service::NpcTalkIntent,
     pub speaker: ChatSpeaker,
@@ -406,27 +413,33 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
                     .collect::<BTreeMap<_, _>>(),
             )
         });
-        let mut iriana = None;
-        let outcome = chat_with_quest_greetings(
-            &self.states.chat,
-            &mut *runtime,
-            &states,
-            (actor, session),
-            premium,
-            intent,
-            now,
-            quest_tracks.as_ref(),
-            Some(&mut iriana),
-            |runtime| {
-                jimmy_remaining.map(|remaining| {
-                    if states.is_dead(actor) {
-                        Err(NpcIntentDisposition::Rejected)
-                    } else {
-                        self.host.greet_jimmy(runtime, remaining)
-                    }
-                })
-            },
-        );
+        let (outcome, greeting) = {
+            let mut request = QuestGreetingRequest {
+                wanted: &|npc| self.host.has_quest_greeting(npc),
+                greeting: None,
+            };
+            let outcome = chat_with_quest_greetings(
+                &self.states.chat,
+                &mut *runtime,
+                &states,
+                (actor, session),
+                premium,
+                intent,
+                now,
+                quest_tracks.as_ref(),
+                Some(&mut request),
+                |runtime| {
+                    jimmy_remaining.map(|remaining| {
+                        if states.is_dead(actor) {
+                            Err(NpcIntentDisposition::Rejected)
+                        } else {
+                            self.host.greet_jimmy(runtime, remaining)
+                        }
+                    })
+                },
+            );
+            (outcome, request.greeting)
+        };
         if outcome.disposition == ChatDisposition::Ok
             && let ChatIntent::Say {
                 mode: ChatSpeechMode::Say,
@@ -446,7 +459,7 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
         {
             let _ = runtime.open_protected_boss(actor, session, text, now.get());
         }
-        let Some(greeting) = iriana else {
+        let Some(greeting) = greeting else {
             return outcome;
         };
         if let Ok(mut sessions) = self.states.chat.sessions.lock()
@@ -464,7 +477,7 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
         drop(runtime);
         let lines = match self
             .host
-            .local_iriana_greeting(actor, session, command_id, greeting.joined, greeting.intent)
+            .local_quest_greeting(actor, session, command_id, greeting.joined, greeting.intent)
             .await
         {
             Ok(Some(lines)) => lines,

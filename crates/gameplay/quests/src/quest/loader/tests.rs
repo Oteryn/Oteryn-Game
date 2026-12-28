@@ -1179,6 +1179,14 @@ fn owner_scope_excludes_dawnport_from_runtime_state_and_callbacks() -> Result<()
         )));
     }
     for key in [
+        // The six levers and the gate of the Dark Cathedral.
+        "dark-cathedral-lever-1",
+        "dark-cathedral-lever-2",
+        "dark-cathedral-lever-3",
+        "dark-cathedral-lever-4",
+        "dark-cathedral-lever-5",
+        "dark-cathedral-lever-6",
+        "dark-cathedral-lever-gate",
         "shadows-m02-cannon",
         "shadows-m02-dispenser",
         // Seasonal gate derived from the Tinder Box summit (world_callbacks/seasonal.rs).

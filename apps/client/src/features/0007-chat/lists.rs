@@ -29,22 +29,50 @@ pub(in crate::play) fn form(_link: &PlayLink) -> form::Form {
             "Suspend ignore list",
             "Suspend whitelist",
             "Allow VIP speakers",
+            "Remove ignored player",
+            "Remove allowed player",
         ],
         snapshot: |m| {
-            (
-                m.chat_lists.0,
-                false,
-                vec![m.chat_lists.1.clone()],
-                format!(
-                    "{}\nBlock private messages: {}. Block yells: {}. Suspend ignore list: {}. Suspend whitelist: {}. Allow VIP speakers: {}.",
-                    m.chat.feedback.as_deref().unwrap_or_default(),
-                    m.chat.console.communication.block_private,
-                    m.chat.console.communication.block_yells,
-                    m.chat.console.communication.ignore_suspended,
-                    m.chat.console.communication.whitelist_suspended,
-                    m.chat.console.communication.allow_vips
-                ),
-            )
+            (m.chat_lists.0, false, vec![m.chat_lists.1.clone()], {
+                use oteryn_client_ui::localization::{Language, current};
+                let pl = current() == Language::Pl;
+                let prefs = &m.chat.console.communication;
+                let flags = [
+                    prefs.block_private,
+                    prefs.block_yells,
+                    prefs.ignore_suspended,
+                    prefs.whitelist_suspended,
+                    prefs.allow_vips,
+                ];
+                let names = if pl {
+                    [
+                        "Blokada wiadomości prywatnych",
+                        "Blokada krzyków",
+                        "Pauza ignorowania",
+                        "Pauza białej listy",
+                        "Wyjątki VIP",
+                    ]
+                } else {
+                    [
+                        "Block private messages",
+                        "Block yells",
+                        "Suspend ignore list",
+                        "Suspend whitelist",
+                        "Allow VIP speakers",
+                    ]
+                };
+                let mut lines = vec![m.chat.feedback.clone().unwrap_or_default()];
+                for (name, enabled) in names.into_iter().zip(flags) {
+                    let status = match (pl, enabled) {
+                        (true, true) => "tak",
+                        (true, false) => "nie",
+                        (false, true) => "yes",
+                        (false, false) => "no",
+                    };
+                    lines.push(format!("{name}  ·  {status}"));
+                }
+                lines.join("\n")
+            })
         },
         set_open: |m, open| m.chat_lists.0 = open,
         submit: |m, commands, action, values| {
@@ -77,14 +105,16 @@ pub(in crate::play) fn form(_link: &PlayLink) -> form::Form {
                 return;
             }
             let list = match action {
-                0 => Some(CommunicationList::Ignore),
-                1 => Some(CommunicationList::Whitelist),
+                0 | 9 => Some(CommunicationList::Ignore),
+                1 | 10 => Some(CommunicationList::Whitelist),
                 2 => Some(CommunicationList::Blacklist),
                 _ => None,
             };
-            form::field(&values, 0).clone_into(&mut m.chat_lists.1);
-            let name = m.chat_lists.1.clone();
-            super::console::edit_lists(m, list, &name, list.is_some());
+            let name = form::field(&values, 0);
+            if values.len() == 1 {
+                name.clone_into(&mut m.chat_lists.1);
+            }
+            super::console::edit_lists(m, list, name, action <= 2);
         },
     }
 }

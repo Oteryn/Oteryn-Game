@@ -4,8 +4,8 @@ use bevy::{text::EditableText, ui_widgets::TextInput};
 #[derive(Component)]
 pub(super) struct Field;
 pub(super) fn matches(key: &str, query: &str) -> bool {
-    key.to_lowercase()
-        .contains(query.trim().to_lowercase().as_str())
+    let query = query.trim().to_lowercase();
+    key.to_lowercase().contains(&query) || appearance_name(key).to_lowercase().contains(&query)
 }
 pub(super) fn update(
     fields: Query<&EditableText, (With<Field>, Changed<EditableText>)>,
@@ -25,6 +25,8 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins, root: Entity, value: 
     let field = commands
         .spawn((
             Field,
+            BackgroundColor(Color::srgb_u8(57, 57, 57)),
+            BorderColor::all(Color::srgb_u8(26, 26, 26)),
             TextInput,
             text,
             Name::new("outfit.search"),
@@ -33,8 +35,12 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins, root: Entity, value: 
             bevy::text::TextCursorStyle::default(),
             bevy::input_focus::tab_navigation::TabIndex(0),
             Node {
-                width: px(250.),
-                min_height: px(25.),
+                width: px(136.),
+                min_width: px(0.),
+                height: px(16.),
+                align_self: AlignSelf::Center,
+                border: px(1.).all(),
+                padding: UiRect::horizontal(px(1.)),
                 ..default()
             },
         ))

@@ -840,3 +840,44 @@ fn ground_projection_waits_for_a_busy_holder_postgres() -> TestResult {
         })
     })
 }
+
+/// The turn of a background pass ends a fixed time after its first read, and a waiting foreground
+/// owner then goes first. The view read after that has to be answered all the same, not refused
+/// until its own deadline.
+#[test]
+fn view_read_outlives_a_spent_background_turn_postgres() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("view-spent-background-turn", || {
+        run(async |admin| {
+            let h = Harness::create_with_admission_seed(admin, "view_spent_turn", true, false)
+                .await?;
+            let scope = super::fixture::fence(1)?.runtime_scope;
+            let busy = |error: &crate::durability::DurabilityError| {
+                crate::gameplay_transport::checkout_outcome(error)
+            };
+            let pass = h.root.with_background_operation(async {
+                h.root.read_item_loop_ground_for_scope(scope).await?;
+                let waiting = crate::durability::DurabilityRoot::with_holder_owner(async {
+                    h.root.foreground_demand()
+                })
+                .await?;
+                let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+                while h.root.read_item_loop_ground_for_scope(scope).await.is_ok() {
+                    if tokio::time::Instant::now() >= deadline {
+                        return Err("the background turn never ended".into());
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+                drop(waiting);
+                let view = crate::gameplay_transport::loop_move::foreground_projection_read(
+                    &h.root,
+                    || h.root.read_item_loop_ground_for_scope(scope),
+                    busy,
+                )
+                .await;
+                Ok::<_, Box<dyn std::error::Error>>(view.is_some())
+            });
+            assert!(crate::durability::DurabilityRoot::with_background_holder(pass).await?);
+            h.cleanup().await
+        })
+    })
+}

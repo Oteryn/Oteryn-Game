@@ -40,8 +40,17 @@ impl Scene {
                 let age = u64::try_from(now.saturating_duration_since(cue.received).as_millis())
                     .unwrap_or(u64::MAX);
                 match cue.kind {
-                    PresentationEventKind::MagicEffect { effect_id, .. } => {
-                        self.cache.visual(effect_id, false, age, [0, 0])
+                    PresentationEventKind::MagicEffect {
+                        position,
+                        effect_id,
+                        ..
+                    } => {
+                        // Relative to the map centre, before projecting floors or camera scroll.
+                        let offset = [
+                            position.x.saturating_sub(self.own.x),
+                            position.y.saturating_sub(self.own.y),
+                        ];
+                        self.cache.visual(effect_id, false, age, offset)
                     }
                     PresentationEventKind::Missile {
                         from,

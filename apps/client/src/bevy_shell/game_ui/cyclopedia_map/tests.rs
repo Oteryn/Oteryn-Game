@@ -33,7 +33,15 @@ fn has_window_title(app: &mut App) -> bool {
         .query::<(&Text, &ChildOf)>()
         .iter(app.world())
         .any(|(text, parent)| {
-            text.0 == "Cyclopedia Map" && app.world().get::<GameModal>(parent.parent()).is_some()
+            text.0 == "Cyclopedia Map"
+                && app
+                    .world()
+                    .get::<ChildOf>(parent.parent())
+                    .is_some_and(|header| {
+                        app.world()
+                            .get::<crate::bevy_shell::window_drag::DraggableDialog>(header.parent())
+                            .is_some()
+                    })
         })
 }
 #[test]
@@ -392,6 +400,47 @@ fn cyclopedia_map_bevy_resets_pois_donates_and_pages_the_region_atlas()
     app.update();
     assert!(has_text(&mut app, "Harbour > Quays [#2]"));
     assert!(has_text(&mut app, "(complete)"));
+    Ok(())
+}
+
+/// The window blocks everything under it, so both ways out must work at any moment.
+#[test]
+fn cyclopedia_map_closes_with_escape_and_with_close_while_a_page_loads()
+-> Result<(), Box<dyn std::error::Error>> {
+    use bevy::input::{
+        ButtonState,
+        keyboard::{Key, KeyboardInput},
+    };
+    let atlas_open = |app: &App| -> Result<bool, Box<dyn std::error::Error>> {
+        let owner = app.world().non_send::<HostOwner>();
+        let play = owner.play.as_ref().ok_or("play")?;
+        Ok(play.link.cyclopedia_map_panel().geometry.open)
+    };
+    let (mut app, _receiver, _outbox) = ready()?;
+    app.world_mut().write_message(KeyboardInput {
+        key_code: KeyCode::Escape,
+        logical_key: Key::Escape,
+        state: ButtonState::Pressed,
+        text: None,
+        repeat: false,
+        window: Entity::PLACEHOLDER,
+    });
+    app.update();
+    assert!(!atlas_open(&app)?);
+    assert!(!has_window_title(&mut app));
+
+    let (mut app, _receiver, _outbox) = ready()?;
+    // The shown page is already behind the session when the player clicks.
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .cyclopedia_map_edit(0, "5".into());
+    press(&mut app, Kind::Close)?;
+    assert!(!atlas_open(&app)?);
+    assert!(!has_window_title(&mut app));
     Ok(())
 }
 
@@ -896,5 +945,34 @@ fn cyclopedia_map_queries_and_draws_area_and_subarea_raid_warnings()
     app.update();
     assert_eq!(overlays(&mut app), [0, 0]);
     assert!(has_text(&mut app, "No active raid warnings"));
+    Ok(())
+}
+
+#[test]
+fn atlas_reflows_long_captions_and_refreshes_when_language_changes()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (link, _receiver, _outbox) = play_channel();
+    link.use_shared_frontend();
+    link.cyclopedia_atlas_open();
+    let mut app = fixture(link)?;
+    oteryn_client_ui::localization::with_language(Language::Pl, || {
+        app.update();
+        assert!(has_text(&mut app, "Cyklopedia · Mapa świata"));
+        assert!(has_text(&mut app, "Wczytaj mapę"));
+        assert!(has_text(&mut app, "Eksploracja · piętro"));
+        assert!(!has_window_title(&mut app));
+    });
+    let world = app.world_mut();
+    let mut buttons = world.query_filtered::<(&Node, &ChildOf), With<Action>>();
+    let (button, parent) = buttons.iter(world).next().ok_or("missing atlas actions")?;
+    let bar = world
+        .get::<Node>(parent.parent())
+        .ok_or("missing button container")?;
+    assert_eq!(bar.flex_wrap, FlexWrap::Wrap);
+    assert_eq!(bar.flex_shrink, 0.);
+    assert_eq!(bar.column_gap, px(4.));
+    assert_eq!(button.width, px(164.));
+    assert_eq!(button.height, Val::Auto);
+    assert_eq!(button.min_height, px(24.));
     Ok(())
 }

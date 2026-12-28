@@ -1,0 +1,105 @@
+use super::*;
+use bevy::{
+    input_focus::tab_navigation::TabIndex,
+    text::{EditableText, TextCursorStyle},
+    ui_widgets::TextInput,
+};
+
+#[derive(Component)]
+pub(in crate::bevy_shell::game_ui::quick_loot) struct Search;
+#[derive(Component)]
+pub(in crate::bevy_shell::game_ui::quick_loot) struct Item(pub String);
+
+fn empty_field() -> EditableText {
+    let mut field = EditableText::new("");
+    field.max_characters = Some(10);
+    field
+}
+
+pub(super) fn spawn(commands: &mut Commands, skins: &Skins, parent: Entity) {
+    let line = row_node(commands, parent);
+    commands.entity(line).try_insert((
+        Node {
+            width: percent(100.),
+            height: px(22.),
+            flex_shrink: 0.,
+            align_items: AlignItems::Center,
+            column_gap: px(3.),
+            border: px(1.).all(),
+            padding: UiRect::left(px(3.)),
+            ..default()
+        },
+        BorderColor::all(Color::srgb_u8(23, 23, 23)),
+        BackgroundColor(Color::srgb_u8(59, 59, 59)),
+    ));
+    text(
+        commands,
+        skins,
+        line,
+        if pl() { "Szukaj ID" } else { "Find ID" },
+    );
+    let field = empty_field();
+    let input = commands
+        .spawn((
+            Search,
+            Name::new("quick_loot.search"),
+            TextInput,
+            field,
+            TabIndex(0),
+            source::font(skins.font.clone(), false),
+            TextColor(source::TEXT_COLOR),
+            TextLayout::no_wrap(),
+            TextCursorStyle::default(),
+            Node {
+                height: px(20.),
+                flex_basis: px(0.),
+                flex_grow: 1.,
+                min_width: px(0.),
+                padding: px(3.).all(),
+                ..default()
+            },
+        ))
+        .id();
+    let reset = commands
+        .spawn((
+            Name::new("quick_loot.reset"),
+            source::button(skins.buttons.clone(), 20.),
+        ))
+        .observe(
+            move |event: On<Activate>, guard: ModalGuard, mut commands: Commands| {
+                if guard.allows(event.entity) {
+                    commands.entity(input).try_insert(empty_field());
+                }
+            },
+        )
+        .id();
+    let caption = commands
+        .spawn(source::button_caption("×", skins.font.clone()))
+        .id();
+    commands.entity(reset).add_child(caption);
+    commands.entity(line).add_children(&[input, reset]);
+}
+
+pub(in crate::bevy_shell::game_ui::quick_loot) fn project(
+    fields: Query<Ref<EditableText>, With<Search>>,
+    mut rows: Query<(Ref<Item>, &mut Node)>,
+) {
+    let Ok(search) = fields.single() else { return };
+    if !search.is_changed() && !rows.iter().any(|(item, _)| item.is_added()) {
+        return;
+    }
+    let value = search.value().to_string();
+    let query = value.trim().trim_start_matches('#');
+    for (item, mut node) in &mut rows {
+        if search.is_changed() || item.is_added() {
+            let display = if item.0.contains(query) {
+                Display::Flex
+            } else {
+                Display::None
+            };
+            if node.display != display {
+                node.display = display;
+            }
+        }
+    }
+}

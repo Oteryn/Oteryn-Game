@@ -40,6 +40,9 @@ pub struct State {
     // A failed offer does not advance the topic, but still owns its confirmation.
     pub reward_request: Option<Context>,
     pub pending: Option<Pending>,
+    /// A step committed while its player had no connection. What it does to the World waits
+    /// until the player has control again.
+    pub owed: Option<Pending>,
     pub undelivered_replies: BTreeMap<u64, RetainedReply>,
     #[cfg(any(test, feature = "test-support"))]
     pub interrupt_after_commit: Option<u64>,

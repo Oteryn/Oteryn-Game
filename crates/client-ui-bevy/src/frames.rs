@@ -12,6 +12,32 @@ pub struct Frame {
     pub insets: [f32; 4],
 }
 
+/// Optional solid palette for themed UI frames. The original source handle stays
+/// on the frame, including its pressed state and private-skin fallback.
+#[derive(Component, Clone, Copy, PartialEq)]
+pub struct FramePalette {
+    pub fill: Color,
+    pub highlight: Color,
+    pub shadow: Color,
+    pub ink: Color,
+    pub muted_ink: Color,
+}
+
+impl FramePalette {
+    fn piece(self, index: usize) -> ImageNode {
+        let color = match index {
+            0..=3 => self.highlight,
+            4 => self.fill,
+            _ => self.shadow,
+        };
+        // Auto preserves a square aspect ratio, leaving gaps in rectangular slices.
+        ImageNode {
+            image_mode: NodeImageMode::Stretch,
+            ..ImageNode::solid_color(color)
+        }
+    }
+}
+
 /// Insets remain fixed when shrinking a large skin to a small control. Supply
 /// a full image; crop/atlas/flipping on the source-holder node are not supported.
 pub fn frame(image: Handle<Image>, insets: [f32; 4]) -> impl Bundle {
@@ -28,10 +54,17 @@ pub fn frame(image: Handle<Image>, insets: [f32; 4]) -> impl Bundle {
     )
 }
 
+/// Override only the centre tile, leaving the skin's four edges and corners intact.
+#[derive(Component, Clone, Copy, PartialEq, Debug)]
+pub struct FrameFill(pub Color);
+
 #[derive(PartialEq)]
 struct Stamp {
+    fill: Option<FrameFill>,
+    brightness: u8,
     source: AssetId<Image>,
     source_size: Vec2,
+    palette: Option<FramePalette>,
     target: Vec2,
     border_origin: Vec2,
     insets: [f32; 4],
@@ -43,25 +76,42 @@ pub(super) struct Pieces {
     stamp: Option<Stamp>,
 }
 
+type FrameParts = (
+    Entity,
+    &'static Frame,
+    &'static ComputedNode,
+    &'static mut ImageNode,
+    Option<&'static mut Pieces>,
+    Option<&'static FramePalette>,
+    // ButtonState alone has only optional fields and matches every panel.
+    Option<(&'static super::ButtonImages, super::ButtonState)>,
+    Option<&'static FrameFill>,
+);
+type PieceParts = (
+    &'static mut Node,
+    &'static mut ImageNode,
+    &'static mut Visibility,
+);
+
 // Nine entities per live frame, reused on source/size changes and recursively
 // despawned with their owner. No generated textures or size-keyed cache.
 pub(super) fn project(
     mut commands: Commands,
     assets: Res<Assets<Image>>,
-    mut frames: Query<(
-        Entity,
-        &Frame,
-        &ComputedNode,
-        &mut ImageNode,
-        Option<&mut Pieces>,
-    )>,
-    mut pieces: Query<(&mut Node, &mut ImageNode, &mut Visibility), Without<Frame>>,
+    mut frames: Query<FrameParts>,
+    mut pieces: Query<PieceParts, Without<Frame>>,
 ) {
-    for (entity, frame, computed, mut image, mut state) in &mut frames {
+    for (entity, frame, computed, mut image, mut state, palette, button, fill) in &mut frames {
         if image.color != Color::NONE {
             image.color = Color::NONE;
         }
-        let Some(source) = assets.get(&image.image) else {
+        let source_size = assets.get(&image.image).map(Image::size_f32).or_else(|| {
+            palette.map(|_| {
+                let [left, top, right, bottom] = frame.insets;
+                Vec2::new(left + right + 1., top + bottom + 1.)
+            })
+        });
+        let Some(source_size) = source_size else {
             if let Some(state) = state.as_mut() {
                 state.stamp = None;
                 for child in state.entities {
@@ -72,9 +122,18 @@ pub(super) fn project(
             }
             continue;
         };
+        let brightness = match button.map(|(_, state)| state) {
+            Some((_, _, _, true, None)) => 172,
+            Some((Some(hover), false, false, false, None)) if hover.get() => 255,
+            Some((_, false, false, false, None)) => 230,
+            _ => 255,
+        };
         let stamp = Stamp {
+            fill: fill.copied(),
+            brightness,
             source: image.image.id(),
-            source_size: source.size_f32(),
+            source_size,
+            palette: palette.copied(),
             target: computed.size * computed.inverse_scale_factor,
             // Absolute children are positioned from the parent's padding box.
             // Subtract its border to cover the complete BorderBox, not ContentBox.
@@ -94,11 +153,29 @@ pub(super) fn project(
             continue;
         }
         let geometry = geometry(&stamp);
+        let piece = |index: usize| {
+            if index == 4
+                && let Some(fill) = fill
+            {
+                return ImageNode {
+                    image_mode: NodeImageMode::Stretch,
+                    ..ImageNode::solid_color(fill.0)
+                };
+            }
+            palette.map_or_else(
+                || {
+                    let mut tile = crop(image.image.clone(), geometry[index].1);
+                    tile.color = Color::srgb_u8(brightness, brightness, brightness);
+                    tile
+                },
+                |p| p.piece(index),
+            )
+        };
         if let Some(state) = state.as_mut() {
             for (index, child) in state.entities.iter().enumerate() {
                 if let Ok((mut node, mut child_image, mut visible)) = pieces.get_mut(*child) {
                     *node = geometry[index].0.clone();
-                    *child_image = crop(image.image.clone(), geometry[index].1);
+                    *child_image = piece(index);
                     *visible = Visibility::Inherited;
                 }
             }
@@ -108,7 +185,7 @@ pub(super) fn project(
                 commands
                     .spawn((
                         geometry[index].0.clone(),
-                        crop(image.image.clone(), geometry[index].1),
+                        piece(index),
                         Pickable::IGNORE,
                         ZIndex(-1),
                     ))
@@ -171,4 +248,91 @@ fn geometry(stamp: &Stamp) -> [(Node, Rect); 9] {
             Rect::new(xs[col], ys[row], xs[col + 1], ys[row + 1]),
         )
     })
+}
+
+#[test]
+fn only_button_frames_receive_the_idle_tint() -> Result<(), Box<dyn std::error::Error>> {
+    let mut app = App::new();
+    app.init_resource::<Assets<Image>>()
+        .add_systems(Update, project);
+    let handle = app
+        .world_mut()
+        .resource_mut::<Assets<Image>>()
+        .add(Image::default());
+    let root = app
+        .world_mut()
+        .spawn((
+            frame(handle.clone(), [0.; 4]),
+            ComputedNode {
+                size: Vec2::splat(24.),
+                inverse_scale_factor: 1.,
+                ..default()
+            },
+        ))
+        .id();
+    app.update();
+    let centre = app.world().get::<Pieces>(root).ok_or("pieces")?.entities[4];
+    let tint = |app: &App| {
+        app.world()
+            .get::<ImageNode>(centre)
+            .map(|image| image.color)
+    };
+    assert_eq!(tint(&app), Some(Color::srgb_u8(255, 255, 255)));
+    app.world_mut()
+        .entity_mut(root)
+        .insert(super::ButtonImages {
+            up: handle.clone(),
+            down: handle,
+        });
+    app.update();
+    assert_eq!(tint(&app), Some(Color::srgb_u8(230, 230, 230)));
+    app.world_mut()
+        .entity_mut(root)
+        .remove::<super::ButtonImages>();
+    app.update();
+    assert_eq!(tint(&app), Some(Color::srgb_u8(255, 255, 255)));
+    Ok(())
+}
+
+#[test]
+fn live_fill_only_replaces_the_middle_piece_and_restores_it()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut app = App::new();
+    app.init_resource::<Assets<Image>>()
+        .add_systems(Update, project);
+    let palette = FramePalette {
+        fill: Color::srgb_u8(27, 30, 37),
+        highlight: Color::WHITE,
+        shadow: Color::BLACK,
+        ink: Color::WHITE,
+        muted_ink: Color::BLACK,
+    };
+    let root = app
+        .world_mut()
+        .spawn((
+            frame(Handle::default(), [1.; 4]),
+            palette,
+            ComputedNode {
+                size: Vec2::new(176., 100.),
+                inverse_scale_factor: 1.,
+                ..default()
+            },
+        ))
+        .id();
+    app.update();
+    let ids = app.world().get::<Pieces>(root).ok_or("pieces")?.entities;
+    let colours =
+        |app: &App| ids.map(|id| app.world().get::<ImageNode>(id).map(|image| image.color));
+    let before = colours(&app);
+    assert_eq!(before[4], Some(palette.fill));
+    let grey = Color::srgb_u8(73, 73, 73);
+    app.world_mut().entity_mut(root).insert(FrameFill(grey));
+    app.update();
+    let mut expected = before;
+    expected[4] = Some(grey);
+    assert_eq!(colours(&app), expected);
+    app.world_mut().entity_mut(root).remove::<FrameFill>();
+    app.update();
+    assert_eq!(colours(&app), before);
+    Ok(())
 }

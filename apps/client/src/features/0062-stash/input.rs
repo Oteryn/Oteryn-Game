@@ -50,14 +50,16 @@ impl PlayLink {
 
     pub(in crate::play) fn sync_stash_preferences(
         &self,
-        preferences: &mut ReferencePreferences,
+        preferences: &mut std::borrow::Cow<'_, ReferencePreferences>,
         edit: u64,
     ) -> Option<u64> {
         use oteryn_client_ui::stash::Sort;
         let mut mailbox = lock(&self.mailbox);
         let panel = &mut mailbox.stash;
-        let saved = &mut preferences.stash_filters;
+
         if panel.preferences_edit > edit {
+            let preferences = preferences.to_mut();
+            let saved = &mut preferences.stash_filters;
             preferences.stash_stock_order = panel.sort == Sort::Stock;
             saved.search.clone_from(&panel.query);
             saved.category.clone_from(&panel.category);
@@ -68,6 +70,7 @@ impl PlayLink {
         if panel.pending {
             return None;
         }
+        let saved = &preferences.stash_filters;
         let sort = if preferences.stash_stock_order {
             Sort::Stock
         } else {

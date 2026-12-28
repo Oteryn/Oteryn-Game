@@ -117,3 +117,112 @@ fn a_clicked_battle_row_does_not_keep_focus_so_space_and_enter_send_nothing() ->
     );
     Ok(())
 }
+
+/// Whether the row of `target` draws the red frame of the attacked creature.
+fn framed(app: &mut App, target: EntityRef) -> Result<bool, Box<dyn std::error::Error>> {
+    let row = attack_control(app, target).ok_or("battle row")?;
+    app.world_mut()
+        .query_filtered::<(&ChildOf, &BorderColor), With<battle::TargetFrame>>()
+        .iter(app.world())
+        .find_map(|(parent, border)| {
+            (parent.parent() == row)
+                .then(|| *border == BorderColor::all(Color::srgb_u8(220, 40, 40)))
+        })
+        .ok_or_else(|| "target frame".into())
+}
+
+#[test]
+fn clicking_a_battle_row_attacks_it_and_clicking_it_again_disengages() -> TestResult {
+    let (mut app, mut commands, outbox) = app()?;
+    let target = row(7);
+    let mut other = row(3);
+    other.entity.identity = [1; 16];
+    outbox.bevy_hud_fixture(&[other, target], None);
+    app.update();
+    assert!(!framed(&mut app, target.entity)?);
+
+    let button = attack_control(&mut app, target.entity).ok_or("battle row")?;
+    primary_battle_click(&mut app, button);
+    assert!(matches!(
+        commands.try_recv()?,
+        PlayCommand::Battle(CombatCommand::Attack(id)) if id == target.entity
+    ));
+    outbox.bevy_hud_attack_reply(target.entity);
+    app.update();
+    assert!(framed(&mut app, target.entity)?);
+    assert!(!framed(&mut app, other.entity)?);
+
+    let button = attack_control(&mut app, target.entity).ok_or("battle row")?;
+    primary_battle_click(&mut app, button);
+    assert!(matches!(
+        commands.try_recv()?,
+        PlayCommand::Battle(CombatCommand::Stop)
+    ));
+    outbox.bevy_hud_fixture(&[other, target], None);
+    app.update();
+    assert!(!framed(&mut app, target.entity)?);
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
+fn the_toggle_chase_key_switches_the_checked_chase_button() -> TestResult {
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
+    fn checked(app: &mut App) -> Vec<ChaseMode> {
+        app.world_mut()
+            .query_filtered::<&HudAction, With<bevy::ui::Checked>>()
+            .iter(app.world())
+            .filter_map(|action| match action.command {
+                Command::Chase(mode) => Some(mode),
+                _ => None,
+            })
+            .collect()
+    }
+    let (mut app, mut commands, outbox) = app()?;
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        let play = owner.play.as_mut().ok_or("play")?;
+        play.view.use_shared_frontend();
+        play.link.use_shared_frontend();
+        let mut preferences = owner.settings.preferences.clone();
+        preferences.assign_custom_hotkey(
+            "CTRL+SHIFT+F9",
+            crate::play::CustomAction::Special {
+                action: crate::play::SpecialAction::ToggleChase,
+            },
+        )?;
+        owner.settings.apply(preferences);
+    }
+    app.update();
+    let before = checked(&mut app);
+    assert_eq!(before.len(), 1);
+
+    app.world_mut().non_send_mut::<HostOwner>().route_input(
+        &[NormalizedInputEvent::Key {
+            code: KeyCode::new(66)?,
+            state: ButtonState::Pressed,
+            modifiers: Modifiers::one(Modifier::Control).with(Modifier::Shift),
+            repeat: false,
+        }],
+        false,
+    );
+    let modes = std::iter::from_fn(|| commands.try_recv().ok())
+        .find_map(|command| match command {
+            PlayCommand::Battle(CombatCommand::Modes(modes)) => Some(modes),
+            _ => None,
+        })
+        .ok_or("chase command")?;
+    assert_ne!(modes.chase, before[0]);
+    outbox.battle_publish(
+        Some(oteryn_session::ActorCombatState {
+            target: None,
+            modes,
+            in_fight: false,
+        }),
+        Some(7),
+        &[row(7)],
+    );
+    app.update();
+    assert_eq!(checked(&mut app), [modes.chase]);
+    Ok(())
+}

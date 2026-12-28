@@ -658,7 +658,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 return;
             }
         }
-        let Some(_writing) = self.states.server_item_write(
+        let Some(writing) = self.states.server_item_write(
             session,
             oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::Part::Worn,
             oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::Unsaved::RefuseAny,
@@ -669,7 +669,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             );
             return;
         };
-        if let Err(error) = self
+        let recorded = self
             .root
             .record_cake_errand_step(
                 permit,
@@ -682,13 +682,34 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 p,
                 source,
             )
-            .await
-        {
-            // As above: the step stays at this phase and is tried again.
-            oteryn_gameplay_dispatch_core::gameplay_transport::flag_checkout(error);
-            oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(
-                "cake_errand_step_transaction_failed",
-            );
+            .await;
+        drop(writing);
+        let recorded = match recorded {
+            Ok(recorded) => recorded,
+            Err(error) => {
+                // As above: the step stays at this phase and is tried again.
+                oteryn_gameplay_dispatch_core::gameplay_transport::flag_checkout(error);
+                oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(
+                    "cake_errand_step_transaction_failed",
+                );
+                return;
+            }
+        };
+        let Some(texts) = &CAKE_ACTIONS.errand else {
+            return;
+        };
+        let Some((line, shout)) = texts.cue(recorded) else {
+            return;
+        };
+        self.states.chat.push_quest_feedback(session, &line);
+        if let Some(shout) = shout {
+            let (runtime, mut states) = self.lock_callback_guards().await;
+            self.states
+                .chat
+                .publish_quest_speech(&runtime, actor, session, shout);
+            states
+                .sounds
+                .record_item_effect(&runtime, actor, p, texts.effect, false);
         }
     }
 }

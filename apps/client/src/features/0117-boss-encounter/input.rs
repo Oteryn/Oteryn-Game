@@ -118,19 +118,7 @@ impl PlayLink {
         let mut guard = lock(&self.mailbox);
         let mailbox = &mut *guard;
         let panel = &mut mailbox.boss_encounter;
-        if panel.pending || !panel.selected || bit > 4 {
-            return;
-        }
-        if rarity {
-            panel.hidden_rarities ^= 1 << bit;
-        } else {
-            panel.hidden_stages ^= 1 << bit;
-        }
-        if !oteryn_client_ui::boss_encounter::catalogue_cards(panel)
-            .iter()
-            .any(|e| e.key == panel.fields[0])
-        {
-            panel.select_boss(false);
+        if panel.toggle_visibility(rarity, bit) {
             request_pity(&mut mailbox.boss_difficulty, &self.commands, &panel.fields[0]);
         }
     }
@@ -295,6 +283,9 @@ pub(in crate::play) fn edit(
         && let Some(slot) = panel.fields.get_mut(field)
     {
         *slot = value;
+        if field == 0 {
+            panel.filtered_selection = None;
+        }
     }
 }
 

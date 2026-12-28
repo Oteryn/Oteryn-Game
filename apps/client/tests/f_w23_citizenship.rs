@@ -247,6 +247,10 @@ fn f_w23_private_citizenship_confirmation_and_temple_return_reach_play_view() ->
                             _ => {}
                         }
                     }
+                    // The session publishes the chat panel apart from the moves.
+                    while link.chat_panel().lines.is_empty() {
+                        tokio::task::yield_now().await;
+                    }
                     assert_eq!(
                         link.chat_panel().lines,
                         [ChatLine::Private {

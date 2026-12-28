@@ -47,10 +47,38 @@ impl WorldViewport {
         ((self.size.as_vec2() - scene_size.as_vec2()) * 0.5).floor()
     }
 }
+pub(super) fn sidebar_texture(
+    assets: &AssetServer,
+    catalog: Option<&crate::bevy_shell::ui::OptionalArt>,
+) -> Option<Handle<Image>> {
+    const PATH: &str = "images/game/sidebar/widget-frame.png";
+    catalog
+        .filter(|art| art.contains(PATH))
+        .map(|_| assets.load(PATH))
+}
 pub(in crate::bevy_shell) fn setup(
     mut commands: Commands,
-    skins: Res<crate::bevy_shell::ui::Skins>,
+    assets: Res<AssetServer>,
+    catalog: Option<Res<crate::bevy_shell::ui::OptionalArt>>,
+    columns: Query<Entity, With<super::hud_panes::Column>>,
 ) {
+    // Reuse only the interior of the supplied sidebar skin, excluding the title and bevel.
+    let texture = sidebar_texture(&assets, catalog.as_deref());
+    let tile = Some(Rect::new(4., 19., 100., 111.));
+    if let Some(texture) = &texture {
+        for entity in &columns {
+            commands.entity(entity).try_insert(ImageNode {
+                image: texture.clone(),
+                rect: tile,
+                image_mode: NodeImageMode::Tiled {
+                    tile_x: true,
+                    tile_y: true,
+                    stretch_value: 1.,
+                },
+                ..default()
+            });
+        }
+    }
     commands.spawn((
         Camera2d,
         Camera {
@@ -61,16 +89,21 @@ pub(in crate::bevy_shell) fn setup(
         RenderLayers::layer(1),
     ));
     commands.spawn((
-        Sprite {
-            image: skins.frame.clone(),
-            rect: Some(Rect::new(4., 17., 100., 113.)),
-            image_mode: SpriteImageMode::Tiled {
-                tile_x: true,
-                tile_y: true,
-                stretch_value: 1.,
+        // The grey client background shows around the map.
+        texture.map_or_else(
+            || Sprite::from_color(Color::srgb_u8(70, 70, 70), Vec2::ZERO),
+            |texture| Sprite {
+                image: texture,
+                rect: tile,
+                image_mode: bevy::sprite::SpriteImageMode::Tiled {
+                    tile_x: true,
+                    tile_y: true,
+                    stretch_value: 1.,
+                },
+                custom_size: Some(Vec2::ZERO),
+                ..default()
             },
-            ..default()
-        },
+        ),
         Transform::from_xyz(0., 0., -10.),
         Visibility::Hidden,
         WorldBackdrop,
@@ -129,17 +162,33 @@ pub(in crate::bevy_shell) fn project(
         ),
     };
     for (mut sprite, mut visibility) in &mut backdrops {
-        sprite.custom_size = Some(size.as_vec2() / window.scale_factor());
-        *visibility = if size.min_element() > 0 {
+        let next = Some(size.as_vec2() / window.scale_factor());
+        if sprite.custom_size != next {
+            sprite.custom_size = next;
+        }
+        let visible = if size.min_element() > 0 {
             Visibility::Visible
         } else {
             Visibility::Hidden
         };
+        if *visibility != visible {
+            *visibility = visible;
+        }
     }
     if size.x == 0 || size.y == 0 {
         camera.is_active = false;
         camera.viewport = None;
         *viewport = WorldViewport::default();
+        return;
+    }
+    if camera.is_active
+        && viewport.origin == start
+        && viewport.size == size
+        && camera
+            .viewport
+            .as_ref()
+            .is_some_and(|v| v.physical_position == start && v.physical_size == size)
+    {
         return;
     }
     camera.is_active = true;

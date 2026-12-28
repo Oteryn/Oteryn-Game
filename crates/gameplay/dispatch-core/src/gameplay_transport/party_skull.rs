@@ -44,13 +44,10 @@ impl PartyIconUpdates {
     pub fn subscribe(&self, character: [u8; 16]) -> Option<watch::Receiver<()>> {
         let mut recipients = self.recipients.lock().ok()?;
         recipients.retain(|_, recipient| recipient.sender.receiver_count() != 0);
-        Some(
-            recipients
-                .entry(token(character))
-                .or_default()
-                .sender
-                .subscribe(),
-        )
+        let recipient = recipients.entry(token(character)).or_default();
+        // A connection that has just joined is shown nothing read before it joined.
+        recipient.told = Some(Instant::now());
+        Some(recipient.sender.subscribe())
     }
 
     pub fn publish(&self, tokens: &str) {

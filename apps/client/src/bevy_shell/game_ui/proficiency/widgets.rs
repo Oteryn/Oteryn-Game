@@ -38,7 +38,7 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins) -> Widgets {
     let window = commands
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
-            source::frame(skin.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
             Node {
                 width: px(1000.),
                 height: px(600.),

@@ -528,7 +528,7 @@ fn resolve_with_wheel(
         if !caster.learned.contains(&spell.key) {
             return Err(CastRejection::NotLearned);
         }
-    } else if !spell.vocations.contains(&caster.vocation) {
+    } else if !caster.vocation_has(spell) {
         return Err(CastRejection::VocationCannotUse);
     }
     // Canary/Crystal check the weapon after the vocation and before premium.

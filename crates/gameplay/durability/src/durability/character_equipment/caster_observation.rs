@@ -39,7 +39,81 @@ pub(super) async fn active_digest(
         .await
 }
 
+async fn stored_account(
+    tx: &mut Transaction<'_, Postgres>,
+    character: CharacterId,
+) -> std::result::Result<[u8; 16], DurabilityError> {
+    let account: String = sqlx::query_scalar(
+        "SELECT account_id::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character.as_bytes().as_slice())
+    .fetch_one(&mut **tx)
+    .await?;
+    uuid(account).map_err(stored)
+}
+
 impl DurabilityRoot {
+    /// [`Self::read_lifecycle_durable_facts`] of a Channel from one snapshot on a read
+    /// connection, so that a login need not queue behind the writers of the Channel. The write
+    /// that follows proves its own fence and rows again.
+    pub(super) async fn observe_lifecycle_durable_facts(
+        &self,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        gameplay: &super::super::character_progression::CurrentCharacterGameplayFence,
+        content_digest: [u8; 32],
+    ) -> std::result::Result<RawLifecycleDurableFacts, DurabilityError> {
+        let record = recovery
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let RuntimeScopeRefV1::Channel {
+            world_id,
+            channel_id,
+        } = gameplay.runtime_scope
+        else {
+            return Err(DurabilityError::Unavailable);
+        };
+        let node = node.clone();
+        let revision = gameplay.expected_character_revision.get();
+        let fence = CurrentCharacterItemFence {
+            character_id: gameplay.character_id,
+            game_session_id: gameplay.game_session_id,
+            connection_generation: gameplay.connection_generation,
+            character_lease_generation: gameplay.character_lease_generation,
+            runtime_scope: gameplay.runtime_scope,
+            scope_ownership_generation: gameplay.scope_ownership_generation,
+        };
+        self.run_pooled_read(&mut (), move |connection, deadline, ()| {
+            Box::pin(async move {
+                let mut tx =
+                    super::super::db::begin_observation_transaction(connection, deadline).await?;
+                observe_recovery_fence(&mut tx, &record).await?;
+                let Ok(root) = observe_fenced_root(&mut tx, &fence, Some(revision), &node).await?
+                else {
+                    return Err(DurabilityError::Unavailable);
+                };
+                if active_digest(&mut tx, world_id.as_bytes(), channel_id.as_bytes())
+                    .await?
+                    .as_deref()
+                    != Some(content_digest.as_slice())
+                {
+                    return Err(DurabilityError::Unavailable);
+                }
+                let account = stored_account(&mut tx, fence.character_id).await?;
+                let equipment =
+                    equipment_snapshot(&mut tx, &fence, content_digest, root.revision, false)
+                        .await
+                        .map_err(stored)?;
+                let facts = lifecycle_facts_beside(&mut tx, account, fence, equipment, false)
+                    .await
+                    .map_err(stored)?;
+                super::super::db::commit_semantic_read(tx, deadline).await?;
+                Ok(facts)
+            })
+        })
+        .await
+    }
+
     /// Reads the caster of an active session of a Channel on a read connection.
     /// `needs_ammunition` says whether the held weapon draws from the quiver.
     pub async fn observe_caster<C: ItemLoopContent>(
@@ -102,13 +176,7 @@ impl DurabilityRoot {
                 {
                     return Err(DurabilityError::Unavailable);
                 }
-                let account: String = sqlx::query_scalar(
-                    "SELECT account_id::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
-                )
-                .bind(character_id.as_bytes().as_slice())
-                .fetch_one(&mut *tx)
-                .await?;
-                let account = uuid(account).map_err(stored)?;
+                let account = stored_account(&mut tx, character_id).await?;
                 let equipment = equipment_snapshot(&mut tx, &fence, digest, root.revision, false)
                     .await
                     .map_err(stored)?;
@@ -151,11 +219,9 @@ impl DurabilityRoot {
                 .await?;
                 let (talisman, _) =
                     observe_board(&mut tx, character_id.as_bytes(), world_id.as_bytes()).await?;
-                let black_skull = super::super::pvp_live::observe_black_skull(
-                    &mut tx,
-                    character_id.as_bytes(),
-                )
-                .await?;
+                let black_skull =
+                    super::super::pvp_live::observe_black_skull(&mut tx, character_id.as_bytes())
+                        .await?;
                 super::super::db::commit_semantic_read(tx, deadline).await?;
                 Ok(CasterObservation {
                     facts,

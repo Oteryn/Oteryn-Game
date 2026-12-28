@@ -220,7 +220,7 @@ async fn exercise(h: &Harness) -> TestResult {
             .ok_or("quest journal bounds")?,
     );
     owner.movement_cells = (&cells).into();
-    owner.rooms = crate::gameplay_transport::SeamRooms::new(Some(&bundle_room), Some(&bundle_room));
+    owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&bundle_room));
     owner.premium_coordinator = Some(&premium);
     let mut admitted = deps.admitted;
     // The live loop refuses a session without a positioned first entry.

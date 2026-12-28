@@ -329,7 +329,12 @@ fn bottom_grip_preserves_width_under_market_percentage_cap() -> TestResult {
         .size()
         .x;
     assert!((982. ..=984.).contains(&width), "{width}");
-    drag_grip(&mut app, panel, IVec2::Y, Vec2::new(0., 66.))?;
+    drag_grip(
+        &mut app,
+        panel,
+        IVec2::Y,
+        Vec2::new(0., 700. - crate::bevy_shell::game_ui::otui::MARKET[1]),
+    )?;
     app.world_mut().write_message(AppExit::Success);
     app.update();
     assert_eq!(
@@ -366,7 +371,7 @@ fn concurrent_market_resizes_and_moves_merge_each_axis() -> TestResult {
         (
             &mut second,
             IVec2::Y,
-            Vec2::new(0., 66.),
+            Vec2::new(0., 700. - crate::bevy_shell::game_ui::otui::MARKET[1]),
             Vec2::new(0., 34.),
         ),
     ] {

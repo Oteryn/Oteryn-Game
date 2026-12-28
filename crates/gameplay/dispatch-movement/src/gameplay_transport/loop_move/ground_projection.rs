@@ -49,7 +49,8 @@ pub async fn refresh_herald_rune_fields(
     if native.source_digest() != content {
         return None;
     }
-    let rows = projection_read(
+    let rows = foreground_projection_read(
+        owner.root,
         || owner.root.read_item_loop_ground_for_scope(scope),
         |error| {
             if let Some(busy) = super::checkout_outcome(error) {

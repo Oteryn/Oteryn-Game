@@ -22,13 +22,23 @@ pub(crate) struct StepReceipt {
     pub(in crate::play) result_server_sequence: u64,
     pub(in crate::play) accepted: bool,
     pub(in crate::play) moved: bool,
+    pub(in crate::play) disposition: &'static str,
 }
 
-#[cfg(all(bevy_shell, feature = "e2e-automation"))]
+#[cfg(bevy_shell)]
 impl StepReceipt {
     /// The reply count and whether the latest reply was an accepted command that moved.
     pub(crate) const fn accepted_move(&self) -> (u64, bool) {
         (self.reply_count, self.accepted && self.moved)
+    }
+
+    pub(in crate::play) const fn disposition_name(disposition: StepDisposition) -> &'static str {
+        match disposition {
+            StepDisposition::Moved => "moved",
+            StepDisposition::Blocked => "blocked",
+            StepDisposition::Rejected => "rejected",
+            StepDisposition::TooEarly => "too_early",
+        }
     }
 }
 
@@ -120,12 +130,15 @@ impl PlayView {
                         })
                         .flatten();
                 } else {
-                    self.walk = Glide::new(from, self.own, duration).map(|glide| {
-                        let glide = previous.map_or(glide, |(old, start)| {
-                            glide.continuing(old, now.saturating_duration_since(start))
-                        });
-                        (glide, now)
-                    });
+                    // The step's own visibility update may arrive first and start the walk.
+                    self.walk = Glide::new(from, self.own, duration)
+                        .map(|glide| {
+                            let glide = previous.map_or(glide, |(old, start)| {
+                                glide.continuing(old, now.saturating_duration_since(start))
+                            });
+                            (glide, now)
+                        })
+                        .or(self.walk);
                 }
             }
         }

@@ -17,6 +17,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, draft: &Draft) -> (E
             BackgroundColor(Color::srgba(0., 0., 0., 0.45)),
         ))
         .id();
+    let add = draft.contact.is_none() && !matches!(draft.group, Some(groups::Draft::Rename(_)));
     let panel = commands
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
@@ -25,20 +26,21 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, draft: &Draft) -> (E
                 order: 5,
                 modal: true,
             },
-            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
             Node {
-                width: px(285.),
+                width: px(if add { 359. } else { 285. }),
+                min_height: if add { px(115.) } else { Val::Auto },
                 max_width: percent(95.),
                 max_height: percent(95.),
                 overflow: Overflow::scroll_y(),
                 padding: UiRect {
                     top: px(28.),
-                    bottom: px(12.),
-                    left: px(12.),
-                    right: px(12.),
+                    bottom: px(if add { 10. } else { 12. }),
+                    left: px(if add { 16. } else { 12. }),
+                    right: px(if add { 16. } else { 12. }),
                 },
                 flex_direction: FlexDirection::Column,
-                row_gap: px(8.),
+                row_gap: px(if add { 6. } else { 8. }),
                 ..default()
             },
         ))
@@ -47,12 +49,12 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, draft: &Draft) -> (E
     source::dialog_caption(
         commands,
         panel,
-        match &draft.group {
+        vip_label(match &draft.group {
             Some(groups::Draft::Add) => "Add VIP Group",
             Some(groups::Draft::Rename(_)) => "Rename VIP Group",
             None if draft.contact.is_some() => "Edit VIP",
             None => "Add VIP",
-        },
+        }),
         skins.font.clone(),
     );
     let caption = if draft.group.is_some() {
@@ -62,6 +64,11 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, draft: &Draft) -> (E
             .contact
             .as_ref()
             .map_or("Character name", |entry| entry.name.as_str())
+    };
+    let caption = if draft.contact.is_some() {
+        caption
+    } else {
+        vip_label(caption)
     };
     let title = commands
         .spawn(source::text(
@@ -104,8 +111,14 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, draft: &Draft) -> (E
             Name::new("vip.text"),
             Node {
                 width: percent(100.),
-                height: px(if draft.contact.is_some() { 50. } else { 25. }),
-                padding: UiRect::all(px(4.)),
+                height: px(if draft.contact.is_some() {
+                    50.
+                } else if add {
+                    16.
+                } else {
+                    25.
+                }),
+                padding: UiRect::all(px(if add { 1. } else { 4. })),
                 ..default()
             },
         ))
@@ -184,11 +197,22 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, draft: &Draft) -> (E
         .try_insert(TextLayout::default())
         .id();
     commands.entity(panel).add_child(feedback);
+    if add {
+        commands.spawn((
+            Node {
+                width: percent(100.),
+                height: px(1.),
+                ..default()
+            },
+            BackgroundColor(Color::srgb_u8(36, 36, 36)),
+            ChildOf(panel),
+        ));
+    }
     let footer = commands
         .spawn(Node {
             width: percent(100.),
             justify_content: JustifyContent::End,
-            column_gap: px(4.),
+            column_gap: px(if add { 10. } else { 4. }),
             ..default()
         })
         .id();
@@ -218,7 +242,14 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, draft: &Draft) -> (E
         ("OK", Action::Save(draft.serial), "vip.save"),
         ("Cancel", Action::Cancel(draft.serial), "vip.cancel"),
     ] {
-        let button = button(commands, skins, control(action), label, 55., id);
+        let button = button(
+            commands,
+            skins,
+            control(action),
+            label,
+            if add { 43. } else { 55. },
+            id,
+        );
         if matches!(action, Action::Save(_))
             && draft
                 .contact

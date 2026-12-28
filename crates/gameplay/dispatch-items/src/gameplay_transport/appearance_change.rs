@@ -30,8 +30,6 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         command: UseCommand,
         riding: bool,
     ) -> Result<(), RefusalDetail> {
-        use crate::foundation::RuntimeScopeRefV1;
-
         let session = command.game_session_id;
         let fence = oteryn_gameplay_dispatch_core::gameplay_transport::character_gameplay_fence::current_once(self, session, false)
             .await
@@ -83,11 +81,11 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         if runtime.content_pin().server_artifact_digest() != content.source_digest() {
             return Err(RefusalDetail::Unavailable);
         }
-        let control = match fence.runtime_scope {
-            RuntimeScopeRefV1::Channel { .. } => runtime.player_control_facts(actor, session),
-            RuntimeScopeRefV1::Instance { .. } => {
-                runtime.house_player_control_facts(actor, session)
-            }
+        let in_house = observation::house::names_house(&runtime, &fence);
+        let control = if in_house {
+            runtime.house_player_control_facts(actor, session)
+        } else {
+            runtime.player_control_facts(actor, session)
         }
         .map_err(|_| RefusalDetail::AuthorityChanged)?;
         if control.control_loss.is_some() {
@@ -96,23 +94,20 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 lease.generation() == fence.character_lease_generation
                     && lease.character_id().as_bytes() == fence.character_id.as_bytes()
             };
-            let same_custody = match fence.runtime_scope {
-                RuntimeScopeRefV1::Channel { .. } => {
-                    fence.runtime_scope == runtime.binding().runtime_scope()
-                        && fence.scope_ownership_generation == runtime.binding().scope_generation()
-                        && runtime
-                            .present_player_lease(actor)
-                            .is_ok_and(|(current, lease)| {
-                                current == session && lease_matches(lease)
-                            })
-                }
-                RuntimeScopeRefV1::Instance { .. } => runtime
+            let same_custody = if in_house {
+                runtime
                     .house_actor_state(actor, session)
                     .is_ok_and(|state| {
                         state.scope == fence.runtime_scope
                             && state.generation == fence.scope_ownership_generation
                             && lease_matches(state.lease)
-                    }),
+                    })
+            } else {
+                fence.runtime_scope == runtime.binding().runtime_scope()
+                    && fence.scope_ownership_generation == runtime.binding().scope_generation()
+                    && runtime
+                        .present_player_lease(actor)
+                        .is_ok_and(|(current, lease)| current == session && lease_matches(lease))
             };
             return Err(if same_custody {
                 RefusalDetail::NoPlayerControl
@@ -132,11 +127,10 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 .set_riding_until(actor, session, mount, bonus, expires)
                 .map_err(|_| RefusalDetail::AuthorityChanged);
         }
-        match fence.runtime_scope {
-            RuntimeScopeRefV1::Instance { .. } => {
-                runtime.set_house_riding(actor, session, mount, bonus)
-            }
-            RuntimeScopeRefV1::Channel { .. } => runtime.set_riding(actor, session, mount, bonus),
+        if in_house {
+            runtime.set_house_riding(actor, session, mount, bonus)
+        } else {
+            runtime.set_riding(actor, session, mount, bonus)
         }
         .map_err(|_| RefusalDetail::AuthorityChanged)
     }
