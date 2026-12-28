@@ -231,6 +231,8 @@ struct Client {
     link: PlayLink,
     view: PlayView,
     revision: u64,
+    /// Hits sent by the server, each one frame of the shared sequence.
+    hits: u64,
 }
 
 impl Client {
@@ -239,6 +241,12 @@ impl Client {
             .iter()
             .map(|remote| (remote.entity, remote.look_type))
             .collect();
+        let mut caps = CAPS.to_vec();
+        caps.extend([
+            wire::analyser::CAPABILITY_ANALYSER_V1,
+            wire::analyser::CAPABILITY_ANALYSER_HIT_ATTRIBUTION_V1,
+        ]);
+        caps.sort_unstable();
         let (client, mut peer) = tokio::io::duplex(64 * 1024);
         let (session, joined) = tokio::join!(
             Session::admit(
@@ -249,11 +257,11 @@ impl Client {
                     character_id: wire::CharacterId::decode(&id(4))?,
                     admission_material: b"grant",
                     client_build_id: "remote-actor-test",
-                    supported_capabilities: CAPS,
+                    supported_capabilities: &caps,
                     deadline: DEADLINE,
                 },
             ),
-            send_join(&mut peer, CAPS, &others),
+            send_join(&mut peer, &caps, &others),
         );
         joined?;
         let session = session?;
@@ -268,6 +276,7 @@ impl Client {
             link,
             view,
             revision: 1,
+            hits: 0,
         };
         client.poll()?;
         Ok(client)
@@ -304,7 +313,7 @@ impl Client {
         .map_err(|error| format!("visibility: {error:?}"))?;
         let frame = wire::encode_state_delta(
             1,
-            self.revision,
+            self.revision + self.hits,
             world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
             self.revision,
             self.revision + 1,

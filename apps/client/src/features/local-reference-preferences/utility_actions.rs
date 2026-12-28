@@ -9,6 +9,7 @@ pub enum UtilityAction {
     ToggleCreatureHuds,
     ToggleFpsLagIndicator,
     ToggleDiagnosticsOverlay,
+    ToggleSound,
     NextHotkeyPreset,
     ClearOldestMessage,
     ShowIgnoreList,
@@ -30,10 +31,11 @@ pub enum UtilityAction {
 }
 
 impl UtilityAction {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::ToggleCreatureHuds,
         Self::ToggleFpsLagIndicator,
         Self::ToggleDiagnosticsOverlay,
+        Self::ToggleSound,
         Self::NextHotkeyPreset,
         Self::ClearOldestMessage,
         Self::ShowIgnoreList,
@@ -59,6 +61,7 @@ impl UtilityAction {
             Self::ToggleCreatureHuds => "Utility: show or hide creature names and health bars",
             Self::ToggleFpsLagIndicator => "Utility: show or hide the FPS and lag indicator",
             Self::ToggleDiagnosticsOverlay => "Utility: show or hide the diagnostics overlay",
+            Self::ToggleSound => "Utility: turn sound on or off",
             Self::NextHotkeyPreset => "Utility: next hotkey preset",
             Self::ClearOldestMessage => "Utility: clear the oldest chat message",
             Self::ShowIgnoreList => "Utility: show the ignore, whitelist and blacklist",
@@ -135,6 +138,7 @@ impl SettingsState {
             UtilityAction::ToggleDiagnosticsOverlay => {
                 preferences.diagnostics.overlay = !preferences.diagnostics.overlay;
             }
+            UtilityAction::ToggleSound => preferences.audio.muted = !preferences.audio.muted,
             UtilityAction::NextHotkeyPreset => {
                 if preferences.next_hotkey_preset().is_err() {
                     return false;

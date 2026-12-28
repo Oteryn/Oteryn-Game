@@ -1,8 +1,73 @@
 //! The target frame and the health bar over a creature that the server moves and wounds.
 use super::*;
 use crate::play::mailbox::lock;
+use wire::analyser;
+
+/// How long the square around an attacker stays (the reference client's timed square).
+const SQUARE: Duration = Duration::from_millis(1000);
 
 impl Client {
+    /// The server reports a wound dealt to the player by `attacker`; returns once the client
+    /// applied it, with the moments before the report and after it.
+    async fn wounded_by(&mut self, attacker: &Remote) -> Result<[Instant; 2], Failure> {
+        let before = Instant::now();
+        let mut hits = analyser::AnalyserPendingQueue::default();
+        hits.push_attributed(
+            &analyser::AnalyserFact::DamageInput {
+                value: std::num::NonZeroU32::MIN,
+                element: wire::damage_element::DamageElement::Physical,
+                source: analyser::AnalyserDamageSource::Player,
+            },
+            Some(&attacker.entity.entity),
+        )
+        .map_err(|error| format!("hit: {error:?}"))?;
+        let received = self.link.analyser_panel().received;
+        let frame = wire::encode_state_delta(
+            1,
+            self.revision + self.hits,
+            analyser::STATE_DOMAIN_ACTOR_ANALYSER,
+            self.hits + 1,
+            self.hits + 2,
+            analyser::DELTA_TYPE_ANALYSER_FACTS_V1,
+            &hits.take_batch().ok_or("hit fact")?,
+        )?;
+        self.hits += 1;
+        write_frame(&mut self.peer, &frame).await?;
+        while self.link.analyser_panel().received == received {
+            tokio::task::yield_now().await;
+        }
+        self.poll()?;
+        Ok([before, Instant::now()])
+    }
+
+    /// The top left corners of the black squares drawn inside a tile.
+    fn attack_squares(&self) -> Vec<[f32; 2]> {
+        let scene = self.view.scene();
+        let side = scene.view().tile_px() as f32;
+        let edge = (side / 16.).max(2.);
+        let inner = side - 2. * edge;
+        let quads = scene.sprites().instances();
+        let bar = |at: [f32; 2], size: [f32; 2]| {
+            quads.iter().any(|quad| {
+                quad.size == size
+                    && near(quad.position, at)
+                    && texel(scene.atlas(), quad.uv) == [0, 0, 0, 255]
+            })
+        };
+        quads
+            .iter()
+            .filter(|quad| quad.size == [inner, edge])
+            .map(|quad| quad.position)
+            .filter(|&[x, y]| {
+                bar([x, y], [inner, edge])
+                    && bar([x, y + inner - edge], [inner, edge])
+                    && bar([x, y], [edge, inner])
+                    && bar([x + inner - edge, y], [edge, inner])
+            })
+            .map(|[x, y]| [x - edge, y - edge])
+            .collect()
+    }
+
     /// The top left corner of the drawn target frame.
     fn target_frame(&self) -> Result<[f32; 2], Failure> {
         let scene = self.view.scene();
@@ -103,6 +168,110 @@ fn target_frame_and_health_bar_follow_a_gliding_creature() -> TestResult {
         assert_eq!(health, 40);
         assert!(near(bar, [to[0] + above[0], to[1] + above[1]]));
         assert!(near(client.target_frame()?, to));
+        Ok(())
+    }
+    run(scenario)
+}
+
+/// The one atlas pixel that a plain-coloured quad shows.
+fn texel(atlas: &AtlasImage, uv: [f32; 4]) -> [u8; 4] {
+    let x = (uv[0] * atlas.width() as f32) as usize;
+    let y = (uv[1] * atlas.height() as f32) as usize;
+    let at = (y * atlas.width() as usize + x) * 4;
+    let mut rgba = [0; 4];
+    rgba.copy_from_slice(&atlas.rgba()[at..at + 4]);
+    rgba
+}
+
+#[test]
+fn a_square_marks_the_attacker_glides_with_it_and_goes() -> TestResult {
+    async fn scenario(mut client: Client, [mut rat, _]: [Remote; 2]) -> TestResult {
+        const STEP_MS: u32 = 400;
+        let mut preferences = client.view.preferences().clone();
+        preferences.game_window.combat_frames = true;
+        client
+            .view
+            .set_preferences(preferences)
+            .map_err(|error| format!("{error:?}"))?;
+        lock(&client.link.mailbox).battle.combat = Some(oteryn_session::ActorCombatState {
+            target: Some(rat.entity.entity),
+            modes: oteryn_session::FightModes::DEFAULT,
+            in_fight: true,
+        });
+        client
+            .view
+            .tick(&client.link)
+            .map_err(|end| format!("{end:?}"))?;
+        client.frame(Instant::now())?;
+        assert_eq!(client.attack_squares(), Vec::<[f32; 2]>::new());
+
+        // Only the one who hit is marked.
+        let [before, after] = client.wounded_by(&rat).await?;
+        client.frame(after)?;
+        let from = client.tile(&rat);
+        let squares = client.attack_squares();
+        assert!(
+            matches!(squares.as_slice(), [at] if near(*at, from)),
+            "the attacker at {from:?} is marked at {squares:?}"
+        );
+
+        // It glides with the attacker, inside the frame of the attack target.
+        rat.step(WEST, STEP_MS);
+        client.receive(&rat).await?;
+        let to = client.tile(&rat);
+        for elapsed in [0, 100, 300, STEP_MS] {
+            client.frame(after + Duration::from_millis(u64::from(elapsed)))?;
+            let part = elapsed as f32 / STEP_MS as f32;
+            let at = [from[0] + (to[0] - from[0]) * part, from[1]];
+            let squares = client.attack_squares();
+            assert!(
+                matches!(squares.as_slice(), [square] if near(*square, at)),
+                "{elapsed} ms into the step the square is at {squares:?}, not {at:?}"
+            );
+            assert!(near(client.target_frame()?, at));
+        }
+
+        client.frame(before + SQUARE - Duration::from_millis(1))?;
+        assert_eq!(client.attack_squares().len(), 1, "the square lasts a second");
+        client.frame(after + SQUARE)?;
+        assert_eq!(client.attack_squares(), Vec::<[f32; 2]>::new());
+        assert!(near(client.target_frame()?, to), "the target frame stays");
+        Ok(())
+    }
+    run(scenario)
+}
+
+#[test]
+fn a_new_hit_restarts_the_attack_square() -> TestResult {
+    // The player attacks nobody: the attackers are marked all the same.
+    async fn scenario(mut client: Client, [rat, _]: [Remote; 2]) -> TestResult {
+        let [_, first] = client.wounded_by(&rat).await?;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let [second, after] = client.wounded_by(&rat).await?;
+        // The first hit alone would be over by now.
+        let late = second + SQUARE - Duration::from_millis(1);
+        assert!(late > first + SQUARE);
+        client.frame(late)?;
+        assert_eq!(client.attack_squares().len(), 1);
+        client.frame(after + SQUARE)?;
+        assert_eq!(client.attack_squares(), Vec::<[f32; 2]>::new());
+        Ok(())
+    }
+    run(scenario)
+}
+
+#[test]
+fn the_attack_animation_option_hides_the_attack_square() -> TestResult {
+    async fn scenario(mut client: Client, [rat, _]: [Remote; 2]) -> TestResult {
+        let mut preferences = client.view.preferences().clone();
+        preferences.game_window.attack_animation = false;
+        client
+            .view
+            .set_preferences(preferences)
+            .map_err(|error| format!("{error:?}"))?;
+        let [_, after] = client.wounded_by(&rat).await?;
+        client.frame(after)?;
+        assert_eq!(client.attack_squares(), Vec::<[f32; 2]>::new());
         Ok(())
     }
     run(scenario)

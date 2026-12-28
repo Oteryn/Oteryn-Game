@@ -55,6 +55,72 @@ fn configured_preference_utilities_reach_settings_owner() -> Result<(), Box<dyn 
     }
     Ok(())
 }
+
+#[test]
+fn the_toggle_sound_hotkey_silences_the_client_and_is_saved()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::{CustomAction, SettingsState, UtilityAction};
+    use oteryn_input_actions::{KeyCode, Modifier};
+    use oteryn_session::{AppliedDelta, SessionEvent};
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("preferences.json");
+    let mut host = HostOwner::new(Some(path.clone()))?;
+    let (link, _commands, outbox) = play_channel();
+    let view = PlayView::new(TileCoord::new(100, 100), 7, &[])?;
+    install(&mut host, view, link);
+    let action = UtilityAction::ToggleSound;
+    // The hotkey page offers it, and no key has it until the player gives it one.
+    let offered = host
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .custom_hotkey_choices();
+    let choice = CustomAction::Utility { action };
+    assert!(offered.contains(&(action.label().into(), choice.clone())));
+    let mut preferences = host.settings.preferences.clone();
+    assert!(
+        !preferences
+            .custom_hotkeys
+            .values()
+            .any(|key| *key == choice)
+    );
+    preferences.assign_custom_hotkey("CTRL+SHIFT+F9", choice)?;
+    host.settings.apply(preferences);
+    for muted in [true, false] {
+        host.route_input(
+            &[NormalizedInputEvent::Key {
+                code: KeyCode::new(66)?,
+                state: ButtonState::Pressed,
+                modifiers: Modifiers::one(Modifier::Control).with(Modifier::Shift),
+                repeat: false,
+            }],
+            false,
+        );
+        host.route_input(&[NormalizedInputEvent::DeviceLost], false);
+        assert_eq!(host.settings.preferences.audio.muted, muted);
+        // The play view takes the settings on the next frame and gives none of its own back.
+        let play = host.play.as_mut().ok_or("play")?;
+        host.settings.restore(&mut play.view, [960, 720])?;
+        host.settings.capture(&mut play.view)?;
+        assert_eq!(play.view.preferences().audio.gain() == 0., muted);
+        outbox.push(vec![SessionEvent::ChatLine(AppliedDelta {
+            server_sequence: 1,
+            base_revision: 0,
+            new_revision: 1,
+            value: oteryn_session::ChatLine::Private {
+                speaker_name: "Bryn".into(),
+                text: "Hello".into(),
+            },
+        })]);
+        play.view.tick(&play.link).map_err(|_| "tick")?;
+        assert_eq!(play.view.take_ui_sounds().is_empty(), muted);
+        let saved = SettingsState::new(Some(path.clone()));
+        assert_eq!(saved.preferences.audio.muted, muted);
+    }
+    Ok(())
+}
+
 use crate::play::{PlayView, play_channel};
 use oteryn_input_actions::{
     ButtonState, Modifiers, MouseButton, PointerCoordinate, PointerDelta, PointerMotion,

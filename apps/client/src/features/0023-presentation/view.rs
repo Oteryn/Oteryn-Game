@@ -122,6 +122,12 @@ fn game_text(
     Ok(())
 }
 
+/// Whether the square around an attacker is still drawn at `now`, after its hit at `hit`.
+fn attack_square_visible(hit: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(hit)
+        < oteryn_client_ui::analyser_hit_attribution::ATTACK_SQUARE_LIFETIME
+}
+
 fn rgb(color: PresentationColor) -> [u8; 3] {
     use PresentationColor::*;
     match color {

@@ -268,6 +268,7 @@ impl PlayView {
             self.appearances.clear();
             self.markers.clear();
             self.visuals.clear();
+            self.attack_squares.clear();
             self.sounds.clear();
             self.combat_line = None;
             self.movement = Default::default();
@@ -387,6 +388,9 @@ impl PlayView {
         self.receive_presentation(&pushed.visuals, presentation_now);
         if pushed.own_hit_flash {
             self.hit_flash = Some(presentation_now);
+        }
+        for attacker in &pushed.attackers {
+            self.attack_squares.insert(*attacker, presentation_now);
         }
         self.rebuild()
     }

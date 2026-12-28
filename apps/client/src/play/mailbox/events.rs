@@ -45,11 +45,27 @@ pub struct Pushed {
     pub vip_presence: Option<oteryn_session::VipPresenceBatch>,
     /// N006: the own character took a hit from an attacker while attacking a target.
     pub own_hit_flash: bool,
+    /// Everyone who wounded the own character since the last delivery, at most `MAX_ATTACKERS`.
+    pub attackers: std::collections::BTreeSet<oteryn_session::EntityRef>,
     /// The latest guild emblem list under capability 509.
     pub guild_emblems: Option<Vec<oteryn_session::guild_emblem::GuildEmblem>>,
 }
 
+/// More attackers than this cannot stand around the player on the screen.
+const MAX_ATTACKERS: usize = 256;
+
 impl Pushed {
+    pub(in crate::play) fn mark_attackers(
+        &mut self,
+        attackers: impl IntoIterator<Item = oteryn_session::EntityRef>,
+    ) {
+        for attacker in attackers {
+            if self.attackers.len() < MAX_ATTACKERS {
+                self.attackers.insert(attacker);
+            }
+        }
+    }
+
     /// Folds `newer` over `self`: its position and entries win.
     pub(super) fn absorb(&mut self, newer: Self) {
         if newer.activity_scope.is_some() {
@@ -96,6 +112,7 @@ impl Pushed {
         self.chat_rooms = newer.chat_rooms.or(self.chat_rooms);
         self.vip_presence = newer.vip_presence.or(self.vip_presence.take());
         self.own_hit_flash |= newer.own_hit_flash;
+        self.mark_attackers(newer.attackers);
         self.guild_emblems = newer.guild_emblems.or(self.guild_emblems.take());
         if newer.markers_reset {
             self.markers.clear();
