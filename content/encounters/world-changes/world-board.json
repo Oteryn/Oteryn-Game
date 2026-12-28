@@ -10,5 +10,8 @@
   "lumberjack": "Looks like the Queen's own royal trees are being cut down! The lumberjacks responsible shall be put to justice.",
   "oriental_trader": "Oriental ships sighted! A trader for exotic creature products may currently be visiting Carlin, Ankrahmun or Liberty Bay.",
   "stampede": "Stampede! The Ape God has stirred up Tiquanda's elephants again!",
-  "thawing": "Judging by the unnerved mammoths in Svargrond, enough snow has melted away to reveal some very special flora."
+  "thawing": "Judging by the unnerved mammoths in Svargrond, enough snow has melted away to reveal some very special flora.",
+  "changes": {
+    "river_runs_deep": "The river in Zao Steppe runs deep, there may be more fish than usual!"
+  }
 }

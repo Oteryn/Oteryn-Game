@@ -1380,6 +1380,14 @@
           "locator": "river_runs_deep/dry;river_runs_deep/flowing"
         },
         {
+          "path": "content/encounters/world-changes/world-board.json",
+          "locator": "changes.river_runs_deep; Tibia Fandom 76260 revision 887153, MWC Messages parameter 1"
+        },
+        {
+          "path": "content/npcs/towncryer.json",
+          "locator": "changes.river_runs_deep; Tibia Fandom 76260 revision 887153, MWC Messages parameter 2"
+        },
+        {
           "path": "content/quests/definitions/quests-00300-00351.json",
           "locator": "oteryn:quest.authored.river_runs_deep_mini_world_change"
         },
