@@ -7,7 +7,6 @@ use crate::durability::quest_state::{
 };
 use crate::durability::stag_beaks::STAGE;
 use crate::foundation::{CommandId, CommandRef, WorldId};
-use crate::gameplay_transport::connection::FirstEntryOutcome;
 use oteryn_gameplay_quests::quest::{
     QuestStateCatalogue, hero_of_bounac as lion, loader,
     npc_rules::{NpcRuleCatalog, NpcRuleGuard, NpcRuleTrigger},
@@ -64,12 +63,9 @@ async fn exercise(h: &Harness) -> TestResult {
             .spell_book()
             .clone(),
     )?;
-    deps.runtime
-        .lock()
-        .await
-        .initialize_first_entry_position(deps.actor)
-        .map_err(debug)?;
+    let premium = super::qengine_endgame_stories_fixtures::current_premium(h).await?;
     let mut owner = deps.owner(h, &authority);
+    owner.premium_coordinator = Some(&premium);
     owner.active_generation = Some(active);
     let loaded = loader::load_embedded_quest_state("content-1").map_err(debug)?;
     let catalogue = loaded.catalogue();
@@ -96,17 +92,34 @@ async fn exercise(h: &Harness) -> TestResult {
         })
         .ok_or("Lion prerequisite")?;
     owner.quest_catalogue = Some(Arc::new(catalogue.clone()));
-    deps.initialize(&owner).await;
     let mut admitted = deps.admitted;
-    admitted.first_entry = FirstEntryOutcome::Positioned;
     let session = admitted.game_session_id;
+    // Kesar offers the writ to Premium players from level 250.
+    owner.admit_premium(id(40), session);
+    super::qengine_outfit_stories_fixtures::seed_production_progression_context(h, &owner, session)
+        .await?;
+    super::w11_journey_session::prepare(&deps, &owner, &mut admitted).await?;
+    let level = offer
+        .guards
+        .iter()
+        .find_map(|guard| match guard {
+            NpcRuleGuard::Level { value, .. } => Some(*value),
+            _ => None,
+        })
+        .ok_or("writ level")?;
+    super::qengine_outfit_stories_fixtures::earn_level(
+        &owner,
+        &admitted,
+        &authority,
+        u32::try_from(level)?,
+    )
+    .await?;
+    assert!(owner.session_premium_gate(session).await.premium_current());
     let fence = owner
         .current_quest_fence(session)
         .await
         .map_err(debug)?
         .ok_or("fence")?;
-    admitted.item_fence = Some(fence.item_fence());
-    owner.admit_quest_session(&admitted).await;
     let [kesar] = install(&owner, &admitted, [&offer.npc]).await?;
     talk(&mut owner, &admitted, kesar, 1000, "hi").await?;
     let refused = talk(&mut owner, &admitted, kesar, 1001, "help").await?;

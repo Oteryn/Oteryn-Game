@@ -115,7 +115,8 @@ fn decaying_defender_outfits_full_journey() -> TestResult {
                 speaker("bloodshade_rotten")?,
             ],
             None,
-            |i| (i - 1, 1),
+            // The player stands at the west edge, so the speakers stand to the east.
+            |i| (i, 1),
         )
         .await?;
         session_fixture::converse(
