@@ -367,6 +367,7 @@ async fn win_pit(client: &mut DevClientSession, pit: u8) -> TestResult<ArenaStat
     let (mut target, mut kills) = (None, 0_usize);
     let mut lowest_health = u64::MAX;
     let mut next_heal = tokio::time::Instant::now();
+    let mut next_spell = next_heal;
     // A player follows the opponent, and clicks it again when no hit has shown for a while.
     let modes = FightModes {
         fight_mode: FightMode::Offensive,
@@ -395,6 +396,16 @@ async fn win_pit(client: &mut DevClientSession, pit: u8) -> TestResult<ArenaStat
                     })
                     .await?;
             }
+        }
+        // Armour, defence and healing of the later opponents outlast plain axe swings.
+        if target.is_some() && tokio::time::Instant::now() >= next_spell {
+            next_spell = tokio::time::Instant::now() + Duration::from_millis(6_200);
+            client
+                .chat(&oteryn_protocol_oteryn::chat::ChatIntent::Say {
+                    mode: oteryn_protocol_oteryn::chat::ChatSpeechMode::Say,
+                    text: "exori ico".into(),
+                })
+                .await?;
         }
         let next = client.world_entities().and_then(|entities| {
             // The animals of the snow around the pits are in view too.

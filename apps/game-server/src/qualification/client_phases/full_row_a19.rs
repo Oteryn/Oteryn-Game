@@ -28,7 +28,7 @@ const PILE_CLOSED: Duration = Duration::from_secs(90);
 const PUSHABLE: &str = "oteryn:creature.rat";
 const IMMOVABLE: &str = "oteryn:creature.carrion_worm";
 // Push answers of the wire result.
-const MOVED: u8 = 1;
+pub(super) const MOVED: u8 = 1;
 const NOT_MOVABLE: u8 = 2;
 const PUSH_BUSY: u8 = 3;
 const NOT_POSSIBLE: u8 = 4;
@@ -202,7 +202,11 @@ fn plain(world: &BundleWorld, at: TilePos) -> bool {
 }
 
 /// Push `target` and return the server's answer. A busy owner is asked again.
-async fn push(client: &mut DevClientSession, target: EntityRef, to: TilePos) -> TestResult<u8> {
+pub(super) async fn push(
+    client: &mut DevClientSession,
+    target: EntityRef,
+    to: TilePos,
+) -> TestResult<u8> {
     let payload = encode_creature_push_intent(&CreaturePushIntent {
         target,
         destination: wire(to),

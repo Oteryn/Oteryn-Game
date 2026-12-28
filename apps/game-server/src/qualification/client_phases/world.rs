@@ -999,6 +999,47 @@ fn blocking_creature(
         .copied()
 }
 
+/// Pushes a creature off `occupied` onto the first tile beside it that the server allows.
+async fn push_blocking_creature(
+    client: &mut oteryn_dev_client::DevClientSession,
+    target: oteryn_dev_client::EntityRef,
+    occupied: TilePos,
+) -> TestResult<bool> {
+    let own = tile(client.world_spatial().actor_position)?;
+    let taken = visible_blocking_tiles(client);
+    for (dx, dy) in [
+        (0, -1),
+        (0, 1),
+        (-1, 0),
+        (1, 0),
+        (-1, -1),
+        (1, -1),
+        (-1, 1),
+        (1, 1),
+    ] {
+        let to = TilePos {
+            x: occupied.x.saturating_add_signed(dx),
+            y: occupied.y.saturating_add_signed(dy),
+            floor: occupied.floor,
+        };
+        if to == own || taken.contains(&to) {
+            continue;
+        }
+        let answer = full_row_a19::push(client, target, to).await?;
+        evidence(&format!(
+            "town_route blocker_push occupied={occupied:?} target={target:?} to={to:?} answer={answer}"
+        ));
+        if answer == full_row_a19::MOVED {
+            // The push lands after a short delay.
+            client
+                .service_liveness(Duration::from_millis(1_200))
+                .await?;
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// A monster that chases the character stands still beside it, so in a corridor it never
 /// leaves the way. Attack it, as a player does, until it dies or moves off `occupied`. One that
 /// outlasts a minute is left alone: the caller looks for a way around it again, a bounded
@@ -1017,6 +1058,12 @@ async fn fight_blocking_creature(
         "town_route blocker_attack occupied={occupied:?} target={target:?} detail={:?} status={:?} disposition={:?}",
         creature.detail, attack.status, attack.disposition,
     ));
+    // The character's own summon cannot be attacked; its owner pushes it aside.
+    if attack.disposition
+        == oteryn_protocol_oteryn::attack::AttackIntentDisposition::TargetNotACreature
+    {
+        return push_blocking_creature(client, target, occupied).await;
+    }
     if attack.status != CommandStatus::Accepted
         || attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
     {

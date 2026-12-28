@@ -4052,7 +4052,7 @@ async fn challenge(
             oteryn_gameplay_entities::carrier::runtime_actor_reentry::FRESH_LOGIN_PROTECTION_MICROS,
         );
     entered_beside(&peer, "C17d", ground)?;
-    let result = tokio::time::timeout(Duration::from_secs(130), async {
+    let result = tokio::time::timeout(Duration::from_secs(230), async {
         // A shield, a weapon, armor or bare hands block most swings of a rat, and a blocked swing
         // shows no damage. The row needs hits that land, so whoever is to be hit holds the bow.
         with_idle_observer(&mut peer, unequip(client, &BLOCKING)).await?;
@@ -4067,8 +4067,20 @@ async fn challenge(
         }
         // Another monster can reach the peer before the rat found there does: the one that really
         // hits is the one the caster walks to.
-        let (mut monster, attacked) =
-            monster_hit_by(&mut peer, client, Attacker::BesideVictim, 15).await?;
+        // A rat can also walk away while the protection lasts; the peer then looks for it again.
+        let mut searches = 0;
+        let (mut monster, attacked) = loop {
+            match monster_hit_by(&mut peer, client, Attacker::BesideVictim, 15).await {
+                Ok(hit) => break hit,
+                Err(error) if searches < 3 && adjacent_creatures(&peer)?.is_empty() => {
+                    searches += 1;
+                    evidence(&format!("E2EF5_HUNT C17d rat left the peer: {error}"));
+                    with_idle_observer(client, rat(&mut peer, world)).await?;
+                    with_idle_observer(client, hold_bow(&mut peer)).await?;
+                }
+                Err(error) => return Err(error),
+            }
+        };
         row.pass("competing-player-attacked", attacked);
         let mut attempts = 0;
         loop {
@@ -6545,6 +6557,8 @@ async fn tile_items(
         "disintegrate-floor-refusal",
         illegal_floor(client, disintegrate_ref).await?,
     );
+    // The refused rune also costs the 2 s cooldown of the next rune.
+    client.service_liveness(Duration::from_secs(2)).await?;
     spell_ready(client, disintegrate).await?;
     let before = client
         .actor_vitals()

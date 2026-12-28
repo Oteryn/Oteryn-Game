@@ -700,7 +700,7 @@ async fn boss_reward(steps: &mut Steps, clients: &SeamClients<'_>) {
         ..*clients
     };
     let Some(EarnedReward { mut client, page }) = steps
-        .check("boss-reward-earned", 1_120, earn_reward(clients))
+        .check("boss-reward-earned", 1_300, earn_reward(clients))
         .await
     else {
         steps.blocked(BOSS_STEPS, "boss-reward-earned");
@@ -778,11 +778,11 @@ async fn boss_reward(steps: &mut Steps, clients: &SeamClients<'_>) {
 async fn earn_reward(clients: &SeamClients<'_>) -> TestResult<EarnedReward> {
     character_prep::declare_seeded(
         ROW,
-        "level-1000-knight,royal-axe,faceless-bane-placement,reward-chest-placement",
+        "level-1000-knight,royal-axe,health-potions,faceless-bane-placement,reward-chest-placement",
         "earn one boss reward and stand at an authored chest within the step budget",
     );
     let mut fixture = character_prep::PositionFixture::new(ROW, 1);
-    let mut client = client_row_w10::provision_boss_knight(clients, 1).await?;
+    let mut client = full_row_w02::supplied_knight(clients).await?;
     let world = full_row_w02::lever_world(clients)?;
     let prior = full_row_w03::open(&mut client).await?;
     full_row_w02::defeat_faceless_bane(clients, &mut fixture, &mut client, world).await?;

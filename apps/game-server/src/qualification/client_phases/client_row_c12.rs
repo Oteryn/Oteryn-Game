@@ -999,7 +999,11 @@ fn collect_authored_hits(
                     target: victim,
                     attacker,
                     ..
-                } => attributed_batch || victim == target || attacker == Some(own),
+                } => {
+                    // The weapon swing of the attack order hits the same target without a spell cue.
+                    // It is not the cast; a cast without its cue still fails, as no hit is left.
+                    attributed_batch || (victim == target && attacker != Some(own))
+                }
                 _ => true,
             })
             .copied()
