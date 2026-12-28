@@ -6309,7 +6309,7 @@ def nomads_land():
                 "take": [],
                 "give": {
                     "item": "oteryn:item.tibia.i3035",
-                    "count": 100,
+                    "count": 50,
                     "contents": [],
                 },
                 "outfit": None,
@@ -6318,7 +6318,10 @@ def nomads_land():
                 "reply": [
                     "Thank you for bringing me such good news. Please take this reward."
                 ],
-                "sources": [source + "data-global/npc/arito.lua:97-105"],
+                "sources": [
+                    source + "data-global/npc/arito.lua:97-105",
+                    "https://tibia.fandom.com/wiki/Arito%27s_Task_Quest/Spoiler",
+                ],
             },
         ],
     )
