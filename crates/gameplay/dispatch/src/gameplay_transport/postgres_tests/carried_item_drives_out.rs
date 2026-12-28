@@ -37,7 +37,7 @@ fn a_soul_drives_out_one_devourer_and_nothing_else_spends_it() -> TestResult {
 async fn drive_out(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     walk.give(SOUL, HERE).await?;
     walk.give(SOUL, HERE).await?;
-    let [first, second] = carried(walk).await?[..] else {
+    let [first, second] = carried(walk, SOUL).await?[..] else {
         return Err("two souls".into());
     };
     let (shulgrax, devourer, rat) = place(walk).await?;
@@ -46,20 +46,20 @@ async fn drive_out(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
 
     // Any other target: nothing happens.
     assert_eq!(
-        use_soul(walk, 6401, first, rat_ref).await?,
+        use_carried(walk, 6401, first, rat_ref).await?,
         UseDisposition::Rejected
     );
-    assert_eq!(carried(walk).await?, [first, second]);
+    assert_eq!(carried(walk, SOUL).await?, [first, second]);
     assert!(lives(walk, rat).await && lives(walk, devourer).await);
     assert_eq!(walk.track(DRIVEN_OUT).await?, None);
     assert!(spoken(walk)?.is_empty());
 
     walk.pass(2)?;
     assert_eq!(
-        use_soul(walk, 6402, first, devourer_ref).await?,
+        use_carried(walk, 6402, first, devourer_ref).await?,
         UseDisposition::Committed
     );
-    assert_eq!(carried(walk).await?, [second]);
+    assert_eq!(carried(walk, SOUL).await?, [second]);
     assert!(!lives(walk, devourer).await);
     assert!(lives(walk, shulgrax).await, "the master stays");
     assert!(walk.track(DRIVEN_OUT).await?.is_some_and(|at| at > 0));
@@ -71,18 +71,96 @@ async fn drive_out(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     // The answer was lost: the same command finds its receipt.
     walk.pass(2)?;
     assert_eq!(
-        use_soul(walk, 6402, first, devourer_ref).await?,
+        use_carried(walk, 6402, first, devourer_ref).await?,
         UseDisposition::Committed
     );
     // The creature is gone, so the next soul finds no target.
     walk.pass(2)?;
     assert_eq!(
-        use_soul(walk, 6403, second, devourer_ref).await?,
+        use_carried(walk, 6403, second, devourer_ref).await?,
         UseDisposition::Rejected
     );
-    assert_eq!(carried(walk).await?, [second]);
+    assert_eq!(carried(walk, SOUL).await?, [second]);
     assert_eq!(spoken(walk)?, [line]);
     assert_eq!(holy(walk)?, [at]);
+    Ok(())
+}
+
+/// The amulet has one row for each misguided creature, all open at the same time.
+// Crystal cults_of_tibia/actions_misguided.lua.
+#[test]
+fn an_item_with_rows_for_two_creatures_follows_the_one_it_is_used_on() -> TestResult {
+    walk(
+        "misguided-amulet",
+        Place {
+            from: tile(33480, 32785, -13),
+            to: tile(33492, 32795, -13),
+            start: HERE,
+        },
+        |walk| Box::pin(choose(walk)),
+    )
+}
+
+async fn choose(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
+    const AMULET: &str = "oteryn:item.tibia.i25297";
+    const TURNED: &str = "oteryn:item.tibia.i25296";
+    walk.give(AMULET, HERE).await?;
+    walk.give(AMULET, HERE).await?;
+    let [first, second] = carried(walk, AMULET).await?[..] else {
+        return Err("two amulets".into());
+    };
+    let mut targets = Vec::new();
+    {
+        let active = walk.owner.active_generation.as_ref().ok_or("content")?;
+        let native = active.native_gameplay().ok_or("native gameplay")?;
+        let mut runtime = walk.owner.runtime.lock().await;
+        native
+            .install_companion_policies(&mut runtime)
+            .map_err(debug)?;
+        let actor = walk.admitted.runtime_actor.ok_or("actor")?;
+        let at = runtime
+            .read_actor_position(actor)
+            .map_err(debug)?
+            .position();
+        for (x, key) in [
+            (1, "oteryn:creature.misguided_thief"),
+            (-1, "oteryn:creature.misguided_bully"),
+            (2, RAT),
+        ] {
+            let health = runtime.companion_policy(key).map_err(debug)?.maximum_health;
+            let beside = MovementLocalPosition { x: at.x + x, ..at };
+            targets.push(
+                runtime
+                    .admit_source_pinned_lab_creature(beside, key, health)
+                    .map_err(debug)?,
+            );
+        }
+    }
+    let mut refs = Vec::new();
+    for target in targets {
+        refs.push(entity(walk, target).await?);
+    }
+    let [thief, bully, rat] = refs[..] else {
+        return Err("three creatures".into());
+    };
+    assert_eq!(
+        use_carried(walk, 6501, first, rat).await?,
+        UseDisposition::Rejected
+    );
+    assert_eq!(carried(walk, AMULET).await?, [first, second]);
+    walk.pass(2)?;
+    assert_eq!(
+        use_carried(walk, 6502, first, thief).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(carried(walk, AMULET).await?, [second]);
+    walk.pass(2)?;
+    assert_eq!(
+        use_carried(walk, 6503, second, bully).await?,
+        UseDisposition::Committed
+    );
+    assert!(carried(walk, AMULET).await?.is_empty());
+    assert_eq!(carried(walk, TURNED).await?.len(), 2);
     Ok(())
 }
 
@@ -187,7 +265,7 @@ fn holy(walk: &Walk<'_, '_, '_, '_>) -> TestResult<Vec<TilePos>> {
         .collect())
 }
 
-async fn carried(walk: &Walk<'_, '_, '_, '_>) -> TestResult<Vec<[u8; 16]>> {
+async fn carried(walk: &Walk<'_, '_, '_, '_>, item: &str) -> TestResult<Vec<[u8; 16]>> {
     let fence = walk
         .owner
         .current_quest_fence(walk.admitted.game_session_id)
@@ -204,15 +282,15 @@ async fn carried(walk: &Walk<'_, '_, '_, '_>) -> TestResult<Vec<[u8; 16]>> {
         .backpack
         .iter()
         .flat_map(|bag| &bag.entries)
-        .filter(|entry| entry.item.definition.production_key == SOUL)
+        .filter(|entry| entry.item.definition.production_key == item)
         .map(|entry| entry.item.item_instance_id)
         .collect())
 }
 
-async fn use_soul(
+async fn use_carried(
     walk: &Walk<'_, '_, '_, '_>,
     command_id: u64,
-    soul: [u8; 16],
+    item: [u8; 16],
     target: EntityRef,
 ) -> TestResult<UseDisposition> {
     let session = walk.admitted.game_session_id;
@@ -237,7 +315,7 @@ async fn use_soul(
                 use_with_map_item: None,
                 use_with_position: None,
             },
-            Some(ItemKey::Instance(soul)),
+            Some(ItemKey::Instance(item)),
             true,
         )
         .await
