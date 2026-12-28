@@ -87,6 +87,10 @@ def profile(i,node,obj,physical,bindings,field):
  sem['classification']=K({'item_type':K(itemtypes[typ]) if typ in itemtypes else copy.deepcopy(NA),'capabilities':copy.deepcopy(U)})
  sem['presentation']=K({'name':K(node.get('name',obj.get('name',''))) if node is not None else K(obj.get('name','')),
   'description':K(a.get('description',obj.get('description','')))})
+ # Crystal 201189f8 data/items/items.xml:89188 misspells the name. The same
+ # revision's appearances.dat object 53222 agrees with https://tibia.fandom.com/wiki/Stellar_Moonsilver_Sceptre.
+ if i==53222 and node is not None and node.get('name')=='stellar moonsilver specre':
+  sem['presentation']['value']['name']=K(obj['name'])
  sem['charges']=K({'count':K(int(a['charges']))}) if 'charges' in a else copy.deepcopy(NA)
  weapon=a.get('weapontype');script=node.find("attribute[@key='script']") if node is not None else None
  scripts={c.get('key','').lower():c.get('value','') for c in script} if script is not None else {}
