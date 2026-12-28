@@ -15243,8 +15243,13 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/schrodingers_island_teleport_lvl_999_exit.lua:3-20",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1832-1835"
-      ]
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1832-1835",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true
+      }
     },
     {
       "key": "oteryn:quest-callback/sea-serpent-lookout-down",
