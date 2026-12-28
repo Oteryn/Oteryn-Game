@@ -85,6 +85,7 @@ async fn scenario(admin: String) -> TestResult {
         "oteryn:npc.a_starving_dog",
         "oteryn:npc.hjaern",
         sinatuki,
+        "oteryn:npc.siflind",
     ];
     let mut positions = Vec::new();
     for key in keys {
@@ -97,7 +98,7 @@ async fn scenario(admin: String) -> TestResult {
             floor: -i8::try_from(cell["floor"].as_u64().ok_or("NPC floor")?)?,
         });
     }
-    let positions: [Position; 6] = positions.try_into().map_err(|_| "six NPC placements")?;
+    let positions: [Position; 7] = positions.try_into().map_err(|_| "seven NPC placements")?;
     let cracks = world_callbacks::embedded_callbacks()?
         .iter()
         .filter(|r| {
@@ -109,7 +110,22 @@ async fn scenario(admin: String) -> TestResult {
         .collect::<Result<Vec<_>, _>>()?;
     assert_eq!(cracks.len(), 3);
     let start = horn_start(BARREL);
+    // First anthill (1079) in region-z07-x127-y121.b3, ordinal 1.
+    let hill = Position {
+        x: 32650,
+        y: 31216,
+        floor: -7,
+    };
+    let mast = world_callbacks::embedded_callbacks()?
+        .iter()
+        .find(|r| r.key == "oteryn:quest-callback/ice-islands/ship-mast")
+        .and_then(|r| r.selector.native.as_ref())
+        .ok_or("ship mast")?;
     let mut sites = positions.to_vec();
+    sites.extend([hill, mast.position]);
+    for seal in super::engitem_seal_paint_fixtures::SEALS {
+        sites.push(super::engitem_seal_paint_fixtures::position(seal)?);
+    }
     sites.extend([BARREL, BEAR, AT]);
     sites.extend(cracks.iter().map(|c| c.position));
     use crate::map::overlay::TilePos;
@@ -201,7 +217,7 @@ async fn scenario(admin: String) -> TestResult {
             super::quest_world_callbacks_fixtures::local(start),
         )
         .map_err(debug)?;
-    let [sven, dankwart, iskan, dog, hjaern, host] =
+    let [sven, dankwart, iskan, dog, hjaern, host, siflind] =
         install_positions(&owner, &admitted, keys, positions).await?;
     super::qd_world_fixtures::select_talk_capabilities(
         &owner,
@@ -282,11 +298,21 @@ async fn scenario(admin: String) -> TestResult {
         &cracks,
     ))
     .await?;
-    let at = approach(&owner, &admitted, positions[5]).await?;
-    eprintln!("SINATUKI_BEGIN feeding");
+    eprintln!("SINATUKI_BEGIN Siflind");
     // Carry both stacks and the replay stock at the fixture carrying level.
     super::qengine_outfit_stories_fixtures::earn_level(&owner, &admitted, &authority, 250).await?;
     Box::pin(owner.refresh_level_up_vitals(deps.actor, session)).await;
+    Box::pin(siflind_tasks(
+        &mut owner,
+        &mut admitted,
+        siflind,
+        positions[6],
+        hill,
+        mast,
+    ))
+    .await?;
+    let at = approach(&owner, &admitted, positions[5]).await?;
+    eprintln!("SINATUKI_BEGIN feeding");
     Box::pin(feed(&mut owner, &mut admitted, &h, host, at, &rules)).await?;
     drop(seal);
     h.cleanup().await
@@ -620,6 +646,80 @@ async fn nibelor(
     Ok(())
 }
 
+// Nilsor offers Cure the Dogs at 20, after Siflind receives the last ingredient.
+async fn siflind_tasks(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    npc: EntityRef,
+    site: Position,
+    hill: Position,
+    mast: &NativeSelector,
+) -> TestResult {
+    use super::engitem_seal_paint_fixtures::{SEALS, START, position};
+    use oteryn_gameplay_quests::quest::ice_islands_seals::{QUESTLINE, targets};
+    approach(owner, a, site).await?;
+    speak(owner, a, npc, &["hi", "mission", "yes"]).await?;
+    assert_eq!(progress(owner, a, owner.character, QUESTLINE).await?, 6);
+    for (tool, p, ordinal) in [(7243, hill, 1), (7244, mast.position, mast.ordinal)] {
+        approach(owner, a, p).await?;
+        owner.clock_origin -= WORLD_USE_WITH_COOLDOWN;
+        assert_eq!(
+            use_tool(owner, a, tool, p, ordinal, 0).await?,
+            UseDisposition::Committed
+        );
+    }
+    assert_eq!(progress(owner, a, owner.character, QUESTLINE).await?, 7);
+    approach(owner, a, site).await?;
+    speak(owner, a, npc, &["hi", "mission", "yes", "yes"]).await?;
+    assert_eq!(progress(owner, a, owner.character, QUESTLINE).await?, 8);
+    travel(owner, a, START).await?;
+    for seal in SEALS {
+        let ordinal = targets::target(seal).ok_or("seal")?.ordinal;
+        owner.clock_origin -= WORLD_USE_WITH_COOLDOWN;
+        assert_eq!(
+            use_tool(owner, a, 7253, position(seal)?, ordinal, 0).await?,
+            UseDisposition::Committed
+        );
+    }
+    assert_eq!(progress(owner, a, owner.character, QUESTLINE).await?, 9);
+    let at = approach(owner, a, site).await?;
+    for stage in [10, 11] {
+        speak(owner, a, npc, &["hi", "mission"]).await?;
+        assert_eq!(progress(owner, a, owner.character, QUESTLINE).await?, stage);
+    }
+    // Bring the five purchased ingredients from the authored hand-in rows.
+    let rows = reward_callbacks::embedded_callbacks()?;
+    for (n, id, stage) in [
+        (959, 5894, 13),
+        (960, 5896, 15),
+        (961, 5898, 17),
+        (962, 5895, 19),
+        (963, 5920, 20),
+    ] {
+        let key = format!("oteryn:quest-reward/ice-islands/siflind-{id}");
+        let cost = rows
+            .iter()
+            .find(|r| r.key == key)
+            .and_then(|r| r.take.first())
+            .ok_or("Siflind ingredient")?;
+        input_item(
+            owner,
+            a.item_fence.ok_or("ingredient fence")?,
+            &Offering {
+                position: at,
+                item: cost.item.clone(),
+                count: cost.count,
+            },
+            n,
+            true,
+        )
+        .await?;
+        speak(owner, a, npc, &["hi", "mission", "yes"]).await?;
+        assert_eq!(progress(owner, a, owner.character, QUESTLINE).await?, stage);
+    }
+    Ok(())
+}
+
 async fn feed(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
@@ -638,7 +738,28 @@ async fn feed(
     let perch = rules["perch"].as_str().ok_or("perch")?;
     let contribution = rules["contribution"].as_str().ok_or("contribution")?;
     let reward = row.give.as_ref().ok_or("shards")?;
+    assert!(row.requires_premium);
     assert_eq!(total, 99);
+    let book = owner.states.chat.npc_talk().ok_or("NPC dialogue")?;
+    let entry = book.get(&row.npc).ok_or("Sinatuki dialogue")?;
+    let speaker = crate::foundation::speech::ChatPosition {
+        x: at.x.into(),
+        y: at.y.into(),
+        floor: at.floor.unsigned_abs(),
+    };
+    use oteryn_gameplay_npc::npc_talk::{TalkNpc, talk};
+    let reply = talk(
+        speaker,
+        "hi",
+        &[TalkNpc {
+            id: npc,
+            position: speaker,
+            entry,
+        }],
+        &mut None,
+    )
+    .ok_or("Sinatuki greeting")?;
+    assert_eq!(reply.text, "Sajoq, jinuma!");
     assert_eq!(
         (reward.item.as_str(), reward.count),
         ("oteryn:item.tibia.i7290", 5)
