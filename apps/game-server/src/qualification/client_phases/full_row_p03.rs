@@ -403,6 +403,6 @@ fn review_2_p03() {
     assert!(
         include_str!("full_row_p03.rs")
             .split_once("#[cfg(test)]")
-            .is_some_and(|(body, _)| body.contains("hunt_for_race"))
+            .is_some_and(|(body, _)| body.contains("hunt_target"))
     );
 }
