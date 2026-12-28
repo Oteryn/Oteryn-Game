@@ -828,7 +828,7 @@
       },
       "offerings": [],
       "return_on_failure": false,
-      "failure_message": "This landmark has already been charted or the survey is inactive.",
+      "failure_message": "Complete the Hive Outpost survey and use your assigned map on an uncharted landmark.",
       "success_message": "You chart this landmark on your map. Check your quest journal for progress.",
       "requires_world_admission": true,
       "item_on_target": {
@@ -844,7 +844,8 @@
         "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
-        "BR approach anchor: 32165,32834,7"
+        "BR approach anchor: 32165,32834,7",
+        "https://tibia.fandom.com/index.php?curid=76240&oldid=969491"
       ],
       "effects": {
         "direct_use_area": [
@@ -859,7 +860,10 @@
             "floor": -7
           }
         ]
-      }
+      },
+      "required_completed_quests": [
+        "oteryn:quest.authored.hive_outpost_mini_world_change"
+      ]
     },
     {
       "key": "oteryn:quest-callback/cartography-101/medusa-tower",
