@@ -226,6 +226,10 @@
       "oteryn:quest-callback/kilmaresh/statue-"
     ],
     [
+      "oteryn:quest.primal_ordeal_quest",
+      "oteryn:quest-callback/primal-ordeal/lazyfairy-"
+    ],
+    [
       "oteryn:quest.roshamuul_quest",
       "oteryn:quest-callback/authored-q115-face-"
     ],
