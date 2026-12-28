@@ -780,6 +780,31 @@ def reconcile_paradox_key(root, records, claims):
     quest['missing_data'].remove(PARADOX_KEY_HOLD)
 
 
+def reconcile_spirit_grounds(root, records):
+    """Keep the original authored selection intact and publish the active scouting route."""
+    source = 'content/quests/world-change-journals.json'
+    program, = (p for p in read(root, source)['programs'] if p['key'] == 'spirit_grounds')
+    recipe, = (row['definition']['recipe'] for row in records
+               if row['definition']['identity']['key'] == program['quest'])
+    stages = recipe['stages']
+    if [s['key'] for s in stages] != ['s1', 's2', 's3', 's4']:
+        raise ValueError('Spirit Grounds scouting stages differ')
+    for stage, objective in zip(stages, program['journal']['objectives'], strict=True):
+        stage['objective'] = objective
+    stages[0]['targets'] = ['Spirit Gate Darama', 'Spirit Gate Ghostlands', 'Spirit Gate Vengoth']
+    stages[1]['targets'] = sorted(
+        counter['creature'].removeprefix('oteryn:creature.').replace('_', ' ').title()
+        for counter in program['counters'])
+    stages[2]['targets'] = ['Spirit Grounds return gate']
+    recipe['repeat']['kind'] = program['repeat']
+    recipe['adaptations'] = [
+        'The daily gate and hunting population rotate independently. The wiki lists no known '
+        'objective or achievement. Oteryn records one personal scouting run on return. '
+        'Premium players can visit again to hunt.'
+    ]
+    recipe['source_notes'].append(source + '#spirit_grounds')
+
+
 def expected_files(root, include_registration=False):
     quests = read(root, SOURCE)['quests']
     claims = claim_catalogue(root)
@@ -827,6 +852,7 @@ def expected_files(root, include_registration=False):
     apply_threatened_dreams(records)
     from quest_within_the_tides_followup import apply as apply_within_the_tides
     apply_within_the_tides(records)
+    reconcile_spirit_grounds(root, records)
     from quest_item_keys import catalogue, enrich, item_definitions, validate_references
     items = item_definitions(root)
     recipes = [row['definition'].get('recipe') or
