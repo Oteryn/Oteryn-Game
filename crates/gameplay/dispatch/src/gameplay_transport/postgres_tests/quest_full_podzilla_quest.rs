@@ -41,9 +41,7 @@ fn expedition_to_voyage_gate() -> TestResult {
         256 << 20,
         || {
             run(async |admin| {
-                let h =
-                    Harness::create_with_admission_seed(admin, "podzilla_landfall", false, false)
-                        .await?;
+                let h = Harness::create_quest_reward(admin, "podzilla_landfall", false).await?;
                 let result = journey(&h).await;
                 h.cleanup().await?;
                 result
