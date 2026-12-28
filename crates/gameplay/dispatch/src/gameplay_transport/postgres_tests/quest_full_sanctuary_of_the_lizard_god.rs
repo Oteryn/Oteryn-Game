@@ -235,13 +235,22 @@ async fn play(h: &Harness) -> TestResult {
         relocate(&owner, &admitted, landing).await?;
     }
     assert_eq!(quantity(h, 3456).await?, 1);
-    let grass = p(32102, 31930, 8);
-    walk_to(&mut owner, &mut admitted, grass, 1).await?;
-    let blade = ordinal(&owner, grass, 3702, None)?;
-    assert_eq!(
-        use_tool(&mut owner, &mut admitted, 3308, grass, blade, 0).await?,
-        UseDisposition::Committed
-    );
+    // region-z08-x125-y124.b3: the eastern tuft sits on solid rock.
+    // Cut the southeast passage one tile at a time from the landing.
+    for grass in [
+        p(32101, 31932, 8),
+        p(32102, 31933, 8),
+        p(32102, 31934, 8),
+        p(32103, 31935, 8),
+    ] {
+        walk_to(&mut owner, &mut admitted, grass, 1).await?;
+        let blade = ordinal(&owner, grass, 3702, None)?;
+        assert_eq!(
+            use_tool(&mut owner, &mut admitted, 3308, grass, blade, 0).await?,
+            UseDisposition::Committed,
+            "cut grass at {grass:?}"
+        );
+    }
     let altar_pos = altar.selector.position.ok_or("altar position")?;
     let approach = Position {
         y: altar_pos.y + 1,
