@@ -229,6 +229,22 @@
     "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_tinder_box.lua:9-20"
   },
   {
+    "key": "oteryn:quest-craft/wrath-of-the-emperor/carve-bowl",
+    "ingredients": [
+      5908,
+      11339
+    ],
+    "outputs": [
+      [
+        11331,
+        1
+      ]
+    ],
+    "ordered": true,
+    "reusable_source": true,
+    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/skinning.lua:231-250"
+  },
+  {
     "key": "oteryn:quest-craft/wrath-of-the-emperor/sacred-bowl",
     "ingredients": [
       11344,
