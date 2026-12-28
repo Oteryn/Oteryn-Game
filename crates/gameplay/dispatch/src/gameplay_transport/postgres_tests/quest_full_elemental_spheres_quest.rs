@@ -137,8 +137,15 @@ async fn exercise(h: &Harness) -> TestResult {
         .ok_or("Earth altar")?;
     let mut places = vec![npc_pos, pos, beside, destination, altar.summon];
     places.extend(altar.positions);
+    places.push(
+        machine
+            .effects
+            .paired_transform
+            .ok_or("companion")?
+            .position,
+    );
     // The tower contains furniture. Use the first adjacent tile admitted by
-    // the published bundle, and propagate unrelated boot failures.
+    // the compiled source map, and propagate unrelated boot failures.
     let mut landing = None;
     for (dx, dy) in [
         (0, 1),
@@ -155,7 +162,31 @@ async fn exercise(h: &Harness) -> TestResult {
             y: npc_pos.y.checked_add_signed(dy).ok_or("tower y")?,
             ..npc_pos
         };
-        match super::qc_pinned_world::crop(native, approach, &places) {
+        let mut minimum = tile(approach);
+        let mut maximum = minimum;
+        for p in &places {
+            minimum.x = minimum.x.min(p.x);
+            minimum.y = minimum.y.min(p.y);
+            minimum.floor = minimum.floor.min(p.floor);
+            maximum.x = maximum.x.max(p.x);
+            maximum.y = maximum.y.max(p.y);
+            maximum.floor = maximum.floor.max(p.floor);
+        }
+        // As in q115_elemental_spheres, include the source column placing
+        // both spent halves so their appearances are in the compiled palette.
+        maximum.x = maximum.x.max(33614);
+        match super::source_world_crop::compile_regions(
+            minimum,
+            maximum,
+            tile(approach),
+            native,
+            |diagnostic| {
+                places
+                    .iter()
+                    .chain(std::iter::once(&approach))
+                    .any(|p| (p.x, p.y, p.floor) == (diagnostic.x, diagnostic.y, diagnostic.floor))
+            },
+        ) {
             Ok(world) => {
                 landing = Some((world, approach));
                 break;
