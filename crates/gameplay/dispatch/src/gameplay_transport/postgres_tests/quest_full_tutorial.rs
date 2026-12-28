@@ -59,12 +59,13 @@ fn scenario() -> TestResult {
             assert_eq!(first["kind"], "kill");
             let stage = first["key"].as_str().ok_or("first stage")?;
             let track = format!("oteryn:quest-progress/chosen-source/tutorial/{stage}");
+            let character = id(41);
             let progress = || {
                 sqlx::query_scalar::<_, i64>(
                     "SELECT value FROM game_character_quest_tracks
                      WHERE character_id=encode($1,'hex')::uuid AND track_key=$2",
                 )
-                .bind(id(41).as_slice())
+                .bind(character.as_slice())
                 .bind(&track)
                 .fetch_optional(&h.pool)
             };
