@@ -132,6 +132,12 @@
           "maximum": 3
         },
         {
+          "key": "oteryn:quest-progress/authored/within-the-tides/lovers-damselfly-discovery",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
           "key": "oteryn:quest-progress/authored/within-the-tides/lovers-flower",
           "initial": 0,
           "minimum": 0,
@@ -199,6 +205,12 @@
         },
         {
           "key": "oteryn:quest-progress/authored/within-the-tides/lovers-tarisu",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/within-the-tides/lovers-water-delivered",
           "initial": 0,
           "minimum": 0,
           "maximum": 1
@@ -578,7 +590,7 @@
               "storage": [
                 {
                   "track": "oteryn:quest-progress/authored/within-the-tides/story",
-                  "minimum": 3,
+                  "minimum": 2,
                   "maximum": 3,
                   "set": 4
                 }
@@ -592,6 +604,7 @@
                 "Take the flamingo feather to the dragon skeleton by the tar seas in Darama, the swan feather east of the mountains on Folda, and the peacock feather north of the Stonehome cemetery. The three Asuri princesses have the feathers."
               ],
               "sources": [
+                "https://tibia.fandom.com/wiki/Within_the_Tides_Quest/Spoiler#Of_Feathers_and_Flowers",
                 "https://tibia.fandom.com/wiki/Within_the_Tides_Quest/Spoiler#Transcripts",
                 "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Of_Feathers_and_Flowers",
                 "https://www.tibiawiki.com.br/wiki/The_Moonlight_Aster%27s_Letter_(Book)",
@@ -1430,7 +1443,107 @@
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dhira.lua:79-88"
               ]
-            }
+            },
+            "alternatives": [
+              {
+                "key": "oteryn:quest-reward/within-the-tides/dhira-direct-accept",
+                "quest": "oteryn:quest.within_the_tides_quest",
+                "npc": "oteryn:npc.dhira",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 1,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/story",
+                    "minimum": 5,
+                    "maximum": 5,
+                    "set": 6
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/coastal-referral",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 0,
+                    "preserve": true
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "requires_premium": true,
+                "reply": [
+                  "Thank you! You need Moon Mint from the Fading Isles and a Coral Branch from the Great Pearl Fan Reef.",
+                  "Feel free to use the alchemy laboratory here in Silvertides to brew the cure."
+                ],
+                "npc_area": {
+                  "minimum": {
+                    "x": 33726,
+                    "y": 32861,
+                    "floor": -7
+                  },
+                  "maximum": {
+                    "x": 33726,
+                    "y": 32861,
+                    "floor": -7
+                  }
+                },
+                "sources": [
+                  "https://tibia.fandom.com/wiki/Within_the_Tides_Quest/Spoiler#Transcripts"
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/within-the-tides/dhira-direct-offer",
+                "quest": "oteryn:quest.within_the_tides_quest",
+                "npc": "oteryn:npc.dhira",
+                "keywords": [
+                  "mission"
+                ],
+                "topic": 0,
+                "next_topic": 1,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/story",
+                    "minimum": 5,
+                    "maximum": 5,
+                    "set": 5,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/coastal-referral",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 0,
+                    "preserve": true
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "requires_premium": true,
+                "reply": [
+                  "We are keeping giant beavers as helpers. Many of them are sick and we need a cure. Would you help?"
+                ],
+                "npc_area": {
+                  "minimum": {
+                    "x": 33726,
+                    "y": 32861,
+                    "floor": -7
+                  },
+                  "maximum": {
+                    "x": 33726,
+                    "y": 32861,
+                    "floor": -7
+                  }
+                },
+                "sources": [
+                  "https://tibia.fandom.com/wiki/Within_the_Tides_Quest/Spoiler#Transcripts"
+                ]
+              }
+            ]
           }
         },
         {
@@ -6408,9 +6521,17 @@
                   "maximum": 1,
                   "set": 0,
                   "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-water-delivered",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 0,
+                  "preserve": true
                 }
               ],
               "sources": [
+                "https://tibia.fandom.com/wiki/Within_the_Tides_Quest/Spoiler#The_Four_Good_Omens",
                 "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71519-71550",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
@@ -6441,7 +6562,208 @@
                   "floor": -4
                 }
               }
-            }
+            },
+            "alternatives": [
+              {
+                "key": "oteryn:quest-reward/within-the-tides/candra-accepts-omens-after-water",
+                "quest": "oteryn:quest.within_the_tides_quest",
+                "npc": "oteryn:npc.candra",
+                "keywords": [
+                  "mission"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "reply": [
+                  "The moonshine pearl and the holy water! You found them. Thank you so much!",
+                  "Please, find Nihaka's omens as well."
+                ],
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 2
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/lovers-moonshine-pearl",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/lovers-pond",
+                    "minimum": 2,
+                    "maximum": 2,
+                    "set": 2,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/lovers-nihaka-omens",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "set": 0,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/lovers-water-delivered",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  }
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/wiki/Within_the_Tides_Quest/Spoiler#Transcripts"
+                ],
+                "requires_premium": false,
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i39134",
+                    "count": 1
+                  }
+                ],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "npc_area": {
+                  "minimum": {
+                    "x": 33729,
+                    "y": 32828,
+                    "floor": -4
+                  },
+                  "maximum": {
+                    "x": 33729,
+                    "y": 32828,
+                    "floor": -4
+                  }
+                }
+              },
+              {
+                "key": "oteryn:quest-reward/within-the-tides/candra-accepts-water",
+                "quest": "oteryn:quest.within_the_tides_quest",
+                "npc": "oteryn:npc.candra",
+                "keywords": [
+                  "mission"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "reply": [
+                  "Yes, this is the holy water! I hope you will find the pearl as well."
+                ],
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/lovers-moonshine-pearl",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 0,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/lovers-pond",
+                    "minimum": 2,
+                    "maximum": 2,
+                    "set": 2,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/lovers-water-delivered",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  }
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/wiki/Within_the_Tides_Quest/Spoiler#Transcripts"
+                ],
+                "requires_premium": false,
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i39145",
+                    "count": 1
+                  }
+                ],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "npc_area": {
+                  "minimum": {
+                    "x": 33729,
+                    "y": 32828,
+                    "floor": -4
+                  },
+                  "maximum": {
+                    "x": 33729,
+                    "y": 32828,
+                    "floor": -4
+                  }
+                }
+              },
+              {
+                "key": "oteryn:quest-reward/within-the-tides/candra-pearl-clue",
+                "quest": "oteryn:quest.within_the_tides_quest",
+                "npc": "oteryn:npc.candra",
+                "keywords": [
+                  "pearl"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "reply": [
+                  "There is a special clam, the moonshine shell. It is unique and exists only once in the waters around this island. You can find it in an old temple, that sunk below sea level long ago.",
+                  "We still consider it a sacred site and the moonshine shell rests in there, in a secret chamber. Inside the clam you will find the moonshine pearl."
+                ],
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/lovers-moonshine-pearl",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 0,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/lovers-water-delivered",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  }
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/wiki/Within_the_Tides_Quest/Spoiler#Transcripts"
+                ],
+                "requires_premium": false,
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "npc_area": {
+                  "minimum": {
+                    "x": 33729,
+                    "y": 32828,
+                    "floor": -4
+                  },
+                  "maximum": {
+                    "x": 33729,
+                    "y": 32828,
+                    "floor": -4
+                  }
+                }
+              }
+            ]
           }
         },
         {
@@ -6494,9 +6816,17 @@
                   "minimum": 0,
                   "maximum": 0,
                   "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-water-delivered",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 0,
+                  "preserve": true
                 }
               ],
               "sources": [
+                "https://tibia.fandom.com/wiki/Within_the_Tides_Quest/Spoiler#The_Four_Good_Omens",
                 "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71541-71550,72399-72401,72761-72770",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/vermins/emerald_damselfly.lua",
@@ -6528,7 +6858,89 @@
                   "floor": -4
                 }
               }
-            }
+            },
+            "alternatives": [
+              {
+                "key": "oteryn:quest-reward/within-the-tides/candra-accepts-omens-second-after-water",
+                "quest": "oteryn:quest.within_the_tides_quest",
+                "npc": "oteryn:npc.candra",
+                "keywords": [
+                  "mission"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "reply": [
+                  "You found our omens! Kusuma was a disguised asura who betrayed my confidence. Find her in the mountains."
+                ],
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 2
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/lovers-moonshine-pearl",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/lovers-pond",
+                    "minimum": 2,
+                    "maximum": 2,
+                    "set": 2,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/lovers-nihaka-omens",
+                    "minimum": 2,
+                    "maximum": 2,
+                    "set": 2,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/lovers-married",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/lovers-water-delivered",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  }
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/wiki/Within_the_Tides_Quest/Spoiler#Transcripts"
+                ],
+                "requires_premium": false,
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i39134",
+                    "count": 1
+                  }
+                ],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "npc_area": {
+                  "minimum": {
+                    "x": 33729,
+                    "y": 32828,
+                    "floor": -4
+                  },
+                  "maximum": {
+                    "x": 33729,
+                    "y": 32828,
+                    "floor": -4
+                  }
+                }
+              }
+            ]
           }
         },
         {
@@ -7394,9 +7806,10 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Use this conservation kit on an emerald damselfly. Lure them with mango honey juice by the giant naga statue."
+                "You have to catch one alive. Take this, it might help."
               ],
               "sources": [
+                "https://tibia.fandom.com/wiki/Within_the_Tides_Quest/Spoiler#Transcripts",
                 "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Star-Crossed_Lovers_II",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:71541-71550,72399-72401,72761-72770",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/vermins/emerald_damselfly.lua",
@@ -7414,6 +7827,117 @@
                   "floor": -3
                 }
               }
+            },
+            "alternatives": [
+              {
+                "key": "oteryn:quest-reward/within-the-tides/lovers-nihaka-advice",
+                "quest": "oteryn:quest.within_the_tides_quest",
+                "npc": "oteryn:npc.nihaka",
+                "keywords": [
+                  "damselfly"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/lovers-nihaka-omens",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/lovers-damselfly",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/lovers-damselfly-discovery",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "They are all dead? Terrible! I'm sure the asuri are behind it. But you have to catch one alive as a good omen. Perhaps there is a way to lure some more. Damselflies love honeyed mango juice.",
+                  "If you pour some into the holy wells water, it might attract some more of them."
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/wiki/Within_the_Tides_Quest/Spoiler#Transcripts"
+                ],
+                "npc_area": {
+                  "minimum": {
+                    "x": 33721,
+                    "y": 32769,
+                    "floor": -3
+                  },
+                  "maximum": {
+                    "x": 33721,
+                    "y": 32769,
+                    "floor": -3
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "key": "lovers-damselfly-discovery",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-within-the-tides/lovers-damselfly-discovery",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 33703,
+                  "y": 32809,
+                  "floor": -5
+                },
+                "native": {
+                  "position": {
+                    "x": 33703,
+                    "y": 32809,
+                    "floor": -5
+                  },
+                  "ordinal": 0,
+                  "appearance": 621
+                }
+              },
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-damselfly",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/within-the-tides/lovers-damselfly-discovery",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "sources": [
+                "https://tibia.fandom.com/wiki/Within_the_Tides_Quest/Spoiler#The_Four_Good_Omens",
+                "content/world/placements/region-z05-x131-y128.b3"
+              ],
+              "success_message": "Someone has killed all the damselflies! Just some legs and eyes and broken wings are scattered here."
             }
           }
         },
@@ -8692,6 +9216,7 @@
               "offerings": [],
               "return_on_failure": false,
               "sources": [
+                "https://tibia.fandom.com/wiki/Within_the_Tides_Quest/Spoiler#Stolen_Naga_Eggs",
                 "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Mountainous_Matters_II",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:73438-73463",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
@@ -8699,7 +9224,11 @@
               "item_on_target": {
                 "item": "oteryn:item.tibia.i39580",
                 "count": 1,
-                "selected_instance": true
+                "selected_instance": true,
+                "alternatives": [
+                  "oteryn:item.tibia.i39579",
+                  "oteryn:item.tibia.i39581"
+                ]
               },
               "success_message": "You put the ice flowers into the stone face's mouth."
             }

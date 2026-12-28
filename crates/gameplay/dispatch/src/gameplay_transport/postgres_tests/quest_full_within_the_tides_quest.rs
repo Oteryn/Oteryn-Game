@@ -1191,31 +1191,6 @@ async fn omens(
     speak_quest_wire(owner, admitted, tarisu, &["hi", "mission"]).await?;
     assert_eq!(track(h, "lovers-candra-omens").await?, 1);
 
-    travel(owner, admitted, VORTEX_APPROACH).await?;
-    owner.clock_origin = owner
-        .clock_origin
-        .checked_sub(std::time::Duration::from_secs(2))
-        .ok_or("pearl vortex movement clock")?;
-    let command = admitted.continuity.next_command_id;
-    step(owner, admitted, command, StepDirection::North).await?;
-    assert_at(owner, admitted, VORTEX_LANDING).await?;
-    travel(owner, admitted, SHELL_APPROACH).await?;
-    assert_eq!(
-        use_source(owner, admitted, SHELL, 2).await?,
-        UseDisposition::Committed
-    );
-    assert_eq!(
-        use_source(owner, admitted, SHELL, 2).await?,
-        UseDisposition::Rejected
-    );
-    assert_eq!(quantity(h, owner, PEARL).await?, 1);
-    travel(owner, admitted, GEYSER_APPROACH).await?;
-    assert_eq!(
-        use_source(owner, admitted, GEYSER, 3).await?,
-        UseDisposition::Committed
-    );
-    assert_at(owner, admitted, VORTEX_APPROACH).await?;
-
     travel(owner, admitted, POND_APPROACH).await?;
     assert_eq!(
         use_source(owner, admitted, POND, 1).await?,
@@ -1263,6 +1238,37 @@ async fn omens(
         use_source(owner, admitted, POND, 1).await?,
         UseDisposition::Rejected
     );
+
+    travel(owner, admitted, START).await?;
+    speak_quest_wire(owner, admitted, candra, &["hi", "mission", "pearl"]).await?;
+    assert_eq!(track(h, "lovers-water-delivered").await?, 1);
+    assert_eq!(track(h, "lovers-candra-omens").await?, 1);
+    assert_eq!(quantity(h, owner, BLESSED_WATER).await?, 0);
+
+    travel(owner, admitted, VORTEX_APPROACH).await?;
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("pearl vortex movement clock")?;
+    let command = admitted.continuity.next_command_id;
+    step(owner, admitted, command, StepDirection::North).await?;
+    assert_at(owner, admitted, VORTEX_LANDING).await?;
+    travel(owner, admitted, SHELL_APPROACH).await?;
+    assert_eq!(
+        use_source(owner, admitted, SHELL, 2).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(
+        use_source(owner, admitted, SHELL, 2).await?,
+        UseDisposition::Rejected
+    );
+    assert_eq!(quantity(h, owner, PEARL).await?, 1);
+    travel(owner, admitted, GEYSER_APPROACH).await?;
+    assert_eq!(
+        use_source(owner, admitted, GEYSER, 3).await?,
+        UseDisposition::Committed
+    );
+    assert_at(owner, admitted, VORTEX_APPROACH).await?;
 
     travel(owner, admitted, START).await?;
     speak_quest_wire(owner, admitted, candra, &["hi", "mission"]).await?;
@@ -1478,6 +1484,13 @@ async fn wedding(
     travel(owner, admitted, VRISAKI).await?;
     speak_quest_wire(owner, admitted, vrisaki, &["hi", "mission"]).await?;
     assert_eq!(track(h, "lovers-nihaka-omens").await?, 1);
+    travel(owner, admitted, START).await?;
+    speak_quest_wire(owner, admitted, nihaka, &["hi", "damselfly"]).await?;
+    assert_eq!(quantity(h, owner, BUTTERFLY_KIT).await?, 1);
+    travel(owner, admitted, below(33703, 32808, 5)).await?;
+    let command = admitted.continuity.next_command_id;
+    step(owner, admitted, command, StepDirection::South).await?;
+    assert_eq!(track(h, "lovers-damselfly-discovery").await?, 1);
     travel(owner, admitted, START).await?;
     speak_quest_wire(owner, admitted, nihaka, &["hi", "damselfly"]).await?;
     assert_eq!(quantity(h, owner, BUTTERFLY_KIT).await?, 1);
