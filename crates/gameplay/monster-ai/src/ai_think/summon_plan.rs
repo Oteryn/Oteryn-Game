@@ -179,15 +179,20 @@ impl CreatureAiState {
             })
         };
 
+        // Crystal creature.cpp and monster.cpp:1155-1169: a summon attacks what its master
+        // attacks, and changes its target with it.
+        let ordered = self.master_target.filter(|actor| find(*actor).is_some());
         // Maintenance: an ineligible target is dropped.
         let mut target = forced_target
             .map(|(actor, _)| actor)
+            .or(ordered)
             .or(self.target)
             .filter(|actor| find(*actor).is_some());
         // CREATURE-AI-0 §4.3: the ordinary search takes the nearest eligible candidate when
         // there is no target or it cannot be attacked from here, and never while an override
         // holds.
         if !override_holds
+            && ordered.is_none()
             && (target.is_none() || self.unreachable)
             && let Some(found) = targeting::select(
                 Strategy::Nearest,
@@ -802,6 +807,7 @@ impl CreatureAiTable {
                     },
                 );
             }
+            self.follow_master_target(actor, |actor| runtime.native_summon_master(actor));
             let route = self.retained_summon_route(runtime, actor);
             let planned = self.take_planned_think(
                 runtime,
