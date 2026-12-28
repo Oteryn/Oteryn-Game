@@ -213,6 +213,39 @@ fn native_summon_does_not_flee_or_run_wild_timed_target_changes() {
     assert!(matches!(report.goal, MovementGoal::Chase { .. }));
 }
 
+/// Crystal monster.cpp:1155-1169: whoever stands nearer, the summon goes after its master's target.
+#[test]
+fn native_summon_attacks_what_its_master_attacks() {
+    let source = behavior(rat_targeting(), vec![entry("bite", 2000, 8)], vec![], None);
+    let profile = CreatureBehaviourProfile::project_native(Some(&source), &abilities())
+        .expect("native profile");
+    let (near, far) = (player(10, at(101, 100)), player(11, at(105, 100)));
+    let players = [near, far];
+    let facts = Facts::new();
+    let mut table = CreatureAiTable::default();
+    let mut master = CreatureAiState::new(near.actor, profile.clone(), at(104, 100));
+    master.target = Some(far.actor);
+    table.admit(master, 0);
+    let mut summon = CreatureAiState::new(rat(), profile, at(100, 100));
+    summon.is_summon = true;
+    table.admit(summon, 0);
+    let mut chosen = |sequence: u64, master: Option<ExactActorRef>, players: &[TargetCandidate]| {
+        table.follow_master_target(rat(), |_| master);
+        let state = &mut table.entry_mut(rat()).expect("summon").state;
+        think(
+            state,
+            sequence,
+            &facts.at(at(100, 100), 20, players, sequence * 1_000_000),
+        )
+        .target
+    };
+    // It first fights whom it sees, then turns to the target of its master.
+    assert_eq!(chosen(1, None, &players), Some(near.actor));
+    assert_eq!(chosen(2, Some(near.actor), &players), Some(far.actor));
+    // A target that it cannot attack is no order.
+    assert_eq!(chosen(3, Some(near.actor), &[near]), Some(near.actor));
+}
+
 #[test]
 fn native_fleeing_keeps_ranged_spells_and_returns_to_fighting_after_heal() {
     let source = behavior(rat_targeting(), vec![entry("bolt", 1000, 8)], vec![], None);

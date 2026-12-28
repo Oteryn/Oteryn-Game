@@ -18,6 +18,8 @@
       "key": "oteryn:quest-reward/too-hot-investigation",
       "quest": "oteryn:quest.too_hot_to_handle_quest",
       "npc": "oteryn:npc.gnomystery",
+      "minimum_level": 80,
+      "requires_premium": true,
       "keywords": [
         "yes"
       ],
@@ -46,6 +48,7 @@
         "Speak to Brodraem, the keeper of the crypt. He is just north of here."
       ],
       "sources": [
+        "https://tibia.fandom.com/wiki/Too_Hot_to_Handle_Quest",
         "https://tibia.fandom.com/wiki/Too_Hot_to_Handle_Quest/Spoiler#Transcripts"
       ]
     },
