@@ -23,6 +23,7 @@ impl NpcRuleCatalog {
     /// Outfit effects and the fixed Olrik wager use their dedicated durable participants.
     /// Bigfoot daily tools and promotion effects use the same fenced participants.
     pub fn item_exchange_keys(&self, npc: &str) -> Option<Vec<String>> {
+        self.equipped_requirements(npc)?;
         let mut keys = BTreeSet::new();
         let mut items = false;
         for rule in self
@@ -42,7 +43,8 @@ impl NpcRuleCatalog {
                     | NpcRuleGuard::Vocation { .. }
                     | NpcRuleGuard::Premium { .. }
                     | NpcRuleGuard::Outfit { .. }
-                    | NpcRuleGuard::Sex { .. } => {}
+                    | NpcRuleGuard::Sex { .. }
+                    | NpcRuleGuard::Equipped { .. } => {}
                     NpcRuleGuard::Item {
                         item,
                         count: 1..=100,
@@ -154,6 +156,7 @@ impl NpcRuleCatalog {
                 })
                 .collect(),
             money: if npc == NPC_RULES.olrik { WAGER } else { 0 },
+            equipped: self.equipped_requirements(npc)?,
             ..NpcInventorySnapshot::default()
         })
     }
