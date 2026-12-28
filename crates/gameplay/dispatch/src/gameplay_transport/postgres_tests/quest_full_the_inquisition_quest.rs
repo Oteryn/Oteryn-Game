@@ -206,12 +206,6 @@ async fn scenario(h: &Harness) -> TestResult {
         ],
     )
     .await?;
-    super::qengine_outfit_stories_fixtures::seed_production_progression_context(
-        h,
-        &owner,
-        admitted.game_session_id,
-    )
-    .await?;
     super::w11_journey_session::prepare(&deps, &owner, &mut admitted).await?;
     assert_eq!(
         super::l6_paradox_native_fixtures::at(&owner, &admitted).await?,
