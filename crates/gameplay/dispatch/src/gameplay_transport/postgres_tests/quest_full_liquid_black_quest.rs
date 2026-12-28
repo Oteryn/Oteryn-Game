@@ -106,7 +106,8 @@ fn liquid_black_visitor_unlocks_the_fiehonja_shortcut() -> TestResult {
         statue,
     ]
     .map(|p| (p.x, p.y));
-    journey::run(
+    let start = std::time::Instant::now();
+    let result = journey::run(
         "liquid_black_visitor_unlocks_the_fiehonja_shortcut",
         quest,
         areas.to_vec(),
@@ -159,7 +160,12 @@ fn liquid_black_visitor_unlocks_the_fiehonja_shortcut() -> TestResult {
                 NpcIntentDisposition::Ok
             );
             stage(j, 3).await?;
-            assert_eq!(j.talk(inventor, &[yes]).await?, NpcIntentDisposition::Ok);
+            // Each talk opens a new conversation, so the third yes needs the first two again.
+            assert_eq!(
+                j.talk(inventor, &["hi", facts.machine_word, yes, yes, yes])
+                    .await?,
+                NpcIntentDisposition::Ok
+            );
             stage(j, 4).await?;
             j.seat(Position {
                 y: stairs.y - 1,
@@ -190,5 +196,11 @@ fn liquid_black_visitor_unlocks_the_fiehonja_shortcut() -> TestResult {
             stage(j, 5).await?;
             j.assert_completed_log_on_wire().await
         },
-    )
+    );
+    eprintln!(
+        "POSTGRES_CASE_COMPLETED liquid_black_visitor_unlocks_the_fiehonja_shortcut duration={:?} success={}",
+        start.elapsed(),
+        result.is_ok()
+    );
+    result
 }
