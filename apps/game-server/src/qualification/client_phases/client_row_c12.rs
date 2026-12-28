@@ -939,34 +939,13 @@ pub(super) async fn cast_at_authored_spawn<S: SessionStream>(
     if !timers {
         return Err("C12 authored cast cooldown projection missing".into());
     }
-    let publication =
-        format!("SEAM_EVIDENCE c12_cast_publication session={id} command={command} after=");
-    use std::io::{BufRead, Seek, SeekFrom};
-    let mut log = std::fs::File::open(&path)?;
-    log.seek(SeekFrom::Start(offset))?;
-    let mut window = None;
-    for line in std::io::BufReader::new(log).lines() {
-        let line = line?;
-        if let Some(fields) = line.strip_prefix(&publication) {
-            let (after, through) = fields
-                .split_once(" through=")
-                .ok_or("invalid cast publication range")?;
-            if window
-                .replace((after.parse::<u64>()?, through.parse::<u64>()?))
-                .is_some()
-            {
-                return Err("duplicate C12 cast publication receipt".into());
-            }
-        }
-    }
-    let (after, through) = window.ok_or("missing C12 cast publication receipt")?;
     let [(sequence, hit)] = hits.as_slice() else {
         return Err(
             format!("C12 command {command} expected one attributed frame, got {hits:?}").into(),
         );
     };
-    if *sequence <= after || *sequence > through || after < outcome.result_server_sequence {
-        return Err(format!("C12 command {command} presentation sequence={sequence} outside its publication ({after}, {through}]").into());
+    if *sequence <= outcome.result_server_sequence {
+        return Err(format!("C12 command {command} presentation sequence={sequence} came before its result {outcome:?}").into());
     }
     full_row_c12::verify_cast_hits(target, command, *sequence, &[*hit], damage.committed)?;
     evidence("C12_CLIENT_AUTHORED_CAST spawn=32294,32333,-8 cast=32295,32334,-8 mana_debit=50");

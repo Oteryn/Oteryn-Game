@@ -343,8 +343,12 @@ async fn burn_on_map_fire(clients: &SeamClients<'_>, world: &BundleWorld) -> Tes
         return Err(format!("step=map-fire observed={step:?} need=Moved").into());
     }
     let first = losses(&mut client, &mut health, 1, Duration::from_secs(3)).await?;
-    if first != [fire.hits[0]] || !burning(&mut client).await? {
-        return Err(format!("step=map-fire-contact observed={first:?} need={}+burning", fire.hits[0]).into());
+    let alight = burning(&mut client).await?;
+    if first != [fire.hits[0]] || !alight {
+        return Err(format!(
+            "step=map-fire-contact observed={first:?} burning={alight} health={health} at={:?} need={}+burning",
+            client.world_spatial().actor_position, fire.hits[0]
+        ).into());
     }
     check("map-fire-contact", client.last_server_sequence());
     let back = match fire.step {

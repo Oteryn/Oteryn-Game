@@ -2119,6 +2119,8 @@ async fn illegal_floor(
     if client.inventory() != Some(&before) || paid_vitals(client, vitals) {
         return Err("cross-floor refusal changed carried items or vitals".into());
     }
+    // The refused rune also costs the 2 s cooldown of the next rune.
+    client.service_liveness(Duration::from_secs(2)).await?;
     Ok(sequence)
 }
 
@@ -3272,7 +3274,8 @@ async fn aim_observation(
     after_sequence: u64,
 ) -> TestResult<u64> {
     let own = own_entity(client)?;
-    let until = tokio::time::Instant::now() + Duration::from_millis(700);
+    let started = tokio::time::Instant::now();
+    let mut until = started + Duration::from_millis(700);
     let mut damage = 0;
     let mut points = 0_u64;
     // Bare hands swing at an adjacent target; that blow is not the spell.
@@ -3326,6 +3329,10 @@ async fn aim_observation(
         } else if tokio::time::Instant::now() >= until {
             // No spell hit arrived in the whole window: the target walked away, nothing compared.
             return Err("monster moved out of view before the comparison ended".into());
+        }
+        if expect_hit && damage > after_sequence {
+            // The blow landed; a lethal one shows once the kill has committed.
+            until = started + Duration::from_secs(5);
         }
         if tokio::time::Instant::now() >= until {
             if !expect_hit && damage == 0 {
@@ -6576,8 +6583,6 @@ async fn tile_items(
         "disintegrate-floor-refusal",
         illegal_floor(client, disintegrate_ref).await?,
     );
-    // The refused rune also costs the 2 s cooldown of the next rune.
-    client.service_liveness(Duration::from_secs(2)).await?;
     spell_ready(client, disintegrate).await?;
     let before = client
         .actor_vitals()
