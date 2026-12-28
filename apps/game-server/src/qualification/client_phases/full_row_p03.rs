@@ -293,13 +293,22 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
 
     let measured = hunt(&mut client, world, &selected.selected).await?;
-    // Keep answering liveness while the interval runs out; a bare sleep lets
-    // the server drop the session as unresponsive.
-    let until = tokio::time::Instant::now() + Duration::from_secs(61);
-    while tokio::time::Instant::now() < until {
-        client.service_liveness(Duration::from_millis(500)).await?;
+    // Hunting time runs only between hits at most a minute apart, so the hunt goes on until a
+    // hit lies more than a minute behind this kill.
+    let first = tokio::time::Instant::now();
+    loop {
+        // Keep answering liveness while the pause runs; a bare sleep lets the server drop the
+        // session as unresponsive.
+        let until = tokio::time::Instant::now() + Duration::from_secs(20);
+        while tokio::time::Instant::now() < until {
+            client.service_liveness(Duration::from_millis(500)).await?;
+        }
+        let last = first.elapsed() > Duration::from_secs(61);
+        hunt(&mut client, world, &selected.selected).await?;
+        if last {
+            break;
+        }
     }
-    hunt(&mut client, world, &selected.selected).await?;
     let checkpoint = query(&mut client, "effect-checkpoint").await?;
     let checkpoint = slot(&checkpoint, number)?.clone();
     if checkpoint.state != 2
