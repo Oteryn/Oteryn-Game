@@ -28,6 +28,96 @@
     },
     {
       "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/grindstone",
+      "on": {
+        "every": {
+          "every_ms": 75000,
+          "near": {
+            "from": {
+              "x": 32829,
+              "y": 31874,
+              "floor": -15
+            },
+            "to": {
+              "x": 32911,
+              "y": 31932,
+              "floor": -11
+            }
+          }
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 32849,
+                    "y": 31890,
+                    "floor": -13
+                  },
+                  {
+                    "x": 32873,
+                    "y": 31908,
+                    "floor": -13
+                  },
+                  {
+                    "x": 32892,
+                    "y": 31917,
+                    "floor": -13
+                  }
+                ],
+                "from": 15824,
+                "to": 15825
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 17000,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 32849,
+                    "y": 31890,
+                    "floor": -13
+                  },
+                  {
+                    "x": 32873,
+                    "y": 31908,
+                    "floor": -13
+                  },
+                  {
+                    "x": 32892,
+                    "y": 31917,
+                    "floor": -13
+                  }
+                ],
+                "from": 15825,
+                "to": 15824
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_stone.lua:1-22",
+        "https://tibia.fandom.com/wiki/Bigfoot%27s_Burden_Quest/Spoiler#Grindstone_Hunt",
+        "content/quests/world-callbacks/r4_bigfoot_rewards.json:5-397",
+        "crates/gameplay/world/src/movement/interest.rs:24-33,125-139,166-178"
+      ]
+    },
+    {
+      "kind": "quest_script",
       "key": "oteryn:quest-script/bigfoot/melody-1-tone-1",
       "on": {
         "callback": "oteryn:quest-callback/bigfoot/melody-1-tone-1"
