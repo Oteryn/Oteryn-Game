@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.avan",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "reward_order": "before",
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/cradle-of-monsters/laboratory-access",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/cradle-of-monsters/avan-report",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "reply": [
+        "Look, Doctor Marrow's experiments are ground-breaking, no doubt. But some of the mutants he created are quite dangerous. I'm talking about the rhindeers in particular. ...",
+        "They are a threat to the laboratory staff and equipment and there are far too many of them. Please kill one hundred of them and I will open the door for you. Then you can discuss all possible scientific discrepancies with Doctor Marrow himself."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.vasko",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "reward_order": "before",
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/cradle-of-monsters/ingol-passage",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/cradle-of-monsters/laboratory-access",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "reply": [
+        "Doctor told me not to open the door for anyone. But doesn't give me enough food. Wants me to work for him but lets me starve. Not funny. You know what? Bring me some food and I will open the door for you. ...",
+        "Bugs ... so tasty but I ate all of them down here. And mushrooms. They are most delicious when spiced and cooked. Mushroom pie! That's it. I want the meat of ten bugs and a mushroom pie."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ysbasra",
+      "keywords": [
+        "passage"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "reward_order": "before",
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/cradle-of-monsters/ingol-passage",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "reply": [
+        "A smuggler on Cormaya was the only one, brave enough to set sail to such a remote isle in unknown waters. I will instruct him to ferry you safely to that island. ...",
+        "Will you accept this mission? {Yes} or {No}?"
+      ]
+    }
+  ]
+}
