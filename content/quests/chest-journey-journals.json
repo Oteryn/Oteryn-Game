@@ -54,6 +54,18 @@
     ]
   },
   {
+    "quest": "oteryn:quest.newhaven_quest",
+    "title": "Newhaven Quest",
+    "missions": [
+      {
+        "name": "Protect the Village",
+        "track": "oteryn:quest-progress/newhaven/protect-the-village",
+        "goal": 2,
+        "text": "Defeat 20 Muglex Clan goblins and report to Gustavo the Guard for a Guardian Ring and 800 experience points."
+      }
+    ]
+  },
+  {
     "quest": "oteryn:quest.skeleton_decoration_quest",
     "title": "Skeleton Decoration Quest",
     "missions": [
