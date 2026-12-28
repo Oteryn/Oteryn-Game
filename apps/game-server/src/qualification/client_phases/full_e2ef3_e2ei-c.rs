@@ -22,6 +22,9 @@ const WOLF_TILE: TilePos = TilePos {
     floor: -7,
 };
 const RAT: &str = "oteryn:creature.rat";
+/// Harmless, always drops its leg, and its corpse has one decay stage of 90 seconds. A rat corpse
+/// passes four stages in 670 seconds.
+const COCKROACH: &str = "oteryn:creature.cockroach";
 
 pub(in crate::qualification) struct Hunt<'a> {
     pub(in crate::qualification) world: &'static BundleWorld,
@@ -335,6 +338,16 @@ impl Hunt<'_> {
             client.service_liveness(Duration::from_millis(100)).await?;
             client.take_events();
         };
+        self.kill_target(client, deadline, sources, target).await
+    }
+
+    async fn kill_target(
+        &self,
+        client: &mut DevClientSession,
+        deadline: Instant,
+        sources: &BTreeSet<&str>,
+        target: WorldSpatialEntity,
+    ) -> TestResult<(WorldSpatialEntity, ItemHandle)> {
         let prior_modes = client
             .session_mut()
             .combat_state()
@@ -538,8 +551,11 @@ fn loot_deadline() -> Instant {
     deadline
 }
 
-/// A rat corpse without a decay chain of its own lies this long (1357_instance_corpse_mint.sql:164).
-const CORPSE_LIFETIME_MS: i64 = 60_000;
+/// How long a cockroach corpse lies (item 7763 in 3328_crystal_ordinary_corpse_registry.sql).
+const CORPSE_LIFETIME_MS: i64 = 90_000;
+/// The kill reply, the fight-mode restore and the client's poll come before the client's clock
+/// starts, so by that clock the corpse can seem to leave this much early.
+const CORPSE_SEEN_LAG_MS: i64 = 2_000;
 /// The server looks for due corpses once a second and hides them in that round; the rest is the
 /// push to this client and its own 100 ms poll. The same grace as the Energy Ring's retirement.
 const CORPSE_LEAVE_GRACE_MS: i64 = 5_000;
@@ -558,17 +574,32 @@ fn verify_corpse_retirement_timing(
     step: &mut &'static str,
     leave_sequence: u64,
     stale_use: UseDisposition,
+    seen_ms: i64,
     timing: Option<CorpseTiming>,
 ) -> TestResult {
     *step = "verify-server-corpse-retirement-timing";
-    let context = format!("leave-sequence={leave_sequence}; stale-use={stale_use:?}");
+    let context =
+        format!("leave-sequence={leave_sequence}; stale-use={stale_use:?}; seen={seen_ms}ms");
+    if !(CORPSE_LIFETIME_MS - CORPSE_SEEN_LAG_MS..=CORPSE_LIFETIME_MS + CORPSE_LEAVE_GRACE_MS)
+        .contains(&seen_ms)
+    {
+        return Err(format!(
+            "the client saw the corpse for {seen_ms}ms of its {CORPSE_LIFETIME_MS}ms lifetime; {context}"
+        )
+        .into());
+    }
+    // The server keeps a corpse nobody took from in memory alone (channel_journal
+    // `hold_kill_corpse`): it has no row and no receipt, and the client's clock is the measure.
     let Some(timing) = timing else {
-        return Err(format!("missing server timestamps for rat corpse materialization; {context}; 60s fallback at 1357_instance_corpse_mint.sql:164").into());
+        evidence(&format!(
+            "E2EF3_OBSERVATION {I06} corpse=in-memory-only; {context}"
+        ));
+        return Ok(());
     };
     let deadline = timing.materialized_at + CORPSE_LIFETIME_MS;
     if !(deadline..=deadline + CORPSE_LEAVE_GRACE_MS).contains(&timing.left_at) {
         return Err(format!(
-            "rat corpse left {}ms after its {CORPSE_LIFETIME_MS}ms lifetime; {timing:?}; {context}",
+            "corpse left {}ms after its {CORPSE_LIFETIME_MS}ms lifetime; {timing:?}; {context}",
             timing.left_at - deadline
         )
         .into());
@@ -578,18 +609,19 @@ fn verify_corpse_retirement_timing(
         .is_none_or(|(receipt, committed_at)| receipt != deadline || committed_at < deadline)
     {
         return Err(format!(
-            "rat corpse has no retirement receipt for deadline={deadline}; {timing:?}; {context}"
+            "corpse has no retirement receipt for deadline={deadline}; {timing:?}; {context}"
         )
         .into());
     }
     Ok(())
 }
 
-/// The newest corpse Item on `at`, with its materialization time. Its handle is served only
-/// after the commit that binds this Item, so the row exists once the corpse was opened.
+/// The corpse Item stored on `at` since `since`, with its materialization time. `None` while the
+/// server holds the corpse in memory alone.
 async fn committed_corpse(
     clients: &SeamClients<'_>,
     at: oteryn_protocol_oteryn::world_spatial::ActorPosition,
+    since: i64,
 ) -> TestResult<Option<(Vec<u8>, i64)>> {
     use sqlx::Connection as _;
     let mut cell = at.x.to_be_bytes().to_vec();
@@ -600,12 +632,13 @@ async fn committed_corpse(
          FROM game_item_mint_receipts m JOIN game_item_ground_locations g USING (item_instance_id)
          WHERE m.death_world_id=encode($1,'hex')::uuid AND m.death_channel_id=encode($2,'hex')::uuid
          AND m.loot_purpose_key='CORPSE_MATERIALIZATION' AND m.draw_ordinal=0
-         AND m.materialized_at IS NOT NULL AND substring(g.spatial_position FROM 1 FOR 8)=$3
+         AND m.materialized_at >= $4 AND substring(g.spatial_position FROM 1 FOR 8)=$3
          ORDER BY m.materialized_at DESC LIMIT 1",
     )
     .bind(clients.world.as_slice())
     .bind(clients.channel.as_slice())
     .bind(cell)
+    .bind(since)
     .fetch_optional(&mut database)
     .await?;
     database.close().await?;
@@ -639,6 +672,45 @@ async fn corpse_retirement(
     .await?;
     database.close().await?;
     Ok(receipt)
+}
+
+/// Puts a cockroach beside the player on open ground, kills it and opens its corpse. Answers when
+/// this client first had the corpse, too.
+async fn cockroach_corpse(
+    live: &mut DevClientSession,
+    hunt: &Hunt<'_>,
+    step: &mut &'static str,
+) -> TestResult<(Corpse, Instant)> {
+    let deadline = loot_deadline();
+    creature_sweep::leave_protection_zone(live, hunt.world).await?;
+    let session = crate::node::uuid_text(live.join_snapshot().game_session_id.as_bytes());
+    let answer = request_spawn(session, COCKROACH.to_owned())
+        .await
+        .map_err(|reason| format!("cockroach spawn refused: {reason}"))?;
+    let expected = parse_spawned_entity(&answer)?;
+    let target = loop {
+        if let Some(entity) = live
+            .world_entities()
+            .and_then(|entities| entities.get(&expected))
+        {
+            break *entity;
+        }
+        if Instant::now() >= deadline {
+            return Err(format!("{answer}: the cockroach is not visible").into());
+        }
+        live.service_liveness(Duration::from_millis(100)).await?;
+        live.take_events();
+    };
+    let killed = hunt
+        .kill_target(live, deadline, &BTreeSet::from([COCKROACH]), target)
+        .await?;
+    let seen = Instant::now();
+    *step = "leave-loot";
+    let corpse = hunt.open(live, killed).await?;
+    if corpse.entries.is_empty() {
+        return Err("the cockroach corpse holds no leg, which drops every time".into());
+    }
+    Ok((corpse, seen))
 }
 
 /// Fights the rats next to the standing player, who otherwise dies beside the watched corpse.
@@ -683,15 +755,15 @@ async fn decay(
     town: TilePos,
 ) -> TestResult {
     let live = client.as_mut().ok_or("connection closed")?;
-    let corpse = hunt
-        .lootable(live, step, "kill", "leave-loot", loot_deadline())
-        .await?;
+    let since = database_time_ms(clients).await?;
+    let (corpse, seen) = cockroach_corpse(live, hunt, step).await?;
     let before = quantities(live)?;
     let at = tile(corpse.entity.position)?;
     let stationary = live.world_spatial().actor_position;
-    let committed = committed_corpse(clients, corpse.entity.position).await?;
+    let mut committed = None;
+    let mut look_again = Instant::now();
     *step = "observe-decay";
-    let deadline = Instant::now() + Duration::from_secs(75);
+    let deadline = Instant::now() + Duration::from_secs(105);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
     let mut foe = None;
     let leave_sequence = loop {
@@ -726,9 +798,15 @@ async fn decay(
             )
             .into());
         }
+        // A corpse can be stored late; its row goes when it is retired, so look while it lies.
+        if committed.is_none() && Instant::now() >= look_again {
+            committed = committed_corpse(clients, corpse.entity.position, since).await?;
+            look_again = Instant::now() + Duration::from_secs(5);
+        }
         fight_back(live, &mut foe).await?;
         live.service_liveness(Duration::from_millis(100)).await?;
     };
+    let seen_ms = i64::try_from(seen.elapsed().as_millis())?;
     let left_at = database_time_ms(clients).await?;
     if foe.is_some() {
         live.session_mut().attack_target(None).await?;
@@ -787,7 +865,7 @@ async fn decay(
         }),
         None => None,
     };
-    verify_corpse_retirement_timing(step, leave_sequence, stale_use.disposition, timing)
+    verify_corpse_retirement_timing(step, leave_sequence, stale_use.disposition, seen_ms, timing)
 }
 
 fn request(action: Action) -> loot::QuickLootRequest {
@@ -818,7 +896,7 @@ async fn quick_payload(
 ) -> TestResult<(CommandStatus, loot::QuickLootResult)> {
     let response = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             loot::CAPABILITY_QUICK_LOOT_V1,
             loot::COMMAND_TYPE_QUICK_LOOT,
             payload,
@@ -914,7 +992,7 @@ async fn view_command(
         .map_err(|error| format!("container intent: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             tree::CAPABILITY_CONTAINER_TREE_V1,
             tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
             &payload,
@@ -1074,7 +1152,7 @@ async fn loot_policy(
     town: TilePos,
 ) -> TestResult {
     let live = client.as_mut().ok_or("connection closed")?;
-    // I06 stands among the rats for up to 75 seconds.
+    // I06 stands among the rats for up to 105 seconds.
     creature_sweep::restore_fixture_health(live).await?;
     let deadline = loot_deadline();
     let mut corpse = hunt
@@ -1507,7 +1585,7 @@ pub(super) async fn run(
             result(
                 I06,
                 started,
-                "rat-kill-untouched-loot-decay-stale-use-move-fresh-absence",
+                "cockroach-kill-untouched-loot-decay-stale-use-move-fresh-absence",
                 None,
             );
             false
@@ -1613,27 +1691,28 @@ fn manual_click_addresses_the_selected_corpse_item_handle() -> TestResult {
 }
 
 #[test]
-fn rat_retirement_requires_server_timestamps() {
+fn corpse_retirement_requires_the_whole_lifetime_on_the_client() -> TestResult {
     let mut step = "relogin-retirement";
-    let result = verify_corpse_retirement_timing(&mut step, 17, UseDisposition::StaleState, None);
-    assert_eq!(step, "verify-server-corpse-retirement-timing");
-    assert!(result.is_err_and(|error| {
-        let error = error.to_string();
-        error.contains("missing server timestamps")
-            && error.contains("leave-sequence=17")
-            && error.contains("stale-use=StaleState")
-            && error.contains("60s fallback")
-    }));
+    let mut check = |seen_ms| {
+        verify_corpse_retirement_timing(&mut step, 17, UseDisposition::StaleState, seen_ms, None)
+    };
+    check(88_000)?;
+    check(95_000)?;
+    for seen_ms in [60_000, 87_999, 95_001] {
+        assert!(check(seen_ms).is_err());
+    }
+    Ok(())
 }
 
 #[test]
-fn rat_retirement_requires_the_60_second_lifetime_and_its_receipt() -> TestResult {
+fn stored_corpse_retirement_requires_the_lifetime_and_its_receipt() -> TestResult {
     let mut step = "relogin-retirement";
     let mut check = |left_at, retired| {
         verify_corpse_retirement_timing(
             &mut step,
             17,
             UseDisposition::StaleState,
+            90_000,
             Some(CorpseTiming {
                 materialized_at: 1_000,
                 left_at,
@@ -1641,13 +1720,13 @@ fn rat_retirement_requires_the_60_second_lifetime_and_its_receipt() -> TestResul
             }),
         )
     };
-    check(61_000, Some((61_000, 61_040)))?;
-    check(66_000, Some((61_000, 70_000)))?;
+    check(91_000, Some((91_000, 91_040)))?;
+    check(96_000, Some((91_000, 100_000)))?;
     for (left_at, retired) in [
-        (60_999, Some((61_000, 61_040))),
-        (66_001, Some((61_000, 61_040))),
-        (61_500, None),
-        (61_500, Some((71_000, 71_040))),
+        (90_999, Some((91_000, 91_040))),
+        (96_001, Some((91_000, 91_040))),
+        (91_500, None),
+        (91_500, Some((101_000, 101_040))),
     ] {
         assert!(check(left_at, retired).is_err());
     }

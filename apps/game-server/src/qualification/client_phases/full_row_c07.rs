@@ -116,7 +116,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     check("attack-rune", placed);
 
     use oteryn_protocol_oteryn::condition_status as condition;
-    let conditions = client.session_mut().gated_command(
+    let conditions = client.session_mut().settled_reply(
         condition::CAPABILITY_CONDITION_STATUS_V1, condition::COMMAND_TYPE_CONDITION_STATUS_QUERY, &[],
     ).await?;
     if conditions.status != CommandStatus::Accepted
@@ -132,7 +132,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step=field-step observed={step:?} need=Moved-position-delta").into());
     }
     observe_safe_contact(&mut client, health_before, target, step.result_server_sequence).await?;
-    let after = client.session_mut().gated_command(
+    let after = client.session_mut().settled_reply(
         condition::CAPABILITY_CONDITION_STATUS_V1, condition::COMMAND_TYPE_CONDITION_STATUS_QUERY, &[],
     ).await?;
     if after.status != CommandStatus::Accepted

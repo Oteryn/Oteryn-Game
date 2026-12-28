@@ -17,7 +17,7 @@ async fn probe(
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             hazard::CAPABILITY_HAZARD_V1,
             hazard::COMMAND_TYPE_HAZARD,
             request,
@@ -239,7 +239,7 @@ async fn defeat_primal(
     .map_err(|error| format!("Primal loot request: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             loot::CAPABILITY_QUICK_LOOT_V1,
             loot::COMMAND_TYPE_QUICK_LOOT,
             &request,

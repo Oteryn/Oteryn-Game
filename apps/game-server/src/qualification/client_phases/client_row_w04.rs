@@ -32,7 +32,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_RAID_SCHEDULE_V1,
             wire::COMMAND_TYPE_RAID_SCHEDULE_QUERY,
             &[],
@@ -45,7 +45,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .map_err(|error| format!("raid state malformed: {error:?}"))?;
     let refused = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_RAID_SCHEDULE_V1,
             wire::COMMAND_TYPE_RAID_SCHEDULE_QUERY,
             &[0],

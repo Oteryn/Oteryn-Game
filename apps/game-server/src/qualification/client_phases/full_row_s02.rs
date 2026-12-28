@@ -106,7 +106,7 @@ async fn party(
 async fn icons(client: &mut DevClientSession) -> TestResult<Vec<party_skull::PartyIcon>> {
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             party_skull::CAPABILITY_PARTY_SKULL_V1,
             party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY,
             &[],
@@ -201,7 +201,7 @@ async fn set_open_attack(client: &mut DevClientSession) -> TestResult {
     };
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             pvp::CAPABILITY_PVP_EXPERT_V1,
             pvp::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
             &pvp::encode_expert_fight_modes(&expected),

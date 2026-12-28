@@ -20,7 +20,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let mut client = connect_world(clients, 0x2b).await?;
     let query = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_DAILY_REWARD_V2,
             wire::COMMAND_TYPE_DAILY_REWARD_QUERY,
             &[],
@@ -36,7 +36,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     };
     let claim = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_DAILY_REWARD_V2,
             wire::COMMAND_TYPE_DAILY_REWARD_CLAIM,
             &[],

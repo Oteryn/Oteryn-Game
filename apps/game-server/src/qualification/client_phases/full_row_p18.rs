@@ -92,7 +92,7 @@ async fn command(
     .ok_or("P18 request was not canonical")?;
     let reply = client
         .session_mut()
-        .gated_command(CAPABILITY_ITEM_FORGE_V1, COMMAND_TYPE_ITEM_FORGE, &payload)
+        .settled_reply(CAPABILITY_ITEM_FORGE_V1, COMMAND_TYPE_ITEM_FORGE, &payload)
         .await?;
     client.service_liveness(Duration::from_millis(50)).await?;
     let body = serde_json::from_slice(&reply.payload).unwrap_or(serde_json::Value::Null);
@@ -371,7 +371,7 @@ async fn preview(
         .ok_or("step=forge-preview invalid request")?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             preview::CAPABILITY_FORGE_PREVIEW_V1,
             preview::COMMAND_TYPE_FORGE_PREVIEW,
             &bytes,

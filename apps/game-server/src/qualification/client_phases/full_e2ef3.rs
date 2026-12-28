@@ -284,7 +284,7 @@ async fn backpack_inspection(
     let (response, reply) = loop {
         let response = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 inspect::CAPABILITY_INSPECTION_V1,
                 inspect::COMMAND_TYPE_INSPECTION,
                 &payload,

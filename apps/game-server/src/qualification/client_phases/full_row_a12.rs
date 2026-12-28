@@ -315,7 +315,6 @@ async fn market_journey(
 
 async fn connect_world_with_sale_stock(scope: &SeamClients<'_>) -> TestResult<DevClientSession> {
     let mut maker = connect_world(scope, 0xa1).await?;
-    character_prep::grant_premium(&maker).await?;
     character_prep::grant_item(&maker, WARE, LISTED + 1).await?;
     harness_support::seed_logout(&mut maker).await?;
     drop(maker);
@@ -630,7 +629,7 @@ async fn logout(client: &mut DevClientSession, clients: &SeamClients<'_>) -> Tes
 
 const STORE_ITEMS: &[u8] = include_bytes!("../../../../../rulesets/economy/store/catalogue.json");
 const EXERCISE: &str = "store:exercise-sword";
-const POTIONS: &str = "store:great-health-potion-250";
+const POTIONS: &str = "store:health-potion-300";
 
 fn store_offer(catalogue: &Value, key: &str) -> TestResult<(String, u64, u32, Vec<u32>)> {
     let offer = catalogue["offers"]
@@ -910,7 +909,16 @@ async fn pouch_journey(steps: &mut Steps, clients: &SeamClients<'_>) {
     let Some((mut buyer, catalogue)) = steps
         .check("pouch-admission", 12, async {
             Ok((
-                connect_character(clients, 0xa4, 0).await?,
+                connect_character_with_capabilities(
+                    clients,
+                    0xa4,
+                    0,
+                    &world_join_capabilities(
+                        &[oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_V2],
+                        &[],
+                    ),
+                )
+                .await?,
                 serde_json::from_slice::<Value>(STORE_ITEMS)?,
             ))
         })

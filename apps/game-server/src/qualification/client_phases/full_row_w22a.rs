@@ -159,6 +159,31 @@ pub(super) async fn kill_and_open(
     key: &str,
     name: &str,
 ) -> TestResult<Vec<ItemEntry>> {
+    kill_and_open_reported(client, clients, key, name, &mut String::new()).await
+}
+
+/// Adds the served "Loot of ..." line, which can span several messages.
+fn note_loot_report(event: &SessionEvent, report: &mut String) {
+    use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
+    if let SessionEvent::ServerMessage(delta) = event
+        && let ServerMessage::StatusText(text) = &delta.value
+        && (text.starts_with("Loot of ") || (!report.is_empty() && !report.ends_with('.')))
+    {
+        if !report.is_empty() {
+            report.push(' ');
+        }
+        report.push_str(text);
+    }
+}
+
+/// As `kill_and_open`; `report` receives the loot line that the server sent for the kill.
+pub(super) async fn kill_and_open_reported(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    key: &str,
+    name: &str,
+    report: &mut String,
+) -> TestResult<Vec<ItemEntry>> {
     let position = client.world_spatial().actor_position;
     let target = client
         .world_entities()
@@ -193,6 +218,7 @@ pub(super) async fn kill_and_open(
     while !damaged || !removed {
         client.service_liveness(Duration::from_millis(100)).await?;
         for event in client.take_events() {
+            note_loot_report(&event, report);
             // A lethal hit can skip the intermediate health update.
             damaged |= observes_attack_damage(&event, target.entity);
             if let SessionEvent::WorldSpatialEntities(delta) = event {
@@ -232,7 +258,9 @@ pub(super) async fn kill_and_open(
             return Err("step-2-death-timeout-observed=no-matching-corpse-frame".into());
         }
         client.service_liveness(Duration::from_millis(100)).await?;
-        client.take_events();
+        for event in client.take_events() {
+            note_loot_report(&event, report);
+        }
     };
     let (EntityDetail::Object { item_handle: Some(handle), .. } | EntityDetail::ObjectWithAppearance { item_handle: Some(handle), .. }) = corpse.detail else {
         return Err("step-2-observed-corpse-without-item-handle".into());
@@ -256,7 +284,9 @@ pub(super) async fn kill_and_open(
             return Err("step-3-open-timeout-observed=no-container-delta".into());
         }
         client.service_liveness(Duration::from_millis(50)).await?;
-        client.take_events();
+        for event in client.take_events() {
+            note_loot_report(&event, report);
+        }
     }
 }
 

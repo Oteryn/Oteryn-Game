@@ -34,7 +34,7 @@ async fn command(
     let payload = encode_operation(operation);
     Ok(client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             CAPABILITY_CHARACTER_INFO_V1,
             COMMAND_TYPE_CHARACTER_INFO,
             &payload,

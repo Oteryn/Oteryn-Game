@@ -226,7 +226,7 @@ async fn browse_open(
             .map_err(|error| format!("step=browse-encode observed={error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             browse::CAPABILITY_BROWSE_FIELD_V1,
             browse::COMMAND_TYPE_BROWSE_FIELD_INTENT,
             &payload,
@@ -259,7 +259,7 @@ async fn view_intent(
         .map_err(|error| format!("step=view-encode observed={error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             tree::CAPABILITY_CONTAINER_TREE_V1,
             tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
             &payload,

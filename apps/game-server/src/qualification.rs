@@ -118,9 +118,33 @@ fn provision_python() -> std::process::Command {
 }
 
 fn evidence(line: &str) {
-    if let Some(line) = client_world::verdict::indexed_evidence(e2e_result_line(line)) {
+    let mut line = e2e_result_line(line);
+    if line.starts_with("e2e_all ") || line.starts_with("e2e_capture ") {
+        line = with_busy_answers(line, client_world::take_busy_answers());
+    }
+    if let Some(line) = client_world::verdict::indexed_evidence(line) {
         println!("SEAM_EVIDENCE {line}");
     }
+}
+
+/// A row that had to repeat commands because the server was busy says so in its own verdict,
+/// so a pass that waited for the server is not read as a clean one.
+fn with_busy_answers(line: String, (resends, longest): (u64, std::time::Duration)) -> String {
+    if resends == 0 {
+        return line;
+    }
+    let (head, cause) = line
+        .rsplit_once(" cause=")
+        .map_or((line.as_str(), String::new()), |(head, cause)| {
+            (head, format!(" cause={cause}"))
+        });
+    let joint = if head.contains(" evidence=") {
+        ";"
+    } else {
+        " evidence="
+    };
+    let longest = longest.as_millis();
+    format!("{head}{joint}busy_resends={resends};busy_max_ms={longest}{cause}")
 }
 
 /// Domain 14 under the schema the session negotiated, as `oteryn_session::container_tree`
@@ -266,7 +290,28 @@ fn e2e_result_line(line: &str) -> String {
 
 #[cfg(test)]
 mod e2e_result_line_tests {
-    use super::e2e_result_line;
+    use super::{e2e_result_line, with_busy_answers};
+
+    #[test]
+    fn busy_answers_stand_in_the_row_verdict_before_its_cause() {
+        let busy = (3, std::time::Duration::from_millis(2_100));
+        for (line, expected) in [
+            (
+                "e2e_all scenario=C06.full status=PASS seconds=3.982",
+                "e2e_all scenario=C06.full status=PASS seconds=3.982 \
+                 evidence=busy_resends=3;busy_max_ms=2100",
+            ),
+            (
+                "e2e_all scenario=C06.full status=FAIL seconds=1 evidence=x cause=timeout root=C06/a",
+                "e2e_all scenario=C06.full status=FAIL seconds=1 \
+                 evidence=x;busy_resends=3;busy_max_ms=2100 cause=timeout root=C06/a",
+            ),
+        ] {
+            assert_eq!(with_busy_answers(line.into(), busy), expected);
+            let quiet = (0, std::time::Duration::ZERO);
+            assert_eq!(with_busy_answers(line.into(), quiet), line);
+        }
+    }
 
     #[test]
     fn row_results_preserve_typed_failure_suffix_after_evidence() {
@@ -3129,6 +3174,7 @@ pub(crate) fn decode_use_reply(
 /// The #823 `SEAM_PASS` client stages against one serving node.
 #[path = "qualification/client_phases/world.rs"]
 pub(crate) mod client_world;
+use client_world::SettledReply as _;
 
 #[path = "qualification/client_phases/negatives.rs"]
 mod client_negatives;

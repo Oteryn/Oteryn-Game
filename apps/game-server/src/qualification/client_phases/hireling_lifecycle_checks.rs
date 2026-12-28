@@ -25,7 +25,7 @@ pub(super) async fn summon_and_outfit(
     let (x, y, floor) = position;
     let response = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             hireling::CAPABILITY_HIRELING_V1,
             hireling::COMMAND_TYPE_HIRELING,
             &hireling::Request::Summon { x, y, floor }.encode(),

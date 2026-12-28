@@ -53,7 +53,7 @@ async fn catalogue(client: &mut DevClientSession) -> TestResult<sale::HouseSaleR
         .map_err(|error| format!("step=encode observed={error:?}"))?;
     let response = client
         .session_mut()
-        .gated_command(sale::CAPABILITY, sale::COMMAND, &payload)
+        .settled_reply(sale::CAPABILITY, sale::COMMAND, &payload)
         .await?;
     if response.status != CommandStatus::Accepted {
         return Err(format!("step=catalogue observed=status:{:?}", response.status).into());
@@ -90,7 +90,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             .map_err(|error| format!("step=offer-encode observed={error:?}"))?;
         let response = client
             .session_mut()
-            .gated_command(sale::CAPABILITY, sale::COMMAND, &payload)
+            .settled_reply(sale::CAPABILITY, sale::COMMAND, &payload)
             .await?;
         refusal = format!("status:{:?}", response.status);
         let after = catalogue(&mut client).await?;

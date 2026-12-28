@@ -139,34 +139,113 @@ pub(super) async fn await_state<T>(
 /// `SpellCastDisposition::Rejected`, `UseDisposition::NoTarget` or `ItemMoveOutcome::SlotMismatch`.
 pub(super) fn is_busy_refusal(status: CommandStatus, payload: &[u8]) -> bool {
     use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, split_command_refusal_detail};
-    status == CommandStatus::Rejected
+    let busy = status == CommandStatus::Rejected
         && (payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
             || matches!(
                 split_command_refusal_detail(payload),
                 Ok((_, Some(RefusalDetail::Busy)))
-            ))
+            ));
+    note_busy_answer(busy);
+    busy
 }
 
-/// A typed Busy refusal changed nothing, so the same command is sent again, within the bound
-/// that fixture logout gives a Busy reply. Any other reply is returned as it came.
+/// Busy answers since the last row verdict: how many, the longest time that they went on without
+/// another answer between them, and since when they go on now.
+static BUSY_ANSWERS: std::sync::Mutex<(u64, Duration, Option<tokio::time::Instant>)> =
+    std::sync::Mutex::new((0, Duration::ZERO, None));
+
+/// Records whether one command met a busy server. `is_busy_refusal` calls it for every reply
+/// that it judges; a caller that sees the emptied typed reply calls it itself.
+pub(super) fn note_busy_answer(busy: bool) {
+    let mut answers = BUSY_ANSWERS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(since) = answers.2 {
+        answers.1 = answers.1.max(since.elapsed());
+    }
+    if busy {
+        answers.0 += 1;
+        answers.2.get_or_insert_with(tokio::time::Instant::now);
+    } else {
+        answers.2 = None;
+    }
+}
+
+/// The busy answers for the verdict of the row that ends here; the next row starts from zero.
+pub(in crate::qualification) fn take_busy_answers() -> (u64, Duration) {
+    let mut answers = BUSY_ANSWERS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (resends, longest, _) = std::mem::replace(&mut *answers, (0, Duration::ZERO, None));
+    (resends, longest)
+}
+
+/// The client session empties the body of a busy reply (session `gated_command.rs`), so a row
+/// that reads only the typed reply takes a busy owner for a plain refusal. Busy changed nothing:
+/// the same command is sent again, within the bound that fixture logout gives a Busy reply. A
+/// server that stays busy is an error, so no row can take it for the refusal that it expects;
+/// any other reply comes back as it came.
+pub(in crate::qualification) trait SettledReply {
+    async fn settled_reply(
+        &mut self,
+        capability: u32,
+        command_type: u32,
+        payload: &[u8],
+    ) -> Result<
+        oteryn_dev_client::native_session::GatedCommandResult,
+        oteryn_dev_client::native_session::SessionError,
+    >;
+}
+
+impl<S: oteryn_dev_client::native_session::SessionStream> SettledReply
+    for oteryn_dev_client::native_session::Session<S>
+{
+    async fn settled_reply(
+        &mut self,
+        capability: u32,
+        command_type: u32,
+        payload: &[u8],
+    ) -> Result<
+        oteryn_dev_client::native_session::GatedCommandResult,
+        oteryn_dev_client::native_session::SessionError,
+    > {
+        let sent = tokio::time::Instant::now();
+        loop {
+            let (reply, frame) = self
+                .gated_command_with_frame(capability, command_type, payload)
+                .await?;
+            let (_, raw) =
+                oteryn_dev_client::native_session::GatedCommandResult::decode_wire_frame(&frame)?;
+            if !is_busy_refusal(raw.status, &raw.payload) {
+                return Ok(reply);
+            }
+            evidence(&format!(
+                "COMMAND busy type={command_type} after_ms={}",
+                sent.elapsed().as_millis()
+            ));
+            if sent.elapsed() >= Duration::from_secs(15) {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    format!("command type {command_type} still answered busy after 15 s"),
+                )
+                .into());
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    }
+}
+
+/// The same bound for the raw reply of one command; see `SettledReply`.
 pub(super) async fn command_unless_busy(
     client: &mut oteryn_dev_client::DevClientSession,
     capability: u32,
     command_type: u32,
     payload: &[u8],
 ) -> TestResult<oteryn_dev_client::native_session::GatedCommandResult> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
-    loop {
-        let reply = client
-            .session_mut()
-            .gated_command(capability, command_type, payload)
-            .await?;
-        let busy = is_busy_refusal(reply.status, &reply.payload);
-        if !busy || tokio::time::Instant::now() >= deadline {
-            return Ok(reply);
-        }
-        client.service_liveness(Duration::from_millis(250)).await?;
-    }
+    Ok(client
+        .session_mut()
+        .settled_reply(capability, command_type, payload)
+        .await?)
 }
 
 /// One item move with its raw reply payload and the time the answer took. The typed outcome
@@ -479,6 +558,24 @@ pub(super) async fn place_released_character(
     purpose: &str,
 ) -> TestResult {
     wait_character_released(clients, index).await?;
+    // A character that has never played has no saved position. One login and logout writes it.
+    let saved = async {
+        let mut db = sqlx::PgConnection::connect(clients.url).await?;
+        sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM game_character_last_positions
+             WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid)",
+        )
+        .bind(clients.characters[index].as_slice())
+        .bind(clients.world.as_slice())
+        .fetch_one(&mut db)
+        .await
+    };
+    if !within_fixture_database(&format!("{row} position read"), saved).await?? {
+        let mut first = connect_character(clients, 0xd6, index).await?;
+        harness_support::seed_logout(&mut first).await?;
+        drop(first);
+        wait_character_released(clients, index).await?;
+    }
     write_released_position(clients, index, row, at, purpose).await
 }
 

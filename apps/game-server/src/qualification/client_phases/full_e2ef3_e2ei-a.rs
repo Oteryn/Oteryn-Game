@@ -325,7 +325,7 @@ async fn ground_round_trip(client: &mut DevClientSession, rope: NonZeroU32) -> T
         .map_err(|error| format!("browse request: {error:?}"))?;
     let response = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             browse::CAPABILITY_BROWSE_FIELD_V1,
             browse::COMMAND_TYPE_BROWSE_FIELD_INTENT,
             &payload,
@@ -554,7 +554,7 @@ async fn inspect_instance(
     let (response, reply) = loop {
         let response = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 inspect::CAPABILITY_INSPECTION_V1,
                 inspect::COMMAND_TYPE_INSPECTION,
                 &payload,

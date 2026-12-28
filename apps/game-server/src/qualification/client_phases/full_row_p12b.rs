@@ -53,7 +53,7 @@ async fn reply_badges(client: &mut DevClientSession) -> TestResult<Vec<u8>> {
     )?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
             COMMAND_TYPE_CYCLOPEDIA_BADGES,
             &[],

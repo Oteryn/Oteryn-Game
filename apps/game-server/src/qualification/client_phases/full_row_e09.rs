@@ -208,7 +208,7 @@ pub(super) async fn depot_search(
     loop {
         let reply = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 depot_search::CAPABILITY_DEPOT_SEARCH_V1,
                 depot_search::COMMAND_TYPE_DEPOT_SEARCH,
                 &payload,

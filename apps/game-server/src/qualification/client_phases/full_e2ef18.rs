@@ -116,7 +116,7 @@ fn source_capacity(vocation: crate::spell::Vocation, level: u32) -> TestResult<u
 pub(super) async fn stats(client: &mut DevClientSession) -> TestResult<GeneralStats> {
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
             character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
             &[CharacterTab::GeneralStats as u8, 0, 0, 50],
@@ -161,7 +161,7 @@ pub(super) async fn stats(client: &mut DevClientSession) -> TestResult<GeneralSt
 async fn skills(client: &mut DevClientSession) -> TestResult<SkillProgressSnapshot> {
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             skill_progress::CAPABILITY_SKILL_PROGRESS_V1,
             skill_progress::COMMAND_TYPE_SKILL_PROGRESS_QUERY,
             &[],

@@ -52,7 +52,7 @@ async fn progress(client: &mut DevClientSession) -> TestResult<(u64, u32)> {
     use oteryn_protocol_oteryn::cyclopedia_character as wire;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
             wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
             &[1, 0, 0, 1],
@@ -88,7 +88,7 @@ async fn vocation(client: &mut DevClientSession) -> TestResult<String> {
     .map_err(|error| format!("P20 self LOOK encode observed={error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::ITEM_LOOK_CAPABILITY_ID.ok_or("P20 look capability absent")?,
             wire::ITEM_LOOK_COMMAND_ID.ok_or("P20 look command absent")?,
             &payload,

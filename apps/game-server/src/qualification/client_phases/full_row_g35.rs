@@ -54,7 +54,7 @@ async fn lever(client: &mut DevClientSession, key: &str) -> TestResult<String> {
     let payload = wire::encode_boss_key(key).map_err(|error| format!("encode:{error:?}"))?;
     let response = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_BOSS_ENCOUNTER_V1,
             wire::COMMAND_TYPE_BOSS_LEVER,
             &payload,

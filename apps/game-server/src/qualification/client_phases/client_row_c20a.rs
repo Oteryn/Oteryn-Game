@@ -92,7 +92,7 @@ async fn stats<S: SessionStream>(
     let request = panel::request(view, Intent::SelectTab(wire::CharacterTab::GeneralStats))
         .ok_or("C20a stats request unavailable")?;
     let reply = session
-        .gated_command(request.capability, request.kind, &request.payload)
+        .settled_reply(request.capability, request.kind, &request.payload)
         .await?;
     if reply.status != CommandStatus::Accepted || !panel::apply_result(view, &reply) {
         return Err(format!(

@@ -58,7 +58,7 @@ async fn upsert(
         .map_err(|error| format!("step=encode;observed={error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             leader::CAPABILITY_TEAM_FINDER_LEADER_V1,
             leader::COMMAND_TYPE_TEAM_FINDER_LEADER_UPSERT,
             &payload,
@@ -70,7 +70,7 @@ async fn upsert(
 async fn remove(client: &mut DevClientSession) -> TestResult<CommandStatus> {
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             leader::CAPABILITY_TEAM_FINDER_LEADER_V1,
             leader::COMMAND_TYPE_TEAM_FINDER_LEADER_REMOVE,
             &[],
@@ -118,7 +118,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
 
     let malformed = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             leader::CAPABILITY_TEAM_FINDER_LEADER_V1,
             leader::COMMAND_TYPE_TEAM_FINDER_LEADER_UPSERT,
             &[0xff],

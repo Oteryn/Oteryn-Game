@@ -323,6 +323,7 @@ fn creature_in_melee(client: &DevClientSession) -> bool {
     })
 }
 
+pub(super) const POISON_SPIDER: &str = "oteryn:creature.poison_spider";
 /// Health the step wants to lose before it leaves the den.
 const WANTED_DAMAGE: u32 = 15;
 
@@ -357,19 +358,13 @@ async fn rest_outside_protection_zone(
 pub(super) async fn damage_and_spend_mana(
     client: &mut DevClientSession,
     world: &BundleWorld,
+    creature: &str,
 ) -> TestResult<(u32, u32, u32, u32)> {
     let metadata = crate::qualification::client_world::served_walk(&std::fs::read(required(
         "NODE_BOOT_WORLD_BUNDLE",
     )?)?)?;
     // The row needs one monster in melee range; which one blocks the sewer does not matter.
-    if let Err(error) = travel_to_spawn(
-        client,
-        world,
-        &metadata.spawns,
-        "oteryn:creature.poison_spider",
-    )
-    .await
-    {
+    if let Err(error) = travel_to_spawn(client, world, &metadata.spawns, creature).await {
         if !creature_in_melee(client) {
             return Err(error);
         }
@@ -482,7 +477,7 @@ pub(super) async fn food_remaining(
     use oteryn_protocol_oteryn::rest_status as wire;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_REST_STATUS_V1,
             wire::COMMAND_TYPE_REST_STATUS_QUERY,
             &[],
@@ -588,16 +583,16 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     row.pass("food-purchase", (initial, initial + u64::from(MEATS)));
     row.pass(
         "damage-and-mana-debit",
-        damage_and_spend_mana(&mut client, world).await?,
+        damage_and_spend_mana(&mut client, world, POISON_SPIDER).await?,
     );
     // Death ends the food and refills health and mana, so the meal waits for a safe place.
     rest_outside_protection_zone(&mut client, world).await?;
     let mut rested = *client.actor_vitals().ok_or("rested vitals absent")?;
     if rested.health >= rested.max_health {
         // The fights on the way out can end the deficit, for one by an advance in level. Take the
-        // damage once more.
+        // damage once more, from a rat: the way to the den and back is too long to take twice.
         evidence(&format!("C09_REST repeated vitals={rested:?}"));
-        damage_and_spend_mana(&mut client, world).await?;
+        damage_and_spend_mana(&mut client, world, "oteryn:creature.rat").await?;
         rest_outside_protection_zone(&mut client, world).await?;
         rested = *client.actor_vitals().ok_or("rested vitals absent")?;
     }

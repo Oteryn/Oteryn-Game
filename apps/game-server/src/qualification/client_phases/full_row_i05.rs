@@ -78,7 +78,7 @@ pub(super) async fn timed_command(
     .map_err(|error| format!("timed-intent-encode:{error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             timed::CAPABILITY_TIMED_ITEM_V1,
             timed::COMMAND_TYPE_TIMED_ITEM_INTENT,
             &payload,

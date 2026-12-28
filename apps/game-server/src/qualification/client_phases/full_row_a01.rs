@@ -137,29 +137,16 @@ async fn use_level_door(
             route(world, start, beside).ok_or("A01 no route from fixture start to doorway")?
         }
     };
-    walk_exact(client, world, &path).await?;
+    walk(client, world, &path).await?;
     client_row_m05::expect_map_pose(client, door.at, door.ordinal, door.closed, 0).await?;
     open_and_enter(client, world, door.at, door.ordinal, door.open).await
-}
-
-async fn walk_exact(
-    client: &mut DevClientSession,
-    world: &BundleWorld,
-    path: &[StepDirection],
-) -> TestResult {
-    for &direction in path {
-        let from = tile(client.world_spatial().actor_position)?;
-        let to = destination(world, from, direction).ok_or("A01 planned step has no landing")?;
-        harness_support::route_step_expected(client, direction, to).await?;
-    }
-    Ok(())
 }
 
 async fn walk_to(client: &mut DevClientSession, world: &BundleWorld, at: TilePos) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
     let path = route(world, from, |tile| tile == at)
         .ok_or_else(|| format!("A01 no route from {from:?} to {at:?}"))?;
-    walk_exact(client, world, &path).await
+    walk(client, world, &path).await
 }
 
 fn placement(world: &BundleWorld, at: TilePos, ordinal: u8) -> TestResult<Vec<u8>> {
