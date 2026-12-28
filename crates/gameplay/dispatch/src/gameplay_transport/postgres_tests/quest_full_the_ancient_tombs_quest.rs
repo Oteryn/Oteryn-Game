@@ -153,7 +153,7 @@ async fn use_object(
     .map_err(debug)?;
     let ordinal = admitted.continuity.next_command_id;
     let reply = wire(owner, admitted, ordinal, 2, payload).await?;
-    Ok(decode_use_result(&reply).map_err(debug)?)
+    decode_use_result(&reply).map_err(debug)
 }
 
 async fn progress(h: &Harness, track: &str) -> TestResult<Option<i64>> {

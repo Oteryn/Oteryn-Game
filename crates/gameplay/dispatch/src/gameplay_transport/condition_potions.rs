@@ -7,100 +7,38 @@ use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::runtime_actor_spell_types::{
     OwnerCombatBatch, OwnerCombatChange, OwnerCombatEffect, SpellOccurrenceBinding,
 };
+#[cfg(test)]
 use crate::foundation::{
-    ApplicationFacts, CommandId, CommandRef, ConditionDefinition, ConditionSourceKind,
-    ConditionStore, StagedSpellBatch,
+    ApplicationFacts, ConditionDefinition, ConditionSourceKind, ConditionStore,
 };
+use crate::foundation::{CommandId, CommandRef};
 use crate::gameplay_transport::actor_spell::{
-    PlayerBatchPreflight, check_committed_owner_batch, install_owner_batch, stage_player_batch,
+    check_committed_owner_batch, install_owner_batch, stage_player_batch,
 };
 #[cfg(test)]
 use oteryn_gameplay_progression::condition_potions::ConditionPotion;
-use oteryn_gameplay_progression::condition_potions::{DEFINITION_REVISION, PotionCondition};
-
-#[derive(Debug)]
-pub(in crate::gameplay_transport) struct PendingConditionPotion {
-    fence: CurrentCharacterItemFence,
-    request: ItemUseRequest,
-    application: PreparedConditionPotion,
-    physical: StagedSpellBatch,
-    player: PlayerBatchPreflight,
-}
-
-fn park(attempt: PendingConditionPotion) -> Box<dyn std::any::Any + Send> {
-    Box::new(crate::gameplay_transport::actor_spell::native_combat_cast::UnresolvedSpellCommit::ConditionPotion(Box::new(attempt)))
-}
-
-fn vocation_name(vocation: Vocation) -> &'static str {
-    match base_vocation(vocation) {
-        ReferenceBaseVocation::None => "none",
-        ReferenceBaseVocation::Sorcerer => "sorcerer",
-        ReferenceBaseVocation::Druid => "druid",
-        ReferenceBaseVocation::Paladin => "paladin",
-        ReferenceBaseVocation::Knight => "knight",
-        ReferenceBaseVocation::Monk => "monk",
-    }
-}
-
-/// Typed source values enter the one existing condition store; its expiry, conflict slot,
-/// suppression and KeptCurrent rules remain authoritative.
+use oteryn_gameplay_progression::condition_potions::PotionCondition;
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::condition_potions::{PendingConditionPotion};
+use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::condition_potions::{
+    POTIONS, prepared_potion_conditions, vocation_name,
+};
 #[cfg(test)]
-fn prepared_conditions(
-    before: &ConditionStore<String>,
-    potion: ConditionPotion,
-    now_us: u64,
-    digest: [u8; 32],
-    event: [u8; 16],
-) -> Result<ConditionStore<String>, UseDisposition> {
-    prepared_potion_conditions(before, potion.into(), now_us, digest, event, 0)
-}
+use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::condition_potions::{
+    prepared_conditions, take_fault,
+};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::condition_potions::utterance;
+#[cfg(test)]
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::condition_potions::inject_fault;
 
-fn prepared_potion_conditions(
-    before: &ConditionStore<String>,
-    potion: PotionCondition,
-    now_us: u64,
-    digest: [u8; 32],
-    event: [u8; 16],
-    mana_shield_capacity: u32,
-) -> Result<ConditionStore<String>, UseDisposition> {
-    let mut next = before.clone();
-    // Crystal potions.lua:21-26: dispel only poison; drinking without poison is legal.
-    if potion == PotionCondition::Antidote {
-        next.dispel_key(crate::domain::condition::ConflictKey::Element(
-            crate::domain::condition::DotElement::Poison,
-        ));
-        return Ok(next);
-    }
-    let definition = ConditionDefinition::new(
-        potion.key(),
-        DEFINITION_REVISION,
-        potion.values().ok_or(UseDisposition::Rejected)?,
-    )
-    .ok_or(UseDisposition::Rejected)?;
-    let decision = GameplayDecisionRoot::from_bytes(digest);
-    next.apply(
-        &definition,
-        None,
-        ConditionSourceKind::SelfUse,
-        &[],
-        &ApplicationFacts {
-            now: now_us,
-            base_speed: 0,
-            mana_shield_capacity,
-            target_reentry_protected: false,
-            source_reentry_protected: false,
-            target_is_player: true,
-            decision_root: &decision,
-            occurrence: DecisionOccurrenceId::from_bytes(event),
-        },
-    )
-    .map_err(|_| UseDisposition::Rejected)?;
-    Ok(next)
+pub(in crate::gameplay_transport) fn park(
+    attempt: PendingConditionPotion,
+) -> Box<dyn std::any::Any + Send> {
+    Box::new(crate::gameplay_transport::actor_spell::native_combat_cast::UnresolvedSpellCommit::ConditionPotion(Box::new(attempt)))
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     #[allow(clippy::too_many_arguments)]
-    pub(super) async fn use_condition_potion(
+    pub(in crate::gameplay_transport) async fn use_condition_potion(
         &self,
         permit: &mut SpellLanePermit,
         actor: ExactActorRef,
@@ -357,166 +295,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         permit: &mut SpellLanePermit,
         attempt: PendingConditionPotion,
     ) -> Result<(), crate::durability::DurabilityError> {
-        use crate::durability::DurabilityError;
-        let mut window = permit.open_commit_window(attempt, park);
-        window.mark_already_committed();
-        let original = window.attempt().fence;
-        let command = window.attempt().physical.batch().command;
-        let attempt = window.attempt();
-        let probe = self
-            .root
-            .resolve_condition_potion(
-                self.character,
-                self.holder,
-                original,
-                attempt.request.clone(),
-                attempt.application.clone(),
-                None,
-            )
-            .await;
-        let result = match probe {
-            // An exact receipt succeeded without checking the current session.
-            // An absent command may need the successor's writer fence to prove
-            // that the original transaction rolled back.
-            Err(ItemUseError::AuthorityRejected) => {
-                let (current, _) =
-                    crate::durability::fresh_admission::FreshAdmissionStore::from_root(
-                        self.root.clone(),
-                    )
-                    .current_session_at(original.game_session_id)
-                    .await?;
-                let fresh = crate::gameplay_transport::item_fence_of(current)
-                    .ok_or(DurabilityError::Unavailable)?;
-                let mut expected = original;
-                expected.connection_generation = fresh.connection_generation;
-                if fresh != expected || fresh == original {
-                    return Err(DurabilityError::InvalidStoredState);
-                }
-                self.root
-                    .resolve_condition_potion(
-                        self.character,
-                        self.holder,
-                        fresh,
-                        attempt.request.clone(),
-                        attempt.application.clone(),
-                        Some(original.connection_generation),
-                    )
-                    .await
-            }
-            terminal => terminal,
-        };
-        let committed = match result {
-            Ok(committed) => committed,
-            Err(ItemUseError::Unavailable(error)) => return Err(error),
-            Err(_) => return Err(DurabilityError::InvalidStoredState),
-        };
-        let mut runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
-        let actor = window.attempt().physical.batch().caster;
-        let potion =
-            PotionCondition::from_key(&window.attempt().request.source_definition.production_key);
-        let disposition = if committed {
-            let Ok(checked) = check_committed_owner_batch(
-                &runtime,
-                &states,
-                &window.attempt().physical,
-                Some(&window.attempt().player),
-            ) else {
-                return Err(DurabilityError::InvalidStoredState);
-            };
-            let attempt = window.install();
-            let receipt = install_owner_batch(
-                &mut runtime,
-                &mut states,
-                attempt.physical,
-                Some(attempt.player),
-                checked,
-            );
-            if receipt.applied {
-                states.analyser.supply(
-                    actor,
-                    receipt.command.game_session_id(),
-                    &attempt.request.source_definition,
-                    1,
-                );
-            }
-            UseDisposition::Committed
-        } else {
-            if runtime
-                .release_definitely_uncommitted_spell_batch(&window.attempt().physical)
-                .is_err()
-            {
-                return Err(DurabilityError::InvalidStoredState);
-            }
-            window.release();
-            UseDisposition::Rejected
-        };
-        if let Some(gate) = states
-            .item_uses
-            .gate(&runtime, actor, original.game_session_id)
-        {
-            gate.settle(command.command_id().get(), disposition, &[]);
-            if disposition == UseDisposition::Committed {
-                gate.last_utterance = potion.map(utterance);
-            }
-        }
-        Ok(())
+        self.items()
+            .resolve_condition_potion_attempt(permit, attempt)
+            .await
     }
-}
-
-pub(in crate::gameplay_transport) fn utterance(
-    potion: PotionCondition,
-) -> oteryn_protocol_oteryn::world_object::PotionUtterance {
-    use oteryn_gameplay_progression::condition_potions::ConditionPotion;
-    use oteryn_protocol_oteryn::world_object::PotionUtterance;
-    match potion {
-        PotionCondition::Antidote | PotionCondition::MagicShield => PotionUtterance::Restore,
-        PotionCondition::Skill(ConditionPotion::Berserk) => PotionUtterance::Berserk,
-        PotionCondition::Skill(ConditionPotion::Mastermind) => PotionUtterance::Mastermind,
-        PotionCondition::Skill(ConditionPotion::Bullseye) => PotionUtterance::Bullseye,
-        PotionCondition::Skill(ConditionPotion::Transcendence) => PotionUtterance::Transcendence,
-    }
-}
-
-#[cfg(test)]
-static FAULT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-#[cfg(test)]
-pub(in crate::gameplay_transport) fn inject_fault(point: u8) {
-    FAULT.store(point, std::sync::atomic::Ordering::SeqCst);
-}
-#[cfg(test)]
-fn take_fault(point: u8) -> bool {
-    FAULT
-        .compare_exchange(
-            point,
-            0,
-            std::sync::atomic::Ordering::SeqCst,
-            std::sync::atomic::Ordering::SeqCst,
-        )
-        .is_ok()
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "condition_potions_tests.rs"]
 mod tests;
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PotionsContent {
-    flask: &'static str,
-    shield_level: u32,
-}
-
-// Invalid embedded content is a build defect.
-#[allow(clippy::expect_used)]
-static POTIONS: std::sync::LazyLock<PotionsContent> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../content/items/condition-potion-use.json"
-    ))
-    .expect("invalid items/condition-potion-use content")
-});
-
-#[test]
-fn load_potions_content() {
-    assert!(!POTIONS.flask.is_empty());
-}
