@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/kilmaresh/eye-frame",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 34019,
+          "y": 31673,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 34019,
+            "y": 31673,
+            "floor": -8
+          },
+          "appearance": 11516,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/oracle",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Eye-shaped_Frame",
+        "https://tibia.fandom.com/wiki/Floating_Cask",
+        "https://tibia.fandom.com/wiki/Eye-Shaped_Frame"
+      ],
+      "requires_world_admission": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i36707",
+        "count": 1,
+        "contents": []
+      },
+      "success_message": "You have found an eye-shaped frame."
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/ritual-scissors",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33873,
+          "y": 31446,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 33873,
+            "y": 31446,
+            "floor": -8
+          },
+          "appearance": 1995,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/scissors",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#The_Ingredients",
+        "https://tibia.fandom.com/wiki/Scissors",
+        "https://tibia.fandom.com/wiki/Sarcophagus"
+      ],
+      "requires_world_admission": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i31327",
+        "count": 1,
+        "contents": []
+      },
+      "success_message": "You have found ritual scissors.",
+      "track_initials": {
+        "oteryn:quest-progress/kilmaresh/scissors": 0
+      }
+    }
+  ]
+}
