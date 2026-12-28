@@ -411,7 +411,10 @@ async fn place_bid(
     let command = client_house::mutation(world, &lot.house, row.revision, &Action::Bid(maximum))?;
     let reply = a10::accepted(client, command.capability, command.kind, &command.payload).await?;
     let (disposition, _) = client_house::result(&reply)?;
-    require(disposition == HouseDisposition::Ok as u64, disposition)
+    require(
+        disposition == HouseDisposition::Ok as u64,
+        (disposition, &reply, maximum, &row),
+    )
 }
 
 /// Move this house's rent date into the past. The rent worker does the rest.

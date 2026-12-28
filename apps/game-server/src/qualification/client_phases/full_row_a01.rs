@@ -167,9 +167,71 @@ fn loses_pursuit(at: TilePos) -> bool {
     )
 }
 
+/// Health potions for the roofs: their Assassins hunt everyone who walks there.
+const STRONG_HEALTH_POTION: u32 = 236;
+
+/// Drinks when half of the health is gone.
+async fn drink(client: &mut DevClientSession) -> TestResult {
+    let vitals = *client.actor_vitals().ok_or("A01 vitals missing")?;
+    if vitals.health == 0 {
+        return Err("A01 the character died on the roofs".into());
+    }
+    if vitals.health * 2 > vitals.max_health {
+        return Ok(());
+    }
+    let potion = provisioning::item_reference(&provisioning::item_index()?, STRONG_HEALTH_POTION)?;
+    let handle = client
+        .inventory()
+        .and_then(|bag| {
+            bag.entries
+                .iter()
+                .find(|entry| entry.item_definition_ref == potion)
+        })
+        .map(|entry| entry.handle)
+        .ok_or("A01 no health potion left")?;
+    let reply = client.use_item(handle).await?;
+    evidence(&format!(
+        "A01_DRINK health={} disposition={:?}",
+        vitals.health, reply.disposition
+    ));
+    Ok(())
+}
+
+/// Fights whatever shows itself next to the character for a few seconds and drinks when hurt.
+async fn stand_ground(client: &mut DevClientSession) -> TestResult {
+    use oteryn_dev_client::EntityKind;
+    let until = tokio::time::Instant::now() + Duration::from_secs(4);
+    let mut target = None;
+    while tokio::time::Instant::now() < until {
+        drink(client).await?;
+        let here = tile(client.world_spatial().actor_position)?;
+        let near = client.world_entities().and_then(|entities| {
+            entities
+                .iter()
+                .filter(|entry| entry.kind == EntityKind::Creature)
+                .find(|entry| {
+                    tile(entry.position).is_ok_and(|at| {
+                        at.floor == here.floor
+                            && at.x.abs_diff(here.x).max(at.y.abs_diff(here.y)) == 1
+                    })
+                })
+                .map(|entry| entry.entity)
+        });
+        if let Some(entity) = near
+            && target != near
+        {
+            client.session_mut().attack_target(Some(&entity)).await?;
+        }
+        target = near;
+        client.service_liveness(Duration::from_millis(250)).await?;
+    }
+    Ok(())
+}
+
 async fn walk_to(client: &mut DevClientSession, world: &BundleWorld, at: TilePos) -> TestResult {
     let mut hidden = 0;
     loop {
+        drink(client).await?;
         let from = tile(client.world_spatial().actor_position)?;
         let path = route_avoiding(world, from, |tile| tile == at, |tile| !loses_pursuit(tile))
             .ok_or_else(|| format!("A01 no route from {from:?} to {at:?}"))?;
@@ -183,7 +245,7 @@ async fn walk_to(client: &mut DevClientSession, world: &BundleWorld, at: TilePos
             Err(error) if hidden < 8 && error.to_string().contains("disposition: Blocked") => {
                 hidden += 1;
                 evidence(&format!("A01_WALK hidden_blocker={hidden} at={from:?}"));
-                client.service_liveness(Duration::from_secs(1)).await?;
+                stand_ground(client).await?;
             }
             walked => return walked,
         }
@@ -237,6 +299,12 @@ async fn quest_door(
         .ok_or("authored Iriana missing")?;
     // The pinned roof route in city_route.rs starts on the walkable tile north of Iriana.
     let site = |x, y, floor| TilePos { x, y, floor };
+    character_prep::declare_seeded(
+        ROW,
+        "100 strong health potions",
+        "the quest door is the check, not the shopping before the roofs",
+    );
+    character_prep::grant_item(client, STRONG_HEALTH_POTION, 100).await?;
     fixture
         .relocate(
             clients,

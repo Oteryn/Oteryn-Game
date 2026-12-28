@@ -107,7 +107,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             clients,
             &mut fixture,
             step.npc(),
-            Duration::from_secs(32),
+            // Up to six talk windows run one after another on a busy node.
+            Duration::from_secs(if matches!(step, Step::TalkRate) {
+                60
+            } else {
+                32
+            }),
             async |mut client| {
                 let result = async {
                     let definition = metadata
