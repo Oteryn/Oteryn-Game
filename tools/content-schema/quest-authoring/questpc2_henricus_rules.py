@@ -1,4 +1,4 @@
-"""Pinned Henricus recruitment/interrogation dialogue using the existing source owner."""
+"""Pinned Henricus Inquisition dialogue using the existing source owner."""
 import hashlib
 import json
 from pathlib import Path
@@ -48,7 +48,39 @@ def outputs(root):
     ]
     rules.extend(rule('report-missing-' + flag, ['yes'], [223], [topic(0)],
                       [guard(flag, 'ne', 1)], '208-225', (3,)) for flag in FLAGS)
-    rules.append(rule('decline', ['no'], [288], [topic(0)], [], '286-290', (2, 3)))
+    # Crystal 201189f8 has the identical henricus.lua SHA as the retained source.
+    essence = dict(item='oteryn:item.tibia.i6499', count=20)
+    rules.extend([
+        rule('essence-start', words, [146, 147], [
+            set_value('questline', 15), set_value('mission05', 1), topic(0),
+        ], [guard('questline', 'eq', 14)], '144-151'),
+        rule('essence-hand-in', words, [155, 156], [
+            dict(kind='take_item', **essence), set_value('questline', 16),
+            set_value('mission05', 2), topic(0),
+        ], [guard('questline', 'eq', 15), dict(kind='item', op='ge', **essence)], '152-163'),
+        rule('essence-missing', words, [161], [topic(0)], [
+            guard('questline', 'eq', 15), dict(kind='item', op='lt', **essence),
+        ], '152-163'),
+        rule('essence-reminder', words, [165], [topic(0)],
+             [guard('questline', 'eq', 16)], '164-166'),
+        rule('demon-hunter-outfit', ['outfit'], [293], [
+            set_value('questline', 17), set_value('mission05', 3),
+            dict(kind='outfit', look_type=288, addon=0),
+            dict(kind='outfit', look_type=289, addon=0),
+            dict(kind='magic_effect', effect='CONST_ME_MAGIC_BLUE'), topic(0),
+        ], [guard('questline', 'eq', 16)], '291-299'),
+        rule('nexus-report', words, [197], [topic(6)],
+             [dict(guard('questline', 'between', 21), maximum=22)], '196-198'),
+        rule('nexus-unfinished', ['yes'], [254], [topic(0)],
+             [guard('questline', 'eq', 21)], '244-256', (6,)),
+        dict(rule('nexus-complete', ['yes'], [247, 248], [
+            set_value('questline', 23), set_value('mission07', 3),
+            dict(kind='achievement', name='High Inquisitor'), topic(0),
+        ], [guard('questline', 'eq', 22)], '244-256', (6,)), completes=True),
+        rule('nexus-reminder', words, [200], [topic(0)],
+             [guard('questline', 'eq', 23)], '199-201'),
+        rule('decline', ['no'], [288], [topic(0)], [], '286-290', (2, 3, 6)),
+    ])
     # Retain the source outfit keyword and accept the wording used by the quest log.
     addon = rule('final-addon', ['outfit', 'addon'], [], [
         set_value('questline', 24), set_value('mission07', 4), set_value('reward_door', 1),
@@ -60,9 +92,14 @@ def outputs(root):
     addon['reply'] = ['You have earned the final Demon Hunter addon.']
     rules.append(addon)
     state = json.loads((root / 'content/quests/missions/quest-state.json').read_bytes())
-    wanted = {PREFIX + key for key in ('questline', 'mission01', 'mission07', 'reward_door', *FLAGS)}
+    wanted = {PREFIX + key for key in ('questline', 'mission01', 'mission05', 'mission07', 'reward_door', *FLAGS)}
+    track_sources = {
+        PREFIX + 'mission05': ['144-166', '291-299'],
+        PREFIX + 'mission07': ['244-256', '307-310'],
+        PREFIX + 'reward_door': ['307-310'],
+    }
     tracks = [{**{key: track[key] for key in ('key', 'quest', 'initial', 'min', 'max')},
-               'sources': [cite('307-310' if track['key'] in {PREFIX + 'mission07', PREFIX + 'reward_door'} else '65-225')]} for quest in state['quests'] if quest['quest'] == QUEST
+               'sources': [cite(span) for span in track_sources.get(track['key'], ['65-225'])]} for quest in state['quests'] if quest['quest'] == QUEST
               for track in quest['tracks'] if track['key'] in wanted]
     if len(tracks) != len(wanted):
         raise ValueError('HENRICUS_TRACK_SET')
