@@ -4547,6 +4547,36 @@ def build():
     # L11: source task rewards plus explicitly selected Oteryn qualification desks.
     dream_quest = "dream_warrior_outfits_quest"
     dream_outfit = "oteryn:outfit.dream_warrior"
+    reported = dream + "nightmare_reported"
+    report_sources = [
+        "https://tibia.fandom.com/wiki/Dream_Catcher_(Achievement)",
+        "https://tibia.fandom.com/wiki/Powerful_Vibrancy",
+    ]
+    declarations.append({
+        "key": reported,
+        "quest": "oteryn:quest.the_dream_courts_quest",
+        "initial": 0,
+        "min": 0,
+        "max": 1,
+        "writable": True,
+        "sources": report_sources,
+    })
+
+    def finish_dream_courts(callback):
+        # Keep outfit ownership as the one-shot guard. The Court report
+        # belongs to the parent quest and is shared by both NPCs.
+        callback["achievement"] = "oteryn:achievement/dream_catcher"
+        callback["sources"].extend(report_sources)
+        callback["participants"] = [{
+            "quest": "oteryn:quest.the_dream_courts_quest",
+            "storage": [],
+            "state_ops": [{
+                "track": reported,
+                "from": {"kind": "between", "minimum": 0, "maximum": 0},
+                "effect": {"kind": "add", "value": 1},
+            }],
+        }]
+
     for npc, court, suffix in (("vanys", "summer", ""), ("undal", "winter", "-undal")):
         label = "l11-dream-warrior" + suffix
         ready = [
@@ -4567,6 +4597,7 @@ def build():
             callbacks[-1].update(
                 minimum_level=250, requires_premium=True, forbids_outfits=[dream_outfit]
             )
+            finish_dream_courts(callbacks[-1])
         source_offer(npc, ["talk"], 0, 2, [])
         offers[-1]["reply"] = ["Ask me about your task for the Court."]
         base = "-task-base" if court == "summer" else "-base"
@@ -4588,6 +4619,7 @@ def build():
                 "You defeated the Nightmare Beast. Accept this Dream Warrior outfit from the Court."
             ],
         )
+        finish_dream_courts(callbacks[-1])
         # Vanys and Undal allow either exchange as soon as the outfit is earned.
         for bit, part, words, item, count in (
             (1, "first", ["pomegranate", "pomegranates"], 30169, 5),
