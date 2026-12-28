@@ -432,6 +432,12 @@ const TIBIA_TALES_WITH_ARITOS_TASK: DefinitionHash =
 const TIBIA_TALES_WITH_ARITO_ENTRANCE: DefinitionHash =
     hash(b"c41bc0c269af7991629083436ab30d0f38edb3f6269466683616e1d90a80b15e");
 
+// The quest audit batch corrects the Cursed Crystal blood step and start reward and
+// the Lions Rock tear text. Measured without the hidden-threats and fountain
+// additions (tibia_tales_before_fountain) on 604e3a48c1.
+const TIBIA_TALES_AFTER_QUEST_AUDIT: DefinitionHash =
+    hash(b"2789ae6b0907bb9aeda4278b7af3956c744e6c5d2d74018dede2bfd367dc3578");
+
 fn is_content_train_successor(
     quest: &str,
     current: DefinitionHash,
@@ -443,7 +449,8 @@ fn is_content_train_successor(
 
 fn is_successor(quest: &str, current: DefinitionHash, active: Option<DefinitionHash>) -> bool {
     active == Some(current)
-        || (quest == "oteryn:quest.tibia_tales"
+        || (quest == TIBIA_TALES && active == Some(TIBIA_TALES_AFTER_QUEST_AUDIT))
+        || (quest == TIBIA_TALES
             && current != TIBIA_TALES_WITH_ARITO_ENTRANCE
             && (active == Some(TIBIA_TALES_WITH_ARITO_ENTRANCE)
                 || active == Some(TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
@@ -503,7 +510,9 @@ fn before_hidden_threats(catalogue: &QuestStateCatalogue) -> Option<DefinitionHa
     )
     .ok()?
     .definition_hash(TIBIA_TALES)?;
-    (previous == TIBIA_TALES_WITH_LIONS_ROCK || previous == TIBIA_TALES_WITH_ARITO_ENTRANCE)
+    (previous == TIBIA_TALES_WITH_LIONS_ROCK
+        || previous == TIBIA_TALES_WITH_ARITO_ENTRANCE
+        || previous == TIBIA_TALES_AFTER_QUEST_AUDIT)
         .then_some(previous)
 }
 
@@ -1446,12 +1455,12 @@ mod tests {
         let main = hash(b"8d75517e41359a25abea653c8fd44fa5b4d2768c1470d9acaa9442b73f543065");
         assert_eq!(
             tibia_tales_before_fountain(&catalogue),
-            Some(TIBIA_TALES_WITH_ARITO_ENTRANCE)
+            Some(TIBIA_TALES_AFTER_QUEST_AUDIT)
         );
         // Both reconstructions strip both addition sets; Lions Rock stays admitted below.
         assert_eq!(
             before_hidden_threats(&catalogue),
-            Some(TIBIA_TALES_WITH_ARITO_ENTRANCE)
+            Some(TIBIA_TALES_AFTER_QUEST_AUDIT)
         );
         assert!(
             npc_rules::legacy_defaults(&catalogue, quest, &TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
@@ -1469,6 +1478,7 @@ mod tests {
             (TIBIA_TALES_WITH_ARITO_ENTRANCE, true),
             (TIBIA_TALES_WITH_PHYSICAL_JOURNEYS, true),
             (TIBIA_TALES_WITH_ARITOS_TASK, true),
+            (TIBIA_TALES_AFTER_QUEST_AUDIT, true),
             ([0x5a; 32], false),
         ] {
             catalogue.predecessors.remove(quest);
@@ -1488,6 +1498,7 @@ mod tests {
                         | TIBIA_TALES_WITH_ARITO_ENTRANCE
                         | TIBIA_TALES_WITH_PHYSICAL_JOURNEYS
                         | TIBIA_TALES_WITH_ARITOS_TASK
+                        | TIBIA_TALES_AFTER_QUEST_AUDIT
                 )
             );
             assert_eq!(
@@ -1499,6 +1510,7 @@ mod tests {
                         | TIBIA_TALES_WITH_ARITO_ENTRANCE
                         | TIBIA_TALES_WITH_PHYSICAL_JOURNEYS
                         | TIBIA_TALES_WITH_ARITOS_TASK
+                        | TIBIA_TALES_AFTER_QUEST_AUDIT
                 )
             );
         }

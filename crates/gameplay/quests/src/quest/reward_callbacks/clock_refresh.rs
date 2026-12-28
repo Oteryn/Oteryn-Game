@@ -1,5 +1,7 @@
 //! One carried item spent for the current second in one track, however often. Crystal
-//! actions_fragrance.lua:3-12 works also while an earlier fragrance still lasts.
+//! actions_fragrance.lua:3-12 works also while an earlier fragrance still lasts. An item that
+//! drives a creature out (actions_purified_soul.lua:2-13) has the same terms: each use claims
+//! another living creature, so the stamp alone is what the player keeps.
 use super::{RewardCallback, StateCondition, StateMutation};
 
 pub(super) fn refreshes(c: &RewardCallback) -> bool {
@@ -41,7 +43,7 @@ pub(super) fn refreshes(c: &RewardCallback) -> bool {
         && !c.per_occurrence_mint
         && !c.carried_exchange
         && c.carried_target.is_none()
-        && c.creature_target.is_none()
+        && (c.creature_target.is_none() || c.capture_creature)
         && c.self_target.is_none()
         && c.corpse_target.is_none()
         && c.peer_requires.is_none()
