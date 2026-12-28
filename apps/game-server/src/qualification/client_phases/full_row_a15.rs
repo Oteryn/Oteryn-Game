@@ -478,7 +478,7 @@ async fn pause(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-async fn ask(
+pub(super) async fn ask(
     client: &mut DevClientSession,
     actor: EntityRef,
     text: &str,

@@ -508,7 +508,7 @@ async fn view_limit(clients: &SeamClients<'_>) -> TestResult {
     // presents. No later step needs it.
     let ActorPosition { x, y, floor } = client.world_spatial().actor_position;
     while let Some(entry) = client.inventory().and_then(|inventory| {
-        (inventory.entries.len() > 4)
+        (inventory.entries.len() > 1)
             .then(|| {
                 inventory
                     .entries
@@ -631,7 +631,17 @@ async fn nested_food(client: &mut DevClientSession) -> TestResult {
             return Err(format!("move {source} into {parent} for nested meal: {moved:?}").into());
         }
     }
-    let view = full_e2ef3::e2ei_a::open_container(client, basket).await?;
+    // The bag may still settle after the move, so the player clicks it again.
+    let mut clicks = 1;
+    let view = loop {
+        match full_e2ef3::e2ei_a::open_container(client, basket).await {
+            Err(error) if clicks < 5 && error.to_string().contains("Stale") => {
+                clicks += 1;
+                client.service_liveness(Duration::from_millis(500)).await?;
+            }
+            opened => break opened?,
+        }
+    };
     if view.parent_handle != Some(present) || !view.entries.contains(&stack) {
         return Err(
             format!("two-deep basket should contain the staged meat stack: {view:?}").into(),

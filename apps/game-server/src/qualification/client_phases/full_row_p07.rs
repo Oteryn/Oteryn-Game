@@ -542,11 +542,15 @@ async fn journey(clients: &SeamClients<'_>, seen: &mut Observations) -> TestResu
         }
     };
     let (before_socket, _) = query(&mut client).await?;
+    // A gem goes only into an open vessel. The full 50-point node nearest the centre opens the
+    // first one, and level 100 gives exactly 50 points.
+    let mut points = wheel_state.points;
+    points[14] = 50;
     let socket = wheel::WheelAllocationRequest {
         action: 1,
         occurrence: occurrence(session, 8),
         expected_revision: wheel_state.revision,
-        points: wheel_state.points,
+        points,
         vessels: Some([Some(gem), None, None, None]),
     };
     let response = raw(

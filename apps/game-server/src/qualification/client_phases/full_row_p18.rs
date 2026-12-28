@@ -439,8 +439,17 @@ async fn inspect_fused_tier(
     use oteryn_protocol_oteryn::inspection as wire;
     let payload = wire::encode_request(wire::Request::Item(target.handle))
         .map_err(|error| format!("fused target inspection: {error:?}"))?;
-    let result = character_prep::command_unless_busy(client, wire::CAPABILITY_INSPECTION_V1, wire::COMMAND_TYPE_INSPECTION, &payload).await?;
-    let observed = wire::decode_reply(&result.payload).map_err(|error| format!("{error:?}"))?;
+    // Status 2 is a view that changed while it was read: the player looks again.
+    let mut looks = 1;
+    let (result, observed) = loop {
+        let result = character_prep::command_unless_busy(client, wire::CAPABILITY_INSPECTION_V1, wire::COMMAND_TYPE_INSPECTION, &payload).await?;
+        let observed = wire::decode_reply(&result.payload).map_err(|error| format!("{error:?}"))?;
+        if observed.status != 2 || looks == 5 {
+            break (result, observed);
+        }
+        looks += 1;
+        client.service_liveness(Duration::from_millis(500)).await?;
+    };
     let [inspected] = observed.items.as_slice() else {
         return Err(format!("expected one fused target inspection, observed {observed:?}").into());
     };

@@ -226,7 +226,6 @@ async fn quest_door(
     bytes: &[u8],
 ) -> TestResult {
     use oteryn_gameplay_quests::quest::top_of_the_city::JIMMY_DOOR;
-    use oteryn_protocol_oteryn::npc_service as npc_wire;
     use oteryn_protocol_oteryn::world_map::MapOrigin;
 
     let compiled = oteryn_world_bundle::bundle::visit(bytes, |_, _| Ok(()))?;
@@ -248,24 +247,7 @@ async fn quest_door(
         .await?;
     let iriana = npc_lookup::live_npc(client, world, iriana).await?;
     for text in ["hi", "quest"] {
-        let payload = npc_wire::encode_npc_talk_intent(&npc_wire::NpcTalkIntent {
-            npc_actor: iriana,
-            text: text.into(),
-        })
-        .map_err(|error| format!("Iriana {text}: {error:?}"))?;
-        let reply = character_prep::command_unless_busy(
-            client,
-            npc_wire::CAPABILITY_NPC_SERVICE_V1,
-            npc_wire::COMMAND_TYPE_NPC_TALK_INTENT,
-            &payload,
-        )
-        .await?;
-        if reply.status != CommandStatus::Accepted
-            || npc_wire::decode_npc_intent_result(&reply.payload).ok()
-                != Some(npc_wire::NpcIntentDisposition::Ok)
-        {
-            return Err(format!("Iriana {text}: {reply:?}").into());
-        }
+        full_row_a15::ask(client, iriana, text).await?;
     }
 
     // Follow the correct bridge lanes from the published quest route. Visiting the wrong lane
