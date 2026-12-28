@@ -70,7 +70,7 @@ async fn claim(client: &mut DevClientSession, disposition: u8) -> TestResult {
     Ok(())
 }
 
-async fn prey_state(
+pub(super) async fn prey_state(
     client: &mut DevClientSession,
 ) -> TestResult<oteryn_protocol_oteryn::prey::Reply> {
     use oteryn_dev_client::client_runtime::prey;
@@ -138,7 +138,7 @@ async fn rat_has_xp_prey(client: &mut DevClientSession) -> TestResult<bool> {
         .any(|slot| slot.state == 2 && slot.bonus == 3 && slot.selected == "oteryn:creature.rat"))
 }
 
-async fn xp_stats(client: &mut DevClientSession) -> TestResult<(u32, i32)> {
+pub(super) async fn xp_stats(client: &mut DevClientSession) -> TestResult<(u32, i32)> {
     use oteryn_protocol_oteryn::cyclopedia_character as character;
     let reply = client
         .session_mut()

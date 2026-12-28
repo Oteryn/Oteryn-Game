@@ -87,7 +87,10 @@
     ["A17", "Party loot window, Task Board shop and a boss reward item"],
     ["A18", "Refused attacks and shots, protection zones and summoned children"],
     ["A19", "Refused pushes, floor changes seen by others and a new walk order"],
-    ["A20", "Equipped torch light, the Perfect Shot label and mount glow in the desktop scene"]
+    ["A20", "Equipped torch light, the Perfect Shot label and mount glow in the desktop scene"],
+    ["A14", "House auction, rent, completed transfer and hireling"],
+    ["A15", "Token exchange, weight limit, full backpack, postman and a crowded NPC"],
+    ["A16", "Store goods, full Store Inbox, XP boost, coin gift and coin sell offer"]
   ],
   "client": [
     ["N01", "House guest list capture"],
