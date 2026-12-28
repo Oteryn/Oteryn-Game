@@ -127,6 +127,33 @@ fn bosses() -> TestResult<Vec<crate::domain::bosstiary::BosstiaryBoss>> {
     };
     Ok(crate::content::canonical_title_catalogue(l)?.bosstiary)
 }
+/// A boss of the daily boost pool that a level 250 Knight can kill three times in town.
+const WEAK_DAILY_BOSS: &str = "oteryn:creature.ekatrix";
+/// Replace today's boosted boss. The daily query re-reads the stored choice.
+async fn seed_daily_boss(clients: &SeamClients<'_>, c: &mut DevClientSession) -> TestResult {
+    let chosen = client_daily_boost::reward_selection(c).await?;
+    let write = async {
+        let mut db = sqlx::PgConnection::connect(clients.url).await?;
+        sqlx::query(
+            "UPDATE game_world_daily_boosts SET boss_key=$1
+             WHERE world_id=encode($2,'hex')::uuid AND reset_epoch=$3::text::numeric",
+        )
+        .bind(WEAK_DAILY_BOSS)
+        .bind(clients.world.as_slice())
+        .bind(chosen.reset_epoch.to_string())
+        .execute(&mut db)
+        .await
+    };
+    let updated = within_fixture_database("P02 daily boss write", write).await??;
+    if updated.rows_affected() != 1 {
+        return Err("step=boosted-kill the daily boss fixture found no stored choice".into());
+    }
+    let seeded = client_daily_boost::reward_selection(c).await?;
+    if seeded.boss_key != WEAK_DAILY_BOSS || seeded.creature_key != chosen.creature_key {
+        return Err(format!("step=boosted-kill seeded daily choice not served: {seeded:?}").into());
+    }
+    Ok(())
+}
 async fn kill(c: &mut DevClientSession, w: &BundleWorld, key: &str) -> TestResult {
     let target = full_row_p05::spawn_beside(c, w, key, "P02.full").await?;
     let modes = oteryn_protocol_oteryn::attack::FightModes {
@@ -159,10 +186,13 @@ async fn kill(c: &mut DevClientSession, w: &BundleWorld, key: &str) -> TestResul
             c.session_mut().attack_target(None).await?;
             return Ok(());
         }
-        if tokio::time::Instant::now() >= until {
+        let vitals = c.actor_vitals().copied();
+        let died = vitals.is_some_and(|vitals| vitals.health == 0);
+        if died || tokio::time::Instant::now() >= until {
+            let at = c.world_spatial().actor_position;
             c.session_mut().attack_target(None).await?;
             return Err(
-                format!("step boss-kill {key}: ATTACK accepted, no credited death; kill={killed} visible={visible}").into(),
+                format!("step boss-kill {key}: ATTACK accepted, no credited death; kill={killed} visible={visible} own_vitals={vitals:?} own_position={at:?}").into(),
             );
         }
     }
@@ -225,18 +255,21 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     )?;
     character_prep::declare_seeded(
         "P02.full",
-        "level 1000 Knight and bosses spawned beside the character",
-        "an ordinary character cannot reach and kill the daily boosted boss",
+        "level 250 Knight, a weak daily boosted boss and bosses spawned beside the character",
+        "an ordinary character cannot reach and kill a random daily boosted boss",
     );
     character_prep::prepare_build(clients, 1, W11_BOSS_LEVEL, W11_BOSS_PROFILE).await?;
+    // Large content is parsed before the session opens, or its liveness lapses.
+    let catalog = bosses()?;
+    let profiles = full_row_c12::creature_profiles()?;
     let mut c = connect_world(clients, 0xb2).await?;
+    seed_daily_boss(clients, &mut c).await?;
     let mut before = snapshot(&mut c).await?;
     let initial_slot = slot(&mut c, BossSlotRequest::Query).await?;
     row.pass(
         "initial-query",
         (&before.progress, before.points, &initial_slot),
     );
-    let catalog = bosses()?;
     let daily = slot(
         &mut c,
         BossSlotRequest::Detailed(Box::new(BossSlotRequest::Query)),
@@ -255,11 +288,16 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         {
             let goal = crate::domain::bosstiary::kill_thresholds(&boss.category)
                 .ok_or_else(|| format!("step=prowess unknown boss category={}", boss.category))?[0];
-            open_world.push((goal, boss));
+            let health = profiles
+                .get(&boss.key)
+                .ok_or_else(|| format!("step=prowess boss={} has no profile", boss.key))?
+                .health;
+            open_world.push((goal, health, boss));
         }
     }
-    open_world.sort_by(|left, right| (left.0, &left.1.key).cmp(&(right.0, &right.1.key)));
-    let (_, plain) = open_world
+    // The fewest kills first, then the weakest boss.
+    open_world.sort_by_key(|(goal, health, boss)| (*goal, *health, boss.key.clone()));
+    let (_, _, plain) = open_world
         .first()
         .ok_or("step=boss-kill no Bosstiary boss has an authored spawn")?;
     let mut ordinary = None;
@@ -330,7 +368,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let mut boosted_kills = counts(&before).get(&boosted_key).copied().unwrap_or(0);
     while boosted_kills < threshold {
         kill(&mut c, world, &boosted_key).await?;
-        before = snapshot(&mut c).await?;
+        before = progressed(&mut c, &before, &boosted_key).await?;
         let next = counts(&before).get(&boosted_key).copied().unwrap_or(0);
         if boosted_kills.checked_add(3) != Some(next) {
             return Err(format!("step=boosted-eligibility boss={boosted_key} unexpected credit={boosted_kills}->{next} need={threshold}").into());

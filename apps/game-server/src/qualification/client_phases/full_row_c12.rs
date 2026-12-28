@@ -260,13 +260,14 @@ fn content_augment() -> TestResult<u64> {
         .ok_or_else(|| format!("content binds no base_damage augment of {SPELL_NAME} to {key}").into())
 }
 
-struct CreatureProfile {
-    health: u64,
+pub(super) struct CreatureProfile {
+    pub(super) health: u64,
     display_name: String,
     neutral_target: bool,
 }
 
-fn creature_profiles() -> TestResult<std::collections::BTreeMap<String, CreatureProfile>> {
+pub(super) fn creature_profiles()
+-> TestResult<std::collections::BTreeMap<String, CreatureProfile>> {
     let mut profiles = std::collections::BTreeMap::new();
     for entry in std::fs::read_dir(root().join("content/creatures/definitions"))? {
         let path = entry?.path();

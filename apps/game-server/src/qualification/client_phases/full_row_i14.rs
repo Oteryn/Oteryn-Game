@@ -238,8 +238,16 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let intent = oteryn_protocol_oteryn::world_object::UseIntent { target: oteryn_protocol_oteryn::world_object::UseTarget::ItemByDefinition(missing), use_with: None, use_with_map_item: None, use_with_position: None };
     let payload = oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent).map_err(|error| format!("variant encoder: {error:?}"))?;
     let before_missing = quantities(&client)?;
-    let reply = client.session_mut().world_context_use(&payload).await?;
-    let disposition = crate::qualification::decode_use_reply(&reply.payload).map_err(|error| format!("variant reply decode status={:?}: {error:?}", reply.status))?;
+    let until = tokio::time::Instant::now() + Duration::from_secs(15);
+    let reply = loop {
+        let reply = client.session_mut().world_context_use(&payload).await?;
+        // The client empties the body of a busy reply; nothing was settled, so ask again.
+        if !reply.payload.is_empty() || tokio::time::Instant::now() >= until {
+            break reply;
+        }
+        client.service_liveness(Duration::from_millis(500)).await?;
+    };
+    let disposition = crate::qualification::decode_use_reply(&reply.payload).map_err(|error| format!("variant reply decode status={:?} payload={:?}: {error:?}", reply.status, reply.payload))?;
     if disposition != UseDisposition::NothingToUse || quantities(&client)? != before_missing { return Err(format!("missing variant USE status={:?} reply={disposition:?}", reply.status).into()); }
     row.pass("missing-variant-refusal", format!("status={:?} reply={disposition:?} no-delta", reply.status));
     let refill = refill_keg(&mut client, world, flask, potion).await;
