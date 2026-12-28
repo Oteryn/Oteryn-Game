@@ -2,6 +2,39 @@
   "schema": 1,
   "tracks": [
     {
+      "key": "oteryn:quest-progress/krailos/blessing/ribcage",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/krailos/blessing/skulls",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/krailos/blessing/totem",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger"
+      ]
+    },
+    {
       "key": "oteryn:quest-progress/krailos/bone-key",
       "quest": "oteryn:quest.krailos_quest",
       "initial": 0,
@@ -76,6 +109,61 @@
       "writable": true,
       "sources": [
         "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/krailos/rune/corner",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/krailos/rune/right",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/krailos/rune/single",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/krailos/rune/two",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/krailos/rune/up",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger"
       ]
     },
     {
@@ -221,6 +309,171 @@
       ]
     },
     {
+      "key": "oteryn:quest-reward/krailos/bless-ribcage",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.ghorza",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 7,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/blessing/ribcage",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i22190",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i22190",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You shake the rattle and bless the sacred site anew."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger"
+      ],
+      "carried_item": "oteryn:item.tibia.i22190",
+      "self_target": {
+        "minimum": {
+          "x": 33617,
+          "y": 31740,
+          "floor": -7
+        },
+        "maximum": {
+          "x": 33617,
+          "y": 31740,
+          "floor": -7
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/bless-skulls",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.ghorza",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 7,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/blessing/skulls",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i22190",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i22190",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You shake the rattle and bless the sacred site anew."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger"
+      ],
+      "carried_item": "oteryn:item.tibia.i22190",
+      "self_target": {
+        "minimum": {
+          "x": 33615,
+          "y": 31604,
+          "floor": -7
+        },
+        "maximum": {
+          "x": 33615,
+          "y": 31604,
+          "floor": -7
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/bless-totem",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.ghorza",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 7,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/blessing/totem",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i22190",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i22190",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You shake the rattle and bless the sacred site anew."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger"
+      ],
+      "carried_item": "oteryn:item.tibia.i22190",
+      "self_target": {
+        "minimum": {
+          "x": 33708,
+          "y": 31635,
+          "floor": -7
+        },
+        "maximum": {
+          "x": 33708,
+          "y": 31635,
+          "floor": -7
+        }
+      }
+    },
+    {
       "key": "oteryn:quest-reward/krailos/blessing-report",
       "quest": "oteryn:quest.krailos_quest",
       "npc": "oteryn:npc.ghorza",
@@ -228,14 +481,35 @@
         "mission",
         "quest"
       ],
-      "topic": 0,
+      "topic": 17,
       "next_topic": 0,
       "storage": [
         {
           "track": "oteryn:quest-progress/krailos/hunger",
-          "minimum": 8,
-          "maximum": 8,
+          "minimum": 7,
+          "maximum": 7,
           "set": 9
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/blessing/skulls",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/blessing/totem",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/blessing/ribcage",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
         }
       ],
       "requires_premium": true,
@@ -253,6 +527,52 @@
       "sources": [
         "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger"
       ]
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/fill-gourd",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.ghorza",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i22649",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i22651",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i22193",
+          "count": 5
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i22650",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You put the shark teeth and five onyx chips into the gourd."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger"
+      ],
+      "carried_item": "oteryn:item.tibia.i22649",
+      "carried_target": "oteryn:item.tibia.i22651"
     },
     {
       "key": "oteryn:quest-reward/krailos/flood-report",
@@ -375,7 +695,7 @@
         "mission",
         "quest"
       ],
-      "topic": 0,
+      "topic": 20,
       "next_topic": 0,
       "storage": [
         {
@@ -689,7 +1009,7 @@
         "mission",
         "quest"
       ],
-      "topic": 0,
+      "topic": 16,
       "next_topic": 0,
       "storage": [
         {
@@ -810,7 +1130,7 @@
         "mission",
         "quest"
       ],
-      "topic": 0,
+      "topic": 12,
       "next_topic": 0,
       "storage": [
         {
@@ -850,7 +1170,7 @@
         "mission",
         "quest"
       ],
-      "topic": 0,
+      "topic": 16,
       "next_topic": 0,
       "storage": [
         {
@@ -910,11 +1230,47 @@
           "set": 1
         },
         {
+          "track": "oteryn:quest-progress/krailos/started",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Use an obsidian knife on holy bog frogs. Take twenty to the imprisoned goblins."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins"
+      ],
+      "requires": [
+        {
           "track": "oteryn:quest-progress/krailos/survival",
           "minimum": 0,
-          "maximum": 5,
-          "set": 0,
-          "set_if": 1
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/revolt-after-survival",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.nibble",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
         },
         {
           "track": "oteryn:quest-progress/krailos/started",
@@ -934,6 +1290,82 @@
       ],
       "sources": [
         "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/runes-report",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.ghorza",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 21,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 11,
+          "maximum": 11,
+          "set": 12
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/rune/corner",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/rune/up",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/rune/single",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/rune/right",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/rune/two",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i22195",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The protection runes are whole again. Take this onyx pendant. You can trade with Ghorza now."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger"
       ]
     },
     {
@@ -1072,7 +1504,7 @@
         "mission",
         "quest"
       ],
-      "topic": 0,
+      "topic": 15,
       "next_topic": 0,
       "storage": [
         {
