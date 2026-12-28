@@ -285,21 +285,7 @@ async fn weapon_quote(
     };
     let path = route(world, from, near).ok_or("step=weapon-shop Sam has no walking route")?;
     walk(client, world, &path).await?;
-    let basis = spatial_basis::current(client)?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entry| {
-                entry.kind == oteryn_dev_client::EntityKind::Npc
-                    && sam.placements.iter().any(|p| {
-                        entry.position.x == i32::from(p.x)
-                            && entry.position.y == i32::from(p.y)
-                            && entry.position.floor == basis.floor(p.floor)
-                    })
-            })
-        })
-        .map(|entry| entry.entity)
-        .ok_or("step=weapon-shop Sam actor absent at placement")?;
+    let actor = npc_lookup::live_npc(client, world, sam).await?;
     for text in ["hi", "trade"] {
         let reply = npc_shop::talk(
             client.session_mut(),
