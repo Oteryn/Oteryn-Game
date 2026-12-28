@@ -1,47 +1,48 @@
-//! Sinatuki Quest, Fandom spoiler 1003500. Premium player at the published NPC placement.
+//! Earn Nibelor access through the live prerequisite commands before feeding Sinatuki.
+//! Crystal 201189f8 npc/sinatuki.lua:52-75 and Fandom Sinatuki Quest/Spoiler 1003500.
+use super::classic_quest_native_fixtures::{use_object, use_tool, walkable};
+use super::classic_quests_fixtures::{install_published, progress, travel};
 use super::fixture::{Harness, debug, id, run};
+use super::qm48_mammoth_fixtures::{AT, BARREL, BEAR, horn_start};
+use super::quest_world_callbacks_fixtures::input_item;
+use super::shards_research_fixtures::speak_quest_wire as speak;
 use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
+    reset,
 };
-use crate::content::native_gameplay::test_support::activated_with_loot_tables;
-use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
-use crate::foundation::{
-    ChannelContentPin, CharacterId, CharacterLease, MessageType, MovementFacing,
-    MovementLocalPosition, NpcPlacement, NpcPlacementTable, NpcPlacements, WorldId,
-    decode_wire_envelope,
+use crate::durability::{item_mint::TypedDefinitionRef, starter_grant::StarterTemplate};
+use crate::foundation::ChannelContentPin;
+use crate::gameplay_transport::{
+    connection::FirstEntryOutcome,
+    item_ref_admission::NativeItemWeights,
+    map_door::WORLD_USE_WITH_COOLDOWN,
+    spell_premium_coordinator::{SpellPremiumCoordinator, purchase_fixture},
 };
-use crate::gameplay_transport::connection::{
-    ConnectionEnd, FirstEntryOutcome, IDLE_LIVENESS, serve_admitted,
+use oteryn_gameplay_quests::quest::{
+    barbarian_mead,
+    loader::load_embedded_quest_state,
+    reward_callbacks,
+    world_callbacks::{self, NativeSelector, Offering, Position},
 };
-use crate::gameplay_transport::npc_talk::NpcTalkBook;
-use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
-use oteryn_gameplay_quests::quest::loader::load_embedded_quest_state;
-use oteryn_protocol_oteryn::npc_service::{
-    CAPABILITY_NPC_SERVICE_V1, COMMAND_TYPE_NPC_TALK_INTENT, DELTA_TYPE_NPC_CONVERSATION_V1,
-    NpcIntentDisposition, NpcTalkIntent, STATE_DOMAIN_NPC_CONVERSATION, decode_npc_conversation,
-    decode_npc_intent_result, encode_npc_talk_intent,
-};
-use oteryn_protocol_oteryn::world_spatial_entities::{
-    CAPABILITY_WORLD_SPATIAL_ENTITIES, EntityRef,
+use oteryn_protocol_oteryn::{
+    npc_service::CAPABILITY_NPC_SERVICE_V1, world_object::UseDisposition,
+    world_spatial_entities::EntityRef,
 };
 use std::sync::Arc;
-use tokio::io::AsyncWriteExt;
 
-use crate::gameplay_transport::spell_premium_coordinator::{
-    SpellPremiumCoordinator, purchase_fixture,
-};
-use oteryn_gameplay_quests::quest::reward_callbacks::embedded_callbacks;
-
-const NAME: &str = "sinatuki_nibelor_access_slice";
-
+const DANKWART: &str = "oteryn:npc.dankwart";
+const MUG: &str = "oteryn:item.tibia.i2880";
+const NAME: &str = "sinatuki_full_journey";
 #[test]
-fn sinatuki_nibelor_access_slice() -> TestResult {
+fn sinatuki_full_journey() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     let start = std::time::Instant::now();
     let result =
-        super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(NAME, 256 << 20, scenario);
+        super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(NAME, 256 << 20, || {
+            run(scenario)
+        });
     eprintln!(
         "POSTGRES_CASE_COMPLETED {NAME} duration={:?} success={}",
         start.elapsed(),
@@ -50,24 +51,549 @@ fn sinatuki_nibelor_access_slice() -> TestResult {
     result
 }
 
-// The Ice Islands source transitions cannot write its protected questline through
-// the generic writer. Exercise the access boundary without seeding quest progress.
-fn scenario() -> TestResult {
-    let name = NAME;
+async fn scenario(admin: String) -> TestResult {
+    reset();
+    let h = Harness::create_with_admission_seed(admin, NAME, false, false).await?;
+    prepare_current_session(&h).await?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let world_id = super::fence(1)?.runtime_scope.world_id();
+    let (controller, activation_pin) =
+        super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+            world_id,
+            "content-1",
+        )?;
+    let generation = controller.active().ok_or("active generation")?;
+    let native = generation.native_gameplay().ok_or("native gameplay")?;
+    let source = load_embedded_quest_state("content-1").map_err(debug)?;
+
     let rules: serde_json::Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../../content/quests/reward-rule-bindings.json"
     )))?;
-    let template = rules["template"].as_str().ok_or("template key")?;
-    let row = embedded_callbacks()?
+    let sinatuki = rules["npc"].as_str().ok_or("NPC")?;
+    let keys = [
+        "oteryn:npc.sven",
+        DANKWART,
+        "oteryn:npc.iskan",
+        "oteryn:npc.a_starving_dog",
+        "oteryn:npc.hjaern",
+        sinatuki,
+    ];
+    let (bytes, _) = super::qc_pinned_world::artifact()?;
+    let npcs = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
+    drop(bytes);
+    let mut positions = Vec::new();
+    for key in keys {
+        let p = npcs
+            .npcs
+            .iter()
+            .find(|r| r.key == key)
+            .and_then(|r| r.placements.first())
+            .ok_or_else(|| format!("missing {key}"))?;
+        positions.push(Position {
+            x: p.x,
+            y: p.y,
+            floor: p.floor,
+        });
+    }
+    let cracks = world_callbacks::embedded_callbacks()?
+        .iter()
+        .filter(|r| {
+            r.key
+                .starts_with("oteryn:quest-callback/ice-islands/ice-crack-")
+                && !r.key.ends_with("-last")
+        })
+        .map(|r| r.selector.native.as_ref().ok_or("ice crack"))
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(cracks.len(), 3);
+    let start = horn_start(BARREL);
+    let mut sites = positions.clone();
+    sites.extend([BARREL, BEAR, AT]);
+    sites.extend(cracks.iter().map(|c| c.position));
+    let world = super::qc_pinned_world::crop(native, start, &sites)?;
+    let cells = world
+        .movement_cells(activation_pin.qualified_room().movement_cells())
+        .map_err(debug)?;
+    let frame = world.frame_binding_digest(world_id);
+    let pin = ChannelContentPin::from_activation(
+        world_id,
+        1,
+        generation.identity().server_artifact_digest(),
+        generation.identity().client_artifact_digest(),
+        frame,
+        world.map_revision_digest(),
+        (
+            i32::from(start.x),
+            i32::from(start.y),
+            -i16::from(start.floor),
+        ),
+    );
+    let deps = Dependencies::with_content_and_capacity(
+        pin,
+        activation_pin.qualified_room().clone(),
+        crate::spell::cast::v1_spell_book().map_err(debug)?,
+        64,
+    )?;
+    let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+
+    h.root
+        .latch_premium_activation(
+            &activation.activation_id,
+            activation.switch_over_us,
+            activation.switch_over_us + 60_000_000,
+        )
+        .await
+        .map_err(debug)?;
+    let room = activation_pin
+        .qualified_room()
+        .bundle_view(
+            cells.clone(),
+            frame,
+            world.map_revision_digest(),
+            crate::content::NativeEntryStart {
+                x: i32::from(start.x),
+                y: i32::from(start.y),
+                floor: -i16::from(start.floor),
+            },
+        )
+        .ok_or("bundle room")?;
+    let premium = SpellPremiumCoordinator::new(
+        consumer,
+        Some(clock),
+        Some(activation),
+        Some(h.root.clone()),
+    );
+    let mut owner = deps.owner(&h, &authority);
+    owner.active_generation = Some(generation);
+    owner.movement_cells = (&cells).into();
+    owner.premium_coordinator = Some(&premium);
+    owner.quest_catalogue = Some(Arc::new(source.catalogue().clone()));
+
+    super::quest_world_callbacks_fixtures::scenario::install_rooms(&mut owner, &room, true);
+    let mut admitted = deps.admitted;
+    let session = admitted.game_session_id;
+    deps.runtime
+        .lock()
+        .await
+        .initialize_pinned_test_position(
+            deps.actor,
+            super::quest_world_callbacks_fixtures::local(start),
+        )
+        .map_err(debug)?;
+    let [sven, dankwart, iskan, dog, hjaern, host] =
+        install_published(&owner, &admitted, keys, &npcs).await?;
+    super::qd_world_fixtures::select_talk_capabilities(
+        &owner,
+        &mut admitted,
+        &[CAPABILITY_NPC_SERVICE_V1],
+    )?;
+    admitted.first_entry = FirstEntryOutcome::Positioned;
+    let fence = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(debug)?
+        .ok_or("current character")?;
+    admitted.item_fence = Some(fence.item_fence());
+    sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+        .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
+    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+        .bind(id(42).as_slice()).bind(id(43).as_slice())
+        .bind(generation.identity().server_artifact_digest().as_slice())
+        .bind(generation.identity().client_artifact_digest().as_slice())
+        .bind(frame.as_slice()).execute(&h.pool).await?;
+    let request = super::fresh_fixture::fresh::Source::new(0)?.request()?;
+    h.root
+        .initialize_admission_equipment(
+            &authority,
+            &h.node,
+            &fence.item_fence(),
+            generation.identity().server_artifact_digest(),
+            request.operation(),
+        )
+        .await
+        .map_err(debug)?;
+    h.root
+        .grant_starter_items(
+            &authority,
+            &h.node,
+            &fence.item_fence(),
+            &NativeItemWeights(native),
+            &StarterTemplate {
+                definition: TypedDefinitionRef {
+                    family: "Item".into(),
+                    production_key: "oteryn:item.tibia.i2854".into(),
+                    revision_ref: "definition-r1".into(),
+                },
+                ..StarterTemplate::main()
+            },
+        )
+        .await
+        .map_err(debug)?;
+    owner.admit_premium(id(40), session);
+    owner.admit_progression_session(&mut admitted).await;
+    owner.admit_quest_session(&admitted).await;
+    deps.initialize(&owner).await;
+
+    assert!(owner.session_premium_gate(session).await.premium_current());
+    Box::pin(barbarian(
+        &mut owner,
+        &mut admitted,
+        &h,
+        sven,
+        dankwart,
+        positions[1],
+    ))
+    .await?;
+    Box::pin(nibelor(
+        &mut owner,
+        &mut admitted,
+        &positions[2..5],
+        [iskan, dog, hjaern],
+        &cracks,
+    ))
+    .await?;
+    let at = approach(&owner, &admitted, positions[5]).await?;
+    Box::pin(feed(&mut owner, &mut admitted, &h, host, at, &rules)).await?;
+    drop(seal);
+    h.cleanup().await
+}
+
+async fn approach(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &AdmittedSession,
+    object: Position,
+) -> TestResult<Position> {
+    for (dx, dy) in [
+        (1, 0),
+        (0, 1),
+        (-1, 0),
+        (0, -1),
+        (1, 1),
+        (1, -1),
+        (-1, 1),
+        (-1, -1),
+    ] {
+        let p = Position {
+            x: object.x.checked_add_signed(dx).ok_or("x")?,
+            y: object.y.checked_add_signed(dy).ok_or("y")?,
+            ..object
+        };
+        if walkable(owner, p) && travel(owner, a, p).await.is_ok() {
+            return Ok(p);
+        }
+    }
+    Err(format!("no approach to {object:?}").into())
+}
+
+// Follow qm48's commands without its historical save rewrite.
+async fn barbarian(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    sven: EntityRef,
+    dankwart: EntityRef,
+    tavern: Position,
+) -> TestResult {
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "Sven item fence lookup")?
+        .ok_or("Sven item fence")?;
+    let story = barbarian_mead::TRACKS[0];
+    let start = horn_start(BARREL);
+    assert_eq!(progress(owner, admitted, owner.character, story).await?, 0);
+    for (source, item, count) in [
+        (951, "oteryn:item.tibia.i5902", 64),
+        (952, "oteryn:item.tibia.i3031", 15),
+    ] {
+        input_item(
+            owner,
+            fence.item_fence(),
+            &Offering {
+                position: start,
+                item: item.into(),
+                count,
+            },
+            source,
+            true,
+        )
+        .await?;
+    }
+
+    speak(
+        owner,
+        admitted,
+        sven,
+        &["hi", "barbarian", "test", "yes", "yes"],
+    )
+    .await?;
+    assert_eq!(progress(owner, admitted, owner.character, story).await?, 1);
+    // Spend another honeycomb only when native barrel use has exhausted the round.
+    for _ in 0..64 {
+        let streak = mead_streak(h).await?;
+        speak(owner, admitted, sven, &["hi", "mead", "yes"]).await?;
+        assert_eq!(progress(owner, admitted, owner.character, story).await?, 2);
+        assert_eq!(
+            mead_streak(h).await?,
+            streak,
+            "Sven refills the round without resetting the saved streak"
+        );
+        assert_eq!(
+            progress(owner, admitted, owner.character, barbarian_mead::TRACKS[3]).await?,
+            0
+        );
+        for _ in 0..22 {
+            assert_eq!(
+                use_object(owner, admitted, BARREL, 2).await?,
+                UseDisposition::Committed
+            );
+            if progress(owner, admitted, owner.character, story).await? != 2 {
+                break;
+            }
+        }
+        if progress(owner, admitted, owner.character, story).await? == 3 {
+            break;
+        }
+        assert_eq!(progress(owner, admitted, owner.character, story).await?, 1);
+    }
+    assert_eq!(progress(owner, admitted, owner.character, story).await?, 3);
+    assert_eq!(
+        progress(owner, admitted, owner.character, barbarian_mead::TRACKS[2]).await?,
+        9
+    );
+    speak(owner, admitted, sven, &["hi", "barbarian mead"]).await?;
+    assert_eq!(progress(owner, admitted, owner.character, story).await?, 4);
+    tokio::time::sleep(WORLD_USE_WITH_COOLDOWN).await;
+    assert_eq!(
+        use_tool(owner, admitted, 7140, BARREL, 2, 0).await?,
+        UseDisposition::Committed
+    );
+
+    travel(owner, admitted, horn_start(BEAR)).await?;
+    owner.clock_origin -= WORLD_USE_WITH_COOLDOWN;
+    assert_eq!(
+        use_tool(owner, admitted, 7141, BEAR, 2, 0).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(
+        use_object(owner, admitted, BEAR, 2).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(progress(owner, admitted, owner.character, story).await?, 5);
+    travel(owner, admitted, start).await?;
+    speak(owner, admitted, sven, &["hi", "bear hugging"]).await?;
+    assert_eq!(progress(owner, admitted, owner.character, story).await?, 6);
+
+    approach(owner, admitted, tavern).await?;
+    buy_mead(owner, admitted, dankwart).await?;
+    let mug = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .and_then(|native| native.item_index())
+        .and_then(|items| items.definition_ref("Item", MUG, "definition-r1"))
+        .ok_or("native mug definition")?;
+    travel(owner, admitted, Position { y: AT.y - 1, ..AT }).await?;
+    assert_eq!(
+        use_object(owner, admitted, AT, 1).await?,
+        UseDisposition::Rejected
+    );
+    let drink = oteryn_protocol_oteryn::world_object::encode_item_use_intent(
+        &oteryn_protocol_oteryn::world_object::UseIntent {
+            target: oteryn_protocol_oteryn::world_object::UseTarget::Item(
+                std::num::NonZeroU64::MIN,
+            ),
+            use_with: None,
+            use_with_map_item: None,
+            use_with_position: None,
+        },
+    )
+    .map_err(debug)?;
+    for offset in 0..3 {
+        owner.clock_origin -= std::time::Duration::from_secs(1);
+        let (next, result, _) = super::item_craft_fixtures::exchange_selected(
+            owner,
+            *admitted,
+            admitted.continuity.next_command_id,
+            &drink,
+            Some(mug),
+            offset,
+        )
+        .await?;
+        *admitted = next;
+        assert_eq!(
+            result,
+            UseDisposition::Committed,
+            "drink Dankwart's mug {}",
+            offset + 1
+        );
+    }
+
+    assert_eq!(
+        use_object(owner, admitted, AT, 1).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(progress(owner, admitted, owner.character, story).await?, 7);
+    travel(owner, admitted, start).await?;
+    speak(owner, admitted, sven, &["hi", "mammoth"]).await?;
+    assert_eq!(progress(owner, admitted, owner.character, story).await?, 8);
+    Ok(())
+}
+async fn mead_streak(h: &Harness) -> TestResult<i64> {
+    Ok(
+        sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE track_key = $1")
+            .bind(barbarian_mead::TRACKS[2])
+            .fetch_optional(&h.pool)
+            .await?
+            .unwrap_or(-1),
+    )
+}
+
+async fn buy_mead(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    npc: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+) -> TestResult {
+    use oteryn_protocol_oteryn::npc_service::{self as wire, NpcIntentDisposition, NpcTradeSide};
+    let book = owner
+        .states
+        .chat
+        .npc_talk()
+        .ok_or("Sven journey NPC book")?;
+    let entry = book.get(DANKWART).ok_or("Dankwart's authored shop")?;
+    let runtime = owner.runtime.lock().await;
+    let items = crate::gameplay_transport::item_ref_admission::pinned_index(
+        &runtime,
+        owner.active_generation,
+    )
+    .ok_or("Dankwart item index")?;
+    let (index, (offer, _)) = oteryn_gameplay_npc::npc_command::projected(entry.offers(), items)
+        .enumerate()
+        .find(|(_, (offer, source))| {
+            offer.side == NpcTradeSide::Buy && source.item.key == MUG && source.sub_type == Some(16)
+        })
+        .ok_or("Dankwart must sell a mug of mead")?;
+    drop(runtime);
+    assert_eq!(offer.unit_price, 5);
+    let command = admitted.continuity.next_command_id;
+    let talk = |text: &str| {
+        wire::encode_npc_talk_intent(&wire::NpcTalkIntent {
+            npc_actor: npc,
+            text: text.into(),
+        })
+        .map_err(debug)
+    };
+    let purchase = wire::encode_npc_trade_intent(&wire::NpcTradeIntent {
+        npc_actor: npc,
+        catalogue_revision: book.catalogue_revision(),
+        offer_index: u32::try_from(index)?,
+        side: NpcTradeSide::Buy,
+        quantity: 1,
+        expected_unit_price: offer.unit_price,
+    })
+    .map_err(debug)?;
+    owner.clock_origin -= std::time::Duration::from_secs(2);
+    // The native fluid receipt owns one vessel. Buy each of the three distinct mugs.
+    let requests = ["hi", "trade", "buy mug 1", "buy mug 2", "buy mug 3"];
+    let mut commands = vec![
+        (command, wire::COMMAND_TYPE_NPC_TALK_INTENT, talk("hi")?),
+        (
+            command + 1,
+            wire::COMMAND_TYPE_NPC_TALK_INTENT,
+            talk("trade")?,
+        ),
+    ];
+    commands.extend(
+        (command + 2..command + 5)
+            .map(|id| (id, wire::COMMAND_TYPE_NPC_TRADE_INTENT, purchase.clone())),
+    );
+    let replies =
+        super::quest_world_callbacks_fixtures::wire_commands(owner, admitted, commands).await?;
+    for (response, request) in replies.iter().zip(requests) {
+        assert_eq!(
+            wire::decode_npc_intent_result(response).map_err(debug)?,
+            NpcIntentDisposition::Ok,
+            "Dankwart: {request}"
+        );
+    }
+    Ok(())
+}
+
+async fn nibelor(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    sites: &[Position],
+    [iskan, dog, hjaern]: [EntityRef; 3],
+    cracks: &[&NativeSelector],
+) -> TestResult {
+    let story = oteryn_gameplay_quests::quest::ice_islands_seals::QUESTLINE;
+    let at = approach(owner, a, sites[0]).await?;
+    let fence = a.item_fence.ok_or("items")?;
+    for (n, key) in [
+        (953, "oteryn:item.tibia.i3577"),
+        (954, "oteryn:item.tibia.i3456"),
+    ] {
+        input_item(
+            owner,
+            fence,
+            &Offering {
+                position: at,
+                item: key.into(),
+                count: 1,
+            },
+            n,
+            true,
+        )
+        .await?;
+    }
+    speak(owner, a, iskan, &["hi", "mission", "yes"]).await?;
+    approach(owner, a, sites[1]).await?;
+    speak(owner, a, dog, &["sniffler", "meat"]).await?;
+    assert_eq!(progress(owner, a, owner.character, story).await?, 2);
+    approach(owner, a, sites[0]).await?;
+    speak(owner, a, iskan, &["hi", "mission"]).await?;
+    assert_eq!(progress(owner, a, owner.character, story).await?, 3);
+    approach(owner, a, sites[2]).await?;
+    speak(owner, a, hjaern, &["hi", "mission"]).await?;
+    for crack in cracks {
+        approach(owner, a, crack.position).await?;
+        owner.clock_origin -= WORLD_USE_WITH_COOLDOWN;
+        assert_eq!(
+            use_tool(owner, a, 3456, crack.position, crack.ordinal, 0).await?,
+            UseDisposition::Committed,
+            "{crack:?}"
+        );
+    }
+    assert_eq!(progress(owner, a, owner.character, story).await?, 4);
+    approach(owner, a, sites[2]).await?;
+    speak(owner, a, hjaern, &["hi", "mission"]).await?;
+    assert_eq!(progress(owner, a, owner.character, story).await?, 5);
+    Ok(())
+}
+
+async fn feed(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    h: &Harness,
+    npc: EntityRef,
+    at: Position,
+    rules: &serde_json::Value,
+) -> TestResult {
+    let template = rules["template"].as_str().ok_or("template")?;
+    let row = reward_callbacks::embedded_callbacks()?
         .iter()
         .find(|r| r.key == template)
-        .ok_or("Sinatuki template")?;
+        .ok_or("template row")?;
+    let total = u16::try_from(rules["first"].as_u64().ok_or("first feeding")?)?;
     let trout = rules["trout"].as_str().ok_or("trout")?;
     let perch = rules["perch"].as_str().ok_or("perch")?;
-    let total = u32::try_from(rules["first"].as_u64().ok_or("first feeding")?)?;
     let contribution = rules["contribution"].as_str().ok_or("contribution")?;
     let reward = row.give.as_ref().ok_or("shards")?;
+    assert_eq!(total, 99);
     assert_eq!(
         (reward.item.as_str(), reward.count),
         ("oteryn:item.tibia.i7290", 5)
@@ -76,355 +602,72 @@ fn scenario() -> TestResult {
         row.achievement.as_deref(),
         Some("oteryn:achievement/jamjam")
     );
-    assert_eq!(total, 99);
-    run(async |admin| {
-        let h = Harness::create_with_admission_seed(admin, name, true, false).await?;
-        prepare_current_session(&h).await?;
-        let seal = h.recovery.seal_current().map_err(debug)?;
-        let authority = h
-            .root
-            .open_character_authority(&seal)
-            .await
-            .map_err(debug)?;
-        let world = WorldId::decode(&id(42)).map_err(debug)?;
-        let (controller, pin) = activated_with_loot_tables(world, None);
-        let channel_pin = ChannelContentPin::from_activation(
-            world,
-            pin.activation_sequence(),
-            pin.identity().server_artifact_digest(),
-            pin.identity().client_artifact_digest(),
-            pin.frame_binding().digest(),
-            pin.qualified_room().map_revision_digest(),
-            (2, 0, 7),
-        );
-        let deps = Dependencies::with_content(
-            channel_pin,
-            crate::content::qualify_native_entry_room(world).map_err(debug)?,
-            crate::spell::cast::v1_spell_book().map_err(debug)?,
-        )?;
-        let mut admitted = deps.admitted;
-        admitted.first_entry = FirstEntryOutcome::Positioned;
-        let mut owner = deps.owner(&h, &authority);
-        owner.active_generation = controller.active();
-        owner.quest_catalogue = Some(Arc::new(
-            load_embedded_quest_state("content-1")
-                .map_err(debug)?
-                .catalogue()
-                .clone(),
-        ));
-
-        let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
-        let premium = SpellPremiumCoordinator::new(
-            consumer,
-            Some(clock),
-            Some(activation),
-            Some(h.root.clone()),
-        );
-        owner.premium_coordinator = Some(&premium);
-        backpack(&h).await?;
-        // Check the actual offered rows, since the historical template alone would
-        // incorrectly suggest an immediate reward for the first 99 fish.
-        let catalogue = owner.quest_catalogue.as_deref().ok_or("quest catalogue")?;
-        let offered = oteryn_gameplay_quests::quest::reward_callbacks::offered_rows(catalogue)?;
-        let mut final_fish = Vec::new();
-        for callback in offered.into_iter().filter(|c| c.quest == row.quest) {
-            assert_eq!(callback.npc, row.npc);
-            assert_eq!(callback.requires, row.requires);
-            assert_eq!(callback.storage[0].track, row.storage[0].track);
-            if callback.completes {
-                let stage = &callback.storage[0];
-                assert_eq!((stage.minimum, stage.maximum, stage.set), (1, 1, 2));
-                assert_eq!(callback.take.len(), 1);
-                assert_eq!(callback.take[0].count, 1);
-                final_fish.push(callback.take[0].item.as_str());
-                assert_eq!(callback.give, row.give);
-                assert_eq!(callback.achievement, row.achievement);
-                assert!(!callback.repeatable);
-            } else {
-                assert!(callback.give.is_none() && callback.achievement.is_none());
-                assert!(matches!(callback.storage[0].set, 0 | 1));
-            }
-        }
-        final_fish.sort_unstable();
-        assert_eq!(final_fish, [trout, perch]);
-        deps.initialize(&owner).await;
-        let placement = shipped_placement(&row.npc)?;
-        let npc = {
-            let mut runtime = deps.runtime.lock().await;
-            runtime
-                .initialize_pinned_test_position(
-                    deps.actor,
-                    MovementLocalPosition {
-                        x: i32::from(placement.x) - 1,
-                        y: i32::from(placement.y),
-                        floor: -i16::from(placement.floor),
-                    },
-                )
-                .map_err(debug)?;
-            runtime
-                .place_npcs(
-                    &NpcPlacementTable {
-                        npcs: vec![NpcPlacements {
-                            key: row.npc.clone(),
-                            placements: vec![placement],
-                        }],
-                    },
-                    |_| true,
-                    true,
-                )
-                .map_err(debug)?;
-            let placed = runtime
-                .visible_entities()
-                .npcs
-                .into_iter()
-                .next()
-                .ok_or("Sinatuki placement")?;
-            EntityRef {
-                identity: placed.actor.placement_identity(),
-                generation: placed.generation,
-            }
-        };
-        open_session(&owner, &mut admitted).await?;
-
-        // Both species bought elsewhere. Even with a full stack, a second
-        // attempt must not consume fish or create a quest or reward receipt.
-        add_item(&h, 201, trout, total, 1).await?;
-        add_item(&h, 202, perch, 1, 2).await?;
-        for _ in 0..2 {
-            refused_hand_in(&mut owner, &mut admitted, npc).await?;
-            assert_eq!(carried(&h, trout).await?, i64::from(total));
-            assert_eq!(carried(&h, perch).await?, 1);
-            assert_eq!(carried(&h, &reward.item).await?, 0);
-            let state:(i64,i64,i64,i64)=sqlx::query_as(
-                "SELECT (SELECT count(*) FROM game_character_quest_tracks WHERE track_key IN ($1,$2)),
-                        (SELECT count(*) FROM game_character_quest_states WHERE quest_key=$3),
-                        (SELECT count(*) FROM game_account_achievements WHERE achievement_key=$4),
-                        (SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$3)")
-                .bind(&row.storage[0].track).bind(contribution).bind(&row.quest).bind(&row.achievement)
-                .fetch_one(&h.pool).await?;
-            assert_eq!(state, (0, 0, 0, 0));
-        }
-        drop(seal);
-        h.cleanup().await
-    })
-}
-fn shipped_placement(npc: &str) -> TestResult<NpcPlacement> {
-    let entry = super::npc_placement_fixtures::published(npc)?.ok_or("shipped Sinatuki")?;
-    let cell = &entry["cell"];
-    assert_eq!(entry["direction"], "north");
-    Ok(NpcPlacement {
-        x: u16::try_from(cell["x"].as_u64().ok_or("placement x")?)?,
-        y: u16::try_from(cell["y"].as_u64().ok_or("placement y")?)?,
-        floor: -i8::try_from(cell["floor"].as_u64().ok_or("placement floor")?)?,
-        direction: MovementFacing::North,
-    })
-}
-
-async fn open_session(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-) -> TestResult {
-    let catalogue = NpcDataCatalogue::load(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content")),
-        std::ffi::OsStr::new("world"),
-        npc_catalogue_preproduction_limits(),
-    )
-    .map_err(debug)?;
-    let model = catalogue.service_model_for_project().map_err(debug)?;
-    owner
-        .states
-        .chat
-        .install_npc_talk(Arc::new(NpcTalkBook::from_model(&model)));
-    let session = admitted.game_session_id;
-    owner
-        .states
-        .chat
-        .admit(session, "Fixture Hero", owner.owner_now());
-    owner.states.chat.set_npc_service(session);
-    let fence = owner
-        .current_quest_fence(session)
-        .await
-        .map_err(|()| "quest fence")?
-        .ok_or("quest fence")?;
-    owner
-        .runtime
-        .lock()
-        .await
-        .bind_attacker_lease(
-            admitted.runtime_actor.ok_or("actor")?,
-            session,
-            CharacterLease::new(
-                CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
-                fence.character_lease_generation,
-            )
-            .map_err(debug)?,
-        )
-        .map_err(debug)?;
-    admitted.item_fence = Some(fence.item_fence());
-    admitted.continuity.selected_capabilities =
-        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
-            crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
-            &[CAPABILITY_NPC_SERVICE_V1, CAPABILITY_WORLD_SPATIAL_ENTITIES],
-        )
-        .filter(|selected| selected.contains(CAPABILITY_NPC_SERVICE_V1))
-        .ok_or("NPC capabilities")?;
-    owner.refresh_quest_session(session, true).await;
-    Ok(())
-}
-
-async fn refused_hand_in(
-    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    npc: EntityRef,
-) -> TestResult {
-    owner.clock_origin = owner
-        .clock_origin
-        .checked_sub(std::time::Duration::from_secs(2))
-        .ok_or("clock")?;
-    let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let first = admitted.continuity.next_command_id;
-    let text = "nupi";
-    let last = first.checked_add(2).ok_or("command ID")?;
-    // A transport close ends NPC focus. Greet and hand in on the same connection.
-    for (command_id, message) in [(first, "hi"), (first + 1, "chuqua"), (last, text)] {
-        let payload = encode_npc_talk_intent(&NpcTalkIntent {
-            npc_actor: npc,
-            text: message.into(),
-        })
-        .map_err(debug)?;
-        let frame = oteryn_protocol_oteryn::encode_client_command(
-            admitted.continuity.connection_generation,
-            &oteryn_protocol_oteryn::ClientCommandValue {
-                command_id,
-                command_type: COMMAND_TYPE_NPC_TALK_INTENT,
-                payload: &payload,
-            },
-        )
-        .map_err(debug)?;
-        write_frame(&mut client, &frame).await?;
-    }
-    let serve = async {
-        let end = serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS).await;
-        drop(server);
-        end
-    };
-    let receive = async {
-        let mut results = Vec::new();
-        let mut lines = Vec::new();
-        loop {
-            let frame = match read_frame(&mut client).await {
-                Ok(frame) => frame,
-                Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
-                Err(error) => return Err(error.into()),
-            };
-            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
-            match envelope.message_type() {
-                MessageType::StateDelta => {
-                    let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())
-                        .map_err(debug)?;
-                    if delta.domain_id == STATE_DOMAIN_NPC_CONVERSATION
-                        && delta.delta_type == DELTA_TYPE_NPC_CONVERSATION_V1
-                    {
-                        lines.extend(decode_npc_conversation(delta.payload).map_err(debug)?.lines);
-                    }
-                }
-                MessageType::CommandResult => {
-                    let command = oteryn_protocol_oteryn::decode_command_result(envelope.payload())
-                        .map_err(debug)?;
-                    let disposition = if command.command_id == last {
-                        NpcIntentDisposition::Rejected
-                    } else {
-                        NpcIntentDisposition::Ok
-                    };
-                    assert_eq!(
-                        decode_npc_intent_result(command.payload).map_err(debug)?,
-                        disposition,
-                        "{text}: command {}",
-                        command.command_id,
-                    );
-                    results.push(command.command_id);
-                    if command.command_id == last {
-                        client.shutdown().await?;
-                    }
-                }
-                _ => {}
-            }
-        }
-        assert_eq!(results, [first, first + 1, last], "{text}");
-        let Some((greeting, reply)) = lines.split_first() else {
-            return Err("missing Sinatuki greeting".into());
-        };
-        assert!(!greeting.is_empty());
-        assert_eq!(reply, ["Chuqua jamjam!! Tiyopa Sinatuki?"], "{text}");
+    let check = async |stage: Option<i64>, credited: Option<i64>, done: bool| -> TestResult {
+        let state:(Option<i64>,Option<i64>,bool,i64)=sqlx::query_as(
+            "SELECT (SELECT value FROM game_character_quest_tracks WHERE track_key=$1),
+                    (SELECT value FROM game_character_quest_tracks WHERE track_key=$2),
+                    EXISTS(SELECT 1 FROM game_character_quest_states WHERE quest_key=$3 AND completed_character_revision IS NOT NULL),
+                    (SELECT count(*) FROM game_account_achievements WHERE achievement_key=$4)")
+            .bind(&row.storage[0].track).bind(contribution).bind(&row.quest).bind(&row.achievement).fetch_one(&h.pool).await?;
+        assert_eq!(state, (stage, credited, done, i64::from(done)));
+        assert_eq!(carried(h, &reward.item).await?, if done { 5 } else { 0 });
         Ok(())
     };
-    let (end, result) = tokio::time::timeout(
-        std::time::Duration::from_secs(30),
-        super::fixture::join_two(serve, receive),
-    )
-    .await?;
-    let ConnectionEnd::AdmittedThenDisconnected(next) = end else {
-        return Err(format!("{end:?}").into());
-    };
-    *admitted = next;
-    result
-}
-
-async fn backpack(h: &Harness) -> TestResult {
-    let mut fixture = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *fixture)
+    let words = ["hi", "chuqua", "nupi"];
+    check(None, None, false).await?;
+    speak(owner, a, npc, &words).await?;
+    check(None, None, false).await?;
+    // Bought fish, keeping the last one out of the first two stacks.
+    let first = total / 2;
+    for (n, item, count) in [(955, trout, first), (956, perch, total - first)] {
+        input_item(
+            owner,
+            a.item_fence.ok_or("fish fence")?,
+            &Offering {
+                position: at,
+                item: item.into(),
+                count,
+            },
+            n,
+            true,
+        )
         .await?;
-    mint_fixture(&mut fixture, 200, "oteryn:item.tibia.i2854", 1).await?;
-    sqlx::query("INSERT INTO game_item_container_slots(character_id,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
-        .bind(id(41).as_slice()).bind(id(200).as_slice()).bind(id(42).as_slice()).bind(id(245).as_slice())
-        .execute(&mut *fixture).await?;
-    fixture.commit().await?;
+    }
+    speak(owner, a, npc, &words).await?;
+    assert_eq!(carried(h, trout).await?, 0);
+    assert_eq!(carried(h, perch).await?, i64::from(total - first));
+    check(Some(0), Some(i64::from(first)), false).await?;
+    speak(owner, a, npc, &words).await?;
+    assert_eq!(carried(h, perch).await?, 0);
+    check(Some(1), Some(99), false).await?;
+    speak(owner, a, npc, &words).await?;
+    check(Some(1), Some(99), false).await?;
+    for (n, count) in [(957, 1), (958, total + 1)] {
+        input_item(
+            owner,
+            a.item_fence.ok_or("fish fence")?,
+            &Offering {
+                position: at,
+                item: perch.into(),
+                count,
+            },
+            n,
+            true,
+        )
+        .await?;
+        speak(owner, a, npc, &words).await?;
+        assert_eq!(
+            carried(h, perch).await?,
+            if count == 1 { 0 } else { i64::from(count) }
+        );
+        check(Some(2), Some(99), true).await?;
+    }
     Ok(())
 }
-
-async fn add_item(h: &Harness, seed: u8, item: &str, count: u32, ordinal: i64) -> TestResult {
-    let mut fixture = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *fixture)
-        .await?;
-    seed_entry(&mut fixture, seed, item, count, ordinal).await?;
-    fixture.commit().await?;
-    Ok(())
-}
-
 async fn carried(h: &Harness, item: &str) -> TestResult<i64> {
     Ok(sqlx::query_scalar(
         "SELECT coalesce(sum(i.quantity),0)::bigint FROM game_item_instances i
          JOIN game_item_container_entries e USING(item_instance_id)
          WHERE e.character_id=encode($1,'hex')::uuid AND i.lifecycle=1 AND i.definition_production_key=$2",
     ).bind(id(41).as_slice()).bind(item).fetch_one(&h.pool).await?)
-}
-
-async fn mint_fixture(
-    fixture: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    seed: u8,
-    item: &str,
-    count: u32,
-) -> TestResult {
-    sqlx::raw_sql(sqlx::AssertSqlSafe(
-        crate::durability::item_fee_burn::test_support::item(seed, item, "definition-r1", count),
-    ))
-    .execute(&mut **fixture)
-    .await?;
-    Ok(())
-}
-
-async fn seed_entry(
-    fixture: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    seed: u8,
-    item: &str,
-    count: u32,
-    ordinal: i64,
-) -> TestResult {
-    mint_fixture(fixture, seed, item, count).await?;
-    sqlx::query("INSERT INTO game_item_container_entries(character_id,parent_item_instance_id,item_instance_id,world_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5::bigint,encode($6,'hex')::uuid)")
-        .bind(id(41).as_slice()).bind(id(200).as_slice()).bind(id(seed).as_slice()).bind(id(42).as_slice())
-        .bind(ordinal).bind(id(246).as_slice()).execute(&mut **fixture).await?;
-    Ok(())
 }
