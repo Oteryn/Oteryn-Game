@@ -1783,8 +1783,9 @@ mod tests {
                 // The source Sven route binds the Barbarian Test and native mammoth;
                 // q115 train 2 adds the Waterskin of Mead memory-crystal route and
                 // keeps the mead success streak across Sven's refill
-                // (8795c038 stays an accepted predecessor pin).
-                "ecc550cc6a104ed087567a44323713533b933a7bddfe68369f50650736078fc9",
+                // (8795c038 stays an accepted predecessor pin). The quest audit
+                // adds the journey steps (ecc550cc stays an accepted predecessor).
+                "07e89fcbb426a26149dd68434bca64c22b255abccf3f409c7e15f5ae72e36f3b",
             ),
             (
                 "oteryn:quest.the_spirit_will_get_you_quest",

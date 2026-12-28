@@ -1,5 +1,5 @@
 {
-  "source": "Crystal 201189f data/XML/mounts.xml:211,231 and data/XML/outfits.xml:112,244",
+  "source": "Crystal 201189f data/XML/mounts.xml:211,231 and data/XML/outfits.xml:112,244; Shellodon: https://tibia.fandom.com/?curid=94808 and content/cosmetics/outfits/authoring.json:8224-8231",
   "grants": [
     {
       "mount": "oteryn:content.mount.bright_percht_sleigh",
@@ -60,6 +60,11 @@
       "mount": "oteryn:content.mount.rift_runner",
       "grant": "oteryn:content.mount.rift_runner/quest-grant",
       "look": 848
+    },
+    {
+      "mount": "oteryn:content.mount.shellodon",
+      "grant": "oteryn:content.mount.shellodon/quest-grant",
+      "look": 1430
     },
     {
       "mount": "oteryn:content.mount.stampor_mount",

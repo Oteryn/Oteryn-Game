@@ -2728,6 +2728,29 @@ fn ape_city_amphoras_and_dread_lord_benefits_are_admitted() -> Result<(), String
         }
     }
 
+    // Crystal movement_tower.lua:2-7: Bone Brothers use three cells, Hyaenas three more.
+    for (uid, rank) in [
+        (3048, 1),
+        (3049, 1),
+        (3050, 1),
+        (3051, 2),
+        (3052, 2),
+        (3053, 2),
+    ] {
+        let portal = by_uid(uid)?;
+        let transition = catalogue
+            .transition(&portal.key)
+            .ok_or("tower transition")?;
+        for (stage, eligible) in [(rank - 1, false), (rank, true), (4, true)] {
+            let tracks = BTreeMap::from([(portal.storage[0].track.clone(), stage)]);
+            assert_eq!(
+                catalogue.evaluate(transition, &tracks, 0).is_ok(),
+                eligible,
+                "UID {uid} at rank {stage}"
+            );
+        }
+    }
+
     for uid in [3047, 3054, 3055, 3056] {
         let benefit = by_uid(uid)?;
         let transition = catalogue

@@ -287,6 +287,26 @@
       "reply": [
         "Then leave before you provoke our guards."
       ]
+    },
+    {
+      "npc": "oteryn:npc.ubaid",
+      "keywords": [
+        "passage"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_4/djinn_war/faction/efreet_door",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You already pledged loyalty to king Malor!"
+      ]
     }
   ]
 }

@@ -81,16 +81,44 @@ type CustomCase = for<'a> fn(
     &'a Harness,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = TestResult> + 'a>>;
 
+#[derive(Clone, Copy)]
+struct NpcCase {
+    play: CustomCase,
+    level: Option<u32>,
+    premium: bool,
+    capacity: usize,
+}
+
 #[allow(dead_code, reason = "the caller tests are mounted in only their PostgreSQL shard")]
 pub(crate) fn npc_scenario(trigger: Position, case: CustomCase) -> TestResult {
+    quest_npc_scenario(trigger, None, false, 16, case)
+}
+
+#[allow(dead_code, reason = "the caller tests are mounted in only their PostgreSQL shard")]
+pub(crate) fn quest_npc_scenario(
+    trigger: Position,
+    level: Option<u32>,
+    premium: bool,
+    capacity: usize,
+    play: CustomCase,
+) -> TestResult {
+    let case = NpcCase { play, level, premium, capacity };
     scenario_case("conditional-quest-greetings", trigger, false, None, Some(case))
+}
+
+#[allow(dead_code, reason = "used only on the shard mounting acquisition_routes")]
+pub(crate) fn after_brainstealer(play: CustomCase) -> TestResult {
+    use super::super::too_hot_finale_fixtures::{NAME, START};
+    let case = NpcCase { play, level: None, premium: false, capacity: 16 };
+    scenario_case(NAME, START, false, None, Some(case))
 }
 
 fn scenario_case(
     name: &str,
     trigger: Position,
     lever_fixture: bool,
-    stateless_destination: Option<Position>,custom:Option<CustomCase>,
+    stateless_destination: Option<Position>,
+    custom: Option<NpcCase>,
 ) -> TestResult {
     use super::super::demon_helmet_access_fixtures as demon_helmet;
     let demon_access = demon_helmet::matches(name);
@@ -2453,6 +2481,7 @@ fn scenario_case(
         };
 
         let initial_level: Option<u32> = match name {
+            _ if custom.is_some_and(|case| case.level.is_some()) => custom.and_then(|case| case.level),
             // The quest admits level 100; the Firewalker Boots it ends with are worn from 130.
             beregar_railway::NAME => Some(130),
             "qengine-rewards-grimvale-story" if variant == "ancient-feud" => {
@@ -2485,6 +2514,7 @@ fn scenario_case(
                 Some(300)
             }
             super::super::classic_quest_parity_fixtures::NPC_CASE => Some(8),
+            "qengine-rewards-l2-elementalist-story" => Some(8),
             "regional-hunt-dialogue-daniel" => Some(29),
             _ if regional_hunt_dialogue => Some(60),
             "catalogue-npc-calendar" | "catalogue-npc-scoped" | "questpc2-henricus-start" => Some(35),
@@ -2815,7 +2845,9 @@ fn scenario_case(
                 6
             } else if name.starts_with("spring_into_life/") {
                 4
-            }else if custom.is_some(){16}else if classic_npc || qd_world || firewater {
+            } else if let Some(case) = custom {
+                case.capacity
+            } else if classic_npc || qd_world || firewater {
                 5
             } else if monk {
                 4
@@ -2852,7 +2884,8 @@ fn scenario_case(
             .initialize_pinned_test_position(deps.actor, origin)
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
-        let premium = if beregar_journey
+        let premium = if custom.is_some_and(|case| case.premium)
+            || beregar_journey
             || beregar_foundation
             || foolish_basket
             || barbarian
@@ -2950,6 +2983,16 @@ fn scenario_case(
             || feaster
             || cyclops_amulet
             || orcsoberfest
+            || matches!(
+                name,
+                "catalogue-npc"
+                    | "sea-of-light"
+                    | "qengine-rewards-joe-start"
+                    | "qengine-rewards-l2-elementalist-story"
+                    | "qengine-rewards-l6-amber-main-outfit-pin"
+                    | "qengine-rewards-l6-citizen-rook-story"
+                    | "qengine-rewards-quest-slice-bloody-tusks"
+            )
             || name == "catalogue-npc-inventory"
             || matches!(
                 name,
@@ -3296,7 +3339,8 @@ fn scenario_case(
                 "source eligibility uses the actual durable starting level"
             );
         }
-        if thieves
+        if custom.is_some_and(|case| case.premium)
+            || thieves
             || barbarian
             || beregar_journey
             || beregar_foundation
@@ -3833,6 +3877,9 @@ fn scenario_case(
             .await?;
         } else if too_hot_finale {
             Box::pin(too_hot_finale::exercise(&mut owner, &mut admitted, &h, &authority, &callback)).await?;
+            if let Some(case) = custom {
+                (case.play)(&mut owner, &mut admitted, &h).await?;
+            }
         } else if too_hot_research {
             pin_scenario_future!(super::super::too_hot_research_fixtures::exercise(
                 &mut owner,
@@ -5542,7 +5589,9 @@ fn scenario_case(
                 &authority,
             )
             .await?;
-        }else if let Some(case)=custom{case(&mut owner,&mut admitted,&h).await?;} else if name == "conditional-quest-greetings" {
+        } else if let Some(case) = custom {
+            (case.play)(&mut owner, &mut admitted, &h).await?;
+        } else if name == "conditional-quest-greetings" {
             pin_scenario_future!(
                 super::super::conditional_quest_greetings_fixtures::exercise(
                     &mut owner,

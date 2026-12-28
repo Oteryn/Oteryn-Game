@@ -9043,6 +9043,7 @@
       "key": "oteryn:quest-callback/authored-repenters-fill-vial",
       "quest": "oteryn:quest.authored.the_repenters_quest",
       "trigger": "use",
+      "use_range": 2,
       "selector": {
         "position": {
           "x": 32611,
@@ -9100,6 +9101,7 @@
       "key": "oteryn:quest-callback/authored-repenters-refill-vial",
       "quest": "oteryn:quest.authored.the_repenters_quest",
       "trigger": "use",
+      "use_range": 2,
       "selector": {
         "position": {
           "x": 32611,

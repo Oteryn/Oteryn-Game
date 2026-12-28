@@ -1085,12 +1085,14 @@
       },
       "outfit": null,
       "achievement": "oteryn:achievement/king_tibianus_fan",
+      "experience": 6666,
       "reply": [
         "Ah, A fan club premium membership card! You must be that intelligent fellow who wrote me all those flattering letters! Nice to finally meet my greatest admirer in person. Here, take this little token of appreciation. ...",
         "And now if you will excuse me, I have to attend urgent matters of state."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/king_tibianus.lua:219-231"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/king_tibianus.lua:219-231",
+        "tibiawiki-fandom:The Isle of Evil Quest/Spoiler:2021-06-13:Mission 7"
       ],
       "completes": true
     }

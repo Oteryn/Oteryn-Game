@@ -1,8 +1,8 @@
 //! I03 concrete player scenario, derived from the matrix, reaudit, and `item_look` owner:
 //! 1. Enter through a fresh ordinary admission and LOOK at the character itself; expect the
-//!    exact creature description returned in an accepted command reply.
+//!    description to state the level shown in General Stats.
 //! 2. LOOK at an item genuinely held by the character (the node-boot starter backpack); expect
-//!    accepted exact item text, including the server-computed look-distance description.
+//!    the authored backpack name and capacity in the description.
 //! 3. Send LOOK for a non-existent carried-item handle; expect an accepted reply containing the
 //!    fact-free `NotAvailable` refusal, proving the negative path does not disclose item facts.
 //! 4. Buy a spellbook before walking to an authored readable placement. LOOK at the readable
@@ -11,8 +11,8 @@
 //! 5. Log out normally, obtain a genuinely fresh admission, LOOK at the same durable carried
 //!    items again, and require byte-identical book/document and spellbook content.
 //! 6. Emit PASS only after every reply and durable re-check succeeds; otherwise emit FAIL with
-//!    the first attempted step and observed status/refusal/missing state plus the server/content
-//!    facility needed to continue.
+//!    the failed step and observed status/refusal/missing state. Both initial descriptions are
+//!    checked before reporting either failure.
 
 use super::*;
 use oteryn_dev_client::DevClientSession;
@@ -26,21 +26,19 @@ async fn look(
     let selection = wire::ItemLookSelection { extended: true };
     let payload = wire::encode_item_look_intent_for(wire::ItemLookIntent { target }, selection)
         .map_err(|error| format!("I03 LOOK encode: {error:?}"))?;
-    let reply = client
-        .session_mut()
-        .gated_command(
-            wire::ITEM_LOOK_CAPABILITY_ID.ok_or("I03 LOOK capability unallocated")?,
-            wire::ITEM_LOOK_COMMAND_ID.ok_or("I03 LOOK command unallocated")?,
-            &payload,
-        )
-        .await?;
+    let reply = character_prep::command_unless_busy(
+        client,
+        wire::ITEM_LOOK_CAPABILITY_ID.ok_or("I03 LOOK capability unallocated")?,
+        wire::ITEM_LOOK_COMMAND_ID.ok_or("I03 LOOK command unallocated")?,
+        &payload,
+    )
+    .await?;
     let result = wire::decode_item_look_result_for(&reply.payload, selection)
         .map_err(|error| format!("I03 LOOK decode status={:?}: {error:?}", reply.status))?;
     Ok((reply.status, result))
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    let mut client = connect_world(clients, 0xb3).await?;
+async fn look_at_self(client: &mut DevClientSession) -> TestResult {
     let entities = client
         .world_entities()
         .ok_or("step-1: own actor view missing")?;
@@ -49,27 +47,76 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .find(|entry| entry.entity.identity == *entities.own_identity())
         .ok_or("step-1: own actor missing from visible entities")?
         .entity;
-    let observed = look(&mut client, wire::ItemLookTarget::Creature(own)).await?;
+    // General Stats serves the current character level independently of LOOK. This row can
+    // follow other journeys on the same character, so the starter level is not an oracle.
+    let (stats, _) = general_stats::query(client, 1).await?;
+    let expected = format!("You see yourself (Level {}", stats.level);
+    let observed = look(client, wire::ItemLookTarget::Creature(own)).await?;
     if observed.0 != CommandStatus::Accepted
-        || !matches!(&observed.1, wire::ItemLookResult::Text(text) if text.starts_with("You see yourself (Level ") && text.ends_with("."))
+        || !matches!(&observed.1, wire::ItemLookResult::Text(text)
+            if text.strip_prefix(&expected).is_some_and(|suffix|
+                suffix == ")." || (suffix.starts_with(", ") && suffix.ends_with(")."))))
     {
         return Err(format!(
-            "step-1 self LOOK expected exact accepted description; observed={observed:?}"
+            "expected self description with level {}; observed={observed:?}", stats.level
         )
         .into());
     }
+    Ok(())
+}
 
+async fn look_at_starter_backpack(client: &mut DevClientSession) -> TestResult {
     let backpack = client
         .inventory()
         .and_then(|inventory| inventory.main_backpack)
-        .ok_or("step-2: legitimate starter backpack missing from inventory delta")?;
-    let item_observed = look(&mut client, wire::ItemLookTarget::Item(backpack.handle)).await?;
+        .ok_or("starter backpack missing from inventory delta")?;
+    let reference = provisioning::item_reference(&provisioning::item_index()?, 2854)?;
+    if backpack.item_definition_ref != reference {
+        return Err(format!("expected starter backpack ref {reference}; observed={backpack:?}").into());
+    }
+    let definitions: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../content/items/definitions/items-16000-16499.json"
+    )))?;
+    let semantics = definitions["records"]
+        .as_array()
+        .and_then(|records| records.iter().find(|record| {
+            record["definition"]["identity"]["key"] == "oteryn:item.tibia.i2854"
+        }))
+        .map(|record| &record["definition"]["semantics"])
+        .ok_or("authored starter backpack definition missing")?;
+    let name = semantics["presentation"]["value"]["name"]["value"]
+        .as_str()
+        .ok_or("authored starter backpack name missing")?;
+    let capacity = semantics["container"]["value"]["capacity"]["value"]
+        .as_u64()
+        .ok_or("authored starter backpack capacity missing")?;
+    // LOOK puts the authored name and a container's volume on the first line.
+    let expected = format!("You see {name} (Vol:{capacity}).");
+    let item_observed = look(client, wire::ItemLookTarget::Item(backpack.handle)).await?;
     if item_observed.0 != CommandStatus::Accepted
-        || !matches!(&item_observed.1, wire::ItemLookResult::Text(text) if text.starts_with("You see "))
+        || !matches!(&item_observed.1, wire::ItemLookResult::Text(text) if text.lines().next() == Some(expected.as_str()))
     {
         return Err(
-            format!("step-2 starter-item LOOK expected text; observed={item_observed:?}").into(),
+            format!("expected starter backpack description {expected:?}; observed={item_observed:?}").into(),
         );
+    }
+    Ok(())
+}
+
+async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    let mut client = connect_world(clients, 0xb3).await?;
+    let mut failures = Vec::new();
+    match look_at_self(&mut client).await {
+        Ok(()) => evidence("I03_CHECK look-at-self PASS"),
+        Err(error) => failures.push(format!("step=look-at-self {error}")),
+    }
+    match look_at_starter_backpack(&mut client).await {
+        Ok(()) => evidence("I03_CHECK look-at-starter-backpack PASS"),
+        Err(error) => failures.push(format!("step=look-at-starter-backpack {error}")),
+    }
+    if !failures.is_empty() {
+        return Err(failures.join("; ").into());
     }
 
     let absent = NonZeroU64::new(u64::MAX).ok_or("step-3: invalid test handle")?;

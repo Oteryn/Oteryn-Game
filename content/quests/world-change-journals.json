@@ -2150,7 +2150,7 @@
       "quest": "oteryn:quest.authored.jungle_camp_mini_world_change",
       "repeat": "once",
       "requires_premium": true,
-      "runtime_enabled": false,
+      "runtime_enabled": true,
       "sources": [
         "https://tibia.fandom.com/index.php?curid=76242&oldid=847067",
         "https://tibia.fandom.com/index.php?curid=76243&oldid=887148"

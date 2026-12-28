@@ -90,6 +90,12 @@ mod tests {
     #[test]
     fn srx3_actual_native_spawn_options_are_closed_source_rows()
     -> Result<(), Box<dyn std::error::Error>> {
+        assert_eq!(EVENT_CONTEXT_KEYS.len(), 14);
+        assert_eq!(EVENT_CONTEXT_KEYS[0], "oteryn:creature.baby_dragon");
+        assert_eq!(
+            EVENT_CONTEXT_KEYS[13],
+            "oteryn:creature.zarcorix_of_yalahar"
+        );
         std::thread::Builder::new().stack_size(64 << 20).spawn(|| -> Result<(), String> {
             let world = crate::content::native_gameplay_test_world_id().map_err(|e| format!("{e:?}"))?;
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/spells.manifest.json");
@@ -181,22 +187,9 @@ struct SourceEvent {
     sha256: String,
 }
 
-const EVENT_CONTEXT_KEYS: &[&str] = &[
-    "oteryn:creature.baby_dragon",
-    "oteryn:creature.the_enraged_thorn_knight",
-    "oteryn:creature.the_shielded_thorn_knight",
-    "oteryn:creature.thorn_steed",
-    "oteryn:creature.eradicator2",
-    "oteryn:creature.shadow_tentacle",
-    "oteryn:creature.possessed_tree",
-    "oteryn:creature.unbound_blightwalker",
-    "oteryn:creature.unbound_demon",
-    "oteryn:creature.unbound_demon_outcast",
-    "oteryn:creature.unbound_defiler",
-    "oteryn:creature.dragonking_zyrtarch",
-    "oteryn:creature.soul_of_dragonking_zyrtarch",
-    "oteryn:creature.zarcorix_of_yalahar",
-];
+const EVENT_CONTEXT_KEYS: &[&str] = &super::native_creature_keys::read::<14>(include_str!(
+    "../../../../../content/creatures/event-context-keys.json"
+));
 
 fn witness() -> Result<&'static Witness, NativeCallbackError> {
     static WITNESS: OnceLock<Result<Witness, NativeCallbackError>> = OnceLock::new();

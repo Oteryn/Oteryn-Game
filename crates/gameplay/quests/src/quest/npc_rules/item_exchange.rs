@@ -133,7 +133,8 @@ impl NpcRuleCatalog {
                     _ => return None,
                 }
             }
-            if grants > 20 || keys.len() > 9 {
+            // Arkulius refuses five gem and five soil kinds and takes one more item.
+            if grants > 20 || keys.len() > 11 {
                 return None;
             }
         }
