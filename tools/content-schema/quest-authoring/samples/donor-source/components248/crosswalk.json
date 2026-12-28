@@ -6039,10 +6039,10 @@
   "external_wiki_read": false,
   "input_sha256": {
     "content/quests/definitions/quests-00000-00099.json": "974e1f421dc98073813c0bce6ca685cfd757a993de275a272bb4bcd48783920b",
-    "content/quests/definitions/quests-00100-00199.json": "242037a9a03ee728ee567b1f7f3e4cef92c3541b3642099634b8de53cf384874",
-    "content/quests/definitions/quests-00200-00299.json": "d0ab6628381b5de2caca00a06175a0f47dd25a4fab9ed7f84cda59037b90cb3a",
-    "content/quests/definitions/quests-00300-00351.json": "9b6900d1cf67af6826f1de2085f1eb18ac3f356b124ec36267e498e852c333bd",
-    "tools/content-schema/quest-authoring/samples/binding_packets/source/crosswalk.json": "a08c50f8fde31d2219d196c142fb9af7fa46d269a7f147999fb6b165bead81fa",
+    "content/quests/definitions/quests-00100-00199.json": "db961a31b1d5fa7de900d2fcdf39089951fdae24289344f1356c68e903b827aa",
+    "content/quests/definitions/quests-00200-00299.json": "0d99400856ac123a5ffc28cc6bbebe584bc500195bf3531a55535689129304eb",
+    "content/quests/definitions/quests-00300-00351.json": "269f86ca597c8ac84971347a5a2a2b0a207057215e64b154a19346a681bd038f",
+    "tools/content-schema/quest-authoring/samples/binding_packets/source/crosswalk.json": "f9b18550914ed0ba5ed0dbc44641c3098a1adedd327f53834ac607ad7aa64c13",
     "tools/content-schema/quest-authoring/samples/source_migration/bundle.json": "5f9c5a6aa180e67f638adc7d234b84dcc2514ffb912495ee12fb0bf7cd81ed1e"
   },
   "quests": [

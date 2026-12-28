@@ -1676,6 +1676,10 @@ def build():
             )
             if complete:
                 callbacks[-1]["completes"] = True
+                ordinal = {1: "first", 2: "second"}[bit]
+                callbacks[-1]["reply"] = [
+                    f"Very good! You gained the {ordinal} addon to the battle mage outfit."
+                ]
                 completion = callbacks.pop()
                 completion["sources"].append(
                     "https://tibia.fandom.com/?curid=86073&oldid=847545"
