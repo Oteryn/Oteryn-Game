@@ -2,6 +2,50 @@
   "schema": 1,
   "callbacks": [
     {
+      "key": "oteryn:quest-callback/tibia-tales/edron-orc-cave-lever",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": 1017,
+        "action": null,
+        "appearance": 2772,
+        "native": {
+          "position": {
+            "x": 33172,
+            "y": 31896,
+            "floor": -8
+          },
+          "ordinal": 3,
+          "appearance": 2772
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33171,
+            "y": 31897,
+            "floor": -8
+          },
+          "appearance": 1772
+        }
+      ],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_orc_edron_lever.lua:1-19",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:477-480"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/tibia-tales/fill-ale-bottle",
       "quest": "oteryn:quest.tibia_tales",
       "trigger": "use",
