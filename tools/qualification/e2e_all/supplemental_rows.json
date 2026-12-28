@@ -85,7 +85,8 @@
     ["A13", "Clock, rain, personal light and damage number in the desktop scene"],
     ["A01", "Level door and earned quest door"],
     ["A14", "House auction, rent, completed transfer and hireling"],
-    ["A15", "Token exchange, weight limit, full backpack, postman and a crowded NPC"]
+    ["A15", "Token exchange, weight limit, full backpack, postman and a crowded NPC"],
+    ["A16", "Store goods, full Store Inbox, XP boost, coin gift and coin sell offer"]
   ],
   "client": [
     ["N01", "House guest list capture"],
