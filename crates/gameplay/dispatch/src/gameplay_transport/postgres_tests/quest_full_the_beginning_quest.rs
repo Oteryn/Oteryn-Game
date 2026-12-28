@@ -252,3 +252,45 @@ async fn xp(j: &Journey<'_, '_, '_>) -> TestResult<i64> {
         .total_experience
         .get())
 }
+
+// The firewood delivery still prevents a continuous walk to Carlos. Check the
+// production handoff separately without seeding a character's quest progress.
+#[test]
+fn carlos_trade_leaves_completion_to_the_rookgaard_bridge() -> TestResult {
+    use oteryn_gameplay_quests::quest::{
+        QuestComparison, QuestEffectKind,
+        npc_rules::{NpcRuleCatalog, NpcRuleEffect},
+    };
+    let bridge = world_callbacks::embedded_callbacks()?
+        .iter()
+        .find(|row| row.key == "oteryn:quest-callback/beginning-carlos-bridge")
+        .ok_or("Rookgaard bridge")?;
+    assert_eq!(bridge.trigger, world_callbacks::Trigger::StepIn);
+    let transition = world_callbacks::primary_transition(bridge)?;
+    assert!(transition.completes);
+    let [journal] = transition.effects.as_slice() else {
+        return Err("expected one bridge journal update".into());
+    };
+    assert!(journal.track.ends_with("/carlos_quest_log"));
+    assert_eq!(journal.from, QuestComparison::Between(7, 7));
+    assert!(matches!(
+        journal.effect,
+        QuestEffectKind::Set(8) | QuestEffectKind::SetWithBinding { value: 8, .. }
+    ));
+    let program = NpcRuleCatalog::runtime()
+        .map_err(debug)?
+        .program(&bridge.quest)
+        .ok_or("tutorial programme")?;
+    for name in ["greet-7", "finish-carlos"] {
+        let key = format!("oteryn:quest-npc/beginning/carlos/{name}");
+        let rule = program
+            .document
+            .rules
+            .iter()
+            .find(|row| row.key == key)
+            .ok_or("Carlos trade report")?;
+        assert!(!rule.completes, "{key}");
+        assert!(rule.effects.iter().any(|effect| matches!(effect, NpcRuleEffect::Set {track,value:7} if track == &journal.track)), "{key}");
+    }
+    Ok(())
+}
