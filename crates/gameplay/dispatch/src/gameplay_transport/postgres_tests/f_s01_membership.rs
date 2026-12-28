@@ -958,8 +958,13 @@ async fn capture_shared_rat_kill(
     sqlx::query("UPDATE game_parties SET shared_xp_enabled=true, revision=revision+1")
         .execute(&h.pool)
         .await?;
-    let room = owner.rooms.gate_attack_target().ok_or("combat map")?;
-    owner.clock_origin = owner
+    let room = owner
+        .owners
+        .rooms
+        .gate_attack_target()
+        .ok_or("combat map")?;
+    owner.owners.clock_origin = owner
+        .owners
         .clock_origin
         .checked_sub(std::time::Duration::from_secs(150))
         .ok_or("combat clock")?;
@@ -1119,7 +1124,8 @@ async fn capture_shared_rat_kill(
             );
             drop(attack);
             drop(runtime);
-            owner.clock_origin = owner
+            owner.owners.clock_origin = owner
+                .owners
                 .clock_origin
                 .checked_sub(std::time::Duration::from_secs(3))
                 .ok_or("swing clock")?;
