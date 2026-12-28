@@ -20,8 +20,8 @@ Check out the desired Platform revision separately. The runner builds Game's
 at their `runtime` targets from those two committed source trees. The Game
 runtime includes the pinned World bundle, gameplay manifest and NPC inputs.
 An exact clean Game checkout is the build context. Otherwise the committed
-tree streams to Docker directly. CI builds both images once and loads them
-from a shared artifact in each job. For local reuse, run `docker.sh build`
+tree streams to Docker directly. CI builds each image once, in parallel, and loads both
+from shared artifacts in each job. For local reuse, run `docker.sh build`
 with the desired checkouts and set `FULL_STACK_PREBUILT=1` before starting
 the stack.
 
