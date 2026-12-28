@@ -91,7 +91,11 @@ async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::Positio
         "Earn one boss reward and collect it at an authored chest within the row budget; an uncollected reward expires only after seven days",
     );
     let mut row = Row::new();
-    let result = verdict::indexed_timeout(Duration::from_secs(450), verdict::observe(journey(&mut row, clients, fixture))).await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(450),
+        verdict::observe(journey(&mut row, clients, fixture)),
+    )
+    .await;
     row.finish(match result {
         Ok(result) => result,
         Err(_) => Err("step=journey observed=timeout need=reachable-eligible-boss-and-reward-chest".into()),
@@ -206,17 +210,29 @@ async fn seed_expired_copy(
     .await?;
     for (statement, single) in [
         // The world's death row has no character; the parameter still needs its type.
-        (copy_sql!("game_boss_reward_deaths", "$6::bytea IS NOT NULL"), true),
         (
-            copy_sql!("game_boss_reward_contributors", "r.character_id=encode($6,'hex')::uuid"),
+            copy_sql!("game_boss_reward_deaths", "$6::bytea IS NOT NULL"),
             true,
         ),
         (
-            copy_sql!("game_boss_reward_items", "r.character_id=encode($6,'hex')::uuid"),
+            copy_sql!(
+                "game_boss_reward_contributors",
+                "r.character_id=encode($6,'hex')::uuid"
+            ),
+            true,
+        ),
+        (
+            copy_sql!(
+                "game_boss_reward_items",
+                "r.character_id=encode($6,'hex')::uuid"
+            ),
             false,
         ),
         (
-            copy_sql!("game_character_boss_reward_chests", "r.character_id=encode($6,'hex')::uuid"),
+            copy_sql!(
+                "game_character_boss_reward_chests",
+                "r.character_id=encode($6,'hex')::uuid"
+            ),
             true,
         ),
     ] {
@@ -231,7 +247,9 @@ async fn seed_expired_copy(
             .await?
             .rows_affected();
         if copied == 0 || (single && copied != 1) {
-            return Err(format!("step=expiry-seed observed=rows:{copied} statement={statement}").into());
+            return Err(
+                format!("step=expiry-seed observed=rows:{copied} statement={statement}").into(),
+            );
         }
     }
     // The collected original counts no live item any more; the copy has all of them.
@@ -261,7 +279,10 @@ async fn expired_group_is_refused(
     let before = inventory_quantities(client)?;
     let browse = boss_rewards::send(
         client.session_mut(),
-        &boss_rewards::BossRewardsCommand::Browse(BrowseRequest { death, after_ordinal: 0 }),
+        &boss_rewards::BossRewardsCommand::Browse(BrowseRequest {
+            death,
+            after_ordinal: 0,
+        }),
     )
     .await?;
     let expired_at = match browse.reply {
