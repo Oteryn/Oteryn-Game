@@ -4862,7 +4862,7 @@ async fn companion_attack(
     // reach: a rat already in sight on this floor, and only without one the nearest live spawn.
     let victim = match rat_in_sight(client, world, excluded)? {
         Some(victim) => victim,
-        None => wild_rat(client, world, excluded).await?,
+        None => rat_hunt(client, world, excluded, &[owned]).await?,
     };
     // Stand beyond fist range where the way is open; the damage counted is the companion's alone.
     let target = tile(victim.position)?;
@@ -4956,8 +4956,12 @@ async fn walk_rat_site(
     client: &mut DevClientSession,
     world: &BundleWorld,
     path: &[StepDirection],
+    companions: &[oteryn_dev_client::EntityRef],
 ) -> TestResult<bool> {
-    for &direction in path {
+    for (count, &direction) in path.iter().enumerate() {
+        if count % 3 == 2 {
+            companions_beside(client, companions).await?;
+        }
         let before = client.world_spatial().actor_position;
         let expected = destination(world, tile(before)?, direction);
         let outcome = client.step_retrying(direction).await?;
@@ -4976,7 +4980,31 @@ async fn walk_rat_site(
         verdict::Harness::global().progress("walk");
         client.take_events();
     }
+    companions_beside(client, companions).await?;
     Ok(true)
+}
+
+/// A companion walks slower than its owner. The owner waits, as a player does, before it is lost.
+async fn companions_beside(
+    client: &mut DevClientSession,
+    companions: &[oteryn_dev_client::EntityRef],
+) -> TestResult {
+    let until = tokio::time::Instant::now() + Duration::from_secs(10);
+    for companion in companions {
+        loop {
+            let here = client.world_spatial().actor_position;
+            let at = creature(client, *companion)
+                .map_err(|error| format!("companion on the way: {error}"))?
+                .position;
+            if here.x.abs_diff(at.x).max(here.y.abs_diff(at.y)) <= 3
+                || tokio::time::Instant::now() >= until
+            {
+                break;
+            }
+            client.service_liveness(Duration::from_millis(50)).await?;
+        }
+    }
+    Ok(())
 }
 
 fn rat_in_sight(
@@ -5016,13 +5044,24 @@ pub(super) async fn wild_rat(
     world: &BundleWorld,
     excluded: &[oteryn_dev_client::EntityRef],
 ) -> TestResult<oteryn_dev_client::WorldSpatialEntity> {
+    rat_hunt(client, world, excluded, &[]).await
+}
+
+/// [`wild_rat`] for an owner whose `companions` must come along: they take no stairs, so only
+/// sites on this floor count.
+async fn rat_hunt(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    excluded: &[oteryn_dev_client::EntityRef],
+    companions: &[oteryn_dev_client::EntityRef],
+) -> TestResult<oteryn_dev_client::WorldSpatialEntity> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let start = tile(client.world_spatial().actor_position)?;
     let mut sites: Vec<_> = metadata.spawns.sources.iter()
         .flat_map(|source| source.points.iter().map(move |point| (source.floor, point)))
         .filter(|(floor, point)| {
-            floor.abs_diff(start.floor) <= 2
+            floor.abs_diff(start.floor) <= if companions.is_empty() { 2 } else { 0 }
                 && start.x.abs_diff(point.x).max(start.y.abs_diff(point.y)) <= 161
                 && metadata.spawns.creatures.get(point.creature as usize)
                     .is_some_and(|entry| entry.key == "oteryn:creature.rat")
@@ -5044,10 +5083,19 @@ pub(super) async fn wild_rat(
                 .filter(|entry| entry.kind == oteryn_dev_client::EntityKind::Creature)
                 .filter_map(|entry| tile(entry.position).ok())
                 .collect();
-            let path = town_action_route_avoiding(world, here, |at| {
+            let beside = |at: TilePos| {
                 at.floor == *floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) == 1
                     && world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone())
-            }, true, |at| !occupied.contains(&at));
+            };
+            let path = if companions.is_empty() {
+                town_action_route_avoiding(world, here, beside, true, |at| !occupied.contains(&at))
+            } else {
+                // The companions walk behind their owner and move off his way.
+                route_avoiding(world, here, beside, |at| {
+                    at.floor == *floor && !occupied.contains(&at)
+                })
+                .map(|steps| steps.into_iter().map(TownAction::Step).collect())
+            };
             let Some(path) = path else { continue };
             reachable += 1;
             let steps = path.iter().map(|action| match action {
@@ -5055,7 +5103,7 @@ pub(super) async fn wild_rat(
                 _ => None,
             }).collect::<Option<Vec<_>>>();
             if let Some(steps) = steps {
-                if !walk_rat_site(client, world, &steps).await? {
+                if !walk_rat_site(client, world, &steps, companions).await? {
                     client.service_liveness(Duration::from_millis(50)).await?;
                     continue;
                 }
@@ -5093,11 +5141,15 @@ async fn companion_logout(
     tag: u8,
 ) -> TestResult<(Option<oteryn_dev_client::EntityRef>, u64)> {
     select_monster(client, None).await?;
-    let path = town_action_route(world, tile(client.world_spatial().actor_position)?, |at| {
-        at == TOWN
-    }, true)
-    .ok_or("companion logout: no player route back to town")?;
-    walk_town_actions(client, world, &path).await?;
+    // An ordinary summon takes no stairs: its owner logs out where they hunted.
+    if familiar {
+        let path = town_action_route(world, tile(client.world_spatial().actor_position)?, |at| {
+            at == TOWN
+        }, true)
+        .ok_or("companion logout: no player route back to town")?;
+        walk_town_actions(client, world, &path).await?;
+    }
+    let home = tile(client.world_spatial().actor_position)?;
     let until = tokio::time::Instant::now() + Duration::from_secs(20);
     while owned
         .iter()
@@ -5111,7 +5163,7 @@ async fn companion_logout(
     let mut observer = admit_row(clients, tag, 0).await?;
     let result: TestResult<_> = async {
         let owner_position = tile(client.world_spatial().actor_position)?;
-        let path = route(
+        let path = town_action_route(
             world,
             tile(observer.world_spatial().actor_position)?,
             |at| {
@@ -5123,9 +5175,10 @@ async fn companion_logout(
                         <= 2
                     && at != owner_position
             },
+            true,
         )
         .ok_or("companion observer cannot reach logout site")?;
-        with_idle_observer(client, walk(&mut observer, world, &path)).await?;
+        with_idle_observer(client, walk_town_actions(&mut observer, world, &path)).await?;
         for entity in owned {
             creature(&observer, *entity)?;
         }
@@ -5137,9 +5190,11 @@ async fn companion_logout(
         observer.take_events();
         with_observer_liveness(&mut observer, player_logout(client)).await?;
         let removal = companion_leaves(&mut observer, owned).await?;
+        // The wild creatures of the hunting ground are known before the owner returns.
+        let mut wild = census(&observer)?;
         *client = with_observer_liveness(&mut observer, admit_row(clients, tag + 1, 1)).await?;
         if client.join_snapshot().game_session_id == session
-            || tile(client.world_spatial().actor_position)? != TOWN
+            || tile(client.world_spatial().actor_position)? != home
             || client
                 .actor_vitals()
                 .is_none_or(|after| after.mana != vitals.mana || after.soul != vitals.soul)
@@ -5173,13 +5228,20 @@ async fn companion_logout(
                     Ok(())
                 })
                 .await?;
-                if client
-                    .world_entities()
-                    .ok_or("relog entities absent")?
-                    .iter()
-                    .any(|entry| named(entry, "Rat") || named(entry, "Skeleton"))
-                {
-                    return Err("ordinary summon returned after logout at town".into());
+                let owner = client.world_spatial().actor_position;
+                for entry in client.world_entities().ok_or("relog entities absent")?.iter() {
+                    if !(named(entry, "Rat") || named(entry, "Skeleton"))
+                        || wild.contains(&entry.entity)
+                    {
+                        continue;
+                    }
+                    // A summon comes back beside its owner; a wild creature walks in from afar.
+                    if owner.x.abs_diff(entry.position.x).max(owner.y.abs_diff(entry.position.y))
+                        <= 2
+                    {
+                        return Err("ordinary summon returned after logout".into());
+                    }
+                    wild.insert(entry.entity);
                 }
             }
             None
@@ -5263,6 +5325,14 @@ async fn summons(
         companion_logout(client, clients, world, &[rat, second], false, 0xd1).await?;
     row.pass("summon-logout-removal", sequence);
 
+    let path = town_action_route(
+        world,
+        tile(client.world_spatial().actor_position)?,
+        |at| at == TOWN,
+        true,
+    )
+    .ok_or("familiar: no player route back to town")?;
+    walk_town_actions(client, world, &path).await?;
     non_pz(client, world).await?;
     let words = "utevo gran res ven";
     let before = census(client)?;
@@ -5666,7 +5736,7 @@ async fn player_corpse(
     world: &BundleWorld,
     owned: &[oteryn_dev_client::EntityRef],
 ) -> TestResult<(oteryn_dev_client::WorldSpatialEntity, u64)> {
-    let target = wild_rat(client, world, owned).await?;
+    let target = rat_hunt(client, world, owned, owned).await?;
     let index = provisioning::item_index()?;
     let corpse_ref = provisioning::item_reference(&index, 5964)?;
     let existing = census(client)?;
@@ -5812,7 +5882,7 @@ async fn acquired_companions(
         "animated-follow-attack",
         companion_behavior(client, world, skeleton, &[rat, skeleton]).await?,
     );
-    let third = wild_rat(client, world, &[rat, skeleton]).await?;
+    let third = rat_hunt(client, world, &[rat, skeleton], &[rat, skeleton]).await?;
     if client.actor_vitals().is_none_or(|v| v.mana < mana) {
         return Err(format!("convince-cap comparison prerequisite: needs {mana} spare mana to isolate the cap refusal; observed={:?}", client.actor_vitals()).into());
     }

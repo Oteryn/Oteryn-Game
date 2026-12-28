@@ -192,7 +192,7 @@ async fn floor_tile(
         let at = crate::foundation::LocalPosition {
             x: cell.x,
             y: cell.y,
-            floor: i16::try_from(cell.z).map_err(|_| blocked.clone())?,
+            floor: i16::try_from(cell.z).map_err(|_| blocked)?,
         };
         (x, y, z) == (cell.x, cell.y, cell.z)
             || admission

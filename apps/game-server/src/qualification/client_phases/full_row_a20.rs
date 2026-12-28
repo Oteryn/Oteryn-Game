@@ -130,10 +130,10 @@ async fn player(clients: &SeamClients<'_>) -> TestResult<(DevClientSession, &'st
     let world = full_e2ef7::qualification_world(clients)?;
     character_prep::declare_seeded(
         ROW,
-        "level 800 sorcerer with a music box, a torch and an eldritch wand, a placed target, a start beside a wild crawler",
+        "level 300 sorcerer with a music box, a torch and an eldritch wand, a placed target, a start beside a wild crawler",
         "the drawing is under test, not the way to these items and creatures",
     );
-    character_prep::prepare_build(clients, PLAYER, 800, "w09-aid-audit").await?;
+    character_prep::prepare_build(clients, PLAYER, 300, "w09-aid-audit").await?;
     let mut supplied = connect_character(clients, 0xbe, PLAYER).await?;
     character_prep::grant_items(&supplied, &[(TORCH, 1), (MUSIC_BOX, 1), (WAND, 1)]).await?;
     harness_support::seed_logout(&mut supplied).await?;
