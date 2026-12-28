@@ -13,9 +13,9 @@ use oteryn_protocol_oteryn::item_view::{
 use std::num::NonZeroU32;
 
 const PLAYER: usize = 1;
-/// What the Knight's first kit leaves empty: a wolf tooth chain, a crystal ring and a torch.
+/// What the Knight's first kit leaves empty: a platinum amulet, a crystal ring and a torch.
 const EXTRA: [(u32, EquipmentSlot); 3] = [
-    (3012, EquipmentSlot::Necklace),
+    (3055, EquipmentSlot::Necklace),
     (3007, EquipmentSlot::Ring),
     (2920, EquipmentSlot::Ammo),
 ];
