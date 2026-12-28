@@ -509,15 +509,20 @@ async fn play(h: &Harness) -> TestResult {
     use oteryn_gameplay_quests::quest::world_callbacks::Offering;
     // Repeating the confirmation cannot create a second jug.
     speak(owner, admitted, siflind, &["hi"]).await?;
-    super::classic_quests_fixtures::talk_expecting(
+    let ignored = super::classic_quests_fixtures::talk_expecting(
         owner,
         admitted,
         siflind,
         10_000,
         "yes",
-        oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
+        oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Ok,
     )
     .await?;
+    assert!(
+        ignored.is_empty(),
+        "unexpected second jug reply: {ignored:?}"
+    );
+    stage!("mission03", 1);
     assert_eq!(quantity(h, owner, 7243).await?, 1);
     stage!("questline", 6);
     approach!(hill);
