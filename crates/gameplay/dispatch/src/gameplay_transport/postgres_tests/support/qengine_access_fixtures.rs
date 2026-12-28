@@ -746,6 +746,7 @@ async fn wardrobe(
         creature_target: None,
         fresh_corpse: false,
         capture_creature: false,
+        driven_out: None,
         self_target: None,
         minimum_level: None,
         maximum_level: None,

@@ -1,6 +1,6 @@
-use crate::durability::activity_handoff::boss_room::ROOM_RULES;
 use super::super::db::commit_semantic_read;
 use super::*;
+use crate::durability::activity_handoff::boss_room::ROOM_RULES;
 
 pub(super) fn bind_world_context(
     binding: &mut [u8; 33],
@@ -66,28 +66,29 @@ impl DurabilityRoot {
     ) -> std::result::Result<Vec<String>, DurabilityError> {
         let node = node.clone();
         self.run_unfenced_look(move |tx| {
-                Box::pin(async move {
-                    if super::super::character_progression::observe_item_only_fence(
-                        tx, &fence, &node,
-                    ).await?.is_err() {
-                        return Err(DurabilityError::Unavailable);
-                    }
-                    let world = fence.runtime_scope.world_id();
-                    let names = sqlx::query_scalar(
-                        "SELECT c.name FROM game_character_quest_states q
+            Box::pin(async move {
+                if super::super::character_progression::observe_item_only_fence(tx, &fence, &node)
+                    .await?
+                    .is_err()
+                {
+                    return Err(DurabilityError::Unavailable);
+                }
+                let world = fence.runtime_scope.world_id();
+                let names = sqlx::query_scalar(
+                    "SELECT c.name FROM game_character_quest_states q
                          JOIN game_character_roots c USING (character_id)
                          WHERE c.world_id=encode($1,'hex')::uuid AND c.lifecycle=1
                            AND q.quest_key=$2 AND q.completed_character_revision IS NOT NULL
                          ORDER BY q.character_id LIMIT 21",
-                    )
-                    .bind(world.as_bytes().as_slice())
-                    .bind(quest)
-                    .fetch_all(&mut **tx)
-                    .await?;
-                    Ok(names)
-                })
+                )
+                .bind(world.as_bytes().as_slice())
+                .bind(quest)
+                .fetch_all(&mut **tx)
+                .await?;
+                Ok(names)
             })
-            .await
+        })
+        .await
     }
 
     /// Time used by quest SET_NOW and elapsed predicates, including the fixture override.
@@ -259,7 +260,8 @@ impl DurabilityRoot {
         if callback.key != oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY {
             return Err(CharacterProgressionError::InvalidInput);
         }
-        self.reconcile_world_callback_use(authority, character, command, callback, context).await
+        self.reconcile_world_callback_use(authority, character, command, callback, context)
+            .await
     }
 
     /// Recover only a receipt with the exact original World use proof.
@@ -359,7 +361,8 @@ impl DurabilityRoot {
         };
         let mut binding = request_binding(character, &request);
         opening.bind(&mut binding);
-        self.reconcile_quest_binding(authority, character, request, binding).await
+        self.reconcile_quest_binding(authority, character, request, binding)
+            .await
     }
 
     async fn reconcile_quest_binding(
@@ -1089,7 +1092,7 @@ impl oteryn_gameplay_quests::quest::log::QuestLogFacts for QuestStateCopy {
     ) -> Option<oteryn_gameplay_quests::quest::log::QuestLogState<'_>> {
         use oteryn_gameplay_quests::quest::carried_demand::{DEMONS_LULLABY, LULLABY_TRACK};
         if quest == DEMONS_LULLABY.quest {
-            return (self.tracks.get(LULLABY_TRACK).copied()? == i64::from(DEMONS_LULLABY.rules.goal) + 2)
+            return (self.tracks.get(LULLABY_TRACK).copied()? == DEMONS_LULLABY.last_stage())
                 .then_some(oteryn_gameplay_quests::quest::log::QuestLogState {
                     pinned_content_revision: "",
                     completed: true,

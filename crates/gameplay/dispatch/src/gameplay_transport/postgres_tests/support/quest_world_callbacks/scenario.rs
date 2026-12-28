@@ -94,6 +94,7 @@ pub(crate) fn npc_scenario(trigger: Position, case: CustomCase) -> TestResult {
     quest_npc_scenario(trigger, None, false, 16, case)
 }
 
+#[allow(dead_code, reason = "the caller tests are mounted in only their PostgreSQL shard")]
 pub(crate) fn quest_npc_scenario(
     trigger: Position,
     level: Option<u32>,
@@ -2513,6 +2514,7 @@ fn scenario_case(
                 Some(300)
             }
             super::super::classic_quest_parity_fixtures::NPC_CASE => Some(8),
+            "qengine-rewards-l2-elementalist-story" => Some(8),
             "regional-hunt-dialogue-daniel" => Some(29),
             _ if regional_hunt_dialogue => Some(60),
             "catalogue-npc-calendar" | "catalogue-npc-scoped" | "questpc2-henricus-start" => Some(35),
@@ -2981,6 +2983,16 @@ fn scenario_case(
             || feaster
             || cyclops_amulet
             || orcsoberfest
+            || matches!(
+                name,
+                "catalogue-npc"
+                    | "sea-of-light"
+                    | "qengine-rewards-joe-start"
+                    | "qengine-rewards-l2-elementalist-story"
+                    | "qengine-rewards-l6-amber-main-outfit-pin"
+                    | "qengine-rewards-l6-citizen-rook-story"
+                    | "qengine-rewards-quest-slice-bloody-tusks"
+            )
             || name == "catalogue-npc-inventory"
             || matches!(
                 name,
@@ -3358,6 +3370,15 @@ fn scenario_case(
             || name == super::super::qd_world_fixtures::AHMET
         {
             owner.admit_premium(id(40), admitted.game_session_id);
+        }
+        if custom.is_some_and(|case| case.premium) {
+            // Settles the delivery latch, so that the first NPC talk already reads Premium.
+            assert!(
+                owner
+                    .session_premium_gate(admitted.game_session_id)
+                    .await
+                    .premium_current()
+            );
         }
         if classic_ice || name.contains("l8-hunter-") || paradox_journey {
             assert!(
