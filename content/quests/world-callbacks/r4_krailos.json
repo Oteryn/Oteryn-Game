@@ -1,0 +1,5034 @@
+{
+  "schema": 1,
+  "provenance": "authored",
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/authored-krailos/amulet",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33648,
+            "y": 31741,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22885
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 8
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hungry",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Hungry_New_World",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22746",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/beer",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33683,
+            "y": 31722,
+            "floor": -7
+          },
+          "ordinal": 3,
+          "appearance": 2523
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/menu",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Chieftain's_Menu",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/krailos/beer/used-at",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 86400
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22710",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/bone-key",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33684,
+            "y": 31794,
+            "floor": -6
+          },
+          "ordinal": 2,
+          "appearance": 1930
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/bone-key",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/survival",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest",
+        "content/world/placements/region-z06-x131-y124.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22682",
+          "count": 1,
+          "contents": [],
+          "key_number": 555
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/map-1992",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33538,
+            "y": 31621,
+            "floor": -8
+          },
+          "ordinal": 3,
+          "appearance": 1992
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hungry",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Hungry_New_World",
+        "content/world/placements/region-z08-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22705",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/map-1993",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33538,
+            "y": 31622,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 1993
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hungry",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Hungry_New_World",
+        "content/world/placements/region-z08-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22705",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/orchid-33522-31660",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33522,
+            "y": 31660,
+            "floor": -7
+          },
+          "ordinal": 3,
+          "appearance": 22645
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hungry",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Hungry_New_World",
+        "content/world/placements/region-z07-x130-y123.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i4867",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22704",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/orchid-33553-31615",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33553,
+            "y": 31615,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22645
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hungry",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Hungry_New_World",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i4867",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22704",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/orchid-33558-31586",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33558,
+            "y": 31586,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22645
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hungry",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Hungry_New_World",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i4867",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22704",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/orchid-33590-31713",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33590,
+            "y": 31713,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22645
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hungry",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Hungry_New_World",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i4867",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22704",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/orchid-33651-31755",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33651,
+            "y": 31755,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22645
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hungry",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Hungry_New_World",
+        "content/world/placements/region-z07-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i4867",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22704",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/orchid-33674-31764",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33674,
+            "y": 31764,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22645
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hungry",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Hungry_New_World",
+        "content/world/placements/region-z07-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i4867",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22704",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/orchid-33692-31764",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33692,
+            "y": 31764,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22645
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hungry",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Hungry_New_World",
+        "content/world/placements/region-z07-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i4867",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22704",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/orchid-33698-31642",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33698,
+            "y": 31642,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22645
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hungry",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Hungry_New_World",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i4867",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22704",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/orchid-33700-31621",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33700,
+            "y": 31621,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22645
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hungry",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Hungry_New_World",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i4867",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22704",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/orchid-33706-31742",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33706,
+            "y": 31742,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22645
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hungry",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Hungry_New_World",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i4867",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22704",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/orchid-33717-31645",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33717,
+            "y": 31645,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22645
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hungry",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Hungry_New_World",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i4867",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22704",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/orchid-33725-31625",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33725,
+            "y": 31625,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22645
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hungry",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Hungry_New_World",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i4867",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22704",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/orchid-33729-31639",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33729,
+            "y": 31639,
+            "floor": -7
+          },
+          "ordinal": 3,
+          "appearance": 22645
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hungry",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Hungry_New_World",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i4867",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22704",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33527-31627",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33527,
+            "y": 31627,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x130-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33543-31578",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33543,
+            "y": 31578,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33555-31608",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33555,
+            "y": 31608,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33556-31577",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33556,
+            "y": 31577,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33556-31621",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33556,
+            "y": 31621,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33556-31637",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33556,
+            "y": 31637,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33556-31662",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33556,
+            "y": 31662,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33558-31663",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33558,
+            "y": 31663,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33560-31658",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33560,
+            "y": 31658,
+            "floor": -7
+          },
+          "ordinal": 3,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33561-31617",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33561,
+            "y": 31617,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33572-31683",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33572,
+            "y": 31683,
+            "floor": -7
+          },
+          "ordinal": 3,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33576-31636",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33576,
+            "y": 31636,
+            "floor": -7
+          },
+          "ordinal": 3,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33579-31572",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33579,
+            "y": 31572,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33579-31679",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33579,
+            "y": 31679,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33580-31654",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33580,
+            "y": 31654,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33581-31620",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33581,
+            "y": 31620,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33588-31632",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33588,
+            "y": 31632,
+            "floor": -7
+          },
+          "ordinal": 3,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33593-31619",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33593,
+            "y": 31619,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33594-31599",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33594,
+            "y": 31599,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33595-31661",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33595,
+            "y": 31661,
+            "floor": -7
+          },
+          "ordinal": 3,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33598-31672",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33598,
+            "y": 31672,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33604-31655",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33604,
+            "y": 31655,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33604-31690",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33604,
+            "y": 31690,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33605-31651",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33605,
+            "y": 31651,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33607-31580",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33607,
+            "y": 31580,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33609-31653",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33609,
+            "y": 31653,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33609-31708",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33609,
+            "y": 31708,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33611-31706",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33611,
+            "y": 31706,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33611-31708",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33611,
+            "y": 31708,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33621-31616",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33621,
+            "y": 31616,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33622-31626",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33622,
+            "y": 31626,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33623-31639",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33623,
+            "y": 31639,
+            "floor": -7
+          },
+          "ordinal": 3,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33625-31635",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33625,
+            "y": 31635,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33628-31641",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33628,
+            "y": 31641,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33640-31713",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33640,
+            "y": 31713,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33643-31698",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33643,
+            "y": 31698,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33644-31715",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33644,
+            "y": 31715,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33646-31588",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33646,
+            "y": 31588,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33650-31692",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33650,
+            "y": 31692,
+            "floor": -7
+          },
+          "ordinal": 3,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33651-31634",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33651,
+            "y": 31634,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33653-31690",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33653,
+            "y": 31690,
+            "floor": -7
+          },
+          "ordinal": 3,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33655-31628",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33655,
+            "y": 31628,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33657-31667",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33657,
+            "y": 31667,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33666-31653",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33666,
+            "y": 31653,
+            "floor": -7
+          },
+          "ordinal": 3,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33666-31682",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33666,
+            "y": 31682,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33667-31681",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33667,
+            "y": 31681,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33667-31704",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33667,
+            "y": 31704,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33669-31670",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33669,
+            "y": 31670,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33669-31683",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33669,
+            "y": 31683,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33669-31723",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33669,
+            "y": 31723,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33673-31641",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33673,
+            "y": 31641,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33674-31644",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33674,
+            "y": 31644,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33674-31692",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33674,
+            "y": 31692,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33677-31688",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33677,
+            "y": 31688,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33677-31734",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33677,
+            "y": 31734,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33681-31720",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33681,
+            "y": 31720,
+            "floor": -7
+          },
+          "ordinal": 3,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33691-31674",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33691,
+            "y": 31674,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33692-31697",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33692,
+            "y": 31697,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33694-31669",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33694,
+            "y": 31669,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33695-31672",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33695,
+            "y": 31672,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33699-31634",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33699,
+            "y": 31634,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33699-31654",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33699,
+            "y": 31654,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33701-31622",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33701,
+            "y": 31622,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/pollen-33718-31629",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33718,
+            "y": 31629,
+            "floor": -7
+          },
+          "ordinal": 3,
+          "appearance": 22648
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/pollen",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/hunger",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger",
+        "content/world/placements/region-z07-x131-y123.b3"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/repaired-33597-31753",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33597,
+            "y": 31753,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/repaired",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/revolt",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins",
+        "content/world/placements/region-z09-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22680",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/repaired-33597-31790",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33597,
+            "y": 31790,
+            "floor": -8
+          },
+          "ordinal": 3,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/repaired",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/revolt",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins",
+        "content/world/placements/region-z08-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22680",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/repaired-33604-31720",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33604,
+            "y": 31720,
+            "floor": -10
+          },
+          "ordinal": 2,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/repaired",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/revolt",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins",
+        "content/world/placements/region-z10-x131-y123.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22680",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/repaired-33605-31765",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33605,
+            "y": 31765,
+            "floor": -10
+          },
+          "ordinal": 2,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/repaired",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/revolt",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins",
+        "content/world/placements/region-z10-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22680",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/repaired-33622-31767",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33622,
+            "y": 31767,
+            "floor": -10
+          },
+          "ordinal": 2,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/repaired",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/revolt",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins",
+        "content/world/placements/region-z10-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22680",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/repaired-33631-31760",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33631,
+            "y": 31760,
+            "floor": -9
+          },
+          "ordinal": 4,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/repaired",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/revolt",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins",
+        "content/world/placements/region-z09-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22680",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/repaired-33632-31727",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33632,
+            "y": 31727,
+            "floor": -10
+          },
+          "ordinal": 2,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/repaired",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/revolt",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins",
+        "content/world/placements/region-z10-x131-y123.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22680",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/repaired-33632-31760",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33632,
+            "y": 31760,
+            "floor": -9
+          },
+          "ordinal": 3,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/repaired",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/revolt",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins",
+        "content/world/placements/region-z09-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22680",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/repaired-33633-31759",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33633,
+            "y": 31759,
+            "floor": -8
+          },
+          "ordinal": 3,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/repaired",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/revolt",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins",
+        "content/world/placements/region-z08-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22680",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/repaired-33633-31761",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33633,
+            "y": 31761,
+            "floor": -9
+          },
+          "ordinal": 3,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/repaired",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/revolt",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins",
+        "content/world/placements/region-z09-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22680",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/sabotaged-33597-31753",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33597,
+            "y": 31753,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/sabotaged",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/survival",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest",
+        "content/world/placements/region-z09-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22681",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/sabotaged-33597-31790",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33597,
+            "y": 31790,
+            "floor": -8
+          },
+          "ordinal": 3,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/sabotaged",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/survival",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest",
+        "content/world/placements/region-z08-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22681",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/sabotaged-33604-31720",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33604,
+            "y": 31720,
+            "floor": -10
+          },
+          "ordinal": 2,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/sabotaged",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/survival",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest",
+        "content/world/placements/region-z10-x131-y123.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22681",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/sabotaged-33605-31765",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33605,
+            "y": 31765,
+            "floor": -10
+          },
+          "ordinal": 2,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/sabotaged",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/survival",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest",
+        "content/world/placements/region-z10-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22681",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/sabotaged-33622-31767",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33622,
+            "y": 31767,
+            "floor": -10
+          },
+          "ordinal": 2,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/sabotaged",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/survival",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest",
+        "content/world/placements/region-z10-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22681",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/sabotaged-33631-31760",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33631,
+            "y": 31760,
+            "floor": -9
+          },
+          "ordinal": 4,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/sabotaged",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/survival",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest",
+        "content/world/placements/region-z09-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22681",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/sabotaged-33632-31727",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33632,
+            "y": 31727,
+            "floor": -10
+          },
+          "ordinal": 2,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/sabotaged",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/survival",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest",
+        "content/world/placements/region-z10-x131-y123.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22681",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/sabotaged-33632-31760",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33632,
+            "y": 31760,
+            "floor": -9
+          },
+          "ordinal": 3,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/sabotaged",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/survival",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest",
+        "content/world/placements/region-z09-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22681",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/sabotaged-33633-31759",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33633,
+            "y": 31759,
+            "floor": -8
+          },
+          "ordinal": 3,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/sabotaged",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/survival",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest",
+        "content/world/placements/region-z08-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22681",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/sabotaged-33633-31761",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33633,
+            "y": 31761,
+            "floor": -9
+          },
+          "ordinal": 3,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/sabotaged",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/survival",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest",
+        "content/world/placements/region-z09-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22681",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/well-1",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33672,
+            "y": 31800,
+            "floor": -5
+          },
+          "ordinal": 4,
+          "appearance": 1930
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/well-1",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/survival",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest",
+        "content/world/placements/region-z05-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22694",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/well-2",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33628,
+            "y": 31795,
+            "floor": -6
+          },
+          "ordinal": 3,
+          "appearance": 1930
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/well-2",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/survival",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest",
+        "content/world/placements/region-z06-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22694",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      }
+    }
+  ]
+}

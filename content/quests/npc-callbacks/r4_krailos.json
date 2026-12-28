@@ -1,0 +1,1098 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/krailos/bone-key",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/krailos/hunger",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 12,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/krailos/hungry",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Hungry_New_World"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/krailos/menu",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Chieftain's_Menu"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/krailos/pollen",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/krailos/repaired",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 10,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/krailos/revolt",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 7,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/krailos/sabotaged",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 10,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/krailos/started",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/krailos/survival",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 5,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/krailos/thunder",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Thunder_Tusk_Clan"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/krailos/thunder/kills",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 200,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Thunder_Tusk_Clan"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/krailos/well-1",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/krailos/well-2",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/krailos/amulet-accept",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.larek",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 5,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 7
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The bird flew south. Look in its nest for an ancient amulet."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Hungry_New_World"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/amulet-report",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.larek",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 6,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 9
+        }
+      ],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i22746",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Thank you! You may use the grille in my tent to reach the depot."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Hungry_New_World"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/blessing-report",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.ghorza",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 9
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i22662",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The spirits are quiet. Take this trap and bring back the sleeping hyaena."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/flood-report",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.grubokk",
+      "keywords": [
+        "flood"
+      ],
+      "topic": 5,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i22194",
+        "count": 5,
+        "contents": [],
+        "additional": [
+          {
+            "item": "oteryn:item.tibia.i9016",
+            "count": 2
+          }
+        ]
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Good job, human! Take these stones and flasks."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/frogs",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.an_imprisoned_goblin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i22693",
+          "count": 20
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Good human! I will share these frogs with the others."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/hunger-accept",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.ghorza",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/started",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i22651",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Take this gourd. Fill it with shark teeth and five onyx chips."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/hyaena-report",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.ghorza",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 11
+        }
+      ],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i22663",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i22667",
+        "count": 1,
+        "contents": [],
+        "additional": [
+          {
+            "item": "oteryn:item.tibia.i22665",
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i22666",
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i22668",
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i22669",
+            "count": 1
+          }
+        ]
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Use the stones to repair all four protection runes. The western rune needs two pieces."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/map-accept",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.larek",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Take diving equipment to the northwestern coast. Look for a hidden room in the ruins."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Hungry_New_World"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/map-report",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.larek",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 4,
+      "next_topic": 5,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
+        }
+      ],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i22705",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "An ancient map of Krailos! Would you recover something a bird stole from me?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Hungry_New_World"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/menu-accept",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.vuzrog",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/menu",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/started",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Bring ten roasted meats, one ogre beer, five vials of fruit juice, twelve cookies and a decorated cake!"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Chieftain's_Menu"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/orchid-accept",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.larek",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/started",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i4867",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Take this container. Look for a skull orchid in a dry, secluded place."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Hungry_New_World"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/orchid-report",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.larek",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i22704",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "What a fine specimen! Would you also help me explore the ruins?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Hungry_New_World"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/paint",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.ghorza",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i22660",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i22661",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i22652",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You mix a sticky red paint."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger"
+      ],
+      "carried_item": "oteryn:item.tibia.i22660",
+      "carried_target": "oteryn:item.tibia.i22661"
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/paint-rattle",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.ghorza",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
+        }
+      ],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i22652",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i22650",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i22190",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You paint ogre runes on the gourd."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger"
+      ],
+      "carried_item": "oteryn:item.tibia.i22652",
+      "carried_target": "oteryn:item.tibia.i22650"
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/paint-report",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.ghorza",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 7
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Bless the three ritual sites with the painted rattle."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger"
+      ],
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i22190",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/poison-report",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.grubokk",
+      "keywords": [
+        "poison"
+      ],
+      "topic": 4,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/well-1",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/well-2",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Use large pliers on the three treadmills. Get out before you drown!"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/powder",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.ghorza",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i22656",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i22659",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i22660",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You mix the pollen and dragon egg shells."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger"
+      ],
+      "carried_item": "oteryn:item.tibia.i22656",
+      "carried_target": "oteryn:item.tibia.i22659"
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/rattle-report",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.ghorza",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i22661",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Gather voodoo lily pollen and dragon egg shells. Mix their powder with this oil."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger"
+      ],
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i22650",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/repair-report",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.an_imprisoned_goblin",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 7
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/repaired",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 10,
+          "preserve": true
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i22193",
+        "count": 5,
+        "contents": [],
+        "additional": [
+          {
+            "item": "oteryn:item.tibia.i8908",
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i8902",
+            "count": 1
+          }
+        ]
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I hear water wheels turning! Take these for your help."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/revolt-accept",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.nibble",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 0,
+          "maximum": 5,
+          "set": 0,
+          "set_if": 1
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/started",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Use an obsidian knife on holy bog frogs. Take twenty to the imprisoned goblins."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/sabotage-report",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.grubokk",
+      "keywords": [
+        "sabotage"
+      ],
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/sabotaged",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 10,
+          "preserve": true
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Now break salt crystals from the dry lake and poison both wells."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/survival-accept",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.grubokk",
+      "keywords": [
+        "no help goblin"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/started",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Cut off the water! Sabotage ten water wheels in the mines."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/thunder-accept",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.vuzrog",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/thunder",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/thunder/kills",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/started",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Kill two hundred Ogre Brutes or Ogre Savages. No shamans!"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Thunder_Tusk_Clan"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/menu",
+          "minimum": 2,
+          "maximum": 2
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/weapon-report",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.an_imprisoned_goblin",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Use large pliers to fix ten water wheels in the mines."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins"
+      ]
+    }
+  ]
+}

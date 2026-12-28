@@ -226,6 +226,10 @@
       "oteryn:quest-callback/kilmaresh/statue-"
     ],
     [
+      "oteryn:quest.krailos_quest",
+      "oteryn:quest-callback/authored-krailos/"
+    ],
+    [
       "oteryn:quest.roshamuul_quest",
       "oteryn:quest-callback/authored-q115-face-"
     ],
