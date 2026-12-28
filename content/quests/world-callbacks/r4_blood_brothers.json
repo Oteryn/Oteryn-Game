@@ -148,7 +148,10 @@
         "content/world/placements/region-z02-x128-y122.b3:1:sha256:0bc6e66213212eff569d177d027bae7aeebd7493773f4082b6fa1c00b6f02283"
       ],
       "success_message": "You have found a piece of paper.",
-      "failure_message": "It is empty."
+      "failure_message": "It is empty.",
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_page_2": 0
+      }
     },
     {
       "key": "oteryn:quest-callback/blood-brothers-diary-page-3",
@@ -195,7 +198,10 @@
         "content/world/placements/region-z05-x128-y122.b3:1:sha256:bf9297b4a23a0bd141008f57c4cce3b272ea40e865bd5fbb13f97926cddd8300"
       ],
       "success_message": "You have found a piece of paper.",
-      "failure_message": "It is empty."
+      "failure_message": "It is empty.",
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_page_3": 0
+      }
     },
     {
       "key": "oteryn:quest-callback/blood-brothers-diary-page-4",
@@ -242,7 +248,10 @@
         "content/world/placements/region-z06-x128-y122.b3:1:sha256:90dd78781e0dbe5d936f26cfd85a2ed9fc8858141eebf3e6238d01628088aa91"
       ],
       "success_message": "You have found a piece of paper.",
-      "failure_message": "It is empty."
+      "failure_message": "It is empty.",
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_page_4": 0
+      }
     },
     {
       "key": "oteryn:quest-callback/blood-brothers-diary-page-5",
@@ -289,7 +298,10 @@
         "content/world/placements/region-z06-x128-y122.b3:1:sha256:90dd78781e0dbe5d936f26cfd85a2ed9fc8858141eebf3e6238d01628088aa91"
       ],
       "success_message": "You have found a piece of paper.",
-      "failure_message": "It is empty."
+      "failure_message": "It is empty.",
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_page_5": 0
+      }
     },
     {
       "key": "oteryn:quest-callback/blood-brothers-diary-page-6",
@@ -336,7 +348,10 @@
         "content/world/placements/region-z06-x128-y122.b3:1:sha256:90dd78781e0dbe5d936f26cfd85a2ed9fc8858141eebf3e6238d01628088aa91"
       ],
       "success_message": "You have found a piece of paper.",
-      "failure_message": "It is empty."
+      "failure_message": "It is empty.",
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_page_6": 0
+      }
     },
     {
       "key": "oteryn:quest-callback/blood-brothers-diary-page-7",
@@ -383,7 +398,10 @@
         "content/world/placements/region-z03-x128-y122.b3:1:sha256:83c73a71d280e33ce7b415f8ec5013de940feb323516ffcd9e980bdb151373ab"
       ],
       "success_message": "You have found a piece of paper.",
-      "failure_message": "It is empty."
+      "failure_message": "It is empty.",
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_page_7": 0
+      }
     },
     {
       "key": "oteryn:quest-callback/blood-brothers-map-black-gap",
@@ -458,7 +476,10 @@
         "reusable": true
       },
       "success_message": "You marked the Black Gap.",
-      "failure_message": "You have already marked this location on the map."
+      "failure_message": "You have already marked this location on the map.",
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_marks_black_gap": 0
+      }
     },
     {
       "key": "oteryn:quest-callback/blood-brothers-map-bone-totems",
@@ -533,7 +554,10 @@
         "reusable": true
       },
       "success_message": "You marked the Bone Totems.",
-      "failure_message": "You have already marked this location on the map."
+      "failure_message": "You have already marked this location on the map.",
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_marks_bone_totems": 0
+      }
     },
     {
       "key": "oteryn:quest-callback/blood-brothers-map-burning-trees",
@@ -608,7 +632,10 @@
         "reusable": true
       },
       "success_message": "You marked the Burning Trees.",
-      "failure_message": "You have already marked this location on the map."
+      "failure_message": "You have already marked this location on the map.",
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_marks_burning_trees": 0
+      }
     },
     {
       "key": "oteryn:quest-callback/blood-brothers-map-castle-entrance",
@@ -683,7 +710,10 @@
         "reusable": true
       },
       "success_message": "You marked the Castle Entrance.",
-      "failure_message": "You have already marked this location on the map."
+      "failure_message": "You have already marked this location on the map.",
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_marks_castle_entrance": 0
+      }
     },
     {
       "key": "oteryn:quest-callback/blood-brothers-map-castle-garden",
@@ -758,7 +788,10 @@
         "reusable": true
       },
       "success_message": "You marked the Castle Garden.",
-      "failure_message": "You have already marked this location on the map."
+      "failure_message": "You have already marked this location on the map.",
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_marks_castle_garden": 0
+      }
     },
     {
       "key": "oteryn:quest-callback/blood-brothers-map-haunted-ruins",
@@ -833,7 +866,10 @@
         "reusable": true
       },
       "success_message": "You marked the Haunted Ruins.",
-      "failure_message": "You have already marked this location on the map."
+      "failure_message": "You have already marked this location on the map.",
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_marks_haunted_ruins": 0
+      }
     },
     {
       "key": "oteryn:quest-callback/blood-brothers-map-lonely-grave",
@@ -908,7 +944,10 @@
         "reusable": true
       },
       "success_message": "You marked the Lonely Grave.",
-      "failure_message": "You have already marked this location on the map."
+      "failure_message": "You have already marked this location on the map.",
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_marks_lonely_grave": 0
+      }
     },
     {
       "key": "oteryn:quest-callback/blood-brothers-map-old-shrine",
@@ -983,7 +1022,10 @@
         "reusable": true
       },
       "success_message": "You marked the Old Shrine.",
-      "failure_message": "You have already marked this location on the map."
+      "failure_message": "You have already marked this location on the map.",
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_marks_old_shrine": 0
+      }
     }
   ]
 }
