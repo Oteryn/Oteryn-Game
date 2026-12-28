@@ -1,0 +1,118 @@
+use super::weapon_proficiency_select;
+use crate::durability::weapon_proficiency_state::{
+    ProficiencySubmission, ProficiencySubmissionReceipt,
+};
+use crate::foundation::GameSessionId;
+use crate::gameplay_transport::host::{
+    AdmittedSession, OfferedCapability, ProgressionHost, ProgressionOwner, actor_is_current,
+    house_origin,
+};
+use oteryn_protocol_oteryn::weapon_proficiency::{
+    ModificationReply, ModificationResult, SelectPerkReply, SelectPerkResult,
+};
+use oteryn_protocol_oteryn::weapon_proficiency_receipt::{
+    CAPABILITY_WEAPON_PROFICIENCY_RECEIPT_V1, Reply, Request, Submission,
+};
+
+pub fn offered(base: &[OfferedCapability], available: bool) -> Vec<OfferedCapability> {
+    base.iter()
+        .copied()
+        .filter(|entry| available || entry.id != CAPABILITY_WEAPON_PROFICIENCY_RECEIPT_V1)
+        .collect()
+}
+
+pub async fn receipt_controller_current(
+    owner: &ProgressionOwner<'_, '_, '_, '_, impl ProgressionHost>,
+    admitted: AdmittedSession,
+) -> bool {
+    let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
+        return false;
+    };
+    owner.host.command_controller_current(admitted).await
+        && (actor.runtime_scope() != fence.runtime_scope
+            || actor_is_current(&*owner.runtime.lock().await, admitted))
+}
+
+pub async fn authorize_replay(
+    owner: &ProgressionOwner<'_, '_, '_, '_, impl ProgressionHost>,
+    admitted: AdmittedSession,
+) -> bool {
+    let Some(fence) = admitted.item_fence else {
+        return false;
+    };
+    let current = owner
+        .root
+        .authorize_command_receipt(
+            owner.character,
+            owner.holder,
+            fence,
+            house_origin(admitted, &fence),
+        )
+        .await
+        .unwrap_or(false);
+    current && receipt_controller_current(owner, admitted).await
+}
+
+pub async fn execute(
+    owner: &ProgressionOwner<'_, '_, '_, '_, impl ProgressionHost>,
+    admitted: AdmittedSession,
+    request: Request,
+) -> Option<Vec<u8>> {
+    if !admitted
+        .continuity
+        .selected_capabilities
+        .contains(CAPABILITY_WEAPON_PROFICIENCY_RECEIPT_V1)
+    {
+        return None;
+    }
+    let fence = admitted.item_fence?;
+    if !receipt_controller_current(owner, admitted).await {
+        return None;
+    }
+    let original_session = GameSessionId::decode(request.original_session.as_bytes()).ok()?;
+    let occurrence = weapon_proficiency_select::submission_occurrence(
+        request.submission,
+        request.actor_placement,
+        original_session,
+        request.original_command_id.get(),
+    )?;
+    let submission = match request.submission {
+        Submission::Select => ProficiencySubmission::Select,
+        Submission::Modify => ProficiencySubmission::Modify,
+    };
+    let receipt = owner
+        .root
+        .read_weapon_proficiency_receipt(
+            owner.character,
+            owner.holder,
+            fence,
+            house_origin(admitted, &fence),
+            occurrence,
+            submission,
+        )
+        .await
+        .ok()?;
+    if !receipt_controller_current(owner, admitted).await {
+        return None;
+    }
+    match receipt {
+        None => Reply::NotFound,
+        Some(ProficiencySubmissionReceipt::Selected(selections)) => {
+            Reply::Selected(SelectPerkReply {
+                result: SelectPerkResult::Accepted,
+                selections,
+            })
+        }
+        Some(ProficiencySubmissionReceipt::Modified(after)) => Reply::Modified(ModificationReply {
+            result: ModificationResult::Accepted,
+            slot: after
+                .as_ref()
+                .map(weapon_proficiency_select::modify::modified_slot),
+        }),
+        Some(ProficiencySubmissionReceipt::RevisionChanged) => Reply::Modified(ModificationReply {
+            result: ModificationResult::RevisionChanged,
+            slot: None,
+        }),
+    }
+    .encode()
+}
