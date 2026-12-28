@@ -2,7 +2,7 @@
 //! Follow Present Quest/Spoiler's helmet route with the actual nested Present.
 use super::{
     TestResult,
-    classic_quests_fixtures::{install_positions, talk, talk_expecting},
+    classic_quests_fixtures::{install_positions, talk},
     explorer_society_journey_fixtures::relocate,
     fixture::id,
     mintwallin_cyclops_quest_journey_fixtures::{Journey, Route, cell, run_journey},
@@ -14,7 +14,7 @@ use crate::gameplay_transport::{
     item_view::ItemKey,
 };
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
-use oteryn_protocol_oteryn::{npc_service::NpcIntentDisposition, world_object::UseDisposition};
+use oteryn_protocol_oteryn::world_object::UseDisposition;
 use std::time::Instant;
 
 #[test]
@@ -94,7 +94,7 @@ fn journey() -> TestResult {
             quest: QUEST,
             claim: CLAIM,
             reward: ("oteryn:item.tibia.i2854", i64::from(chest.quantity)),
-            bounds: [cell(contact.x, y, contact.floor), cell(x, contact.y, z)],
+            bounds: [cell(contact.x, y, z), cell(x, contact.y, contact.floor)],
             start,
             ground_loot: &[],
             level: None,
@@ -155,21 +155,23 @@ fn journey() -> TestResult {
                 prompt
             );
             assert_eq!(
-                talk_expecting(
-                    &mut j.owner,
-                    &j.admitted,
-                    seymour,
-                    command + 5,
-                    "yes",
-                    NpcIntentDisposition::Rejected
-                )
-                .await?,
+                talk(&mut j.owner, &j.admitted, seymour, command + 5, "yes",).await?,
                 [
                     "HEY! You don't have one! Stop playing tricks on me or I'll give you some extra work!"
                 ]
             );
             check_pack(j, &chest.root, helmet).await?;
             check_contents(j, chest, Some(present)).await?;
+            let trades: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM game_npc_trades WHERE npc_key=$1 AND side=3",
+            )
+            .bind(npc)
+            .fetch_one(&j.h.pool)
+            .await?;
+            assert_eq!(
+                trades, 1,
+                "the missing-box reply must not commit a second trade"
+            );
             let farewell = talk(&mut j.owner, &j.admitted, seymour, command + 6, "bye").await?;
             assert!(
                 farewell.iter().any(|s| s.contains("No running")),
