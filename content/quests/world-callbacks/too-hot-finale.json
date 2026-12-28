@@ -217,6 +217,49 @@
           }
         }
       }
+    },
+    {
+      "key": "oteryn:quest-callback/too-hot/crypt-crack",
+      "quest": "oteryn:quest.too_hot_to_handle_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32603,
+          "y": 31845,
+          "floor": -9
+        },
+        "appearance": 409,
+        "ordinal": null,
+        "native": {
+          "position": {
+            "x": 32603,
+            "y": 31845,
+            "floor": -9
+          },
+          "appearance": 409,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/too-hot/stage",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00200-00299.json:1#/records/54/definition:sha256:c91ff319473faa9d830bdea018ac9648fcce83542004145e1e141bff409262c2",
+        "https://tibia.fandom.com/wiki/Too_Hot_to_Handle_Quest/Spoiler?oldid=1107109#Cursed_Crypt",
+        "content/world/placements/region-z09-x127-y124.b3"
+      ],
+      "teleport": null,
+      "requires_world_admission": true
     }
   ]
 }

@@ -555,6 +555,46 @@ async fn journey(
             .map_err(debug)?;
     }
 
+    let crack = callback("too-hot/crypt-crack")?
+        .selector
+        .position
+        .ok_or("crypt crack")?;
+    travel(
+        owner,
+        admitted,
+        Position {
+            y: crack.y + 1,
+            ..crack
+        },
+    )
+    .await?;
+    owner.clock_origin -= std::time::Duration::from_secs(2);
+    let _ = owner
+        .paced_step(
+            actor,
+            session,
+            oteryn_protocol_oteryn::world_spatial::StepDirection::North,
+        )
+        .await;
+    assert_eq!(progress(owner, admitted, authority, STAGE).await?, 4);
+    travel(
+        owner,
+        admitted,
+        Position {
+            y: positions[0].y + 1,
+            ..positions[0]
+        },
+    )
+    .await?;
+    talk(owner, admitted, gnome, 517, "hi").await?;
+    let question = talk(owner, admitted, gnome, 518, "talk").await?;
+    assert!(
+        question.iter().any(|line| line.contains("news")),
+        "{question:?}"
+    );
+    talk(owner, admitted, gnome, 519, "news").await?;
+    assert_eq!(progress(owner, admitted, authority, STAGE).await?, 5);
+
     let portal = callback("brainstealer-access")?;
     let source = portal.selector.position.ok_or("entrance tile")?;
     let approach = Position {
@@ -715,8 +755,13 @@ async fn journey(
 
     travel(owner, admitted, start).await?;
     talk(owner, admitted, contact, 704, "hi").await?;
+    talk_outcome(owner, admitted, contact, 7000, "shield").await?;
+    assert_eq!(progress(owner, admitted, authority, SHIELD).await?, 6);
     talk(owner, admitted, contact, 705, "doing").await?;
+    assert_eq!(progress(owner, admitted, authority, STAGE).await?, 6);
     let _ = super::qengine_rewards_fixtures::talk(owner, admitted, contact, 706, "doing").await?;
+    assert_eq!(progress(owner, admitted, authority, SHIELD).await?, 6);
+    talk(owner, admitted, contact, 7001, "shield").await?;
     assert_eq!(progress(owner, admitted, authority, SHIELD).await?, 7);
     let rewards: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i36836' AND lifecycle=1"
