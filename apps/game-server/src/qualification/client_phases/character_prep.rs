@@ -350,6 +350,35 @@ pub(super) async fn use_item_unless_busy(
     }
 }
 
+/// The revision that the player's map shows for the authored object behind a placement key.
+pub(super) fn published_revision(
+    client: &mut oteryn_dev_client::DevClientSession,
+    placement: &[u8],
+) -> TestResult<u64> {
+    use oteryn_protocol_oteryn::world_map::MapOrigin;
+    let (at, wanted) = placement
+        .last_chunk::<8>()
+        .and_then(|key| crate::map::view::placement_of(u64::from_be_bytes(*key)))
+        .ok_or("placement without a map key")?;
+    let map = client
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("no live map")?;
+    map.tiles
+        .iter()
+        .find(|shown| tile(shown.position).ok() == Some(at))
+        .and_then(|shown| {
+            shown.items.iter().find_map(|item| match item.origin {
+                MapOrigin::BaseOrdinal {
+                    ordinal,
+                    object_revision,
+                } if ordinal == wanted => Some(object_revision),
+                _ => None,
+            })
+        })
+        .ok_or_else(|| format!("the map shows no object {wanted} at {at:?}").into())
+}
+
 /// Send one encoded USE. A busy refusal changed nothing, so the same USE is sent again for up to
 /// 15 seconds. Any other answer is returned as it came.
 pub(super) async fn use_payload_unless_busy(

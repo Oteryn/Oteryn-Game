@@ -124,6 +124,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if map.tiles.iter().find(|tile| tile.position == target).is_none_or(|tile| tile.more || tile.items.len() != 1) {
         return Err("step=field-site observed=nonempty-target-stack need=bare-ground-before-placement".into());
     }
+    // The refused rune in the protection zone also costs the 2 s cooldown of the next rune.
+    client.service_liveness(Duration::from_secs(2)).await?;
     client.take_events();
     let (disposition, cast_sequence) = use_rune(&mut client, reference, target).await?;
     if disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {

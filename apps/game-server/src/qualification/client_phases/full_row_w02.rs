@@ -307,17 +307,19 @@ async fn pull_lever(
     let mut key = world.base().digest().to_vec();
     key.extend_from_slice(&placement.to_be_bytes());
     client.take_events();
+    let expected_revision = character_prep::published_revision(client, &key)?;
     let payload = oteryn_protocol_oteryn::world_object::encode_use_intent(
         &oteryn_protocol_oteryn::world_object::WorldObjectTarget {
             placement: key,
-            expected_revision: 0,
+            expected_revision,
         },
-    )?;
+    )
+    .map_err(|error| format!("step-2-lever:encode={error:?}"))?;
     let reply = character_prep::use_payload_unless_busy(client, &payload).await?;
     let used = crate::qualification::decode_use_reply(&reply.payload)
         .map_err(|error| format!("step-2-lever:reply={reply:?} decode={error}"))?;
     evidence(&format!(
-        "W02_CHECK lever status={:?} disposition={used:?} payload={:?}",
+        "W02_CHECK lever revision={expected_revision} status={:?} disposition={used:?} payload={:?}",
         reply.status, reply.payload
     ));
     Ok(used)

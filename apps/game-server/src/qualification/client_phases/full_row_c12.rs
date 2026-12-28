@@ -1408,10 +1408,14 @@ async fn use_blue_valley_portal(
         .ok_or("C12 Blue Valley portal placement key absent")?;
     let mut placement = world.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
-    let reply = client.use_object(&placement, 0).await?;
+    let revision = character_prep::published_revision(client, &placement)?;
+    let reply = client.use_object(&placement, revision).await?;
     require_mechanic_acceptance(reply.status, "C12 Blue Valley portal USE")?;
     if reply.disposition != UseDisposition::Committed {
-        return Err(format!("C12 Blue Valley portal {source:?} USE reply={reply:?}").into());
+        return Err(format!(
+            "C12 Blue Valley portal {source:?} USE revision={revision} reply={reply:?}"
+        )
+        .into());
     }
     let deadline = tokio::time::Instant::now() + COMMAND_BUDGET;
     while tile(client.world_spatial().actor_position)? != landing {
