@@ -8049,6 +8049,14 @@
       "topic": 0,
       "next_topic": 1,
       "storage": [],
+      "msg_contains": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i12517",
+          "minimum": 1,
+          "maximum": 4294967295
+        }
+      ],
       "reply": [
         "Did you bring me the medicine pouch?"
       ]

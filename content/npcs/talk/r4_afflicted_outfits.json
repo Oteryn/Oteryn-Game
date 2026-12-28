@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "npcs": [
+    {
+      "npc": "oteryn:npc.ottokar",
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ottokar.lua:61-68:sha256:fe8c4a6740a75448c3af035f27c3b2783b9fe91ecad7ba4d255544003370a951",
+      "note": "The inventory-gated reward offer overrides these lines when the player carries a medicine pouch.",
+      "reward_keywords": [
+        {"trigger": "belongings of deceasead", "reply": "I need a {medicine pouch}, to give you the {belongings of deceased}. Come back when you have them."},
+        {"trigger": "medicine", "reply": "I need a {medicine pouch}, to give you the {belongings of deceased}. Come back when you have them."}
+      ]
+    }
+  ]
+}
