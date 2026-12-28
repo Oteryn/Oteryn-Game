@@ -12,13 +12,13 @@ const NAME: &str = "eustacio_raid_opening_slice";
 const QUEST: &str = "oteryn:quest.a_pirates_tail";
 const NPC: &str = "oteryn:npc.eustacio";
 
-fn harbour() -> TestResult<Position> {
-    let placement = super::npc_placement_fixtures::published(NPC)?.ok_or("Eustacio placement")?;
+fn placement(npc: &str) -> TestResult<Position> {
+    let placement = super::npc_placement_fixtures::published(npc)?.ok_or("quest NPC placement")?;
     let cell = &placement["cell"];
     Ok(Position {
-        x: u16::try_from(cell["x"].as_u64().ok_or("harbour x")?)?,
-        y: u16::try_from(cell["y"].as_u64().ok_or("harbour y")?)?,
-        floor: -i8::try_from(cell["floor"].as_u64().ok_or("harbour floor")?)?,
+        x: u16::try_from(cell["x"].as_u64().ok_or("NPC x")?)?,
+        y: u16::try_from(cell["y"].as_u64().ok_or("NPC y")?)?,
+        floor: -i8::try_from(cell["floor"].as_u64().ok_or("NPC floor")?)?,
     })
 }
 
@@ -30,11 +30,11 @@ fn eustacio_raid_opening_slice() -> TestResult {
     let start = Instant::now();
     super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(NAME, 256 << 20, || {
         // Premium, one tile west of Eustacio. No quest state or items prepared.
-        quest_npc_scenario(harbour()?, None, true, 16, |owner, admitted, _| {
+        quest_npc_scenario(placement(NPC)?, None, true, 16, |owner, admitted, _| {
             Box::pin(opening(owner, admitted, true))
         })?;
         // Fandom Eustacio (2025-07-26) excludes free accounts.
-        quest_npc_scenario(harbour()?, None, false, 16, |owner, admitted, _| {
+        quest_npc_scenario(placement(NPC)?, None, false, 16, |owner, admitted, _| {
             Box::pin(opening(owner, admitted, false))
         })
     })?;
@@ -54,7 +54,7 @@ async fn opening(
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
-    let [npc] = install_positions(owner, admitted, [NPC], [harbour()?]).await?;
+    let [npc] = install_positions(owner, admitted, [NPC], [placement(NPC)?]).await?;
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await
@@ -143,4 +143,66 @@ async fn opening(
         ["I am Eustacio. At your service."]
     );
     Ok(())
+}
+
+// Independent island slice. Only Premium and position beside Tik'hi are prepared.
+// Fandom A Pirate's Tail Quest/Spoiler, Isle Events grants the shortcut on first contact.
+#[test]
+fn first_island_greeting_unlocks_shortcut() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    const TIK: &str = "oteryn:npc.tik_hi_tak_he";
+    const SHORTCUT: &str = "oteryn:quest-progress/quest/u12_60/apirates_tail/rascacoon_shortcut";
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "first_island_greeting_unlocks_shortcut",
+        256 << 20,
+        || {
+            quest_npc_scenario(placement(TIK)?, None, true, 16, |owner, admitted, _| {
+                Box::pin(async move {
+                    owner.quest_catalogue =
+                        Some(super::quest_container_chests_fixtures::embedded_catalogue()?);
+                    owner
+                        .refresh_quest_session(admitted.game_session_id, false)
+                        .await;
+                    let [npc] =
+                        install_positions(owner, admitted, [TIK], [placement(TIK)?]).await?;
+                    assert!(
+                        owner
+                            .session_premium_gate(admitted.game_session_id)
+                            .await
+                            .premium_current()
+                    );
+                    let fence = owner
+                        .current_quest_fence(admitted.game_session_id)
+                        .await
+                        .map_err(|()| "quest fence")?
+                        .ok_or("quest fence")?;
+                    let before = owner
+                        .root
+                        .read_character_quest_state(owner.character, fence.character_id)
+                        .await
+                        .map_err(debug)?;
+                    assert!(!before.tracks().contains_key(SHORTCUT));
+                    assert_eq!(
+                        talk(owner, admitted, npc, 1, "hi").await?,
+                        ["Hail, visitor! Welcome!"]
+                    );
+                    let after = owner
+                        .root
+                        .read_character_quest_state(owner.character, fence.character_id)
+                        .await
+                        .map_err(debug)?;
+                    assert_eq!(after.tracks().get(SHORTCUT), Some(&1));
+                    assert_eq!(
+                        talk(owner, admitted, npc, 2, "help").await?,
+                        [
+                            "Look all over Rascacoon and the isle to find opportunities to help us out. Even back in the Corym caves you might find something useful to do."
+                        ]
+                    );
+                    Ok(())
+                })
+            })
+        },
+    )
 }

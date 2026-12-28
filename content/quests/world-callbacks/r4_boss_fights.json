@@ -7643,7 +7643,8 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/libs/functions/boss_lever.lua:64-66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/libs/functions/boss_lever.lua:217-280",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:config.lua.dist:658-659",
-        "content/world/placements/region-z06-x131-y122.b3:1#(33791,31391,6)"
+        "content/world/placements/region-z06-x131-y122.b3:1#(33791,31391,6)",
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Tentugly"
       ],
       "effects": {
         "encounter": {
@@ -7737,7 +7738,7 @@
                 "y": 31356,
                 "floor": -7
               },
-              "limit_ms": 1200000,
+              "limit_ms": 480000,
               "after_kill_ms": 60000,
               "cooldown_s": 72000,
               "annexes": [
