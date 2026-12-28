@@ -244,6 +244,12 @@ async fn play(h: &Harness) -> TestResult {
     ));
     owner.premium_coordinator = Some(&premium);
     owner.admit_premium(id(40), admitted.game_session_id);
+    assert!(
+        owner
+            .session_premium_gate(admitted.game_session_id)
+            .await
+            .premium_current()
+    );
     super::qengine_outfit_stories_fixtures::earn_level(&owner, &admitted, &authority, 100).await?;
     let assert_unearned = || async {
         let state = h

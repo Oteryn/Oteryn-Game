@@ -18,7 +18,10 @@
     "oteryn:quest-callback/grimvale-ancient-exit-6": "oteryn:quest-callback/questpc7-grimvale-ancient-feud-exit-srezz_yellow_eyes",
     "oteryn:quest-callback/grimvale-ancient-exit-7": "oteryn:quest-callback/questpc7-grimvale-ancient-feud-exit-utua_stone_sting",
     "oteryn:quest-callback/grimvale-ancient-exit-8": "oteryn:quest-callback/questpc7-grimvale-ancient-feud-exit-katex_blood_tongue",
-    "oteryn:quest-callback/secret-library/museum-trial-entry": "oteryn:quest-callback/secret-library-museum-last-room"
+    "oteryn:quest-callback/secret-library/museum-trial-entry": "oteryn:quest-callback/secret-library-museum-last-room",
+    "oteryn:quest-callback/cults_of_tibia/barkless_symbol_10": "oteryn:quest-callback/cults_of_tibia/barkless_object_32740",
+    "oteryn:quest-callback/cults_of_tibia/barkless_symbol_11": "oteryn:quest-callback/cults_of_tibia/barkless_object_32741",
+    "oteryn:quest-callback/hunter-hymn-piano": "oteryn:quest-callback/authored-hunter-hymn-piano"
   },
   "animals": [
     "hyena",
