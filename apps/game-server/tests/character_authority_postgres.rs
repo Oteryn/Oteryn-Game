@@ -2436,7 +2436,7 @@ mod character_wheel_postgres_cases;
 // cases with the focused standalone target through the same protected lane.
 #[path = "support/charm_state_postgres_cases.rs"]
 mod charm_state_postgres_cases;
-#[path = "../../../crates/gameplay/dispatch/src/gameplay_transport/charm.rs"]
+#[path = "../../../crates/gameplay/dispatch-progression/src/gameplay_transport/charm.rs"]
 mod charm_transport;
 // PRIV-GUARD-1 (the runtime role executes every function a CHECK calls) shares
 // its cases with the focused standalone target through the same protected lane.

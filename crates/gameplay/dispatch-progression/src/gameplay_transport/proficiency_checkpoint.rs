@@ -1,0 +1,269 @@
+//! PROFICIENCY0 §4.3: one retained training receipt for all dirty weapon tracks.
+
+use crate::durability::character_authority::CharacterAuthorityError;
+use crate::durability::character_proficiency::{ProficiencyCommitOutcome, ProficiencyDefinitions};
+use crate::durability::character_progression::{
+    CharacterProgressionError, CurrentCharacterGameplayFence,
+};
+use crate::foundation::{ExactActorRef, GameSessionId};
+use crate::gameplay_transport::host::{ProgressionHost, ProgressionOwner};
+use oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget;
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::training_save::TrainingSave;
+use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::{Part, Whose};
+use std::sync::Arc;
+
+impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
+    pub async fn save_weapon_proficiency(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        force: bool,
+    ) -> TrainingSave {
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        self.save_weapon_proficiency_with_budget(actor, session, force, &budget)
+            .await
+    }
+
+    pub async fn save_weapon_proficiency_with_budget(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        force: bool,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> TrainingSave {
+        // A candidate kept from an earlier attempt expects the Character revision of that time,
+        // and another save may have moved it since. Its refusal is proven, so a save that must
+        // end now writes the same progress again at the current revision.
+        let mut refused = false;
+        let first = self
+            .save_weapon_proficiency_once(actor, session, force, budget, &mut refused)
+            .await;
+        if !force || !refused {
+            return first;
+        }
+        self.save_weapon_proficiency_once(actor, session, force, budget, &mut refused)
+            .await
+    }
+
+    pub async fn save_weapon_proficiency_once(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        force: bool,
+        budget: &AdmissionRetryBudget<'_>,
+        refused: &mut bool,
+    ) -> TrainingSave {
+        if force && self.proficiency_catalogue.is_some() {
+            let queue = self.states.attack.lock().await.kills().clone();
+            for principal in queue.proficiency_principals(session) {
+                // A settled level-up can call this saver with force=false. Boxing this drain
+                // keeps that async call cycle finite without holding a runtime/revision lock.
+                if Box::pin(self.host.drain_kill_rewards(principal)).await
+                    != oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::DrainOutcome::Drained
+                {
+                    return TrainingSave::Unknown;
+                }
+            }
+            if !queue.proficiency_principals(session).is_empty() {
+                return TrainingSave::Unknown;
+            }
+        }
+        let now = self.owner_now().get();
+        let due = {
+            let Ok(states) = self.states.proficiencies.lock() else {
+                return TrainingSave::Unknown;
+            };
+            states
+                .get(&session)
+                .is_some_and(|state| state.checkpoint_due(now, force))
+        };
+        if !due {
+            return TrainingSave::NotApplicable;
+        }
+        let Some(catalogue) = &self.proficiency_catalogue else {
+            return TrainingSave::Unknown;
+        };
+        let Some(binding) = self.progression_binding(session) else {
+            return TrainingSave::Unknown;
+        };
+        let definitions =
+            catalogue.for_content(&binding.context.content) as Arc<dyn ProficiencyDefinitions>;
+        let current = match budget
+            .retry_durability("proficiency_fence", || {
+                self.current_quest_fence_durable(session)
+            })
+            .await
+        {
+            Ok(Some(fence)) => fence,
+            Ok(None) => return TrainingSave::FencedOut,
+            Err(_) => return TrainingSave::Unknown,
+        };
+        let Ok(Ok(root)) = budget
+            .retry_durability("proficiency_character", || async {
+                match self
+                    .root
+                    .read_current_character(self.character, current.character_id)
+                    .await
+                {
+                    Err(CharacterAuthorityError::Unavailable(error)) => Err(error),
+                    result => Ok(result),
+                }
+            })
+            .await
+        else {
+            return TrainingSave::Unknown;
+        };
+        let fence = CurrentCharacterGameplayFence {
+            expected_character_revision: root.revision,
+            ..current
+        };
+        let Ok(Ok((stored, _))) = budget
+            .retry_durability("proficiency_snapshot", || async {
+                match self
+                    .root
+                    .read_character_proficiency_with_definitions(
+                        self.character,
+                        fence.character_id,
+                        None,
+                        Arc::clone(&definitions),
+                    )
+                    .await
+                {
+                    Err(CharacterProgressionError::Unavailable(error)) => Err(error),
+                    result => Ok(result),
+                }
+            })
+            .await
+        else {
+            return TrainingSave::Unknown;
+        };
+        let mut slot = self.revision_sequencer.acquire(current.character_id).await;
+        let retained = {
+            let runtime = self.runtime.lock().await;
+            if runtime.player_control_facts(actor, session).is_err()
+                || runtime.owner_fence().is_err()
+                || fence.runtime_scope != runtime.binding().runtime_scope()
+                || fence.scope_ownership_generation != runtime.binding().scope_generation()
+            {
+                return TrainingSave::FencedOut;
+            }
+            let Ok(mut states) = self.states.proficiencies.lock() else {
+                return TrainingSave::Unknown;
+            };
+            let Some(state) = states.get_mut(&session) else {
+                return TrainingSave::NotApplicable;
+            };
+            if !state.checkpoint_due(now, force) {
+                return TrainingSave::NotApplicable;
+            }
+            if state.checkpoint.is_none() {
+                let Some(checkpoint) =
+                    state.prepare_checkpoint(fence, &stored, definitions.as_ref())
+                else {
+                    if state.pending_progress.is_empty() {
+                        state.dirty_since = None;
+                        return TrainingSave::NotApplicable;
+                    }
+                    return TrainingSave::Unknown;
+                };
+                state.checkpoint = Some(checkpoint);
+            }
+            state.checkpoint.clone()
+        };
+        let Some(retained) = retained else {
+            return TrainingSave::Unknown;
+        };
+        let writing = self
+            .states
+            .owner_copies
+            .writing(Whose::Session(session), Part::Proficiency);
+        let outcome = slot
+            .commit_proficiency(
+                self.root,
+                self.character,
+                self.holder,
+                retained.fence,
+                retained.request.clone(),
+                Arc::clone(&definitions),
+                Some(retained.fence.expected_character_revision),
+            )
+            .await;
+        drop(slot);
+        let receipt = match outcome {
+            Ok(
+                ProficiencyCommitOutcome::Committed(receipt)
+                | ProficiencyCommitOutcome::AlreadyCommitted(receipt),
+            ) => receipt,
+            other => match self
+                .root
+                .reconcile_character_proficiency_with_definitions(
+                    self.character,
+                    retained.fence.character_id,
+                    retained.fence.expected_character_revision,
+                    retained.request.clone(),
+                    Some(definitions),
+                )
+                .await
+            {
+                Ok(Some(receipt)) => receipt,
+                Ok(None) => {
+                    // A known refusal/rollback loses the candidate, never its per-track delta.
+                    if matches!(
+                        other,
+                        Ok(ProficiencyCommitOutcome::Refused(_))
+                            | Err(CharacterProgressionError::CharacterRevisionMismatch
+                                | CharacterProgressionError::AuthorityRejected)
+                    ) && let Ok(mut states) = self.states.proficiencies.lock()
+                        && let Some(state) = states.get_mut(&session)
+                        && state
+                            .checkpoint
+                            .as_ref()
+                            .is_some_and(|checkpoint| checkpoint.request == retained.request)
+                    {
+                        state.checkpoint = None;
+                        *refused = true;
+                    }
+                    return TrainingSave::Unknown;
+                }
+                Err(_) => return TrainingSave::Unknown,
+            },
+        };
+        drop(writing);
+        let fresh = match budget
+            .retry_durability("proficiency_readback", || {
+                self.current_quest_fence_durable(session)
+            })
+            .await
+        {
+            Ok(Some(fence)) => fence,
+            Ok(None) => return TrainingSave::FencedOut,
+            Err(_) => return TrainingSave::Unknown,
+        };
+        let _slot = self.revision_sequencer.acquire(current.character_id).await;
+        if fresh.character_id != retained.fence.character_id
+            || fresh.connection_generation != current.connection_generation
+            || fresh.character_lease_generation != current.character_lease_generation
+            || fresh.runtime_scope != current.runtime_scope
+            || fresh.scope_ownership_generation != current.scope_ownership_generation
+        {
+            return TrainingSave::FencedOut;
+        }
+        let runtime = self.runtime.lock().await;
+        if runtime.player_control_facts(actor, session).is_err() || runtime.owner_fence().is_err() {
+            return TrainingSave::FencedOut;
+        }
+        let Ok(mut states) = self.states.proficiencies.lock() else {
+            return TrainingSave::Unknown;
+        };
+        let Some(state) = states.get_mut(&session) else {
+            return TrainingSave::FencedOut;
+        };
+        if !state.acknowledge_checkpoint(retained, receipt, catalogue)
+            || state.checkpoint_due(now, force)
+        {
+            TrainingSave::Unknown
+        } else {
+            TrainingSave::Saved
+        }
+    }
+}
