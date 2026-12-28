@@ -232,7 +232,11 @@
       [
         "kv/fireaxe2"
       ]
-    ]
+    ],
+    "required_progress": {
+      "oteryn:quest-progress/chosen-source/fire_axe_quest/s2": 1,
+      "oteryn:quest-progress/chosen-source/fire_axe_quest/s3": 1
+    }
   },
   "oteryn:quest.frost_dragon_quest": {
     "groups": [
