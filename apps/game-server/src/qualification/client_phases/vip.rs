@@ -3,7 +3,7 @@ pub(super) async fn vip(client: &mut oteryn_dev_client::DevClientSession) -> Tes
     use oteryn_dev_client::{client_runtime::vip, client_ui::vip as ui};
     if !client.selected_capabilities().contains(&43) {
         evidence(
-            "mechanic=vip skipped=capability_43_not_selected source=crates/gameplay/dispatch/src/gameplay_transport/world_required_capabilities.rs:126",
+            "mechanic=vip skipped=capability_43_not_selected source=crates/gameplay/dispatch-combat/src/gameplay_transport/world_required_capabilities.rs:26",
         );
         return Ok(());
     }

@@ -59,7 +59,84 @@ const MAGIC_RED: Cue = ("canary.appearance:effect/magic_red", 14);
 const MAGIC_GREEN: Cue = ("canary.appearance:effect/magic_green", 15);
 const SOUND_YELLOW: Cue = ("canary.appearance:effect/sound_yellow", 22);
 
-const DAY_MS: u64 = 86_400_000;
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/items/novelty-item-uses.json"),
+    worn_item_rest_ms: u64,
+    burning_dragon: u32,
+    burning_dragon_damage: u32,
+    clay_lump: u32,
+    clay_failure_weight: u64,
+    clay_achievement: Key,
+    clay_progress: (Key, u32),
+    piggy_bank: u32,
+    piggy_bank_broken: u32,
+    piggy_bank_last_coin: (u32, u32),
+    piggy_bank_progress: (Key, u32),
+    piggy_bank_kept_weight: u64,
+    piggy_bank_kept_coin: (u32, u32),
+    mana_keg_gift: (u32, u32),
+    blackjack_pot: u32,
+    blackjack_health: u32,
+    blackjack_rest: (Key, u64),
+    ferumbras_amulet: u32,
+    amulet_health: u32,
+    amulet_mana: u32,
+    amulet_rest_key: Key,
+    amulet_slot: u8,
+    noxious_claw: u32,
+    claw_rest_key: Key,
+    claw_slot: u8,
+    claw_curse_weight: u64,
+    claw_curse_achievement: Key,
+    claw_cure_weight: u64,
+    claw_cure_rest_ms: u64,
+    blessing_already_held: Key,
+);
+
+#[test]
+fn loads_novelty_item_uses() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../content/items/novelty-item-uses.json"
+    ))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "worn_item_rest_ms": PROFILE.worn_item_rest_ms,
+            "burning_dragon": PROFILE.burning_dragon,
+            "burning_dragon_damage": PROFILE.burning_dragon_damage,
+            "clay_lump": PROFILE.clay_lump,
+            "clay_failure_weight": PROFILE.clay_failure_weight,
+            "clay_achievement": PROFILE.clay_achievement,
+            "clay_progress": PROFILE.clay_progress,
+            "piggy_bank": PROFILE.piggy_bank,
+            "piggy_bank_broken": PROFILE.piggy_bank_broken,
+            "piggy_bank_last_coin": PROFILE.piggy_bank_last_coin,
+            "piggy_bank_progress": PROFILE.piggy_bank_progress,
+            "piggy_bank_kept_weight": PROFILE.piggy_bank_kept_weight,
+            "piggy_bank_kept_coin": PROFILE.piggy_bank_kept_coin,
+            "mana_keg_gift": PROFILE.mana_keg_gift,
+            "blackjack_pot": PROFILE.blackjack_pot,
+            "blackjack_health": PROFILE.blackjack_health,
+            "blackjack_rest": PROFILE.blackjack_rest,
+            "ferumbras_amulet": PROFILE.ferumbras_amulet,
+            "amulet_health": PROFILE.amulet_health,
+            "amulet_mana": PROFILE.amulet_mana,
+            "amulet_rest_key": PROFILE.amulet_rest_key,
+            "amulet_slot": PROFILE.amulet_slot,
+            "noxious_claw": PROFILE.noxious_claw,
+            "claw_rest_key": PROFILE.claw_rest_key,
+            "claw_slot": PROFILE.claw_slot,
+            "claw_curse_weight": PROFILE.claw_curse_weight,
+            "claw_curse_achievement": PROFILE.claw_curse_achievement,
+            "claw_cure_weight": PROFILE.claw_cure_weight,
+            "claw_cure_rest_ms": PROFILE.claw_cure_rest_ms,
+            "blessing_already_held": PROFILE.blessing_already_held,
+        })
+    );
+    Ok(())
+}
+
+const DAY_MS: u64 = PROFILE.worn_item_rest_ms;
+pub(super) const BLESSING_ALREADY_HELD: &str = PROFILE.blessing_already_held;
 
 /// What becomes of the used item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -187,9 +264,13 @@ fn burning_dragon() -> ItemUse {
             line(LINES.dragon_snort, None, None),
             line(LINES.dragon_cough, Some(POFF), None),
             line(LINES.dragon_sneeze, Some(FIRE_AREA), None),
-            line(LINES.dragon_burn, Some(EXPLOSION_HIT), Some(1)),
+            line(
+                LINES.dragon_burn,
+                Some(EXPLOSION_HIT),
+                Some(PROFILE.burning_dragon_damage),
+            ),
         ],
-        ..doll(6566, None, None, &[])
+        ..doll(PROFILE.burning_dragon, None, None, &[])
     }
 }
 
@@ -213,19 +294,19 @@ fn clay_lump() -> ItemUse {
         ..NOTHING
     };
     ItemUse {
-        id: 10_422,
+        id: PROFILE.clay_lump,
         donor: "data/scripts/actions/items/clay_lump.lua:1-43",
         private: true,
         outcomes: vec![
             Outcome {
-                achievement: Some("oteryn:achievement/clay_fighter"),
-                progress: Some(("oteryn:achievement/clay_to_fame", 5)),
+                achievement: Some(PROFILE.clay_achievement),
+                progress: Some(PROFILE.clay_progress),
                 ..statue(CATALOGUE.statues[0].0, CATALOGUE.statues[0].1)
             },
             statue(CATALOGUE.statues[1].0, CATALOGUE.statues[1].1),
             statue(CATALOGUE.statues[2].0, CATALOGUE.statues[2].1),
             Outcome {
-                weight: 6462,
+                weight: PROFILE.clay_failure_weight,
                 fate: Fate::Removed,
                 cue: Some(POFF),
                 speech: Some(LINES.clay_failure),
@@ -238,21 +319,21 @@ fn clay_lump() -> ItemUse {
 /// piggy_bank.lua:3-15. The bank that survives is written as a new instance beside its coin.
 fn piggy_bank() -> ItemUse {
     ItemUse {
-        id: 2995,
+        id: PROFILE.piggy_bank,
         donor: "data/scripts/actions/items/piggy_bank.lua:3-15",
         private: false,
         outcomes: vec![
             Outcome {
-                fate: Fate::Becomes(2996),
-                gift: Some((3031, 1)),
+                fate: Fate::Becomes(PROFILE.piggy_bank_broken),
+                gift: Some(PROFILE.piggy_bank_last_coin),
                 cue: Some(POFF),
-                progress: Some(("oteryn:achievement/allowance_collector", 50)),
+                progress: Some(PROFILE.piggy_bank_progress),
                 ..NOTHING
             },
             Outcome {
-                weight: 5,
-                fate: Fate::Becomes(2995),
-                gift: Some((3035, 1)),
+                weight: PROFILE.piggy_bank_kept_weight,
+                fate: Fate::Becomes(PROFILE.piggy_bank),
+                gift: Some(PROFILE.piggy_bank_kept_coin),
                 cue: Some(SOUND_YELLOW),
                 ..NOTHING
             },
@@ -273,7 +354,7 @@ fn mana_keg() -> [ItemUse; 2] {
             CATALOGUE.kegs[0],
             Outcome {
                 fate: Fate::Becomes(CATALOGUE.kegs[1]),
-                gift: Some((23_373, 10)),
+                gift: Some(PROFILE.mana_keg_gift),
                 cue: Some(MAGIC_RED),
                 speech: Some(LINES.keg_fill),
                 ..NOTHING
@@ -313,7 +394,7 @@ fn blessing_charms() -> impl Iterator<Item = ItemUse> {
 /// the gulps that remain is never seen.
 fn pot_of_blackjack() -> ItemUse {
     ItemUse {
-        id: 11_586,
+        id: PROFILE.blackjack_pot,
         donor: "data/scripts/actions/items/pot_of_blackjack.lua:3-34",
         private: false,
         outcomes: vec![Outcome {
@@ -321,8 +402,12 @@ fn pot_of_blackjack() -> ItemUse {
             cue: Some(MAGIC_RED),
             speech: Some(LINES.gulp),
             notice: Some(LINES.drink),
-            change: Some(PersonalChange::Health(5000)),
-            cooldown: Some(("special-foods", 600_000, Some(LINES.drink_wait))),
+            change: Some(PersonalChange::Health(PROFILE.blackjack_health)),
+            cooldown: Some((
+                PROFILE.blackjack_rest.0,
+                PROFILE.blackjack_rest.1,
+                Some(LINES.drink_wait),
+            )),
             ..NOTHING
         }],
     }
@@ -335,17 +420,20 @@ fn ferumbras_amulet() -> ItemUse {
         cue: Some(MAGIC_BLUE),
         speech: Some(speech),
         change: Some(change),
-        cooldown: Some(("ferumbras-amulet", DAY_MS, Some(LINES.amulet_wait))),
-        worn: Some((2, Some(LINES.amulet_equip))),
+        cooldown: Some((PROFILE.amulet_rest_key, DAY_MS, Some(LINES.amulet_wait))),
+        worn: Some((PROFILE.amulet_slot, Some(LINES.amulet_equip))),
         ..NOTHING
     };
     ItemUse {
-        id: 22_767,
+        id: PROFILE.ferumbras_amulet,
         donor: "data/scripts/actions/items/ferumbras_amulet.lua:3-26",
         private: true,
         outcomes: vec![
-            spark(PersonalChange::Health(1000), LINES.amulet_health),
-            spark(PersonalChange::Mana(1000), LINES.amulet_mana),
+            spark(
+                PersonalChange::Health(PROFILE.amulet_health),
+                LINES.amulet_health,
+            ),
+            spark(PersonalChange::Mana(PROFILE.amulet_mana), LINES.amulet_mana),
         ],
     }
 }
@@ -357,21 +445,31 @@ fn claw_of_the_noxious_spawn() -> ItemUse {
         weight,
         cue: Some(cue),
         change: Some(change),
-        cooldown: Some(("noxious-claw", rest_ms, None)),
-        worn: Some((9, None)),
+        cooldown: Some((PROFILE.claw_rest_key, rest_ms, None)),
+        worn: Some((PROFILE.claw_slot, None)),
         ..NOTHING
     };
     ItemUse {
-        id: 9392,
+        id: PROFILE.noxious_claw,
         donor: "data/scripts/actions/tools/claw_of_the_noxious_spawn.lua:12-32",
         private: true,
         outcomes: vec![
             Outcome {
                 speech: Some(LINES.curse),
-                achievement: Some("oteryn:achievement/cursed"),
-                ..claw(5, PersonalChange::Curse, MAGIC_RED, DAY_MS)
+                achievement: Some(PROFILE.claw_curse_achievement),
+                ..claw(
+                    PROFILE.claw_curse_weight,
+                    PersonalChange::Curse,
+                    MAGIC_RED,
+                    DAY_MS,
+                )
             },
-            claw(95, PersonalChange::CurePoison, MAGIC_GREEN, 10_000),
+            claw(
+                PROFILE.claw_cure_weight,
+                PersonalChange::CurePoison,
+                MAGIC_GREEN,
+                PROFILE.claw_cure_rest_ms,
+            ),
         ],
     }
 }

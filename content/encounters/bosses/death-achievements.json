@@ -13,5 +13,13 @@
   ],
   "mitmah": [
     "oteryn:achievement/museum_goer"
+  ],
+  "listed": [
+    {
+      "creature": "oteryn:creature.bibby_bloodbath",
+      "achievements": [
+        "oteryn:achievement/bibby_s_bloodbath"
+      ]
+    }
   ]
 }
