@@ -59,6 +59,7 @@ async fn actor_condition_fixture(
         .ok_or("current condition owner")?;
     let condition_type = match kind {
         ActorConditionRequirement::Fire => ConditionType::DamageOverTime(DotElement::Fire),
+        ActorConditionRequirement::Poison => ConditionType::DamageOverTime(DotElement::Poison),
         ActorConditionRequirement::Drunk => ConditionType::Status(StatusKind::Drunk),
     };
     state.conditions.remove_type(condition_type);
@@ -74,19 +75,25 @@ async fn actor_condition_fixture(
                 duration_ms: 3_600_000,
             },
         ),
-        ActorConditionRequirement::Fire => ConditionDefinition::new_damage_schedule(
-            "qengine2.fixture.fire",
-            1,
-            DotElement::Fire,
-            DamageSchedule::Fixed {
-                delayed: true,
-                segments: vec![DamageSegment {
-                    count: 1,
-                    interval_ms: 3_600_000,
-                    amount: 1,
-                }],
-            },
-        ),
+        ActorConditionRequirement::Fire | ActorConditionRequirement::Poison => {
+            let (key, element) = if kind == ActorConditionRequirement::Fire {
+                ("qengine2.fixture.fire", DotElement::Fire)
+            } else {
+                ("qengine2.fixture.poison", DotElement::Poison)
+            };
+            let segments = vec![DamageSegment {
+                count: 1,
+                interval_ms: 3_600_000,
+                amount: 1,
+            }];
+            let delayed = true;
+            ConditionDefinition::new_damage_schedule(
+                key,
+                1,
+                element,
+                DamageSchedule::Fixed { delayed, segments },
+            )
+        }
     }
     .ok_or("condition definition")?;
     let decision_root = GameplayDecisionRoot::from_bytes([173; 32]);

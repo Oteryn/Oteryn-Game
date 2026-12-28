@@ -335,7 +335,12 @@ pub(super) async fn talk_expecting(
             },
         )
         .await;
-    assert_eq!(result.disposition, expected, "{command_id}: {text}");
+    assert_eq!(
+        result.disposition,
+        expected,
+        "{command_id}: {text}; answered {:?}",
+        result.conversation.as_ref().map(|c| &c.lines)
+    );
     assert!(!result.unknown);
     Ok(result.conversation.map(|c| c.lines).unwrap_or_default())
 }
@@ -411,7 +416,11 @@ pub(super) async fn exercise_explorer_enrollment(
     }
     assert_eq!(progress(owner, admitted, authority, &door).await?, 0);
     let confirmation = talk(owner, admitted, uzgod, 1209, "yes").await?;
-    assert!(confirmation.iter().any(|line| line.contains("family brooch")));
+    assert!(
+        confirmation
+            .iter()
+            .any(|line| line.contains("family brooch"))
+    );
     assert_eq!(progress(owner, admitted, authority, &stage).await?, 2);
     assert_eq!(progress(owner, admitted, authority, &door).await?, 1);
     assert_eq!(
@@ -578,9 +587,13 @@ pub(super) async fn exercise_rottin(
         h,
         owner,
         admitted,
-        &[(format!("{TRACK}questline"), 2), (format!("{TRACK}mission01"), 2)],
+        &[
+            (format!("{TRACK}questline"), 2),
+            (format!("{TRACK}mission01"), 2),
+        ],
         167,
-    ).await?;
+    )
+    .await?;
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;

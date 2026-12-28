@@ -2044,6 +2044,15 @@
     },
     {
       "kind": "gameplay",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "current": "ea43589a7e4f40c773a630173d639c013e7ef1c751f19273dcdb33c50f05df5c",
+      "previous": [
+        "331926c8de6656860588d4d5afddc54b626bc68729a1a53332d19f57d3ec7dad"
+      ],
+      "note": "Final fight without the guardian phase. Measured with quest_definition_hashes on e659312230 and 86201f852f."
+    },
+    {
+      "kind": "gameplay",
       "quest": "oteryn:quest.forgotten_knowledge_quest",
       "current": "a28bdf3cb4ad3b9f5d3b0a404710b73e0aed113d11072f092615c7676840843d",
       "previous": [
@@ -2087,6 +2096,403 @@
         "bdf1bc374f63e51c8a7f32e462a09405b45d425755e3d119da5e4df5977ad58c"
       ],
       "note": "The two parrot and rebel pools of the crate route use native map selectors. Measured with load_embedded_quest_state on 1c0c5db906."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "current": "2dfe3bad83f83aacb8d261e64c33b4fb0caef04a8ff63e412f5b82adeb14ea95",
+      "previous": [
+        "e2c6faa7fb83c73fccf1262f753f66c310340634ef0ad933f836b734ec67c9df"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.adventurers_guild",
+      "current": "82f0aaa1ebcfc63d45a0cba4668e0c6926311ae5bf04ecb0cecf2ced13d30a5a",
+      "previous": [
+        "5bfe56aaa563b7f3a693c6d756ba896d255591b6bb0469232b0ba5879afa2371"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.authored.podzilla_quest",
+      "current": "0ed9fdf386afe922d4854b4e7fcf6240aad53961770d374e3edb6957ab9780a2",
+      "previous": [
+        "077fdadf3b09ba0d84790f8cf00f1ae152a415f1005c3bb08624a27052ea2331"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "current": "abf6bcc5141bc2d1d7f4b7f7fa7ab6b7bb929a9ab31689f92d35c2ae4892bdfa",
+      "previous": [
+        "8544871368bdde7dc78b66c6a5e97cd3b326949bcffc044272a6358adf0d0c86",
+        "df8620ae335fac321af2ba24877b93a4dd7ba4b410285246f243446e96d1baaf"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "current": "b04131366ed854b9aac53b09c9bb2f7427de27f45f03baff926ac50d14c3edf5",
+      "previous": [
+        "96bbd4a7d4a4fdeb5c8fc6ede4a090197b90ee4bc64c4136fc2b1681e4b2e416"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.bloody_tusks_quest",
+      "current": "824c0a508e3013f299fbcdc8e815d45533152b53ee2a1977534d8b16214b4a8e",
+      "previous": [
+        "8f6992f921abb9f48d7baf23ae2b757a60928f4f9143b64e064de06fff5a0b17"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.brotherhood_outfits_quest",
+      "current": "06471008edfdc378d3d567786e6008dfe8c50709d7bde7d69f06e7cff024e19d",
+      "previous": [
+        "ede6fda6f338c453d6ec8c578545a478b5df065b5834e03ca14c770910c4462f"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.cradle_of_monsters",
+      "current": "7837f846dc04483c028372f72da7826581e3e9863a1956393ef67a3e23f14715",
+      "previous": [
+        "4b1d176c7f4cc036a32acddc24739f3391a34823d06e14e62d223db0e6d5b7eb"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.dark_trails_quest",
+      "current": "b61435f55419892aebaddce466ae9a386529b40976f13b5f4a67689c50c76a1d",
+      "previous": [
+        "e8ad9c29d505de4bd20e701932281d64e7620cbe5e16016192be72614df545d3"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.demon_oak",
+      "current": "ee6a3f3c2bdc6d0e235c9ba030b1d23063ce5c0bc6c2af021f702d55430312d3",
+      "previous": [
+        "92fd5c588ad988a33bcd5712874c665d5e8d35ee0c05aa5057223d2c4cddaf4a"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "current": "db0c73ac1da220dffa3a272bc914275c1cac7b56a6e8a887c9532da07e1162a3",
+      "previous": [
+        "877946b16940e19396575ff1f159a3b832c7f013f86d54c88a93ebd44c8cc9f2"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.elementalist_outfits_quest",
+      "current": "8230132ce47549861a614808eeaed5fe11a1910c17d362864ff91a69b1d6f8fa",
+      "previous": [
+        "d506733bea85d7bf6068dffaf9671e7bfa8867e97f0184f547a33d7935da4ae7"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.factions",
+      "current": "a57dc36c0fec8b32ca6076eb9c03affa187b5cc66b1150213a29aaa1c4a32c5c",
+      "previous": [
+        "e0fd8a81ef902c0c37a31b2ad4e1cf4cd011d2e95bd45c1f4f0844c154b341b6"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.festive_outfits_quest",
+      "current": "8a898a4d9465404f560bf05edb312056c990f6d8938835a2ce88558ce695d4df",
+      "previous": [
+        "3d2cc78b2fcaeb4bcfa720abfbfd9c04122d6bab5fe0ab1e1675b04f9fbe90c5"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.in_service_of_yalahar_quest",
+      "current": "a29c22f2d1350bb560c1e135f6337ea6aec52a76c2b82d0d290c427c94424581",
+      "previous": [
+        "12af76ffa470d1299471c5e1aed0f57bba87b6190432ffe88b0e939106b08bf0"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.nightmare_isles_mini_world_change",
+      "current": "100a589f26ce74bedb17370641470b98cd975152346fc95b3039cdf2f1dfb872",
+      "previous": [
+        "3466bce9817c9910313a241c70e90f270f81f57eae30960b5c76631703d8386e"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.no_rest_for_the_wicked_quest",
+      "current": "693a455b19de453dc79195aea0fa7df1036c427edeb3a8c19349b260e496c2b3",
+      "previous": [
+        "b5262251277f86b65b6b44e7e0f65a4f7f8f29b2a3d3eb8cbfbcec292b852b20"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.oramond_quest",
+      "current": "3fdb62374567f6b50504d0c4a8efcc5c9c00000f6c2a5101dcbc7f69e8730c87",
+      "previous": [
+        "ff7fa8f42593d417c8ae19fc00803787a9f6f11fca43564785ad9d6f6c234e9c"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.rift_warrior_outfits_quest",
+      "current": "a8087e11b21d21ca8d7bdf876f6e4b4fe720eeafbaba8acee673fddef0e08f95",
+      "previous": [
+        "59e73314648b213f65869a0b306e35bbe1ad4985c357faec5f79dbdb56155293"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.rottin_wood_and_the_married_men_quest",
+      "current": "089502703528e986801472ceae0276f6d66ed6a185a324e31ac50cb6be87b83f",
+      "previous": [
+        "85b430e286ddb1ea0388455d39d951f5ea8a6aa1437fe323009d5f1252935fad"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.sanctuary_of_the_lizard_god",
+      "current": "ce144cdcd13144701697be764514c9ba80d3e1d3730ec85626b02ea7ea7dfffd",
+      "previous": [
+        "944454b4bba1fd08da146f703176d25a3935c4516b355f9bc3368ac6c76688c2"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.schrodingers_island_visit",
+      "current": "16daf150ec2f39f1d9cfa926bdd1aa65c3746e9eefd5616b3452e543c95759bb",
+      "previous": [
+        "0c86fe7624c83a5fb2665afc9e944c452197e4e6ff2f3c5f77318994e59eb138"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "current": "1dcb161395141f366662c03d6e2bef864284a3847263a90670301f9ec33bcb50",
+      "previous": [
+        "65c73db4440da9f63c123df59836c662b781660983b0a4d04e5a753c48bac57d"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "current": "6a74809dedf22b4517d87c904d104b4bfc9ef85854bd5a6cdef3cd6dbc7008e2",
+      "previous": [
+        "8ba1d372a05df2102c6707180ed87a4adf012c85f68650d9d5738b2687540774"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.spike_task",
+      "current": "7a125fefdec5616c13d70db6aee02fd5d23af8422d9a46ec680027b9a0003c41",
+      "previous": [
+        "4882256357664b3fb934eaed28527802aab62faec37084f65f4e6d6daa840193"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.targuna_quest",
+      "current": "6e2fad39b6e0c705f02e5c0044a78e39fdcab0342fb7a9ab188706b65992356b",
+      "previous": [
+        "27e5b9cfdb622bd9c644c340e96b7afe3eae0fef0e4d2deae6b3f3e255eba79e"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.the_beginning_quest",
+      "current": "5de83e7ef35fe29557872c8972d3f2111f9fce06c9bbde794d9eab1753d577c0",
+      "previous": [
+        "b192b6a7b8470fcff0dd3385f370d569032e8a112d422493b316e83fd575af29"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "current": "25381e77ed369b94362465b2e87ffc38367c3192afb05c4a018e7eb6d4055734",
+      "previous": [
+        "c89c612f97cb1432dad032e8547ce766cb4fbd3d6584a056aaaab7603ad02940"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "current": "83489973789a7dfed7bc744c83e9c3d3c841d75d6b54a16238b386ace5d551c4",
+      "previous": [
+        "1eec06cf57bac242209652627a3c791a2978d73541ea6b874baf04c85a39a5e2"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "current": "64db682dd2be3e7d3a32ea0889abf5a0384bcdc976fb4bb0b0300cdb1c0d4ff2",
+      "previous": [
+        "2a60ac9cae935035dde14a1f4127f50b49efb493001854989622e8465e23d68f"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "current": "07e89fcbb426a26149dd68434bca64c22b255abccf3f409c7e15f5ae72e36f3b",
+      "previous": [
+        "ecc550cc6a104ed087567a44323713533b933a7bddfe68369f50650736078fc9"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "current": "d8fff1fc1dc3ccdbc0e91e301f5cfc0fe1845bb9b312d32e9683811ce62e7ba2",
+      "previous": [
+        "063525d5b372fd2b4063fda23fedc59308e4bb5d155c286408c6cfcff58abf36"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "current": "40d8f913bdc7aed6f6827e882cf441b288e7a9f2b252d5fe8d2a9b541aa1b7c6",
+      "previous": [
+        "c2810ab75b2afb6830cc7c8d2e75f05b193c08be3e858182501c918b05ba357e"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "current": "dba81dcea01a202ad733faf75748ad9a7aa9b2179193e7e94c3bd893a64f01a3",
+      "previous": [
+        "50aaaf2adf952aca1fbad27ac53790dc70133897506eba1e64d0259ed8f53cb7"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.the_postman_missions_quest",
+      "current": "1e9ba2d162003c4e6b05a5003cee09076e7765ed836a8d56f06eaa48bd91b56b",
+      "previous": [
+        "ddcfec08e3b0b1a2e64f97e06140f834f101c6cd2894aa4e13383a2319506f72"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "current": "2b5cf97edeeeb98d1ee3ed579eda68487c7298cfd77010ab6e22b24333656f98",
+      "previous": [
+        "e5ffcd743bed8ccf830c06f6fffdadd490bd3de6b0e79c0ed6ca1498c0af8028"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on 6a5527f447 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.tibia_tales",
+      "current": "2eba49556020cb1512ae0ab1bb5725e0b1164db8a44a4803adda4a79c6ce0a9b",
+      "previous": [
+        "50c8b3829555440bbd25766702bc404741367cc1cbca48cd94a33339e1f85c37"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.tinder_box_quest_chyllfroest",
+      "current": "559afe4184b3b5d98fdf71ad4ea2f346003c1ed6de3e5b15528c3449afb70a6d",
+      "previous": [
+        "52d374c16bb0017a26b8decde22b414bbbfbd83b18dba663b3bf765a9044fef6"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.too_hot_to_handle_quest",
+      "current": "9c88528dd067f17348788734902502fb1ce87ca9a515a240bdb1597f461ed0fa",
+      "previous": [
+        "14c9bb6975c626fdaf29e2df63ebf14b6361197767e6adf1790c8e3cdc15bd29"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.unnatural_selection_quest",
+      "current": "f9bb3e5a4115e1857acaca0cc6ca804c5fcc8ca0498f845a46c56961b99d36d0",
+      "previous": [
+        "83dd0e95d12c9f51b779c185426286b9273bcfdb587ffd345ac303315cb62af6"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.within_the_tides_quest",
+      "current": "b2c5cf2519b214e254e7e4e6f8750120c5f51e97a764fb007e5d2f08e6dab7cb",
+      "previous": [
+        "657b8e8dbd31ff178af68ace8f069f6999de3dc3210658332a937e990f9a78a7"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "current": "7ebacf7323d1c7b9caf8a7f00223c6ab8a110fa7677181142ad7ee411031bc00",
+      "previous": [
+        "279e2a343eafe15928bc05a956e5193b61591e90f7102d3132e0bd7acc946b4e"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.demon_oak",
+      "current": "7b370fc064dad60d876f67ad4f9d7c1fb5b41b85447b3a756095c15f041c65a1",
+      "previous": [
+        "ee6a3f3c2bdc6d0e235c9ba030b1d23063ce5c0bc6c2af021f702d55430312d3"
+      ],
+      "note": "Server field rows. Measured with quest_definition_hashes on 496c1d0ea6."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "current": "c7f13987f695f6fc26fe31b3c16e344b8dce5b2673f7bd804fe0bd863764c06c",
+      "previous": [
+        "07e89fcbb426a26149dd68434bca64c22b255abccf3f409c7e15f5ae72e36f3b"
+      ],
+      "note": "Server field rows. Measured with quest_definition_hashes on 496c1d0ea6."
     },
     {
       "kind": "native_gameplay",
@@ -3073,6 +3479,48 @@
     },
     {
       "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "2c5453b476d04277fef5fcb9a0816805c039d3361eea70bf28ffda1846693c8f",
+      "train": "ea43589a7e4f40c773a630173d639c013e7ef1c751f19273dcdb33c50f05df5c",
+      "note": "Final fight without the guardian phase. Measured with quest_definition_hashes on e659312230 and 86201f852f."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "69a1b3cfaa0d7f3b921da0ea7bb3bafd1de62a22e484e4c333541ba29c9b2a79",
+      "train": "ea43589a7e4f40c773a630173d639c013e7ef1c751f19273dcdb33c50f05df5c",
+      "note": "Final fight without the guardian phase. Measured with quest_definition_hashes on e659312230 and 86201f852f."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "e612ad0f379b601b86b10d7c2b46d8e8ac7ce64c828cc12c5e4d686b9bf49620",
+      "train": "ea43589a7e4f40c773a630173d639c013e7ef1c751f19273dcdb33c50f05df5c",
+      "note": "Final fight without the guardian phase. Measured with quest_definition_hashes on e659312230 and 86201f852f."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "e7b93071256675e0761e1f327fdedbd5aa17626185b4c01dec3d8dfe505cb6a9",
+      "train": "ea43589a7e4f40c773a630173d639c013e7ef1c751f19273dcdb33c50f05df5c",
+      "note": "Final fight without the guardian phase. Measured with quest_definition_hashes on e659312230 and 86201f852f."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "f8af03dc54dafba9eabf82270507f9950e1d228aa7f4a3d8a030493f8f8419d6",
+      "train": "ea43589a7e4f40c773a630173d639c013e7ef1c751f19273dcdb33c50f05df5c",
+      "note": "Final fight without the guardian phase. Measured with quest_definition_hashes on e659312230 and 86201f852f."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "331926c8de6656860588d4d5afddc54b626bc68729a1a53332d19f57d3ec7dad",
+      "train": "ea43589a7e4f40c773a630173d639c013e7ef1c751f19273dcdb33c50f05df5c",
+      "note": "Final fight without the guardian phase. Measured with quest_definition_hashes on e659312230 and 86201f852f."
+    },
+    {
+      "kind": "content_train_successor",
       "quest": "oteryn:quest.forgotten_knowledge_quest",
       "unit": "2c3b037dd13d724ea7b0371afc5756318c94d91285bfc6620aa710bb3005899f",
       "train": "a28bdf3cb4ad3b9f5d3b0a404710b73e0aed113d11072f092615c7676840843d",
@@ -3182,6 +3630,559 @@
       "unit": "bdf1bc374f63e51c8a7f32e462a09405b45d425755e3d119da5e4df5977ad58c",
       "train": "279e2a343eafe15928bc05a956e5193b61591e90f7102d3132e0bd7acc946b4e",
       "note": "The two parrot and rebel pools of the crate route use native map selectors. Measured with load_embedded_quest_state on 1c0c5db906."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "unit": "91f101f8fde3b40d48238b22be7692e1cdca8b48e1b984a6721a32cd3962c10d",
+      "train": "2dfe3bad83f83aacb8d261e64c33b4fb0caef04a8ff63e412f5b82adeb14ea95",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "unit": "e2c6faa7fb83c73fccf1262f753f66c310340634ef0ad933f836b734ec67c9df",
+      "train": "2dfe3bad83f83aacb8d261e64c33b4fb0caef04a8ff63e412f5b82adeb14ea95",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.adventurers_guild",
+      "unit": "1ccc6851351d21c2d18943b259dbb017060607f9ab1421c4c36be4aadb4e9978",
+      "train": "82f0aaa1ebcfc63d45a0cba4668e0c6926311ae5bf04ecb0cecf2ced13d30a5a",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.adventurers_guild",
+      "unit": "5bfe56aaa563b7f3a693c6d756ba896d255591b6bb0469232b0ba5879afa2371",
+      "train": "82f0aaa1ebcfc63d45a0cba4668e0c6926311ae5bf04ecb0cecf2ced13d30a5a",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+      "unit": "9ca309d5bcd480b26c1285a7b89cba65b0dd3b1e5091c8db2e4ac298a999c293",
+      "train": "119795bf4bcf595e39530d52f9327623abe99cd9a21c9d316114e63d23c4cda9",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.authored.make_believe_quest",
+      "unit": "649c365591d76be1aedab36653b3bc3ecada1f8f85bfdff829e74f021c252604",
+      "train": "5730aba80a8180b1f09f6bf5511544e1bee71033fad68974ad58256e7bd0a77b",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.authored.podzilla_quest",
+      "unit": "077fdadf3b09ba0d84790f8cf00f1ae152a415f1005c3bb08624a27052ea2331",
+      "train": "0ed9fdf386afe922d4854b4e7fcf6240aad53961770d374e3edb6957ab9780a2",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.authored.the_lightbearer",
+      "unit": "4a73dda518ec013e2fd9bb49ecb502d2d4065ac221c286e35b035674cc001b59",
+      "train": "56826aa088559a6db43749cb6818d76c6c35180b8c6d3acee0cdd58fd64c76a2",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "unit": "843046f2213171891a909857b018c211063547dbf871b25852838260e13ca934",
+      "train": "abf6bcc5141bc2d1d7f4b7f7fa7ab6b7bb929a9ab31689f92d35c2ae4892bdfa",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "unit": "8544871368bdde7dc78b66c6a5e97cd3b326949bcffc044272a6358adf0d0c86",
+      "train": "abf6bcc5141bc2d1d7f4b7f7fa7ab6b7bb929a9ab31689f92d35c2ae4892bdfa",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "unit": "df8620ae335fac321af2ba24877b93a4dd7ba4b410285246f243446e96d1baaf",
+      "train": "abf6bcc5141bc2d1d7f4b7f7fa7ab6b7bb929a9ab31689f92d35c2ae4892bdfa",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "unit": "96bbd4a7d4a4fdeb5c8fc6ede4a090197b90ee4bc64c4136fc2b1681e4b2e416",
+      "train": "b04131366ed854b9aac53b09c9bb2f7427de27f45f03baff926ac50d14c3edf5",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "unit": "f1d82455975c430dd9ca2c04fd7af44f46663fbc743d1579c643d3eaf8b24680",
+      "train": "b04131366ed854b9aac53b09c9bb2f7427de27f45f03baff926ac50d14c3edf5",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.bloody_tusks_quest",
+      "unit": "8f6992f921abb9f48d7baf23ae2b757a60928f4f9143b64e064de06fff5a0b17",
+      "train": "824c0a508e3013f299fbcdc8e815d45533152b53ee2a1977534d8b16214b4a8e",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.brotherhood_outfits_quest",
+      "unit": "ede6fda6f338c453d6ec8c578545a478b5df065b5834e03ca14c770910c4462f",
+      "train": "06471008edfdc378d3d567786e6008dfe8c50709d7bde7d69f06e7cff024e19d",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.cradle_of_monsters",
+      "unit": "4b1d176c7f4cc036a32acddc24739f3391a34823d06e14e62d223db0e6d5b7eb",
+      "train": "7837f846dc04483c028372f72da7826581e3e9863a1956393ef67a3e23f14715",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.cradle_of_monsters",
+      "unit": "d98235dfd100caf0c3e2b6ed5f32ba0181d5e1e4240e1a05f83d245c420c2935",
+      "train": "7837f846dc04483c028372f72da7826581e3e9863a1956393ef67a3e23f14715",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.dark_trails_quest",
+      "unit": "5c2476ba54f51d48561a7f56d31801d2b2faa3df4a4ffb8ffc7b778a9f8713be",
+      "train": "b61435f55419892aebaddce466ae9a386529b40976f13b5f4a67689c50c76a1d",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.dark_trails_quest",
+      "unit": "e1c0ccfd0bbbd1726853732d3110d9602e20ed7146c2d3dbb46f6c3ea1591dca",
+      "train": "b61435f55419892aebaddce466ae9a386529b40976f13b5f4a67689c50c76a1d",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.dark_trails_quest",
+      "unit": "e8ad9c29d505de4bd20e701932281d64e7620cbe5e16016192be72614df545d3",
+      "train": "b61435f55419892aebaddce466ae9a386529b40976f13b5f4a67689c50c76a1d",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.demon_oak",
+      "unit": "92fd5c588ad988a33bcd5712874c665d5e8d35ee0c05aa5057223d2c4cddaf4a",
+      "train": "ee6a3f3c2bdc6d0e235c9ba030b1d23063ce5c0bc6c2af021f702d55430312d3",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "unit": "15a6b5335ae3ef9e3f5248e9d5e4bce552b2c47677a639de42020b535723f640",
+      "train": "db0c73ac1da220dffa3a272bc914275c1cac7b56a6e8a887c9532da07e1162a3",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "unit": "877946b16940e19396575ff1f159a3b832c7f013f86d54c88a93ebd44c8cc9f2",
+      "train": "db0c73ac1da220dffa3a272bc914275c1cac7b56a6e8a887c9532da07e1162a3",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.elementalist_outfits_quest",
+      "unit": "d506733bea85d7bf6068dffaf9671e7bfa8867e97f0184f547a33d7935da4ae7",
+      "train": "8230132ce47549861a614808eeaed5fe11a1910c17d362864ff91a69b1d6f8fa",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.factions",
+      "unit": "16a0ebe1810d54cdaa467424e4e3f0ab02fa4a4b8a728d7aea33706c9957d738",
+      "train": "a57dc36c0fec8b32ca6076eb9c03affa187b5cc66b1150213a29aaa1c4a32c5c",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.factions",
+      "unit": "e0fd8a81ef902c0c37a31b2ad4e1cf4cd011d2e95bd45c1f4f0844c154b341b6",
+      "train": "a57dc36c0fec8b32ca6076eb9c03affa187b5cc66b1150213a29aaa1c4a32c5c",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.festive_outfits_quest",
+      "unit": "3d2cc78b2fcaeb4bcfa720abfbfd9c04122d6bab5fe0ab1e1675b04f9fbe90c5",
+      "train": "8a898a4d9465404f560bf05edb312056c990f6d8938835a2ce88558ce695d4df",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.in_service_of_yalahar_quest",
+      "unit": "12af76ffa470d1299471c5e1aed0f57bba87b6190432ffe88b0e939106b08bf0",
+      "train": "a29c22f2d1350bb560c1e135f6337ea6aec52a76c2b82d0d290c427c94424581",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.in_service_of_yalahar_quest",
+      "unit": "f9a20365d15bb67d04499035fdb559c0081d9b553aaa1dd4bab3090cfa8720cc",
+      "train": "a29c22f2d1350bb560c1e135f6337ea6aec52a76c2b82d0d290c427c94424581",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.nightmare_isles_mini_world_change",
+      "unit": "3466bce9817c9910313a241c70e90f270f81f57eae30960b5c76631703d8386e",
+      "train": "100a589f26ce74bedb17370641470b98cd975152346fc95b3039cdf2f1dfb872",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.no_rest_for_the_wicked_quest",
+      "unit": "b5262251277f86b65b6b44e7e0f65a4f7f8f29b2a3d3eb8cbfbcec292b852b20",
+      "train": "693a455b19de453dc79195aea0fa7df1036c427edeb3a8c19349b260e496c2b3",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.oramond_quest",
+      "unit": "0f34901db811a0f602cde082799c50916065f4f5ec69599a248ef0c0218c7491",
+      "train": "3fdb62374567f6b50504d0c4a8efcc5c9c00000f6c2a5101dcbc7f69e8730c87",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.oramond_quest",
+      "unit": "b60c33502c0462edd9c2db8ff0d85a7f5ba0c6e1665fc6616146073d0d45d0ed",
+      "train": "3fdb62374567f6b50504d0c4a8efcc5c9c00000f6c2a5101dcbc7f69e8730c87",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.oramond_quest",
+      "unit": "ff7fa8f42593d417c8ae19fc00803787a9f6f11fca43564785ad9d6f6c234e9c",
+      "train": "3fdb62374567f6b50504d0c4a8efcc5c9c00000f6c2a5101dcbc7f69e8730c87",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.rift_warrior_outfits_quest",
+      "unit": "59e73314648b213f65869a0b306e35bbe1ad4985c357faec5f79dbdb56155293",
+      "train": "a8087e11b21d21ca8d7bdf876f6e4b4fe720eeafbaba8acee673fddef0e08f95",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.rottin_wood_and_the_married_men_quest",
+      "unit": "85b430e286ddb1ea0388455d39d951f5ea8a6aa1437fe323009d5f1252935fad",
+      "train": "089502703528e986801472ceae0276f6d66ed6a185a324e31ac50cb6be87b83f",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.sanctuary_of_the_lizard_god",
+      "unit": "944454b4bba1fd08da146f703176d25a3935c4516b355f9bc3368ac6c76688c2",
+      "train": "ce144cdcd13144701697be764514c9ba80d3e1d3730ec85626b02ea7ea7dfffd",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.schrodingers_island_visit",
+      "unit": "0c86fe7624c83a5fb2665afc9e944c452197e4e6ff2f3c5f77318994e59eb138",
+      "train": "16daf150ec2f39f1d9cfa926bdd1aa65c3746e9eefd5616b3452e543c95759bb",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "unit": "65c73db4440da9f63c123df59836c662b781660983b0a4d04e5a753c48bac57d",
+      "train": "1dcb161395141f366662c03d6e2bef864284a3847263a90670301f9ec33bcb50",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "unit": "8ba1d372a05df2102c6707180ed87a4adf012c85f68650d9d5738b2687540774",
+      "train": "6a74809dedf22b4517d87c904d104b4bfc9ef85854bd5a6cdef3cd6dbc7008e2",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.spike_task",
+      "unit": "4882256357664b3fb934eaed28527802aab62faec37084f65f4e6d6daa840193",
+      "train": "7a125fefdec5616c13d70db6aee02fd5d23af8422d9a46ec680027b9a0003c41",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.spike_task",
+      "unit": "7b897e36d812c3d514522b6ab27fcbb2675797b7b90310147676d4802dc0ba76",
+      "train": "7a125fefdec5616c13d70db6aee02fd5d23af8422d9a46ec680027b9a0003c41",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.targuna_quest",
+      "unit": "27e5b9cfdb622bd9c644c340e96b7afe3eae0fef0e4d2deae6b3f3e255eba79e",
+      "train": "6e2fad39b6e0c705f02e5c0044a78e39fdcab0342fb7a9ab188706b65992356b",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_beginning_quest",
+      "unit": "b192b6a7b8470fcff0dd3385f370d569032e8a112d422493b316e83fd575af29",
+      "train": "5de83e7ef35fe29557872c8972d3f2111f9fce06c9bbde794d9eab1753d577c0",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_beginning_quest",
+      "unit": "e7262552558e41f8213c5f4a8dd38f9b976f772606b06df3ba258b3fd545e0ec",
+      "train": "5de83e7ef35fe29557872c8972d3f2111f9fce06c9bbde794d9eab1753d577c0",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "unit": "98c56662279e833a7eb8ac51c9b7f50617da843296f61af6b8d3a69d306464b5",
+      "train": "25381e77ed369b94362465b2e87ffc38367c3192afb05c4a018e7eb6d4055734",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "unit": "9b3ceab7affc7d990a0cee19c8b7d32af276d397b377e03eabdbb87d58ec67c6",
+      "train": "25381e77ed369b94362465b2e87ffc38367c3192afb05c4a018e7eb6d4055734",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "unit": "c89c612f97cb1432dad032e8547ce766cb4fbd3d6584a056aaaab7603ad02940",
+      "train": "25381e77ed369b94362465b2e87ffc38367c3192afb05c4a018e7eb6d4055734",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "unit": "1eec06cf57bac242209652627a3c791a2978d73541ea6b874baf04c85a39a5e2",
+      "train": "83489973789a7dfed7bc744c83e9c3d3c841d75d6b54a16238b386ace5d551c4",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "unit": "35fe5d0a0cff3a0feee0c14d2d1c8a81bc1c86a3f676a450a33903202d0c7586",
+      "train": "83489973789a7dfed7bc744c83e9c3d3c841d75d6b54a16238b386ace5d551c4",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "unit": "2a60ac9cae935035dde14a1f4127f50b49efb493001854989622e8465e23d68f",
+      "train": "64db682dd2be3e7d3a32ea0889abf5a0384bcdc976fb4bb0b0300cdb1c0d4ff2",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "unit": "8795c038873f036667b9c75335f73a80544b12e25fb72e7da15f90531c4e388d",
+      "train": "07e89fcbb426a26149dd68434bca64c22b255abccf3f409c7e15f5ae72e36f3b",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "unit": "b31bab1af5526262b5b0590cf13b3b99947d18fe0d40ff1fbbbf24189199fdea",
+      "train": "07e89fcbb426a26149dd68434bca64c22b255abccf3f409c7e15f5ae72e36f3b",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "unit": "ecc550cc6a104ed087567a44323713533b933a7bddfe68369f50650736078fc9",
+      "train": "07e89fcbb426a26149dd68434bca64c22b255abccf3f409c7e15f5ae72e36f3b",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "unit": "fdaedce30df4cf940d0022e341e5c0e9be4025a17564ae8f0fed960e350cfe4e",
+      "train": "07e89fcbb426a26149dd68434bca64c22b255abccf3f409c7e15f5ae72e36f3b",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "unit": "063525d5b372fd2b4063fda23fedc59308e4bb5d155c286408c6cfcff58abf36",
+      "train": "d8fff1fc1dc3ccdbc0e91e301f5cfc0fe1845bb9b312d32e9683811ce62e7ba2",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "unit": "c2810ab75b2afb6830cc7c8d2e75f05b193c08be3e858182501c918b05ba357e",
+      "train": "40d8f913bdc7aed6f6827e882cf441b288e7a9f2b252d5fe8d2a9b541aa1b7c6",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "unit": "50aaaf2adf952aca1fbad27ac53790dc70133897506eba1e64d0259ed8f53cb7",
+      "train": "dba81dcea01a202ad733faf75748ad9a7aa9b2179193e7e94c3bd893a64f01a3",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_postman_missions_quest",
+      "unit": "ddcfec08e3b0b1a2e64f97e06140f834f101c6cd2894aa4e13383a2319506f72",
+      "train": "1e9ba2d162003c4e6b05a5003cee09076e7765ed836a8d56f06eaa48bd91b56b",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "unit": "0373128ef770a231d36ab3adc6486b683a62cc32c0ec840414b0f8456d3d6a3b",
+      "train": "2b5cf97edeeeb98d1ee3ed579eda68487c7298cfd77010ab6e22b24333656f98",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on 6a5527f447 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "unit": "e5ffcd743bed8ccf830c06f6fffdadd490bd3de6b0e79c0ed6ca1498c0af8028",
+      "train": "2b5cf97edeeeb98d1ee3ed579eda68487c7298cfd77010ab6e22b24333656f98",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on 6a5527f447 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.tibia_tales",
+      "unit": "3e47096ea96ec29008c3666724672aeea3489bcd8e02ce3131c5be0a2837f05f",
+      "train": "2eba49556020cb1512ae0ab1bb5725e0b1164db8a44a4803adda4a79c6ce0a9b",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.tibia_tales",
+      "unit": "50c8b3829555440bbd25766702bc404741367cc1cbca48cd94a33339e1f85c37",
+      "train": "2eba49556020cb1512ae0ab1bb5725e0b1164db8a44a4803adda4a79c6ce0a9b",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.tibia_tales",
+      "unit": "c41bc0c269af7991629083436ab30d0f38edb3f6269466683616e1d90a80b15e",
+      "train": "2789ae6b0907bb9aeda4278b7af3956c744e6c5d2d74018dede2bfd367dc3578",
+      "note": "Quest audit batch. Measured with tibia_tales_before_fountain on 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.tinder_box_quest_chyllfroest",
+      "unit": "52d374c16bb0017a26b8decde22b414bbbfbd83b18dba663b3bf765a9044fef6",
+      "train": "559afe4184b3b5d98fdf71ad4ea2f346003c1ed6de3e5b15528c3449afb70a6d",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.too_hot_to_handle_quest",
+      "unit": "14c9bb6975c626fdaf29e2df63ebf14b6361197767e6adf1790c8e3cdc15bd29",
+      "train": "9c88528dd067f17348788734902502fb1ce87ca9a515a240bdb1597f461ed0fa",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.too_hot_to_handle_quest",
+      "unit": "c627413423f62a744b8e64eb1b46b4789b123683cb7247e3c1689157c0002be0",
+      "train": "9c88528dd067f17348788734902502fb1ce87ca9a515a240bdb1597f461ed0fa",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.unnatural_selection_quest",
+      "unit": "83dd0e95d12c9f51b779c185426286b9273bcfdb587ffd345ac303315cb62af6",
+      "train": "f9bb3e5a4115e1857acaca0cc6ca804c5fcc8ca0498f845a46c56961b99d36d0",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.within_the_tides_quest",
+      "unit": "657b8e8dbd31ff178af68ace8f069f6999de3dc3210658332a937e990f9a78a7",
+      "train": "b2c5cf2519b214e254e7e4e6f8750120c5f51e97a764fb007e5d2f08e6dab7cb",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "unit": "279e2a343eafe15928bc05a956e5193b61591e90f7102d3132e0bd7acc946b4e",
+      "train": "7ebacf7323d1c7b9caf8a7f00223c6ab8a110fa7677181142ad7ee411031bc00",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "unit": "94d55a22bc0ef6116c81a4bfb86cab5a1d8e69c11f0a81eec0464bf2702f78ab",
+      "train": "7ebacf7323d1c7b9caf8a7f00223c6ab8a110fa7677181142ad7ee411031bc00",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "unit": "bdf1bc374f63e51c8a7f32e462a09405b45d425755e3d119da5e4df5977ad58c",
+      "train": "7ebacf7323d1c7b9caf8a7f00223c6ab8a110fa7677181142ad7ee411031bc00",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.demon_oak",
+      "unit": "92fd5c588ad988a33bcd5712874c665d5e8d35ee0c05aa5057223d2c4cddaf4a",
+      "train": "7b370fc064dad60d876f67ad4f9d7c1fb5b41b85447b3a756095c15f041c65a1",
+      "note": "Server field rows. Measured with quest_definition_hashes on 496c1d0ea6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.demon_oak",
+      "unit": "ee6a3f3c2bdc6d0e235c9ba030b1d23063ce5c0bc6c2af021f702d55430312d3",
+      "train": "7b370fc064dad60d876f67ad4f9d7c1fb5b41b85447b3a756095c15f041c65a1",
+      "note": "Server field rows. Measured with quest_definition_hashes on 496c1d0ea6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "unit": "07e89fcbb426a26149dd68434bca64c22b255abccf3f409c7e15f5ae72e36f3b",
+      "train": "c7f13987f695f6fc26fe31b3c16e344b8dce5b2673f7bd804fe0bd863764c06c",
+      "note": "Server field rows. Measured with quest_definition_hashes on 496c1d0ea6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "unit": "8795c038873f036667b9c75335f73a80544b12e25fb72e7da15f90531c4e388d",
+      "train": "c7f13987f695f6fc26fe31b3c16e344b8dce5b2673f7bd804fe0bd863764c06c",
+      "note": "Server field rows. Measured with quest_definition_hashes on 496c1d0ea6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "unit": "b31bab1af5526262b5b0590cf13b3b99947d18fe0d40ff1fbbbf24189199fdea",
+      "train": "c7f13987f695f6fc26fe31b3c16e344b8dce5b2673f7bd804fe0bd863764c06c",
+      "note": "Server field rows. Measured with quest_definition_hashes on 496c1d0ea6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "unit": "ecc550cc6a104ed087567a44323713533b933a7bddfe68369f50650736078fc9",
+      "train": "c7f13987f695f6fc26fe31b3c16e344b8dce5b2673f7bd804fe0bd863764c06c",
+      "note": "Server field rows. Measured with quest_definition_hashes on 496c1d0ea6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "unit": "fdaedce30df4cf940d0022e341e5c0e9be4025a17564ae8f0fed960e350cfe4e",
+      "train": "c7f13987f695f6fc26fe31b3c16e344b8dce5b2673f7bd804fe0bd863764c06c",
+      "note": "Server field rows. Measured with quest_definition_hashes on 496c1d0ea6."
     },
     {
       "kind": "authored_gameplay",
@@ -3380,6 +4381,33 @@
       "note": "The two vial rows gained a use range of two tiles. Measured with load_embedded_quest_state on 515074b38d and 730cd467c7."
     },
     {
+      "kind": "authored_gameplay",
+      "quest": "oteryn:quest.authored.kissing_a_pig_quest",
+      "current": "119795bf4bcf595e39530d52f9327623abe99cd9a21c9d316114e63d23c4cda9",
+      "previous": [
+        "9ca309d5bcd480b26c1285a7b89cba65b0dd3b1e5091c8db2e4ac298a999c293"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "authored_gameplay",
+      "quest": "oteryn:quest.authored.make_believe_quest",
+      "current": "5730aba80a8180b1f09f6bf5511544e1bee71033fad68974ad58256e7bd0a77b",
+      "previous": [
+        "649c365591d76be1aedab36653b3bc3ecada1f8f85bfdff829e74f021c252604"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
+      "kind": "authored_gameplay",
+      "quest": "oteryn:quest.authored.the_lightbearer",
+      "current": "56826aa088559a6db43749cb6818d76c6c35180b8c6d3acee0cdd58fd64c76a2",
+      "previous": [
+        "4a73dda518ec013e2fd9bb49ecb502d2d4065ac221c286e35b035674cc001b59"
+      ],
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+    },
+    {
       "kind": "npc_snapshot",
       "quest": "oteryn:quest.grave_danger_quest",
       "active": "890287ace9f140629fb561d9fe71818e5aea353839bb825cd6c78f5079cc9ae4",
@@ -3397,7 +4425,7 @@
     {
       "kind": "npc_snapshot",
       "quest": "oteryn:quest.tibia_tales",
-      "active": "c41bc0c269af7991629083436ab30d0f38edb3f6269466683616e1d90a80b15e",
+      "active": "2789ae6b0907bb9aeda4278b7af3956c744e6c5d2d74018dede2bfd367dc3578",
       "saved": "26e770c01a6deddd293cde040494caabee10def864f616bac7e8afa01b7d5dde",
       "replacement": "634a24dcd885224f9b05daebd0dcb64fa6f3c2b85007568345d604adb97970f6",
       "note": "The q115 train 3 NPC snapshot (quest_definition_hashes --npc-predecessor on train 3 merged with origin/staging 9a08f65d7a) replaces both Lion's Rock snapshots. The q115 Spider Cult and Jack NPC snapshot replaces both Lion's Rock snapshots; it is unchanged under Arito's task (q115 train 2)."
@@ -3405,7 +4433,7 @@
     {
       "kind": "npc_snapshot",
       "quest": "oteryn:quest.tibia_tales",
-      "active": "c41bc0c269af7991629083436ab30d0f38edb3f6269466683616e1d90a80b15e",
+      "active": "2789ae6b0907bb9aeda4278b7af3956c744e6c5d2d74018dede2bfd367dc3578",
       "saved": "52cc0637ab01ee36326fbbd0f9f89aa45579e78d280cfea01ca44481eb27d64c",
       "replacement": "634a24dcd885224f9b05daebd0dcb64fa6f3c2b85007568345d604adb97970f6"
     },
@@ -3856,6 +4884,59 @@
       "kind": "daily_npc",
       "quest": "oteryn:quest.wrath_of_the_emperor_quest",
       "active": "279e2a343eafe15928bc05a956e5193b61591e90f7102d3132e0bd7acc946b4e",
+      "current_npc": "1d351928eaff96a189f52e7989f6078900142391fbb6022c4db99339fa076938",
+      "previous": "6eaae3ce74eaedd8e8bd32d9714a148691090c7db9ba5be350f4f7bf6584c7b6",
+      "added_tracks": [
+        "oteryn:quest-progress/1150",
+        "oteryn:quest-progress/chosen/wrath/crystals",
+        "oteryn:quest-progress/chosen/wrath/magistrati",
+        "oteryn:quest-progress/chosen/wrath/nobles",
+        "oteryn:quest-progress/chosen/wrath/stage",
+        "oteryn:quest-progress/wrath-city/completed",
+        "oteryn:quest-progress/wrath-city/crate",
+        "oteryn:quest-progress/wrath-city/crate-collected-at",
+        "oteryn:quest-progress/wrath-city/fish",
+        "oteryn:quest-progress/wrath-city/fish-collected-at",
+        "oteryn:quest-progress/wrath-city/last-report",
+        "oteryn:quest-progress/wrath-city/prisoners",
+        "oteryn:quest-progress/wrath-city/supplies"
+      ]
+    },
+    {
+      "kind": "daily_npc",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "active": "abf6bcc5141bc2d1d7f4b7f7fa7ab6b7bb929a9ab31689f92d35c2ae4892bdfa",
+      "current_npc": "c4e7dac458cd3c6396a83e73ff4d7b9fa6d888b107646192e1b1f0c8de8971cc",
+      "previous": "f4aea058bd9f28e4c1f12b44413cc4f37ad6ad8488246bc66626f8d7b497ddc8",
+      "added_tracks": [
+        "oteryn:quest-progress/bigfoot-daily/crystal-packages-opened"
+      ]
+    },
+    {
+      "kind": "daily_npc",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "active": "abf6bcc5141bc2d1d7f4b7f7fa7ab6b7bb929a9ab31689f92d35c2ae4892bdfa",
+      "current_npc": "c4e7dac458cd3c6396a83e73ff4d7b9fa6d888b107646192e1b1f0c8de8971cc",
+      "previous": "dfe6bb5c8b930d54b72eec6ac8092638ec142437e0e9277984770e617641bf6e",
+      "added_tracks": []
+    },
+    {
+      "kind": "daily_npc",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "active": "7ebacf7323d1c7b9caf8a7f00223c6ab8a110fa7677181142ad7ee411031bc00",
+      "current_npc": "1d351928eaff96a189f52e7989f6078900142391fbb6022c4db99339fa076938",
+      "previous": "f3d60b1ad2225008433ceaea7e987126f6303e627da3a332c4ef54d4dedd3adb",
+      "added_tracks": [
+        "oteryn:quest-progress/wrath-city/completed",
+        "oteryn:quest-progress/wrath-city/crate-collected-at",
+        "oteryn:quest-progress/wrath-city/fish-collected-at",
+        "oteryn:quest-progress/wrath-city/last-report"
+      ]
+    },
+    {
+      "kind": "daily_npc",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "active": "7ebacf7323d1c7b9caf8a7f00223c6ab8a110fa7677181142ad7ee411031bc00",
       "current_npc": "1d351928eaff96a189f52e7989f6078900142391fbb6022c4db99339fa076938",
       "previous": "6eaae3ce74eaedd8e8bd32d9714a148691090c7db9ba5be350f4f7bf6584c7b6",
       "added_tracks": [
