@@ -1,0 +1,222 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/between-the-lines-deer",
+      "quest": "oteryn:quest.between_the_lines_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32548,
+          "y": 32565,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32548,
+            "y": 32565,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 51492
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/between_the_lines/quill",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/between_the_lines/deer",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
+        "tibia_fandom:108521:1206800:Pen and Sword/Chapter II",
+        "content/world/placements/region-z09-x127-y127.b3",
+        "https://tibia.fandom.com/wiki/Saturated_Painted_Bandages",
+        "https://tibia.fandom.com/wiki/Deer_Fur_Brush"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i51512",
+        "count": 1,
+        "selected_instance": true
+      },
+      "effects": {
+        "base_vocation": "druid"
+      },
+      "item_reward": {
+        "item": "oteryn:item.tibia.i51623",
+        "count": 1,
+        "contents": []
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/between-the-lines-herbs-east",
+      "quest": "oteryn:quest.between_the_lines_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32540,
+          "y": 32582,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32540,
+            "y": 32582,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 51417
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/between_the_lines/quill",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/between_the_lines/herbs_east",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
+        "tibia_fandom:108521:1206800:Pen and Sword/Chapter II",
+        "content/world/placements/region-z09-x127-y127.b3",
+        "https://tibia.fandom.com/wiki/Painted_Healing_Herbs"
+      ],
+      "item_reward": {
+        "item": "oteryn:item.tibia.i51510",
+        "count": 1,
+        "contents": []
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/between-the-lines-herbs-north",
+      "quest": "oteryn:quest.between_the_lines_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32532,
+          "y": 32553,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32532,
+            "y": 32553,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 51417
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/between_the_lines/quill",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/between_the_lines/herbs_north",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
+        "tibia_fandom:108521:1206800:Pen and Sword/Chapter II",
+        "content/world/placements/region-z09-x127-y127.b3",
+        "https://tibia.fandom.com/wiki/Painted_Healing_Herbs"
+      ],
+      "item_reward": {
+        "item": "oteryn:item.tibia.i51510",
+        "count": 1,
+        "contents": []
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/between-the-lines-herbs-west",
+      "quest": "oteryn:quest.between_the_lines_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32517,
+          "y": 32576,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32517,
+            "y": 32576,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 51417
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/between_the_lines/quill",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/between_the_lines/herbs_west",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
+        "tibia_fandom:108521:1206800:Pen and Sword/Chapter II",
+        "content/world/placements/region-z09-x127-y127.b3",
+        "https://tibia.fandom.com/wiki/Painted_Healing_Herbs"
+      ],
+      "item_reward": {
+        "item": "oteryn:item.tibia.i51510",
+        "count": 1,
+        "contents": []
+      }
+    }
+  ]
+}

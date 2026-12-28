@@ -37,6 +37,60 @@
       ]
     },
     {
+      "key": "oteryn:quest-reward/between-the-lines-quill-mission",
+      "quest": "oteryn:quest.between_the_lines_quest",
+      "npc": "oteryn:npc.quill",
+      "npc_area": {
+        "minimum": {
+          "x": 32541,
+          "y": 32519,
+          "floor": -8
+        },
+        "maximum": {
+          "x": 32541,
+          "y": 32519,
+          "floor": -8
+        }
+      },
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/between_the_lines/academy",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/between_the_lines/quill",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The crusaders took your familiar. Their leader, Sir Leonard, is holding your friend captive. You'll have to find a way through the chapters to reach him.",
+        "Pull a dip pen out of the parchment and fill it at an ink pool or fountain. Write on a blank patch of parchment here to draw a torch. Use it on a fire flower to burn a way through to the next chapter.",
+        "In the second chapter, druids must heal the white deer to make a brush. Paladins must shoot from the wax seals and hit the targets three times.",
+        "In the third chapter, knights must defeat thirty lion hydras. Monks must learn from Death. Sorcerers must light three candles in the fourth chapter to learn the spell that opens the seal."
+      ],
+      "sources": [
+        "tibia_fandom:108521:1206800:Pen and Sword/Chapter I",
+        "tibia_fandom:108521:1206800:Pen and Sword/Chapter II",
+        "tibia_fandom:108521:1206800:Pen and Sword/Chapter III",
+        "tibia_fandom:108521:1206800:Pen and Sword/Chapter IV",
+        "content/world/npc-placements/placements-00500-00999.json:oteryn:npc_placement.quill.x32541_y32519_z8"
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/between-the-lines-wyrdin-pages",
       "quest": "oteryn:quest.between_the_lines_quest",
       "npc": "oteryn:npc.wyrdin",
