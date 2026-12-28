@@ -28,6 +28,39 @@
     "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_seahorse.lua:54-63:sha256:fb220b0c810293487591f47f9e1b0d6e0ac99fa2a37a30505c56645d4a4e0d01"
   },
   {
+    "key": "oteryn:service.travel.captain_tiberius/darashia",
+    "keyword": "darashia",
+    "price": 0,
+    "premium": false,
+    "x": 33289,
+    "y": 32480,
+    "floor": 6,
+    "postman": false,
+    "carpet": false,
+    "held": false,
+    "native_addition": true,
+    "return_origin": {
+      "inbound_routes": [
+        "oteryn:service.travel.captain_bluebear/travora",
+        "oteryn:service.travel.captain_breezelda/travora",
+        "oteryn:service.travel.captain_fearless/travora",
+        "oteryn:service.travel.captain_greyhound/travora",
+        "oteryn:service.travel.captain_pelagia/travora",
+        "oteryn:service.travel.captain_seagull/travora",
+        "oteryn:service.travel.captain_seahorse/travora",
+        "oteryn:service.travel.captain_sinbeard/travora",
+        "oteryn:service.travel.captain_waverider/travora",
+        "oteryn:service.travel.captain_waverider/travora_treasure_hunt_island",
+        "oteryn:service.travel.charles/travora",
+        "oteryn:service.travel.jack_fate/travora",
+        "oteryn:service.travel.karith/travora",
+        "oteryn:service.travel.petros/travora"
+      ],
+      "return_from": "oteryn:service.travel.petros/travora"
+    },
+    "source": "tibiawiki-fandom:Captain Tiberius:851604; docs/reference/content-prep/cwgeo.md:12 (free return to the remembered port); travel_routes.json:1338-1366 at 39b3c6378"
+  },
+  {
     "key": "oteryn:service.travel.eremo/cormaya",
     "keyword": "cormaya",
     "aliases": ["back", "passage", "pemaret"],
@@ -190,6 +223,24 @@
     "teleport": true,
     "native_addition": true,
     "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/nilsor.lua:59-67:sha256:767ec06a6e084ad55bda83b2441c6e959dfa224fc0e351536032100d1010ddf9"
+  },
+  {
+    "key": "oteryn:service.travel.petros/travora",
+    "keyword": "travora",
+    "price": 0,
+    "premium": false,
+    "x": 32055,
+    "y": 32368,
+    "floor": 6,
+    "postman": false,
+    "carpet": false,
+    "held": false,
+    "native_addition": true,
+    "ticket": {
+      "track": "oteryn:quest-progress/travora/ticket_purchased",
+      "valid_for_seconds": 86400
+    },
+    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/petros.lua:112; tibiawiki-fandom:Petros:2026-04-25; docs/reference/tibia-manual/products.md:162; docs/reference/content-prep/cwgeo.md:11-12 (ticket covers passage)"
   },
   {
     "key": "oteryn:service.travel.tonar/passage",
