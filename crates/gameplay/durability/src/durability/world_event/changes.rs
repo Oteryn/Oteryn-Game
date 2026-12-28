@@ -304,6 +304,14 @@ pub(super) async fn record(
             return Err(DurabilityError::InvalidStoredState);
         }
         bindings::verify(tx, world, &day, required).await?;
+        // A day stored while the encounter still had its own draw may contradict its recipe.
+        // The map follows the recipe, so the stored bytes stay and the read is settled here.
+        if epoch != 0 && day.encounters != 0 && day.recipes.installed() {
+            day.encounters = oteryn_gameplay_world_change::owner::encounters::follow_recipes(
+                day.encounters,
+                day.recipes,
+            );
+        }
         contributions::record_save(tx, world, epoch).await?;
         counters::project(tx, world, &mut day).await?;
         return Ok(day);
@@ -339,6 +347,12 @@ pub(super) async fn record(
         }
         if selected.down_the_drain.is_some() {
             selected.down_the_drain = Some(drawn("down_the_drain"));
+        }
+        if epoch != 0 {
+            selected.encounters = oteryn_gameplay_world_change::owner::encounters::follow_recipes(
+                selected.encounters,
+                selected.recipes,
+            );
         }
     }
     let previous: Option<(String, serde_json::Value)> = sqlx::query_as(
