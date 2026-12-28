@@ -290,7 +290,7 @@ const PRESSES: usize = 6;
 const TILE_REUSE: Duration = Duration::from_millis(10_500);
 const WINDOW: Duration = Duration::from_secs(60);
 
-/// Stand on the first pad and USE the lever once.
+/// Stand on the first pad and USE the lever; only a busy refusal is sent again.
 async fn pull_lever(
     clients: &SeamClients<'_>,
     fixture: &mut character_prep::PositionFixture,
@@ -307,7 +307,20 @@ async fn pull_lever(
     let mut key = world.base().digest().to_vec();
     key.extend_from_slice(&placement.to_be_bytes());
     client.take_events();
-    Ok(client.session_mut().use_object(&key, 0).await?.disposition)
+    let payload = oteryn_protocol_oteryn::world_object::encode_use_intent(
+        &oteryn_protocol_oteryn::world_object::WorldObjectTarget {
+            placement: key,
+            expected_revision: 0,
+        },
+    )?;
+    let reply = character_prep::use_payload_unless_busy(client, &payload).await?;
+    let used = crate::qualification::decode_use_reply(&reply.payload)
+        .map_err(|error| format!("step-2-lever:reply={reply:?} decode={error}"))?;
+    evidence(&format!(
+        "W02_CHECK lever status={:?} disposition={used:?} payload={:?}",
+        reply.status, reply.payload
+    ));
+    Ok(used)
 }
 
 /// Win the Faceless Bane room as its lever opens it and require the authored exit.
