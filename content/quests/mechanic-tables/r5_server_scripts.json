@@ -1,0 +1,617 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dark-trails/seance",
+      "on": {
+        "reward": "oteryn:quest-reward/dark-trails-barnabas-seance"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "move": {
+                "to": {
+                  "position": {
+                    "x": 33467,
+                    "y": 32048,
+                    "floor": -8
+                  }
+                },
+                "effect": 12
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/barnabas_dee.lua:116-121",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:67"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/pirates-tail/ratmiral-wave",
+      "on": {
+        "every": {
+          "every_ms": 2000,
+          "near": {
+            "from": {
+              "x": 33898,
+              "y": 31344,
+              "floor": -14
+            },
+            "to": {
+              "x": 33914,
+              "y": 31358,
+              "floor": -14
+            }
+          }
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 1,
+                  "to": 35,
+                  "of": 100
+                }
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "wave": {
+                "creature": "oteryn:creature.ratmiral_blackwhiskers",
+                "area": {
+                  "from": {
+                    "x": 33898,
+                    "y": 31344,
+                    "floor": -14
+                  },
+                  "to": {
+                    "x": 33914,
+                    "y": 31358,
+                    "floor": -14
+                  }
+                },
+                "widths": [
+                  1,
+                  3,
+                  3,
+                  3,
+                  5,
+                  5,
+                  5
+                ],
+                "effect": 37,
+                "harm": {
+                  "element": "fire",
+                  "minimum": 1000,
+                  "maximum": 1500,
+                  "effect": 7
+                },
+                "text": "You are hit by the full power of the ratmirals flaming attack!",
+                "guard": {
+                  "lock": "ratmiral-water",
+                  "uses": 6,
+                  "harm": {
+                    "element": "fire",
+                    "minimum": 500,
+                    "maximum": 1000,
+                    "effect": 7
+                  },
+                  "text": "Your wetness spares you of most of the ratmirals flaming attack!"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/spells/monster/ratmiral_fire_wave.lua:5-16,38-58",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/quests/a_pirates_tail_quest/ratmiral_blackwhiskers.lua:117"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/pirates-tail/ratmiral-water",
+      "on": {
+        "callback": "oteryn:quest-callback/pirates-tail/ratmiral-water"
+      },
+      "require": [
+        {
+          "check": {
+            "inside": {
+              "from": {
+                "x": 33898,
+                "y": 31344,
+                "floor": -14
+              },
+              "to": {
+                "x": 33914,
+                "y": 31358,
+                "floor": -14
+              }
+            }
+          }
+        },
+        {
+          "check": {
+            "unlocked": {
+              "lock": "ratmiral-water",
+              "scope": "player"
+            }
+          },
+          "message": "You must use your water supply before taking more."
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "lock": {
+                "lock": "ratmiral-water",
+                "scope": "player",
+                "for_ms": 86400000
+              }
+            },
+            {
+              "effect": {
+                "effect": 2,
+                "positions": [],
+                "on_player": true
+              }
+            },
+            {
+              "message": {
+                "text": "A high rankning crewmember is nearby and won't let you!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/a_pirates_tail_quest/creaturescripts_blue_shield.lua:1-41"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/pits-of-inferno/goshnar-tombstone",
+      "on": {
+        "tool": {
+          "items": [
+            "oteryn:item.tibia.i2874"
+          ],
+          "targets": [
+            1982
+          ],
+          "area": {
+            "from": {
+              "x": 32791,
+              "y": 32333,
+              "floor": -9
+            },
+            "to": {
+              "x": 32791,
+              "y": 32333,
+              "floor": -9
+            }
+          },
+          "fluid": 5
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [
+            {
+              "check": {
+                "players": {
+                  "area": {
+                    "from": {
+                      "x": 32791,
+                      "y": 32334,
+                      "floor": -9
+                    },
+                    "to": {
+                      "x": 32791,
+                      "y": 32334,
+                      "floor": -9
+                    }
+                  },
+                  "at_least": 1
+                }
+              },
+              "not": true
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "move": {
+                "to": {
+                  "position": {
+                    "x": 32791,
+                    "y": 32332,
+                    "floor": -10
+                  }
+                },
+                "effect": 18
+              }
+            },
+            {
+              "say": {
+                "text": "Muahahahaha.."
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 0,
+          "only_if": [
+            {
+              "check": {
+                "players": {
+                  "area": {
+                    "from": {
+                      "x": 32791,
+                      "y": 32334,
+                      "floor": -9
+                    },
+                    "to": {
+                      "x": 32791,
+                      "y": 32334,
+                      "floor": -9
+                    }
+                  },
+                  "at_least": 1
+                }
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "move": {
+                "to": {
+                  "position": {
+                    "x": 32791,
+                    "y": 32332,
+                    "floor": -10
+                  }
+                },
+                "area": {
+                  "from": {
+                    "x": 32791,
+                    "y": 32334,
+                    "floor": -9
+                  },
+                  "to": {
+                    "x": 32791,
+                    "y": 32334,
+                    "floor": -9
+                  }
+                },
+                "effect": 18
+              }
+            },
+            {
+              "say": {
+                "text": "Muahahahaha.."
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/fluids.lua:36-46,156-171",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:344-349",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:73,445"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/blood-brothers/lersatio-mirror-1-0",
+      "on": {
+        "callback": "oteryn:quest-callback/blood-brothers-lersatio-mirror-1-0"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "say": {
+                "text": "STOP THAT, YOU WORM, OR I'LL SHOW YOU THE BEAUTY OF DEATH."
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 32965,
+                    "y": 31457,
+                    "floor": -2
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/blood_brothers_quest/actions_lersatio_mirrors.lua:29-80"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/blood-brothers/lersatio-mirror-1-1",
+      "on": {
+        "callback": "oteryn:quest-callback/blood-brothers-lersatio-mirror-1-1"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "say": {
+                "text": "FINE. DIE PRETTY!"
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 32965,
+                    "y": 31457,
+                    "floor": -2
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 30000,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 32965,
+                    "y": 31457,
+                    "floor": -2
+                  }
+                ],
+                "from": 8721,
+                "to": 8667
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/blood_brothers_quest/actions_lersatio_mirrors.lua:29-80"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/blood-brothers/lersatio-mirror-2-0",
+      "on": {
+        "callback": "oteryn:quest-callback/blood-brothers-lersatio-mirror-2-0"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "say": {
+                "text": "STOP THAT, YOU WORM, OR I'LL SHOW YOU THE BEAUTY OF DEATH."
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 32966,
+                    "y": 31456,
+                    "floor": -2
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/blood_brothers_quest/actions_lersatio_mirrors.lua:29-80"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/blood-brothers/lersatio-mirror-2-1",
+      "on": {
+        "callback": "oteryn:quest-callback/blood-brothers-lersatio-mirror-2-1"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "say": {
+                "text": "FINE. DIE PRETTY!"
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 32966,
+                    "y": 31456,
+                    "floor": -2
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 30000,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 32966,
+                    "y": 31456,
+                    "floor": -2
+                  }
+                ],
+                "from": 8721,
+                "to": 8667
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/blood_brothers_quest/actions_lersatio_mirrors.lua:29-80"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/blood-brothers/lersatio-mirror-3-0",
+      "on": {
+        "callback": "oteryn:quest-callback/blood-brothers-lersatio-mirror-3-0"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "say": {
+                "text": "STOP THAT, YOU WORM, OR I'LL SHOW YOU THE BEAUTY OF DEATH."
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 32968,
+                    "y": 31456,
+                    "floor": -2
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/blood_brothers_quest/actions_lersatio_mirrors.lua:29-80"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/blood-brothers/lersatio-mirror-3-1",
+      "on": {
+        "callback": "oteryn:quest-callback/blood-brothers-lersatio-mirror-3-1"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "say": {
+                "text": "FINE. DIE PRETTY!"
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 32968,
+                    "y": 31456,
+                    "floor": -2
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 30000,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 32968,
+                    "y": 31456,
+                    "floor": -2
+                  }
+                ],
+                "from": 8721,
+                "to": 8667
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/blood_brothers_quest/actions_lersatio_mirrors.lua:29-80"
+      ]
+    }
+  ]
+}
