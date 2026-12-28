@@ -4083,6 +4083,17 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             session,
             crate::foundation::owner_timer::SemanticTimeMicros::from_micros(self.owner_now().get()),
         );
+        self.cry_callback_wave(
+            runtime,
+            (actor, session),
+            callback,
+            wave.cry,
+            Position {
+                x: pos.x,
+                y: pos.y,
+                floor: pos.floor,
+            },
+        );
         if callback.effects.loot_merchant {
             map.facts.emit_movement_effect(pos, EFFECTS.loot_effect);
         }
