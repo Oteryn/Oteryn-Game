@@ -125,6 +125,32 @@ async fn play(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     assert_eq!(walk.track(phase).await?, Some(1));
     assert_eq!(walk.track(checkpoint).await?, Some(1));
     assert_eq!(walk.track(kill).await?, None);
+
+    // Finding ink alone must not unlock Wyrdin's request for the three pages.
+    let report = reward_callbacks::embedded_callbacks()?
+        .iter()
+        .find(|row| {
+            row.quest == accept.quest && row.key.ends_with("/between-the-lines-phillip-report")
+        })
+        .ok_or("Phillip's report")?;
+    assert_eq!(report.npc, accept.npc);
+    assert_eq!(&report.storage[0].track, kill);
+    let academy = &report.storage[1].track;
+    walk.stand(tile(phillip.x, phillip.y + 1, phillip.floor))
+        .await?;
+    let (early, _, _) = wire_conversation(
+        walk.owner,
+        walk.admitted,
+        npc,
+        report,
+        false,
+        vec!["hi", &report.keywords[0]],
+    )
+    .await?;
+    assert_eq!(early, NpcIntentDisposition::Rejected);
+    assert_eq!(walk.track(academy).await?, None);
+    assert_eq!(walk.track(kill).await?, None);
+    assert_eq!(walk.track(checkpoint).await?, Some(1));
     eprintln!(
         "POSTGRES_ASSERTED {} accepted, ink found, Inkwing undefeated",
         accept.quest
