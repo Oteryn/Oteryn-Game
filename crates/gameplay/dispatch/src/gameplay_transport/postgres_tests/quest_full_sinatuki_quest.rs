@@ -664,7 +664,8 @@ async fn feed(
     check(None, None, false).await?;
     // Bought fish, keeping the last one out of the first two stacks.
     let first = total / 2;
-    for (n, item, count) in [(955, trout, first), (956, perch, total - first)] {
+    // The backpack lists the newest entry first. Add trout last to offer it first.
+    for (n, item, count) in [(955, perch, total - first), (956, trout, first)] {
         input_item(
             owner,
             a.item_fence.ok_or("fish fence")?,
