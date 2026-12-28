@@ -68,6 +68,17 @@
       ]
     },
     {
+      "key": "oteryn:quest-progress/roshamuul/dream-warden/ancient-dreams-reported",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "writable": true,
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#Ancient_Dreams"
+      ]
+    },
+    {
       "key": "oteryn:quest-progress/roshamuul/dream-warden/base-outfit",
       "quest": "oteryn:quest.outfit_and_addon_quests",
       "initial": 0,
@@ -93,7 +104,7 @@
         {
           "track": "oteryn:quest-progress/roshamuul/dream-warden/ancient-dreams",
           "minimum": 0,
-          "maximum": 0,
+          "maximum": 1,
           "set": 1
         }
       ],
@@ -115,11 +126,25 @@
       ],
       "sources": [
         "https://www.tibiawiki.com.br/index.php?oldid=428136",
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#Ancient_Dreams",
         "https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#Ancient_Dreams"
       ],
       "requires_premium": true,
       "failure_reply": [
         "I still need your help with that task."
+      ],
+      "per_occurrence_mint": true,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/ancient-dreams-reported",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 10800
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
       ]
     },
     {
@@ -315,6 +340,7 @@
       ],
       "sources": [
         "https://www.tibiawiki.com.br/index.php?oldid=428136",
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#A_Cup_of_Tea",
         "https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#A_Cup_of_Tea"
       ],
       "requires": [

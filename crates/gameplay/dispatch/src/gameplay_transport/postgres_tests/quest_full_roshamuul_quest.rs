@@ -256,6 +256,11 @@ async fn play(h: &Harness) -> TestResult {
     assert_eq!(counter(h, kind).await?.stage, 1);
     act(o, p, traverse, Rejected).await?;
     assert_eq!(value(h, &traverse.storage[0].track).await?, 0);
+    let gold = "oteryn:quest-progress/roshamuul/inquisition-gold";
+    let box_site = find("mouthpiece")?;
+    act(o, p, box_site, Committed).await?;
+    act(o, p, box_site, Rejected).await?;
+    assert_eq!(quantity(h, "oteryn:item.tibia.i20057").await?, 1);
     let enter = find("enter-chalk-cave")?;
     let leave = find("leave-chalk-cave")?;
     for n in 1..=bridge {
@@ -286,6 +291,7 @@ async fn play(h: &Harness) -> TestResult {
             value(h, &delivery.storage[0].track).await?,
             i64::try_from(n)?
         );
+        assert_eq!(value(h, gold).await?, i64::try_from(100 * n)?);
         assert_eq!(counter(h, kind).await?.counts[0], n);
     }
     act(o, p, enter, Committed).await?;
@@ -333,6 +339,7 @@ async fn play(h: &Harness) -> TestResult {
             value(h, &chamber.storage[0].track).await?,
             i64::try_from(n)?
         );
+        assert_eq!(value(h, gold).await?, i64::try_from(100 * bridge + 50 * n)?);
         assert_eq!(counter(h, kind).await?.counts[1], n);
     }
     assert_eq!(counter(h, kind).await?.stage, 2);

@@ -699,6 +699,13 @@
           "maximum": 999999,
           "set": 1,
           "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/roshamuul/inquisition-gold",
+          "minimum": 0,
+          "maximum": 2147483547,
+          "set": 100,
+          "increment": true
         }
       ],
       "offerings": [],
@@ -710,7 +717,8 @@
         "selected_instance": true
       },
       "track_initials": {
-        "oteryn:quest-progress/roshamuul/deliveries": 0
+        "oteryn:quest-progress/roshamuul/deliveries": 0,
+        "oteryn:quest-progress/roshamuul/inquisition-gold": 0
       },
       "requires_world_admission": true,
       "premium_required": true,
@@ -719,7 +727,8 @@
       "completes": false,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/roshamuul_quest/actions_trough.lua:3-17",
-        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+        "https://www.tibiawiki.com.br/index.php?oldid=428136",
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#Delivering_Mortar"
       ],
       "success_message": "You contribute a bucket of mortar.",
       "effects": [
@@ -857,6 +866,63 @@
         "https://www.tibiawiki.com.br/index.php?oldid=428136"
       ],
       "success_message": "You mark the way onto Silencer Plateau."
+    },
+    {
+      "key": "oteryn:quest-callback/roshamuul-mouthpiece",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33502,
+            "y": 32545,
+            "floor": -7
+          },
+          "ordinal": 3,
+          "appearance": 2469
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "track_initials": {},
+      "requires_world_admission": true,
+      "premium_required": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "completes": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world-npc.xml:2196-2197",
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#Blowing_Horns",
+        "https://tibia.fandom.com/wiki/Mouthpiece_for_a_Horn"
+      ],
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/mouthpiece-time",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 86400
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i20057",
+          "count": 1,
+          "contents": []
+        }
+      }
     },
     {
       "key": "oteryn:quest-callback/roshamuul-morax-pillow",
@@ -1009,6 +1075,13 @@
           "maximum": 1,
           "set": 1,
           "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/roshamuul/inquisition-gold",
+          "minimum": 0,
+          "maximum": 2147483597,
+          "set": 50,
+          "increment": true
         }
       ],
       "offerings": [],
@@ -1020,7 +1093,8 @@
         "selected_instance": true
       },
       "track_initials": {
-        "oteryn:quest-progress/roshamuul/resonance": 0
+        "oteryn:quest-progress/roshamuul/resonance": 0,
+        "oteryn:quest-progress/roshamuul/inquisition-gold": 0
       },
       "requires_world_admission": true,
       "premium_required": true,
@@ -1029,7 +1103,8 @@
       "completes": false,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/roshamuul_quest/actions_resonance_chamber.lua:1-24",
-        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+        "https://www.tibiawiki.com.br/index.php?oldid=428136",
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#Luring_Silencers"
       ],
       "success_message": "You sound the resonance chamber on Silencer Plateau."
     },

@@ -12,6 +12,7 @@ FANDOM = "https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#"
 TEA_SOURCE = FANDOM + "A_Cup_of_Tea"
 MEND_SOURCE = FANDOM + "Mend_What%27s_Broken"
 OUTFIT_ORDER = "https://tibia.fandom.com/wiki/Dream_Warden_Outfits_Quest/Spoiler#Requirements"
+SPOILER = "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler"
 
 PREREQUISITES = ("waters-of-life", "private-investigator", "mend-broken-dreams", "ancient-dreams")
 
@@ -70,13 +71,27 @@ def npc_rows(declarations, callbacks, add, storage):
          (20138, 1), ["These ancient dreams will help rebuild the city."], FANDOM + "Ancient_Dreams"),
     ):
         declarations.append(document_state(name, QUEST, TASK_SOURCE))
-        add("q115-" + name, QUEST, npc, words, [storage(track(name), 0, 1)],
+        ancient = name == "ancient-dreams"
+        add("q115-" + name, QUEST, npc, words, [storage(track(name), 0, 1, maximum=int(ancient))],
             requires=requirements(witnesses), take=take, give=give, source=TASK_SOURCE)
         if source != TASK_SOURCE:
             callbacks[-1]["sources"].append(source)
         callbacks[-1].update(requires_premium=True, reply=reply, failure_reply=[
             "I still need your help with that task."
         ])
+
+        if reward:
+            source = SPOILER + ("#Ancient_Dreams" if ancient else "#A_Cup_of_Tea")
+            callbacks[-1]["sources"].append(source)
+        if ancient:
+            stamp = document_state("ancient-dreams-reported", QUEST, source)
+            stamp["max"] = 2**63 - 1
+            declarations.append(stamp)
+            callbacks[-1].update(per_occurrence_mint=True, state_ops=[{
+                "track": stamp["key"],
+                "from": {"kind": "elapsed_at_least", "seconds": 3 * 3600},
+                "effect": {"kind": "set_now"},
+            }])
 
     name = "base-outfit"
     declarations.append(document_state(name, OUTFIT_QUEST, OUTFIT_SOURCE))
