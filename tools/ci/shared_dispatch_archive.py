@@ -80,7 +80,9 @@ def entrypoints(root):
         if lines.count(guard) != 1:
             raise Unavailable("the Dispatch entrypoint guard is unsupported")
         bodies.append([line for line in lines if line != guard])
-    if bodies[0] != bodies[1] or bodies[0] != ["pub mod gameplay_transport;", "pub mod observability;",
+    # The PostgreSQL cases nest futures of several packages, so both entrypoints may raise the limit.
+    modules = [line for line in bodies[0] if line != '#![recursion_limit = "256"]']
+    if bodies[0] != bodies[1] or modules != ["pub mod gameplay_transport;", "pub mod observability;",
                                              'include!("dispatch.rs");']:
         raise Unavailable("the Dispatch entrypoint parity is unsupported")
 

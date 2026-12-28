@@ -671,7 +671,8 @@
               "floor": -10
             },
             "appearance": 3050
-          }
+          },
+          "idle_turn": true
         }
       },
       "sources": [

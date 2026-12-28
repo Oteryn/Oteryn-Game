@@ -223,6 +223,20 @@ async fn play(h: &Harness) -> TestResult {
 
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
         .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
+    // The day was published before the room existed. Its reset epoch now records the same content.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "UPDATE game_world_reset_epochs SET server_digest=$1,client_digest=$2,frame_digest=$3",
+    )
+    .bind(generation.identity().server_artifact_digest().as_slice())
+    .bind(generation.identity().client_artifact_digest().as_slice())
+    .bind(frame.as_slice())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
         .bind(id(42).as_slice()).bind(id(43).as_slice())
         .bind(generation.identity().server_artifact_digest().as_slice())
