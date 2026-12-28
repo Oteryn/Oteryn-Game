@@ -385,6 +385,7 @@ impl Scene {
                     entity: entity.entity,
                     floor: draw_floor,
                     tile,
+                    painted: floor_lighting::painter_tile(tile, offset.map(|v| v / 32.)),
                     draws,
                 });
             }

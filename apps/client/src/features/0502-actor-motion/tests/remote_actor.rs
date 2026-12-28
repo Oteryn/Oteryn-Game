@@ -22,6 +22,8 @@ use std::{
 use tokio::io::DuplexStream;
 use wire::{world_spatial, world_spatial_entities as entities};
 
+#[path = "anomalies.rs"]
+mod anomalies;
 #[path = "marks_follow.rs"]
 mod marks_follow;
 #[path = "own_walk.rs"]
@@ -325,7 +327,8 @@ impl Client {
 
     /// Draws the frame of a shell tick at `now`.
     fn frame(&mut self, now: Instant) -> TestResult {
-        Ok(self.view.advance_presentation(now)?)
+        self.view.advance_presentation(now)?;
+        self.check_frame()
     }
 
     /// Where the server's tile of `remote` is on the screen.
@@ -416,6 +419,7 @@ where
             let remotes = remotes()?;
             // Load the artwork before the connection, whose silence deadline runs in real time.
             let mut view = PlayView::new(TileCoord::new(100, 100), 7, &[])?;
+            view.set_world(anomalies::ground()?)?;
             view.scene
                 .prime_visual_assets(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."));
             let runtime = tokio::runtime::Builder::new_current_thread()

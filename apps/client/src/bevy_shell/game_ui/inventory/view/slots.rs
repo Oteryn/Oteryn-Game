@@ -102,10 +102,10 @@ pub(super) fn equipment_grid(
     commands.entity(area).add_child(row);
     type Column<'a> = (&'a [usize], Option<(&'a str, &'a str)>);
     let columns: [Column; 3] = [
-        // Left on screen is the weapon hand, right is the shield.
-        (&[1, 5, 8], Some(("Soul", &soul))),
+        // The wire's right hand is the weapon and stands left on screen; its left hand is the shield.
+        (&[1, 4, 8], Some(("Soul", &soul))),
         (&[0, 3, 6, 7], None),
-        (&[2, 4, 9], Some(("Cap", &cap))),
+        (&[2, 5, 9], Some(("Cap", &cap))),
     ];
     for (indices, stat) in columns {
         let column = commands

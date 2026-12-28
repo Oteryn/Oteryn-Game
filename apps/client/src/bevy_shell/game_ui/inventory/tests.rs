@@ -5,6 +5,8 @@ mod i18b;
 
 #[path = "tests/clicks.rs"]
 mod clicks;
+#[path = "tests/equipment_sides.rs"]
+mod equipment_sides;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 pub(super) fn entry(handle: u64, count: u32) -> Result<ItemEntry, Box<dyn std::error::Error>> {

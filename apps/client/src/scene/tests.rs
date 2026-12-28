@@ -257,3 +257,106 @@ fn t057_hiding_target_frame_preserves_selection() -> Result<(), BatchError> {
     assert_eq!(scene.sprites().len(), shown);
     Ok(())
 }
+
+/// Between two tiles no ground may be painted over an actor, whichever way it walks.
+#[test]
+fn a_walking_actor_is_painted_after_the_ground_it_leaves() -> Result<(), BatchError> {
+    use crate::map::MapTile;
+    let ground = |cell, elevation| MapTile {
+        under: vec![Draw {
+            cell,
+            offset: [0, 0],
+        }],
+        elevation,
+        ..MapTile::default()
+    };
+    // The tiles differ in height; walking must not make the actor hop between them.
+    let tiles = (-12..=12)
+        .flat_map(|y| (-12..=12).map(move |x| ((x, y), ground(BLACK_CELL, (x + 2 * y) & 7))));
+    let world = Arc::new(World::builtin_with(tiles)?);
+    let actor = vec![Draw {
+        cell: MARKER_CELL,
+        offset: [-8, -8],
+    }];
+    let side = SCENE_TILE_PX as f32;
+    let scale = side / 32.;
+    for own in [true, false] {
+        for (dx, dy) in [
+            (0, -1),
+            (1, -1),
+            (1, 0),
+            (1, 1),
+            (0, 1),
+            (-1, 1),
+            (-1, 0),
+            (-1, -1),
+        ] {
+            for left in [32, 16, 1, 0] {
+                let step = format!("own {own}, step ({dx}, {dy}), {left} px left");
+                let origin = TileCoord::new(0, 0);
+                let mut scene =
+                    Scene::centered_on(world.clone(), Some(origin), origin, StepDir::South, &[])?;
+                // Where the actor still is, seen from the tile it walks to.
+                let away = [-dx * left, -dy * left];
+                let tile = if own { origin } else { TileCoord::new(2, 1) };
+                if own {
+                    scene.own_draws = Some(actor.clone());
+                    scene.scroll = away.map(|v| -v as f32 * scale);
+                } else {
+                    scene.own_draws = Some(Vec::new());
+                    scene.actor_draws.push(ActorDraw {
+                        residual: [0.; 2],
+                        #[cfg(bevy_shell)]
+                        entity: EntityRef {
+                            identity: [7; 16],
+                            generation: 1,
+                        },
+                        floor: scene.world.center().2,
+                        tile,
+                        painted: floor_lighting::painter_tile(tile, away.map(|v| v as f32 / 32.)),
+                        draws: vec![Draw {
+                            offset: [actor[0].offset[0] + away[0], actor[0].offset[1] + away[1]],
+                            ..actor[0]
+                        }],
+                    });
+                }
+                scene.rebuild_sprites()?;
+                let marker = scene.atlas().uv_rect(MARKER_CELL)?;
+                let quads = scene.sprites().instances();
+                let drawn: Vec<_> = (0..quads.len())
+                    .filter(|i| quads[*i].uv == marker)
+                    .collect();
+                assert_eq!(drawn.len(), 1, "{step}");
+                let at = drawn[0];
+                if own {
+                    assert_eq!(scene.player_quads(), &[at..at + 1], "{step}");
+                }
+                // The own quads stay on the screen while the map slides.
+                let place = |i: usize| {
+                    let scroll = if own && i == at {
+                        [0.; 2]
+                    } else {
+                        scene.scroll
+                    };
+                    [0, 1].map(|axis| quads[i].position[axis] + scroll[axis])
+                };
+                let lift = (tile.x + 2 * tile.y) & 7;
+                let [x, y] = scene.view().tile_to_screen(tile);
+                let still = if own { [0; 2] } else { away };
+                let expected = [
+                    x + (still[0] - 8 - lift) as f32 * scale,
+                    y + (still[1] - 8 - lift) as f32 * scale,
+                ];
+                assert_eq!(place(at), expected, "{step}");
+                for later in at + 1..quads.len() {
+                    let covers = place(later)
+                        .into_iter()
+                        .zip(place(at))
+                        .all(|(ground, actor)| (ground - actor).abs() < side - 0.01);
+                    assert!(!covers, "{step}: quad {later} covers the actor");
+                }
+            }
+        }
+    }
+    Ok(())
+}

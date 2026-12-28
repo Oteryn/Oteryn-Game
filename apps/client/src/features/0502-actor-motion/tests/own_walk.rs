@@ -294,7 +294,7 @@ fn own_steps_in_a_row_flow_without_a_jump_or_a_stop() -> TestResult {
             .entity;
         let mut target = client.own_on_map(&landmark, now)?;
         let mut leg: Option<([f32; 2], Instant)> = None;
-        // Straight, a corner, two diagonals and straight again.
+        // Straight, a corner, and then every other direction.
         for (step, (direction, [dx, dy])) in [
             WEST,
             WEST,
@@ -302,6 +302,9 @@ fn own_steps_in_a_row_flow_without_a_jump_or_a_stop() -> TestResult {
             (StepDirection::NorthWest, [-1, -1]),
             (StepDirection::SouthEast, [1, 1]),
             EAST,
+            NORTH,
+            (StepDirection::NorthEast, [1, -1]),
+            (StepDirection::SouthWest, [-1, 1]),
         ]
         .into_iter()
         .enumerate()
