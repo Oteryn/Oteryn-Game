@@ -297,6 +297,12 @@ async fn exercise(h: &Harness) -> TestResult {
     owner.movement_cells = (&cells).into();
     install_rooms(&mut owner, &room, true);
     owner.admit_premium(id(40), admitted.game_session_id);
+    assert!(
+        owner
+            .session_premium_gate(admitted.game_session_id)
+            .await
+            .premium_current()
+    );
     owner.admit_progression_session(&mut admitted).await;
     deps.initialize(&owner).await;
     owner.admit_quest_session(&admitted).await;
@@ -565,6 +571,52 @@ async fn play(
 
     stage(owner, quest, 3).await?;
     assert_eq!(rewards(h).await?, (xp + 500, 5, 1, 1, 0, 0));
+    let cage = "oteryn:item.tibia.i4050";
+    let reference = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .and_then(|n| n.item_index())
+        .and_then(|index| index.definition_ref("Item", cage, "definition-r1"))
+        .ok_or("spirit cage reference")?;
+    let at = super::quest_world_callbacks_fixtures::local(sinclair_side);
+    use oteryn_protocol_oteryn::item_view::{
+        CAPABILITY_ITEM_STACK_COUNT_V1, ItemMoveOutcome, WorldTilePosition,
+    };
+    let original = session.continuity.selected_capabilities;
+    session.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[4, 6, 11, 12, 14, 15, 18, CAPABILITY_ITEM_STACK_COUNT_V1],
+        )
+        .ok_or("cage drop capabilities")?;
+    super::explorer_society_journey_fixtures::allow_next_action(owner)?;
+    let (next, outcome, _) = super::map_seed_planting_fixtures::drop_exchange_at(
+        owner,
+        *session,
+        session.continuity.next_command_id,
+        None,
+        reference,
+        1,
+        false,
+        WorldTilePosition {
+            x: at.x,
+            y: at.y,
+            floor: at.floor,
+        },
+    )
+    .await?;
+    *session = next;
+    session.continuity.selected_capabilities = original;
+    assert_eq!(outcome, Some(ItemMoveOutcome::Moved));
+    assert_eq!(rewards(h).await?, (xp + 500, 5, 1, 0, 0, 0));
+    assert_eq!(
+        conversation(owner, session, sinclair, &["hi", "lose"]).await?,
+        NpcIntentDisposition::Ok
+    );
+    assert_eq!(rewards(h).await?, (xp + 500, 5, 1, 1, 0, 0));
+    let _ = conversation(owner, session, sinclair, &["hi", "lose"]).await?;
+    assert_eq!(rewards(h).await?, (xp + 500, 5, 1, 1, 0, 0));
+    stage(owner, quest, 3).await?;
     relocate(owner, session, approach).await?;
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, session).await?;
     let body_at = Position {
@@ -572,7 +624,6 @@ async fn play(
         y: approach.y + 1,
         ..approach
     };
-    let cage = "oteryn:item.tibia.i4050";
     let ghost = 5993;
     let sample = MapUseTarget::Item(NonZeroU64::MIN);
     super::questpc7_goblin_fixtures::stalker_death(

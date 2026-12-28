@@ -32,7 +32,8 @@
       "achievement": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:271-275",
-        "https://tibia.fandom.com/wiki/Spirithunters_Quest/Spoiler#Mission_1 (Mapper Coords 129.193|123.182|7)"
+        "https://tibia.fandom.com/wiki/Spirithunters_Quest/Spoiler#Mission_1 (Mapper Coords 129.193|123.182|7)",
+        "https://tibia.fandom.com/wiki/Spirithunters_Quest"
       ],
       "map_mark": {
         "position": {
@@ -42,7 +43,8 @@
         },
         "kind": "cross",
         "text": "Edron Graveyard"
-      }
+      },
+      "requires_premium": true
     },
     {
       "npc": "oteryn:npc.spectulus",
@@ -115,6 +117,50 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sinclair.lua:93-97"
       ]
+    },
+    {
+      "npc": "oteryn:npc.sinclair",
+      "keywords": [
+        "lose"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 3,
+          "maximum": 5,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Here is another spirit cage."
+      ],
+      "key": "oteryn:quest-reward/spirithunters/replace-cage",
+      "quest": "oteryn:quest.spirithunters_quest",
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i4050",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Spirithunters_Quest/Spoiler#Mission_2"
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i4050",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/cage_replacements",
+        "maximum": 2147483647
+      }
     },
     {
       "npc": "oteryn:npc.sinclair",

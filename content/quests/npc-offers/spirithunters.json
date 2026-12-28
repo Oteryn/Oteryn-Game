@@ -19,7 +19,8 @@
       ],
       "reply": [
         "Are you ready to try out our new research equipment?"
-      ]
+      ],
+      "requires_premium": true
     },
     {
       "npc": "oteryn:npc.spectulus",
