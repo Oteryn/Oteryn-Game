@@ -1869,6 +1869,13 @@ def build():
         outfit=("demon", 0),
         topic=2,
     )
+    # Crystal 201189f8 data-global/npc/avar_tar.lua is identical in the retained corpus.
+    avar = inputs["data-global/npc/avar_tar.lua"].decode().splitlines()
+
+    def avar_line(number):
+        (line,) = re.findall(r'"([^"]+)"', avar[number - 1])
+        return line
+
     demon_helmet = prefix + "u6_4/demon_helmet/rewards/demon_helmet"
     demon_oak = prefix + "u8_2/the_demon_oak/done"
     for name, quest, track, before, after, bit, other, other_done in [
@@ -1892,6 +1899,17 @@ def build():
                 requires=[requirement(annihilator, 2), guard],
                 achievement="oteryn:achievement/true_dedication" if complete else None,
             )
+            if name == "shield":
+                callbacks[-1].update(
+                    reply=[avar_line(116)],
+                    failure_reply=[avar_line(118)],
+                    failure_topic=2,
+                )
+                callbacks[-1]["sources"].extend([
+                    barbarian_and_library_source("avar_tar", "57-75"),
+                    barbarian_and_library_source("avar_tar", "110-119"),
+                    "https://tibia.fandom.com/wiki/Demon_Outfits_Quest/Spoiler",
+                ])
             if complete:
                 callbacks[-1]["requires_addons"] = [
                     {"outfit": "oteryn:outfit.demon", "addons": 3 - bit}
@@ -1899,10 +1917,11 @@ def build():
                 callbacks[-1]["sources"].append(
                     "wiki:True Dedication:achievementid=324:full Demon Outfits"
                 )
-    # Avar Tar's donor selector matches the word outfit in the Demon Outfit phrase.
-    for words, topic, next_topic in [
-        (["outfit", "demon outfit"], 0, 1),
-        (["yes"], 1, 2),
+    # Offer rejects unknown fields. Keep its sources here and on the shield
+    # callbacks. Crystal avar_tar.lua:57-65,73-75 and Demon Outfits Quest/Spoiler.
+    for words, topic, next_topic, reply in [
+        (["outfit", "demon outfit", "outfits"], 0, 1, [avar_line(n) for n in range(59, 64)]),
+        (["yes"], 1, 2, [avar_line(74)]),
     ]:
         offers.append(
             {
@@ -1911,9 +1930,22 @@ def build():
                 "topic": topic,
                 "next_topic": next_topic,
                 "storage": [],
-                "reply": ["Choose the base, shield or helmet."],
+                "reply": reply,
             }
         )
+    # Crystal avar_tar.lua:110-119. The two reward branches share "shield";
+    # give their common prerequisite refusal a single owner in the offer phase.
+    shield_refusal = {
+        "npc": "oteryn:npc.avar_tar",
+        "keywords": ["shield"],
+        "topic": 2,
+        "next_topic": 2,
+        "storage": [],
+        "requires": [requirement(annihilator, 2), requirement(demon_helmet, 1)],
+        "reply": [],
+        "failure_reply": [avar_line(118)],
+        "failure_topic": 2,
+    }
     dark = prefix + "u10_50/dark_trails/"
     votes = ORAMOND_VOTING_POINTS
     glooth = prefix + "u10_50/glooth_engineer_outfits/"
@@ -5615,6 +5647,9 @@ def build():
         "content/quests/npc-callbacks/q115-dream-warden.json": encoded(dream_document),
         "content/quests/npc-callbacks/questpc7-programmes.json": encoded(
             {"schema": 1, "tracks": programme_tracks, "callbacks": programme_callbacks}
+        ),
+        "content/quests/npc-offers/r4_demon_helmet_quest.json": encoded(
+            {"schema": 1, "offers": [shield_refusal]}
         ),
         "content/quests/npc-offers/hunter-glove-sales.json": encoded(
             {"schema": 1, "offers": free_glove_offers}
