@@ -114,7 +114,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Now the beast is unleashed!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/flickering_soul.lua:sha256:67a704c084d2490ea37ad337d472a7f3075375f0a3a043b1a615be12d5ac2405",
@@ -156,7 +156,7 @@
       },
       "achievement": "oteryn:achievement/unleash_the_beast",
       "reply": [
-        "Thank you for your help."
+        "Wild power flows though your body!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/flickering_soul.lua:sha256:67a704c084d2490ea37ad337d472a7f3075375f0a3a043b1a615be12d5ac2405",

@@ -74,7 +74,13 @@ fn exercise_case(
     let trigger = callback
         .selector
         .position
-        .or_else(|| callback.selector.native.as_ref().map(|native| native.position))
+        .or_else(|| {
+            callback
+                .selector
+                .native
+                .as_ref()
+                .map(|native| native.position)
+        })
         .ok_or("position")?;
     let world = if mailbox_selection.is_some() {
         // The native mailbox in the bundle has no legacy startup action.
@@ -103,7 +109,12 @@ fn exercise_case(
         let generation = controller.active().ok_or("generation")?;
         let world = if callback.effects.timed_item_placement.is_some() {
             world_with_extra(
-                &callback, trigger, appearance, ordinal, &[], &[],
+                &callback,
+                trigger,
+                appearance,
+                ordinal,
+                &[],
+                &[],
                 Some((generation.native_gameplay().ok_or("native")?, &[])),
             )?
         } else {
@@ -235,7 +246,10 @@ fn exercise_case(
             let owned_track =
                 mailbox_selection.is_some() || callback.effects.timed_item_placement.is_some();
             let (quest, track) = if owned_track {
-                ("oteryn:quest.fixture_mailbox_setup", "oteryn:quest-progress/fixture/mailbox-setup")
+                (
+                    "oteryn:quest.fixture_mailbox_setup",
+                    "oteryn:quest-progress/fixture/mailbox-setup",
+                )
             } else {
                 (callback.quest.as_str(), storage.track.as_str())
             };
@@ -243,7 +257,15 @@ fn exercise_case(
             // A main-era save may hold a track that its own callbacks write. The seed commits
             // on a fixture track; the restored save below moves the value to the real one.
             let restores_track = main_era_save && callback.effects.timed_item_placement.is_none();
-            let seeded_track = if restores_track {
+            // A track that a World callback writes accepts no generic seed. The seed commits on a
+            // fixture track of the same quest and moves to the real track below.
+            let moves_track = !owned_track
+                && !restores_track
+                && oteryn_gameplay_quests::quest::world_callbacks::embedded_callbacks()?
+                    .iter()
+                    .flat_map(|row| &row.storage)
+                    .any(|row| row.track == track && !row.preserve);
+            let seeded_track = if restores_track || moves_track {
                 "oteryn:quest-progress/fixture/passage-stage"
             } else {
                 track
@@ -251,13 +273,16 @@ fn exercise_case(
             let catalogue = std::sync::Arc::new(
                 QuestStateCatalogue::new(
                     "content-1",
-                    vec![QuestTrack {
-                        key: seeded_track.into(),
-                        quest: quest.into(),
-                        initial: -1,
-                        min: -1,
-                        max: 13,
-                    }],
+                    std::iter::once(seeded_track)
+                        .chain(moves_track.then_some(track))
+                        .map(|key| QuestTrack {
+                            key: key.into(),
+                            quest: quest.into(),
+                            initial: -1,
+                            min: -1,
+                            max: 13,
+                        })
+                        .collect(),
                     vec![QuestTransition {
                         world_change: None,
                         key: seed.into(),
@@ -348,6 +373,17 @@ fn exercise_case(
                 historical_hash = Some(hash);
                 owner.quest_catalogue = Some(std::sync::Arc::new(active));
             } else if !owned_track {
+                if moves_track {
+                    let mut save = h.pool.begin().await?;
+                    sqlx::query("SET LOCAL session_replication_role = replica")
+                        .execute(&mut *save)
+                        .await?;
+                    let moved = sqlx::query("UPDATE game_character_quest_tracks SET track_key=$1 WHERE track_key=$2 AND character_id=encode($3,'hex')::uuid")
+                        .bind(track).bind(seeded_track).bind(fence.character_id.as_bytes().as_slice())
+                        .execute(&mut *save).await?;
+                    assert_eq!(moved.rows_affected(), 1);
+                    save.commit().await?;
+                }
                 owner.quest_catalogue = Some(catalogue);
             }
         }
@@ -372,7 +408,13 @@ fn exercise_case(
         };
         if let Some(selected) = mailbox_selection {
             let result = super::super::postman_mailbox_fixtures::exercise(
-                &h, &mut owner, admitted, &callback, target, stage.ok_or("mailbox stage")?, selected,
+                &h,
+                &mut owner,
+                admitted,
+                &callback,
+                target,
+                stage.ok_or("mailbox stage")?,
+                selected,
             )
             .await;
             drop(owner);
@@ -441,7 +483,8 @@ fn exercise_case(
         let allowed = callback.storage.first().is_none_or(|storage| {
             stage.is_some_and(|stage| (storage.minimum..=storage.maximum).contains(&stage))
         });
-        let step_in = callback.trigger == oteryn_gameplay_quests::quest::world_callbacks::Trigger::StepIn;
+        let step_in =
+            callback.trigger == oteryn_gameplay_quests::quest::world_callbacks::Trigger::StepIn;
         let before_step = owner.owner_now().get();
         if step_in {
             use oteryn_protocol_oteryn::world_spatial::{
@@ -500,11 +543,7 @@ fn exercise_case(
             let target = {
                 use crate::map::view::MapFacts;
                 WorldObjectTarget {
-                    expected_revision: owner
-                        .bundle_map()
-                        .ok_or("map")?
-                        .facts
-                        .object_revision(key),
+                    expected_revision: owner.bundle_map().ok_or("map")?.facts.object_revision(key),
                     ..target
                 }
             };
@@ -533,7 +572,8 @@ fn exercise_case(
                 callback.key,
             );
         }
-        if step_in && !allowed && callback.return_on_failure && callback.failure_teleport.is_none() {
+        if step_in && !allowed && callback.return_on_failure && callback.failure_teleport.is_none()
+        {
             use oteryn_gameplay_spell_rules::cast::{STAIRHOP_COOLDOWN_KEY, STAIRHOP_MICROS};
             let runtime = owner.runtime.lock().await;
             let states = owner.states.spell_states.lock().await;

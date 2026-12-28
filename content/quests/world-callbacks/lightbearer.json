@@ -427,7 +427,7 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/lightbearer/mission",
-          "minimum": 0,
+          "minimum": -1,
           "maximum": 2,
           "set": 0,
           "at_least": true
@@ -746,7 +746,7 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/lightbearer/deed",
-          "minimum": 0,
+          "minimum": -1,
           "maximum": 0,
           "set": 1
         }
