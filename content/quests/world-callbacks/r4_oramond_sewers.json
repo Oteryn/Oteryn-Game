@@ -1,0 +1,1569 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33525-31917-9",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33525,
+            "y": 31917,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 21040
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33525,
+            "y": 31917,
+            "floor": -9
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z09-x130-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33537-31941-9",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33537,
+            "y": 31941,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 21039
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33537,
+            "y": 31941,
+            "floor": -9
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z09-x131-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33555-31945-9",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33555,
+            "y": 31945,
+            "floor": -9
+          },
+          "ordinal": 3,
+          "appearance": 21039
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33555,
+            "y": 31945,
+            "floor": -9
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z09-x131-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33557-31938-9",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33557,
+            "y": 31938,
+            "floor": -9
+          },
+          "ordinal": 3,
+          "appearance": 21039
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33557,
+            "y": 31938,
+            "floor": -9
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z09-x131-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33565-31964-9",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33565,
+            "y": 31964,
+            "floor": -9
+          },
+          "ordinal": 3,
+          "appearance": 21039
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33565,
+            "y": 31964,
+            "floor": -9
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z09-x131-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33566-31915-9",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33566,
+            "y": 31915,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 21040
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33566,
+            "y": 31915,
+            "floor": -9
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z09-x131-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33570-31936-9",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33570,
+            "y": 31936,
+            "floor": -9
+          },
+          "ordinal": 3,
+          "appearance": 21039
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33570,
+            "y": 31936,
+            "floor": -9
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z09-x131-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33571-31911-9",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33571,
+            "y": 31911,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 21039
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33571,
+            "y": 31911,
+            "floor": -9
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z09-x131-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33575-31915-9",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33575,
+            "y": 31915,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 21039
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33575,
+            "y": 31915,
+            "floor": -9
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z09-x131-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33579-32011-9",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33579,
+            "y": 32011,
+            "floor": -9
+          },
+          "ordinal": 4,
+          "appearance": 21040
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33579,
+            "y": 32011,
+            "floor": -9
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z09-x131-y125.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33591-31940-9",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33591,
+            "y": 31940,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 21039
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33591,
+            "y": 31940,
+            "floor": -9
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z09-x131-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33595-31961-9",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33595,
+            "y": 31961,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 21039
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33595,
+            "y": 31961,
+            "floor": -9
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z09-x131-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33596-31931-9",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33596,
+            "y": 31931,
+            "floor": -9
+          },
+          "ordinal": 4,
+          "appearance": 21040
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33596,
+            "y": 31931,
+            "floor": -9
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z09-x131-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33462-31040-10",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33462,
+            "y": 31040,
+            "floor": -10
+          },
+          "ordinal": 4,
+          "appearance": 21040
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33462,
+            "y": 31040,
+            "floor": -10
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z10-x130-y121.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33475-31045-10",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33475,
+            "y": 31045,
+            "floor": -10
+          },
+          "ordinal": 5,
+          "appearance": 21039
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33475,
+            "y": 31045,
+            "floor": -10
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z10-x130-y121.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33523-31947-10",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33523,
+            "y": 31947,
+            "floor": -10
+          },
+          "ordinal": 2,
+          "appearance": 21039
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33523,
+            "y": 31947,
+            "floor": -10
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z10-x130-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33526-31938-10",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33526,
+            "y": 31938,
+            "floor": -10
+          },
+          "ordinal": 4,
+          "appearance": 21040
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33526,
+            "y": 31938,
+            "floor": -10
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z10-x130-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33539-31943-10",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33539,
+            "y": 31943,
+            "floor": -10
+          },
+          "ordinal": 4,
+          "appearance": 21039
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33539,
+            "y": 31943,
+            "floor": -10
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z10-x131-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33545-31965-10",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33545,
+            "y": 31965,
+            "floor": -10
+          },
+          "ordinal": 3,
+          "appearance": 21040
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33545,
+            "y": 31965,
+            "floor": -10
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z10-x131-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33556-32023-10",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33556,
+            "y": 32023,
+            "floor": -10
+          },
+          "ordinal": 3,
+          "appearance": 21039
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33556,
+            "y": 32023,
+            "floor": -10
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z10-x131-y125.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33560-31914-10",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33560,
+            "y": 31914,
+            "floor": -10
+          },
+          "ordinal": 2,
+          "appearance": 21039
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33560,
+            "y": 31914,
+            "floor": -10
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z10-x131-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33560-31983-10",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33560,
+            "y": 31983,
+            "floor": -10
+          },
+          "ordinal": 3,
+          "appearance": 21039
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33560,
+            "y": 31983,
+            "floor": -10
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z10-x131-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33561-31913-10",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33561,
+            "y": 31913,
+            "floor": -10
+          },
+          "ordinal": 2,
+          "appearance": 21040
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33561,
+            "y": 31913,
+            "floor": -10
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z10-x131-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33562-31959-10",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33562,
+            "y": 31959,
+            "floor": -10
+          },
+          "ordinal": 3,
+          "appearance": 21039
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33562,
+            "y": 31959,
+            "floor": -10
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z10-x131-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33565-31933-10",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33565,
+            "y": 31933,
+            "floor": -10
+          },
+          "ordinal": 3,
+          "appearance": 21039
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33565,
+            "y": 31933,
+            "floor": -10
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z10-x131-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33567-31915-10",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33567,
+            "y": 31915,
+            "floor": -10
+          },
+          "ordinal": 2,
+          "appearance": 21039
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33567,
+            "y": 31915,
+            "floor": -10
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z10-x131-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33571-31990-10",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33571,
+            "y": 31990,
+            "floor": -10
+          },
+          "ordinal": 4,
+          "appearance": 21039
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33571,
+            "y": 31990,
+            "floor": -10
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z10-x131-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33576-31908-10",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33576,
+            "y": 31908,
+            "floor": -10
+          },
+          "ordinal": 3,
+          "appearance": 21040
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33576,
+            "y": 31908,
+            "floor": -10
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z10-x131-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33576-31947-10",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33576,
+            "y": 31947,
+            "floor": -10
+          },
+          "ordinal": 3,
+          "appearance": 21039
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33576,
+            "y": 31947,
+            "floor": -10
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z10-x131-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33579-32001-10",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33579,
+            "y": 32001,
+            "floor": -10
+          },
+          "ordinal": 2,
+          "appearance": 21039
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33579,
+            "y": 32001,
+            "floor": -10
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z10-x131-y125.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33579-32005-10",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33579,
+            "y": 32005,
+            "floor": -10
+          },
+          "ordinal": 2,
+          "appearance": 21040
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33579,
+            "y": 32005,
+            "floor": -10
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z10-x131-y125.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33593-31956-10",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33593,
+            "y": 31956,
+            "floor": -10
+          },
+          "ordinal": 4,
+          "appearance": 21040
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33593,
+            "y": 31956,
+            "floor": -10
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z10-x131-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33594-31890-10",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33594,
+            "y": 31890,
+            "floor": -10
+          },
+          "ordinal": 4,
+          "appearance": 21039
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33594,
+            "y": 31890,
+            "floor": -10
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z10-x131-y124.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/sewer-repair-33594-31900-10",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33594,
+            "y": 31900,
+            "floor": -10
+          },
+          "ordinal": 3,
+          "appearance": 21040
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": 1,
+          "maximum": 20,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "transform": 21792,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 33594,
+            "y": 31900,
+            "floor": -10
+          },
+          "effect": 4
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41",
+        "content/world/placements/region-z10-x131-y124.b3:1"
+      ]
+    }
+  ]
+}
