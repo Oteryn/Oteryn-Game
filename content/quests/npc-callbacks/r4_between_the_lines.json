@@ -1,0 +1,69 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/between-the-lines-phillip-report",
+      "quest": "oteryn:quest.between_the_lines_quest",
+      "npc": "oteryn:npc.phillip",
+      "keywords": [
+        "book"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/between_the_lines/inkwing",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/between_the_lines/academy",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You defeated Inkwing! Thank you. But what if other creatures have escaped from books? Please take word of this to Wyrdin at the magic academy in Edron. Ask him about the {book}."
+      ],
+      "sources": [
+        "tibia_fandom:108521:1206800:Pen and Sword/Inkwing"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/between-the-lines-wyrdin-pages",
+      "quest": "oteryn:quest.between_the_lines_quest",
+      "npc": "oteryn:npc.wyrdin",
+      "keywords": [
+        "book"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/between_the_lines/academy",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Creatures have escaped from books here at the academy and in Edron Castle, too. Three loose pages are acting as portals. Bring them to me so I can break the spell.",
+        "Go down three floors and take the door to the east. Look for the illuminated pages in a dead tree, a tree stump and some mushrooms. When you have all three, ask me about the {book}."
+      ],
+      "sources": [
+        "tibia_fandom:108521:1206800:Pen and Sword/Wyrdin"
+      ]
+    }
+  ]
+}
