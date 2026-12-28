@@ -631,6 +631,7 @@ where
             // House services carry their own routing and view futures. Keep that
             // branch off the Channel connection's inline future, as for autowalk.
             let source_generation = admitted.continuity.connection_generation;
+            let mut leftover = None;
             admitted = match house_transfer::start(
                 stream,
                 admitted,
@@ -645,6 +646,7 @@ where
                     repaired_io: repaired_io.take(),
                     liveness: &mut liveness,
                 },
+                &mut leftover,
             )
             .await
             {
@@ -652,6 +654,12 @@ where
                 Err(end) => return *end,
             };
             liveness = liveness.handed_off(source_generation);
+            if let Some(frames) = leftover {
+                // The client did not ask for this exit, so commands for the House can still be
+                // on their way. The session binding drops them.
+                binding.replaced();
+                activity_input = Some((frames, None));
+            }
             // The House exit is a new destination bootstrap on the same socket.
             join_deadline =
                 Some(tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW);

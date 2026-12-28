@@ -24,6 +24,7 @@ use oteryn_protocol_oteryn::house_transfer::{HouseTransferAck, encode_house_tran
 use sqlx::{Postgres, Row, Transaction};
 mod admission;
 mod recovery;
+mod resident_access;
 pub use admission::HouseAdmissionRead;
 #[derive(Clone, Copy)]
 pub enum HouseEntranceDoor {
@@ -31,6 +32,7 @@ pub enum HouseEntranceDoor {
     RequiresAcl(i8),
 }
 pub use recovery::HouseTransferRecovery;
+pub use resident_access::HouseResidentAccess;
 
 /// Native destination facts selected while the source actor is frozen. All
 /// durable bindings are independently checked again in the commit transaction.

@@ -244,6 +244,8 @@ def build(root):
                         ],
                         "room_min": position(33011, 32097, 12),
                         "room_max": position(33051, 32117, 12),
+                        "return_after_ms": 300000,
+                        "return_position": position(33056, 32004, 11),
                     }
                 },
                 return_on_failure=True,

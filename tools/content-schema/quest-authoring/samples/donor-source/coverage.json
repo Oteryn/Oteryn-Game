@@ -274,7 +274,7 @@
     },
     {
       "path": "components248/crosswalk.json",
-      "sha256": "dcf8e1f1b35d3f5d28090920e7a8631edd3ae9304e3e5bd7e7a4ed1523135a7f"
+      "sha256": "d1c7cc584c463932535b376e3c97dab032d8910d5cfc6f667fb898639e9366d8"
     },
     {
       "path": "components248/dialogue.json.gz",
@@ -282,7 +282,7 @@
     },
     {
       "path": "components248/summary.json",
-      "sha256": "1aec9d590aaaf17972337b94f44715c2ef0ac941562b0423ad453b56e1f7dd90"
+      "sha256": "1303262c4eb416552bb2ce7c3b40811c7786b9f52b38c2519c58843e2aa0d007"
     },
     {
       "path": "refinements/conditions.json",

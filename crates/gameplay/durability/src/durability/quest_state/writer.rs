@@ -2452,6 +2452,12 @@ impl DurabilityRoot {
                                 commit_semantic_transaction(tx, deadline).await?;
                                 return Ok(Ok(QuestTransitionOutcome::Refused(refusal)));
                             }
+                            if refusal == QuestRefusal::StageMismatch
+                                && callback.as_ref().is_some_and(|callback| callback.trigger
+                                    != oteryn_gameplay_quests::quest::world_callbacks::Trigger::StepIn)
+                            {
+                                super::stage_refusal::log(transition, &stored);
+                            }
                             let Some(claim) = obligation else {
                                 // Dropping the transaction rolls back: nothing is written.
                                 if context.is_some() {
