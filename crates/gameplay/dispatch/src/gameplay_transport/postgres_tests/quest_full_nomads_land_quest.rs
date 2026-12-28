@@ -141,6 +141,12 @@ fn nomads_land_referral_to_cellar_postgres() -> TestResult {
                 .await?,
                 None
             );
+            // Muhad has agreed to peace, but Arito has not heard the news yet.
+            j.seat(beside(p)).await?;
+            j.use_at(p, ordinal, UseDisposition::Rejected).await?;
+            assert_eq!(j.position().await?, beside(p));
+            assert_eq!(stage(j.h, used).await?, None);
+            assert_eq!(stage(j.h, task).await?, Some(2));
             j.seat(beside(a)).await?;
             converse(j, arito, 120, &["hi", "yes", "acquitted"]).await?;
             assert_eq!(stage(j.h, task).await?, Some(3));
