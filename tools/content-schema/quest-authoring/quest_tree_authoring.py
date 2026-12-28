@@ -258,6 +258,32 @@ def reconcile_explorer_claims(records, claims):
                                      and hold.get('source_key') in resolved)]
 
 
+def reconcile_ratha_rewards(records, claims):
+    """Project the second Witch Hill bag into the recipe without another grant."""
+    bag, = (claim for claim in claims if claim['identity']['key'] ==
+            'oteryn:reward-claim.quest.u7_6.explorer_society.skull_of_ratha.bag2')
+    if not explorer_claim_lowered(bag):
+        raise ValueError('Skull of Ratha bag 6084 differs from Crystal')
+    quest, = (row['definition'] for row in records
+              if row['definition']['identity']['key'] == 'oteryn:quest.skull_of_ratha')
+    recipe = quest['oteryn_recipe']['payload']['recipe']
+    rewards = recipe['reward_intents']
+    contents = bag['native_contents']['placements'][0]['contents']
+    names = ('Wolf Tooth Chain', 'Dwarven Ring')
+    if any(reward['name'] in names for reward in rewards):
+        raise ValueError('Skull of Ratha second bag already represented')
+    basement = next(i for i, reward in enumerate(rewards) if reward['name'] == 'Black Pearl')
+    rewards[basement:basement] = [
+        {'basis': 'CHOSEN_OTERYN_APPROXIMATION', 'kind': 'item', 'name': name,
+         'item': child['item'], 'count': child['count']}
+        for name, child in zip(names, contents, strict=True)
+    ]
+    recipe['source_notes'].append(
+        'Witch Hill second bag (UID 6084), Wolf Tooth Chain and Dwarven Ring. '
+        'Tibia Fandom Skull of Ratha Quest/Spoiler rev 749158, '
+        'Crystal 201189f8 data-global/startup/tables/chest.lua:1224-1231.')
+
+
 def reconcile_beregar_backpack(records, claims):
     """Resolve UID 6283 only after verification of the frozen SOURCE recipe."""
     key = 'oteryn:reward-claim.quest.u8_4.the_hidden_city_of_beregar.bpthe_undeath_stare'
@@ -838,6 +864,7 @@ def expected_files(root, include_registration=False):
     from source_fix_guard import WORLD_CALLBACKS, frozen_compiler_path
     reconciliation_inputs = reconcile_data(root, records)
     witness_inputs = quest_native_witness.apply(root, records, claims)
+    reconcile_ratha_rewards(records, claims)
     reconcile_beregar_backpack(records, claims)
     # Validate the historical claim witness before clearing its live lowering hold.
     reconcile_tbi_lottery_ticket(records, claims)
