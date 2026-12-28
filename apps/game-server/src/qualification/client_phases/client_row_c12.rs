@@ -793,26 +793,39 @@ pub(super) async fn cast_at_authored_spawn<S: SessionStream>(
         let visible = session
             .world_entities()
             .ok_or("C12 authored entity projection absent")?;
-        let mut matching = visible.iter().filter(|entry| {
-            entry.kind == EntityKind::Creature
-                && entry.position.x == 32294
-                && entry.position.y == 32333
-                && entry.position.floor == 8
-                && entry.display_name.is_some_and(|name| {
-                    name.as_str()
-                        .is_ok_and(|n| n == full_row_c12::CLIENT_TARGET_NAME)
-                })
-        });
-        if let Some(entry) = matching.next() {
-            if matching.next().is_some() {
-                return Err("C12 authored spawn is ambiguous".into());
-            }
-            break entry.entity;
+        // A creature respawns beside an occupied point and steps while it hunts, so the authored
+        // Tarantula is the one within melee reach of the cast tile 32295,32334, nearest its spawn.
+        let nearest = visible
+            .iter()
+            .filter(|entry| {
+                entry.kind == EntityKind::Creature
+                    && entry.position.x.abs_diff(32295) <= 1
+                    && entry.position.y.abs_diff(32334) <= 1
+                    && entry.position.floor == 8
+                    && entry.display_name.is_some_and(|name| {
+                        name.as_str()
+                            .is_ok_and(|n| n == full_row_c12::CLIENT_TARGET_NAME)
+                    })
+            })
+            .min_by_key(|entry| {
+                entry
+                    .position
+                    .x
+                    .abs_diff(32294)
+                    .max(entry.position.y.abs_diff(32333))
+            })
+            .map(|entry| entry.entity);
+        if let Some(entity) = nearest {
+            break entity;
         }
-        drop(matching);
         if tokio::time::Instant::now() >= deadline {
+            let seen = visible
+                .iter()
+                .filter(|entry| entry.kind == EntityKind::Creature)
+                .map(|entry| (entry.position, entry.entity))
+                .collect::<Vec<_>>();
             return Err(format!(
-                "C12 Tarantula absent at the original authored spawn after {}ms",
+                "C12 Tarantula absent beside the original authored spawn after {}ms; creatures={seen:?}",
                 spawn_wait.as_millis()
             )
             .into());

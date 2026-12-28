@@ -172,7 +172,10 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
                         && c.generation == target.generation
                 })?
                 .actor;
-            runtime.check_mount_taming_subject(actor, key).ok()?;
+            let summoned = callback.driven_out.as_ref().is_some_and(|out| out.summoned);
+            runtime
+                .check_quest_capture_subject(actor, key, summoned)
+                .ok()?;
             (actor, None)
         };
         let at = runtime

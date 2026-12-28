@@ -87,6 +87,32 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .await?;
     let views = selected_container_views(client.selected_capabilities(), &update.payload)
         .map_err(|error| format!("I01 container update decode: {error:?}"))?;
+    let definitions: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../content/items/definitions/items-16000-16499.json"
+    )))?;
+    let backpack_capacity = definitions["records"]
+        .as_array()
+        .and_then(|records| {
+            records.iter().find(|record| {
+                record["definition"]["identity"]["key"] == "oteryn:item.tibia.i2854"
+            })
+        })
+        .and_then(|record| {
+            record["definition"]["semantics"]["container"]["value"]["capacity"]["value"].as_u64()
+        })
+        .ok_or("I01 starter backpack definition has no authored capacity")?;
+    let root = views
+        .views
+        .iter()
+        .find(|view| view.container_handle == backpack.handle)
+        .ok_or("I01 opened starter backpack missing from the visible container update")?;
+    if root.parent_handle.is_some() || u64::from(root.capacity) != backpack_capacity {
+        return Err(format!(
+            "I01 starter backpack should be a root view with capacity {backpack_capacity}: {root:?}"
+        )
+        .into());
+    }
     let expected = visible(&views);
     capture(
         &snapshot.payload,
