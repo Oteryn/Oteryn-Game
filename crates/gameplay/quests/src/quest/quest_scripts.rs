@@ -203,6 +203,10 @@ pub enum Check {
     Vocation {
         any_of: Vec<String>,
     },
+    /// The player has learned one of these spells.
+    KnowsSpell {
+        any_of: Vec<String>,
+    },
     /// The player may fight this boss again. Only in `require`.
     BossReady {
         boss: String,
@@ -984,6 +988,12 @@ impl Check {
                         VOCATIONS.contains(&key.as_str()) && !any_of[..at].contains(key)
                     })
             }
+            Self::KnowsSpell { any_of } => {
+                (1..=MAX_NAMES).contains(&any_of.len())
+                    && any_of.iter().enumerate().all(|(at, key)| {
+                        (1..=MAX_TEXT).contains(&key.len()) && !any_of[..at].contains(key)
+                    })
+            }
             Self::Outfit { looks } => (1..=MAX_NAMES).contains(&looks.len()) && !looks.contains(&0),
             Self::BossReady { boss, days } => {
                 name(boss, "oteryn:boss.")
@@ -1024,6 +1034,7 @@ impl Check {
             | Self::ZoneLocked {}
             | Self::Premium {}
             | Self::Vocation { .. }
+            | Self::KnowsSpell { .. }
             | Self::BossReady { .. } => true,
             Self::Unlocked { scope, .. } => *scope == LockScope::Player,
             Self::Any(checks) => checks.iter().any(Self::needs_player),

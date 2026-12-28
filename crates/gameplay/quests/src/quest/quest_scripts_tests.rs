@@ -545,6 +545,11 @@ fn a_used_or_paid_row_starts_a_script_that_knows_its_player() {
     for refused in [json!([]), json!(["archer"]), json!(["paladin", "paladin"])] {
         assert!(with(paid.clone(), json!({"vocation": {"any_of": refused}})).is_err());
     }
+    let spell = |keys: Value| json!({"knows_spell": {"any_of": keys}});
+    assert!(with(paid.clone(), spell(json!(["SPELL"]))).is_ok());
+    for refused in [json!([]), json!([""]), json!(["SPELL", "SPELL"])] {
+        assert!(with(paid.clone(), spell(refused)).is_err());
+    }
     let used = json!({"use": {"items": [item]}});
     assert!(with(used, json!({"premium": {}})).is_ok());
     assert!(with(paid.clone(), json!({"premium": {}})).is_err());
