@@ -382,6 +382,31 @@ impl DurabilityRoot {
         )
     }
 
+    /// A look for `caller`: in turn when it is `waiting`, else like [`Self::run_look_once`].
+    pub(in crate::durability) fn run_picture<T, F>(
+        &self,
+        caller: Site,
+        recovery: CharacterRecoveryFenceV1,
+        waiting: bool,
+        look: F,
+    ) -> impl Future<Output = Result<T, DurabilityError>> + Send + '_
+    where
+        T: Send + 'static,
+        F: for<'t> FnOnce(
+                &'t mut Transaction<'_, Postgres>,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 't>>
+            + Send
+            + 'static,
+    {
+        let turn = if waiting {
+            HolderTurn::Ready
+        } else {
+            HolderTurn::Once
+        };
+        self.run_look_at(caller, turn, Some(recovery), look)
+    }
+
     /// [`Self::run_look`] for a caller with its own repetitions, which gives the write holder one
     /// short turn (see [`Self::issue_semantic_pass_in_turn`]).
     #[track_caller]

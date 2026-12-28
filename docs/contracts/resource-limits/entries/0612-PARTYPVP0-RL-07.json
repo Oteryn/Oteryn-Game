@@ -16,6 +16,6 @@
   ],
   "consumers": [
     "crates/gameplay/social-rules/src/shared_experience_split.rs",
-    "crates/gameplay/dispatch/src/gameplay_transport/party_xp.rs"
+    "crates/gameplay/dispatch-social/src/gameplay_transport/party_xp.rs"
   ]
 }
