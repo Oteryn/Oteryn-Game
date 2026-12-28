@@ -276,9 +276,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let flask = inventory
             .plan_flask(stone, output, || crate::operator_files::uuid_v7().ok())
             .map_err(|_| UseDisposition::Rejected)?;
-        if matches!(flask, ItemUseFlaskPlan::Missing | ItemUseFlaskPlan::None) {
-            return Err(UseDisposition::Full.into());
-        }
+        let flask = Some(flask)
+            .filter(|plan| !matches!(plan, ItemUseFlaskPlan::Missing | ItemUseFlaskPlan::None))
+            .ok_or(UseDisposition::Full)?;
         let request = ItemUseRequest {
             kind: ItemUseKind::PickRefine {
                 tool,
