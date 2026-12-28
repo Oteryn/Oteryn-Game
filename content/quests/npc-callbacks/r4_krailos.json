@@ -79,6 +79,50 @@
       ]
     },
     {
+      "key": "oteryn:quest-progress/krailos/mill-1",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/krailos/mill-2",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/krailos/mill-3",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/krailos/mills",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 3,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest"
+      ]
+    },
+    {
       "key": "oteryn:quest-progress/krailos/pollen",
       "quest": "oteryn:quest.krailos_quest",
       "initial": 0,
@@ -106,6 +150,17 @@
       "initial": 0,
       "min": 0,
       "max": 7,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/krailos/revolt/completed-at",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
       "writable": true,
       "sources": [
         "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins"
@@ -178,6 +233,17 @@
       ]
     },
     {
+      "key": "oteryn:quest-progress/krailos/shells",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Great_Hunger"
+      ]
+    },
+    {
       "key": "oteryn:quest-progress/krailos/started",
       "quest": "oteryn:quest.krailos_quest",
       "initial": 0,
@@ -194,6 +260,17 @@
       "initial": 0,
       "min": 0,
       "max": 5,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/krailos/survival/completed-at",
+      "quest": "oteryn:quest.krailos_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
       "writable": true,
       "sources": [
         "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest"
@@ -589,6 +666,13 @@
           "minimum": 4,
           "maximum": 4,
           "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/mills",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
         }
       ],
       "requires_premium": true,
@@ -611,6 +695,17 @@
       ],
       "sources": [
         "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival/completed-at",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
       ]
     },
     {
@@ -1211,6 +1306,17 @@
       ],
       "sources": [
         "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt/completed-at",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
       ]
     },
     {
@@ -1296,6 +1402,114 @@
           "track": "oteryn:quest-progress/krailos/survival",
           "minimum": 5,
           "maximum": 5
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/revolt-again-0",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.nibble",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/repaired",
+          "minimum": 0,
+          "maximum": 10,
+          "set": 0
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Bring twenty dead holy bog frogs to the imprisoned goblins."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt/completed-at",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/revolt-again-5",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.nibble",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 4,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/repaired",
+          "minimum": 0,
+          "maximum": 10,
+          "set": 0
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Bring twenty dead holy bog frogs to the imprisoned goblins."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt/completed-at",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          },
+          "effect": {
+            "kind": "set_now"
+          }
         }
       ]
     },
@@ -1444,6 +1658,101 @@
           "track": "oteryn:quest-progress/krailos/revolt",
           "minimum": 0,
           "maximum": 0
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/krailos/survival-again",
+      "quest": "oteryn:quest.krailos_quest",
+      "npc": "oteryn:npc.grubokk",
+      "keywords": [
+        "no help goblin"
+      ],
+      "topic": 7,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 0,
+          "maximum": 7,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/repaired",
+          "minimum": 0,
+          "maximum": 10,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/sabotaged",
+          "minimum": 0,
+          "maximum": 10,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/well-1",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/well-2",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/mill-1",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/mill-2",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/mill-3",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/mills",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 0
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Sabotage ten water wheels in the mines."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Survival_of_the_Strongest"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival/completed-at",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          },
+          "effect": {
+            "kind": "set_now"
+          }
         }
       ]
     },

@@ -335,6 +335,27 @@
     {
       "npc": "oteryn:npc.grubokk",
       "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 6,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "Will you teach the goblins another lesson?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.grubokk",
+      "keywords": [
         "yes"
       ],
       "topic": 1,
@@ -355,6 +376,26 @@
       "requires_premium": true,
       "reply": [
         "Promise you {no help goblin}!"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.grubokk",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 6,
+      "next_topic": 7,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "You promise {no help goblin}?"
       ]
     },
     {
@@ -527,6 +568,58 @@
       "requires_premium": true,
       "reply": [
         "Shshsh! You help? Be goblin champion?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.nibble",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 3,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 7,
+          "maximum": 7
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "Will you help the goblins again?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.nibble",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "topic": 0,
+      "next_topic": 4,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 7,
+          "maximum": 7
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/survival",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "Will you help the goblins again?"
       ]
     },
     {
