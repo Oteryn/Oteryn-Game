@@ -170,7 +170,18 @@
     "oteryn:quest-callback/tibia-tales/fill-ale-bottle",
     "oteryn:quest-callback/tibia-tales/jack-statue",
     "oteryn:quest-callback/tibia-tales/poison-slime-pool-31821",
-    "oteryn:quest-callback/tibia-tales/poison-slime-pool-31822"
+    "oteryn:quest-callback/tibia-tales/poison-slime-pool-31822",
+    "oteryn:quest-callback/ice-islands/ice-crack-0",
+    "oteryn:quest-callback/ice-islands/ice-crack-0-last",
+    "oteryn:quest-callback/ice-islands/ice-crack-1",
+    "oteryn:quest-callback/ice-islands/ice-crack-1-last",
+    "oteryn:quest-callback/ice-islands/ice-crack-2",
+    "oteryn:quest-callback/ice-islands/ice-crack-2-last",
+    "oteryn:quest-callback/ice-islands/obelisk-1",
+    "oteryn:quest-callback/ice-islands/obelisk-2",
+    "oteryn:quest-callback/ice-islands/obelisk-3",
+    "oteryn:quest-callback/ice-islands/obelisk-4",
+    "oteryn:quest-callback/ice-islands/ship-mast"
   ],
   "action_prefix": "oteryn:quest-callback/tibia-tales/sanctify-grave-",
   "actions": [
