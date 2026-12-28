@@ -15,6 +15,7 @@ use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use std::{sync::Arc, time::Instant};
+
 #[test]
 fn ice_islands_from_sven_to_nibelor() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
@@ -41,15 +42,57 @@ fn ice_islands_from_sven_to_nibelor() -> TestResult {
 async fn play(h: &Harness) -> TestResult {
     let start = trials::horn_start(trials::BARREL);
     let (bytes, _) = super::qc_pinned_world::artifact()?;
-    let npcs = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
+    // Locate the actual Tiquanda ant hill closest to Fandom's map marker.
+    let mut hill_site = None;
+    let npcs = oteryn_world_bundle::bundle::visit(&bytes, |manifest, sector| {
+        if sector.floor == -7 {
+            for tile in sector.tiles {
+                if tile.items.iter().any(|item| {
+                    item.depth == 0
+                        && manifest.palette[item.palette as usize].key == "oteryn:item.tibia.i1079"
+                }) {
+                    let distance = u32::from(tile.x.abs_diff(127 * 256 + 92))
+                        + u32::from(tile.y.abs_diff(128 * 256 + 83));
+                    if hill_site.is_none_or(|(best, _)| distance < best) {
+                        hill_site = Some((
+                            distance,
+                            Position {
+                                x: tile.x,
+                                y: tile.y,
+                                floor: sector.floor,
+                            },
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(())
+    })?
+    .npcs;
+    let (_, hill) = hill_site.ok_or("Tiquanda ant hill")?;
+    let mast = world::callback("ice-islands/ship-mast")?
+        .selector
+        .native
+        .ok_or("mast")?;
+    let mut seals = Vec::new();
+    // Three different published Tyrsung seals.
+    for id in [181, 182, 183] {
+        seals.push(
+            oteryn_gameplay_quests::quest::ice_islands_seals::callbacks::definition(id)?
+                .selector
+                .native
+                .ok_or("seal")?,
+        );
+    }
     drop(bytes);
     let contacts = [
         "oteryn:npc.iskan",
         "oteryn:npc.a_starving_dog",
         "oteryn:npc.hjaern",
         "oteryn:npc.siflind",
+        "oteryn:npc.nilsor",
     ];
-    let [musher, dog, shaman, witch] = contacts.map(|key| {
+    let [musher, dog, shaman, witch, kennels] = contacts.map(|key| {
         npcs.npcs
             .iter()
             .find(|n| n.key == key)
@@ -61,7 +104,7 @@ async fn play(h: &Harness) -> TestResult {
             })
             .ok_or(key)
     });
-    let (musher, dog, shaman, witch) = (musher?, dog?, shaman?, witch?);
+    let (musher, dog, shaman, witch, kennels) = (musher?, dog?, shaman?, witch?, kennels?);
     let passage: serde_json::Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../../content/services/travel/crystal-helpers.json"
@@ -87,6 +130,8 @@ async fn play(h: &Harness) -> TestResult {
         witch,
         destination,
     ];
+    sites.extend([hill, mast.position, kennels]);
+    sites.extend(seals.iter().map(|s| s.position));
     let mut cracks = Vec::new();
     for name in ["ice-crack-0", "ice-crack-1", "ice-crack-2-last"] {
         let source = world::callback(name)?.selector.native.ok_or("ice crack")?;
@@ -281,7 +326,7 @@ async fn play(h: &Harness) -> TestResult {
             runtime.remove_dynamic_npc(key).map_err(debug)?;
         }
     }
-    let [iskan, sniffler, hjaern, siflind] =
+    let [iskan, sniffler, hjaern, siflind, nilsor] =
         install_published(owner, admitted, contacts, &npcs).await?;
     super::nihaka_fixtures::carried_prerequisites(owner, admitted, start, &[3577, 3456]).await?;
     macro_rules! stage {
@@ -321,6 +366,19 @@ async fn play(h: &Harness) -> TestResult {
         }};
     }
     stage!("questline", 1);
+    approach!(dog);
+    speak(owner, admitted, sniffler, &["sniffler"]).await?;
+    super::classic_quests_fixtures::talk_expecting(
+        owner,
+        admitted,
+        sniffler,
+        9999,
+        "meat",
+        oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
+    )
+    .await?;
+    stage!("mission01", 0);
+    assert_eq!(quantity(h, owner, 3577).await?, 1);
     approach!(musher);
     speak(owner, admitted, iskan, &["hi", "mission", "yes"]).await?;
     stage!("mission01", 1);
@@ -388,5 +446,88 @@ async fn play(h: &Harness) -> TestResult {
     stage!("mission03", 1);
     stage!("questline", 6);
     assert_eq!(quantity(h, owner, 7243).await?, 1);
+    use super::classic_quest_native_fixtures::use_tool;
+    use oteryn_gameplay_quests::quest::world_callbacks::Offering;
+    // Repeating the confirmation cannot create a second jug.
+    super::classic_quests_fixtures::talk_expecting(
+        owner,
+        admitted,
+        siflind,
+        10_000,
+        "yes",
+        oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
+    )
+    .await?;
+    assert_eq!(quantity(h, owner, 7243).await?, 1);
+    stage!("questline", 6);
+    approach!(hill);
+    let ordinal = super::qc_pinned_world::ordinal(
+        world
+            .base()
+            .tile(hill.x, hill.y, hill.floor)
+            .ok_or("ant hill tile")?,
+        1079,
+        None,
+    )?;
+    assert_eq!(
+        use_tool(owner, admitted, 7243, hill, ordinal, 0).await?,
+        UseDisposition::Committed
+    );
+    stage!("mission03", 2);
+    assert_eq!(quantity(h, owner, 7243).await?, 0);
+    assert_eq!(quantity(h, owner, 7244).await?, 1);
+    approach!(mast.position);
+    assert_eq!(
+        use_tool(owner, admitted, 7244, mast.position, mast.ordinal, 0).await?,
+        UseDisposition::Committed
+    );
+    stage!("mission03", 3);
+    stage!("questline", 7);
+    assert_eq!(quantity(h, owner, 7244).await?, 0);
+
+    approach!(witch);
+    speak(owner, admitted, siflind, &["hi", "mission", "yes", "yes"]).await?;
+    stage!("mission04", 1);
+    stage!("questline", 8);
+    assert_eq!(quantity(h, owner, 7253).await?, 1);
+    for (i, seal) in seals.iter().enumerate() {
+        approach!(seal.position);
+        assert_eq!(
+            use_tool(owner, admitted, 7253, seal.position, seal.ordinal, 0).await?,
+            UseDisposition::Committed
+        );
+        stage!("mission04", if i == 2 { 2 } else { 1 });
+        assert_eq!(quantity(h, owner, 7253).await?, i64::from(i < 2));
+    }
+    stage!("questline", 9);
+    approach!(witch);
+    speak(owner, admitted, siflind, &["hi", "mission"]).await?;
+    stage!("questline", 10);
+    speak(owner, admitted, siflind, &["mission"]).await?;
+    stage!("questline", 11);
+    stage!("mission05", 1);
+    for (item, count, stage, mission) in [
+        (5894, 5, 13, 2),
+        (5896, 4, 15, 3),
+        (5898, 3, 17, 4),
+        (5895, 2, 19, 5),
+        (5920, 1, 20, 6),
+    ] {
+        let offer = Offering {
+            position: witch,
+            item: format!("oteryn:item.tibia.i{item}"),
+            count,
+        };
+        world::input_item(owner, fence.item_fence(), &offer, u64::from(item), true).await?;
+        assert_eq!(quantity(h, owner, item).await?, i64::from(count));
+        speak(owner, admitted, siflind, &["mission", "yes"]).await?;
+        stage!("questline", stage);
+        stage!("mission05", mission);
+        assert_eq!(quantity(h, owner, item).await?, 0);
+    }
+    approach!(kennels);
+    speak(owner, admitted, nilsor, &["hi", "mission", "yes"]).await?;
+    stage!("mission06", 1);
+    stage!("questline", 21);
     Ok(())
 }
