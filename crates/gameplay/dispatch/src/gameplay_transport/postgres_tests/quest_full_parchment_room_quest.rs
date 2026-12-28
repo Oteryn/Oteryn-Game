@@ -1,4 +1,4 @@
-//! Hero Cave entry probe and, across the missing pick binding, the native room.
+//! Pick the Hero Cave passage, trigger the seal and claim the Premium coffin once.
 use super::{
     TestResult,
     classic_quest_native_fixtures::{p, use_tool, walk_to},
@@ -71,14 +71,15 @@ fn parchment_room_pick_passage_trap_and_coffin() -> TestResult {
                 UseDisposition::Committed
             );
             journey::assert_at(owner, &player, start).await?;
-            // Resume on the source rope spot without altering the map or progress.
-            super::l6_native_signs_fixtures::relocate(
+            // Crystal data-global/startup/tables/tile_pick.lua:11 binds action 101 here.
+            journey::step_expect(
                 owner,
-                player.runtime_actor.ok_or("actor")?,
-                player.game_session_id,
-                p(dirt.x, dirt.y, 14),
+                &mut player,
+                StepDirection::West,
+                StepDisposition::Moved,
             )
             .await?;
+            journey::assert_at(owner, &player, cell(dirt.x, dirt.y, 14)).await?;
             journey::walk_to(owner, &mut player, cell(33071, 31620, 14)).await?;
             journey::step_expect(
                 owner,
@@ -89,6 +90,15 @@ fn parchment_room_pick_passage_trap_and_coffin() -> TestResult {
             .await?;
             journey::assert_at(owner, &player, cell(33070, 31620, 15)).await?;
             let coffin = p(room.x, room.y, room.z);
+            let premium = super::qengine_endgame_stories_fixtures::current_premium(h).await?;
+            // Borrow the local Premium fixture while retaining the same session and map.
+            let mut room_owner = super::ComposedFreshAdmission {
+                activity_runtimes: Default::default(),
+                ..owner.clone()
+            };
+            let owner = &mut room_owner;
+            owner.premium_coordinator = Some(&premium);
+            owner.admit_premium(super::fixture::id(40), player.game_session_id);
             let target = journey::chest(owner, claim)?;
             super::annihilator_route_fixtures::refuse_distant_use(owner, &player, &target).await?;
             journey::claims(h, &player, &[], 0).await?;
@@ -156,6 +166,12 @@ fn parchment_room_pick_passage_trap_and_coffin() -> TestResult {
             assert!(reset);
             journey::claims(h, &player, &[], 0).await?;
             assert!(journey::rewards(h, &player).await?.is_empty());
+            // Fandom Parchment Room Quest, revision 1090710, requires Premium.
+            owner.premium_coordinator = None;
+            journey::use_expect(owner, &mut player, &target, UseDisposition::Rejected).await?;
+            journey::claims(h, &player, &[], 0).await?;
+            assert!(journey::rewards(h, &player).await?.is_empty());
+            owner.premium_coordinator = Some(&premium);
             journey::use_expect(owner, &mut player, &target, UseDisposition::Committed).await?;
             // Reward-only quest. Its durable completion is the personal once-claim.
             journey::claims(h, &player, &[claim], 0).await?;

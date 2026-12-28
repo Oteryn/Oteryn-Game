@@ -115,6 +115,7 @@ class CanonicalVariantTests(unittest.TestCase):
                 expected_claim = {**original['claim'], 'repeat': {'kind': 'cooldown', 'hours': 168}}
             if d['identity']['key'] in ('oteryn:reward-claim.kv.poisondaggers',
                                         'oteryn:reward-claim.kv.shamantreasure',
+                                        'oteryn:reward-claim.quest.u7_2.parchment_room.bag',
                                         'oteryn:reward-claim.quest.u8_1.strong_potions.reward'):
                 self.assertIn('native_contents', d)
                 expected_claim = {**expected_claim, 'requires_premium': True}
