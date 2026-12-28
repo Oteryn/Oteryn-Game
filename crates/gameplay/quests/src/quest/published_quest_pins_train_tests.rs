@@ -228,6 +228,14 @@ fn content_train_accepts_every_changed_staging_save() -> Result<(), String> {
             "oteryn:quest.wrath_of_the_emperor_quest",
             hash(b"279e2a343eafe15928bc05a956e5193b61591e90f7102d3132e0bd7acc946b4e"),
         ),
+        (
+            "oteryn:quest.demon_oak",
+            hash(b"ee6a3f3c2bdc6d0e235c9ba030b1d23063ce5c0bc6c2af021f702d55430312d3"),
+        ),
+        (
+            "oteryn:quest.the_ice_islands_quest",
+            hash(b"07e89fcbb426a26149dd68434bca64c22b255abccf3f409c7e15f5ae72e36f3b"),
+        ),
     ] {
         assert_ne!(catalogue.definition_hash(quest), Some(staging), "{quest}");
         assert!(

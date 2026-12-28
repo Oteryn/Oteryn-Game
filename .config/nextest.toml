@@ -1,16 +1,20 @@
 [profile.default]
 slow-timeout = { period = "120s", terminate-after = 4 }
 
-# The full hunting campaign and the Skull of Ratha case previously exceeded 480s in CI.
+# The full hunting campaigns (ten hoards of fifty dragons each) and the Skull of Ratha
+# case previously exceeded 480s in CI.
 [[profile.default.overrides]]
 filter = '''
+test(=gameplay_transport::monk_save::postgres_tests::quest_full_adventurers_guild::adventurers_guild_journey) |
 test(=gameplay_transport::monk_save::postgres_tests::killing_in_the_name_of_journey::killing_in_the_name_of_earns_the_campaign_reward_once) |
 test(=gameplay_transport::monk_save::postgres_tests::qc_chests::qc_skull_of_ratha_three_source_chests_use_replay_and_refusal)
 '''
 slow-timeout = { period = "120s", terminate-after = 9 }
 
+# The Triangle Tower case walks every tile of the tower, one connection per step.
 [[profile.default.overrides]]
 filter = '''
+test(=gameplay_transport::monk_save::postgres_tests::quest_full_triangle_tower_quest::triangle_tower_full_journey) |
 test(=gameplay_transport::monk_save::postgres_tests::quest_catalogue_chests::quest_catalogue_chests_every_supported_source_placement_use_replay_and_refusal_slice_20_of_24) |
 test(=gameplay_transport::monk_save::postgres_tests::quest_catalogue_chests::quest_catalogue_chests_every_supported_source_placement_use_replay_and_refusal_slice_22_of_24) |
 test(=gameplay_transport::monk_save::postgres_tests::quest_catalogue_chests_qchk3::quest_catalogue_chests_qchk3_explorer_society_use_replay_and_refusal)
