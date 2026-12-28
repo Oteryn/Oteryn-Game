@@ -214,7 +214,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if before_logout.as_ref() != Some(&after_relog) {
         return Err("step=fresh-admission observed=inventory-state-changed".into());
     }
-    Err("step=construction-kit missing=ordinary-kit-acquisition-install-and-relog-readback owner=crates/gameplay/dispatch/src/gameplay_transport/house_wrap.rs:172".into())
+    Err("step=construction-kit missing=ordinary-kit-acquisition-install-and-relog-readback owner=crates/gameplay/dispatch-house/src/gameplay_transport/house_wrap.rs:88".into())
 }
 
 #[cfg(test)]

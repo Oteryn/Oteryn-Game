@@ -177,7 +177,10 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:48",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:57"
       ],
-      "success_message": "You were moved to the right brain side"
+      "success_message": "You were moved to the right brain side",
+      "effects": {
+        "teleport_effect": 38
+      }
     },
     {
       "key": "oteryn:quest-callback/kilmaresh-mind-mirror-57506",
@@ -209,7 +212,10 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:64",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:73"
       ],
-      "success_message": "You were moved to the left brain side"
+      "success_message": "You were moved to the left brain side",
+      "effects": {
+        "teleport_effect": 38
+      }
     },
     {
       "key": "oteryn:quest-callback/kilmaresh-neferi-exit",
@@ -288,7 +294,16 @@
         "position": null,
         "unique": 40031,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33956,
+            "y": 31504,
+            "floor": -3
+          },
+          "ordinal": 2,
+          "appearance": 644
+        }
       },
       "lever": null,
       "reversible": false,
@@ -358,7 +373,16 @@
         "position": null,
         "unique": 40029,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33955,
+            "y": 31502,
+            "floor": -4
+          },
+          "ordinal": 3,
+          "appearance": 31364
+        }
       },
       "lever": null,
       "reversible": false,
@@ -393,7 +417,16 @@
         "position": null,
         "unique": 40030,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33955,
+            "y": 31501,
+            "floor": -3
+          },
+          "ordinal": 3,
+          "appearance": 31365
+        }
       },
       "lever": null,
       "reversible": false,

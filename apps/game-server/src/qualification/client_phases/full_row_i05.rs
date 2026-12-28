@@ -63,7 +63,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     });
 }
 
-async fn timed_command(
+pub(super) async fn timed_command(
     client: &mut oteryn_dev_client::DevClientSession,
     action: timed::TimedAction,
     target: items::ItemHandle,
