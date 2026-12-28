@@ -425,7 +425,7 @@ if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_LIFECYCLE" == native_reference && "
   platform_db="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["database"])' "$WORK/portal-report.json")"
   [[ "$platform_db" =~ ^portal_e2e_[0-9a-f]{12}$ ]] || fail "invalid Premium fixture database"
   sweep_premium="$SECOND_ACCOUNT_ID"
-  if [[ ",${node_boot_groups}," == *,npc_sweep,* ]]; then
+  if [[ ",${node_boot_groups}," == *,npc_sweep,* || ",${node_boot_groups}," == *,item_sweep,* ]]; then
     sweep_premium="${EXTRA_WORLD_ACCOUNTS[4]}"
   fi
   docker exec -i "$GP_PG_CONTAINER" psql -Xq -v ON_ERROR_STOP=1 \

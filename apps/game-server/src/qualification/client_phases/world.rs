@@ -21,6 +21,8 @@ use harness_support::logout_retrying_busy;
 mod creature_sweep;
 #[path = "interaction_sweep.rs"]
 mod interaction_sweep;
+#[path = "item_sweep.rs"]
+mod item_sweep;
 #[path = "mp/mount.rs"]
 mod mp;
 #[path = "quest_sweep.rs"]
@@ -1547,6 +1549,10 @@ pub(super) async fn journeys(
     if groups.only("npc_sweep") {
         let [_, _, sweep] = extra_world_fixtures(clients, packet_clients).await?;
         return npc_sweep::run(&sweep.clients(clients), world).await;
+    }
+    if groups.only("item_sweep") {
+        let [_, _, sweep] = extra_world_fixtures(clients, packet_clients).await?;
+        return item_sweep::run(&sweep.clients(clients), world).await;
     }
     if groups.only("interaction_sweep") {
         let [_, _, sweep] = extra_world_fixtures(clients, packet_clients).await?;
@@ -3919,6 +3925,7 @@ pub(super) async fn journeys(
     let sweep_selected = groups.runs("creature_sweep")
         && std::env::var("NODE_BOOT_E2E_ONLY").is_ok_and(|list| !list.trim().is_empty());
     let interaction_selected = groups.opted_in("interaction_sweep");
+    let item_selected = groups.opted_in("item_sweep");
     let npc_selected = groups.opted_in("npc_sweep");
     let quest_selected = groups.runs("quest_sweep")
         && std::env::var("NODE_BOOT_E2E_ONLY").is_ok_and(|list| !list.trim().is_empty());
@@ -3932,7 +3939,13 @@ pub(super) async fn journeys(
             sweeps = result;
         }
     };
-    if mp_selected || sweep_selected || interaction_selected || npc_selected || quest_selected {
+    if mp_selected
+        || sweep_selected
+        || interaction_selected
+        || item_selected
+        || npc_selected
+        || quest_selected
+    {
         match extra_world_fixtures(clients, packet_clients).await {
             Err(error) => swept("extra_fixtures", Err(error)),
             Ok([mp_first, mp_second, sweep]) => {
@@ -3948,6 +3961,9 @@ pub(super) async fn journeys(
                         "interaction_sweep",
                         interaction_sweep::run(&sweep, world, &bytes).await,
                     );
+                }
+                if item_selected {
+                    swept("item_sweep", item_sweep::run(&sweep, world).await);
                 }
                 if npc_selected {
                     swept("npc_sweep", npc_sweep::run(&sweep, world).await);

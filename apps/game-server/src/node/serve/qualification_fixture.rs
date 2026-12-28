@@ -133,6 +133,12 @@ fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
         "death-sorcerer" => Some(("sorcerer", 25, true)),
         "levitate" => Some(("sorcerer", 12, true)),
         "magic-rope" => Some(("sorcerer", 9, true)),
+        // The item sweep wears every Item, so its characters meet every level requirement.
+        "sweep-druid" => Some(("druid", 1000, false)),
+        "sweep-knight" => Some(("knight", 1000, false)),
+        "sweep-monk" => Some(("monk", 1000, false)),
+        "sweep-paladin" => Some(("paladin", 1000, false)),
+        "sweep-sorcerer" => Some(("sorcerer", 1000, false)),
         vocation if qualification_build::PLAYABLE_VOCATIONS.contains(&vocation) => {
             Some((vocation, 100, false))
         }

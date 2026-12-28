@@ -1,0 +1,824 @@
+//! Real node sweep over every carried Item. Select explicitly with NODE_BOOT_E2E_ONLY=item_sweep.
+//! One character of the vocation in OTERYN_E2E_ITEM_SWEEP_VOCATION gets the Items of the batch,
+//! eight in one login, and does with each of them what a player does:
+//! 1. LOOK: the text names the Item and shows its attack, defence, armour, volume and weight.
+//! 2. Open it, when it is a container: the view has the authored size.
+//! 3. Wear it: it goes into its own slot, the combat pages of the Cyclopedia show exactly its
+//!    armour, attack, defence and protection, and taking it off gives the old values back.
+//! 4. USE it: food and potions are consumed and a potion restores what its data says; an Item
+//!    with an action or a rune spell in Crystal does something.
+//! 5. Drop it on the ground.
+//!
+//! The authored Item definitions are the expected values. How they differ from Crystal is a
+//! static question: tools/qualification/item_audit/compare.py.
+use super::*;
+use oteryn_dev_client::DevClientSession;
+use oteryn_protocol_oteryn::{
+    cyclopedia_character::{CharacterTab, combat::CombatStat as Stat},
+    item_view::{
+        CharacterInventory, EquipmentSlot, ItemEntry, ItemHandle, ItemMoveDestination,
+        ItemMoveIntent, ItemMoveOutcome, WorldTilePosition,
+    },
+    world_object::UseDisposition,
+};
+use serde_json::Value;
+use sqlx::Connection as _;
+use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU32;
+
+const BATCH_VARIABLE: &str = "OTERYN_E2E_ITEM_SWEEP_BATCH";
+const VOCATION_VARIABLE: &str = "OTERYN_E2E_ITEM_SWEEP_VOCATION";
+const CHARACTER: usize = 0;
+const LEVEL: u32 = 1000;
+/// The most Items one fixture request grants.
+const LOGIN: usize = 8;
+const STEP: Duration = Duration::from_secs(30);
+/// Crystal's Item list with the ids that an Action script or a rune spell registers.
+const CRYSTAL: &str =
+    include_str!("../../../../../tools/qualification/item_audit/crystal_items.tsv");
+
+/// The fixture profile of each vocation, all of them at `LEVEL`.
+const PROFILES: [(&str, &str); 5] = [
+    ("DRUID", "sweep-druid"),
+    ("KNIGHT", "sweep-knight"),
+    ("MONK", "sweep-monk"),
+    ("PALADIN", "sweep-paladin"),
+    ("SORCERER", "sweep-sorcerer"),
+];
+
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Item {
+    id: u32,
+    name: Option<String>,
+    weight: u64,
+    stackable: bool,
+    movable: bool,
+    slot: Option<EquipmentSlot>,
+    level: u64,
+    vocations: BTreeSet<String>,
+    attack: i64,
+    /// The elemental attack that the page adds to the physical one.
+    elemental: i64,
+    /// A blow needs no ammunition, so the page shows the weapon's own attack.
+    melee: bool,
+    defense: i64,
+    extra_defense: i64,
+    armor: i64,
+    /// Percent in millionths by combat page entry.
+    absorb: BTreeMap<u8, i64>,
+    capacity: u64,
+    food: bool,
+    /// Lowest and highest restored amount of health and of mana.
+    potion: Option<[Option<(u64, u64)>; 2]>,
+    /// Crystal does something on USE.
+    action: bool,
+    rune: bool,
+}
+
+/// The value of a `{"state": "KNOWN", "value": …}` field; any other state has none.
+fn known(value: &Value) -> Option<&Value> {
+    (value.get("state")?.as_str()? == "KNOWN")
+        .then(|| value.get("value"))
+        .flatten()
+}
+
+fn at<'a>(value: &'a Value, path: &[&str]) -> Option<&'a Value> {
+    path.iter()
+        .try_fold(value, |value, key| known(value.get(key)?))
+}
+
+fn slot(name: &str) -> Option<EquipmentSlot> {
+    oteryn_protocol_oteryn::item_view::EQUIPMENT_SLOT_SEMANTIC_KEYS
+        .iter()
+        .find(|(_, key)| *key == name)
+        .map(|(slot, _)| *slot)
+}
+
+fn absorb_stat(kind: &str) -> Option<Stat> {
+    Some(match kind {
+        "PHYSICAL" => Stat::AbsorbPhysical,
+        "FIRE" => Stat::AbsorbFire,
+        "EARTH" | "POISON" => Stat::AbsorbEarth,
+        "ENERGY" => Stat::AbsorbEnergy,
+        "ICE" => Stat::AbsorbIce,
+        "HOLY" => Stat::AbsorbHoly,
+        "DEATH" => Stat::AbsorbDeath,
+        _ => return None,
+    })
+}
+
+const ABSORBS: [Stat; 7] = [
+    Stat::AbsorbPhysical,
+    Stat::AbsorbFire,
+    Stat::AbsorbEarth,
+    Stat::AbsorbEnergy,
+    Stat::AbsorbIce,
+    Stat::AbsorbHoly,
+    Stat::AbsorbDeath,
+];
+
+/// One authored definition; `None` for a record that nobody can carry.
+fn item(record: &Value, uses: &BTreeMap<u32, &str>) -> Option<Item> {
+    let definition = record.get("definition")?;
+    let semantics = definition.get("semantics")?;
+    let id = definition
+        .pointer("/identity/key")?
+        .as_str()?
+        .strip_prefix("oteryn:item.tibia.i")?
+        .parse()
+        .ok()?;
+    if definition.get("materializable")?.as_bool() != Some(true)
+        || at(semantics, &["physical", "pickupable"])?.as_bool() != Some(true)
+    {
+        return None;
+    }
+    let number = |path: &[&str]| at(semantics, path).and_then(Value::as_i64).unwrap_or(0);
+    let size = |path: &[&str]| at(semantics, path).and_then(Value::as_u64).unwrap_or(0);
+    let pattern = at(semantics, &["equipment", "patterns"])
+        .and_then(Value::as_array)
+        .and_then(|patterns| patterns.first());
+    let mut absorb = BTreeMap::new();
+    for resistance in at(semantics, &["protection", "resistances"])
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let Some(stat) = resistance["kind"].as_str().and_then(absorb_stat) else {
+            continue;
+        };
+        let part = |key| at(resistance, &["percent"])?.get(key)?.as_i64();
+        if let (Some(numerator), Some(denominator)) = (part("numerator"), part("denominator")) {
+            *absorb.entry(stat as u8).or_default() += numerator * 10_000 / denominator.max(1);
+        }
+    }
+    absorb.retain(|_, value| *value != 0);
+    let consumption = at(semantics, &["consumption"]);
+    let kind = consumption.and_then(|value| value["kind"].as_str());
+    let potion = consumption.filter(|_| kind == Some("POTION")).map(|value| {
+        ["HEALTH", "MANA"].map(|resource| {
+            value["value"]["restores"]
+                .as_array()?
+                .iter()
+                .find(|restore| restore["resource"].as_str() == Some(resource))
+                .and_then(|restore| Some((restore["min"].as_u64()?, restore["max"].as_u64()?)))
+        })
+    });
+    Some(Item {
+        id,
+        name: at(semantics, &["presentation", "name"])
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        weight: size(&["physical", "weight"]),
+        stackable: at(semantics, &["stack", "stackable"]).and_then(Value::as_bool) == Some(true),
+        movable: at(semantics, &["physical", "movable"]).and_then(Value::as_bool) == Some(true),
+        slot: pattern
+            .and_then(|pattern| at(pattern, &["primary_slot"])?.as_str())
+            .and_then(slot),
+        level: pattern
+            .and_then(|pattern| at(pattern, &["level"])?.as_u64())
+            .unwrap_or(0),
+        vocations: pattern
+            .and_then(|pattern| at(pattern, &["vocations"])?.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect(),
+        attack: number(&["weapon", "attack"]),
+        elemental: at(semantics, &["weapon", "elemental"])
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|element| at(element, &["points"])?.as_i64())
+            .sum(),
+        melee: at(semantics, &["weapon", "weapon_type"])
+            .and_then(Value::as_str)
+            .is_some_and(|kind| matches!(kind, "AXE" | "CLUB" | "FIST" | "SWORD")),
+        defense: number(&["weapon", "defense"]),
+        extra_defense: number(&["weapon", "extra_defense"]),
+        armor: number(&["protection", "armor"]),
+        absorb,
+        capacity: size(&["container", "capacity"]),
+        food: kind == Some("FOOD"),
+        potion,
+        action: uses.get(&id) == Some(&"action"),
+        rune: uses.get(&id) == Some(&"rune"),
+    })
+}
+
+impl Item {
+    /// The vocation whose batch holds this Item: the first that may wear it, else the Knight.
+    fn vocation(&self) -> &str {
+        self.vocations
+            .iter()
+            .map(String::as_str)
+            .find(|name| PROFILES.iter().any(|(vocation, _)| vocation == name))
+            .unwrap_or("KNIGHT")
+    }
+
+    /// What LOOK must show of the Item from one step away.
+    fn look_parts(&self, count: u32) -> Vec<String> {
+        let mut parts: Vec<String> = match &self.name {
+            // A stack is shown in the plural: every word keeps its stem.
+            Some(name) if count > 1 => name
+                .split(' ')
+                .map(|word| word.chars().take(word.chars().count().max(3) - 2).collect())
+                .collect(),
+            name => name.iter().cloned().collect(),
+        };
+        if self.attack != 0 {
+            parts.push(format!("Atk:{}", self.attack));
+        }
+        if self.defense != 0 || self.extra_defense != 0 {
+            parts.push(format!("Def:{}", self.defense));
+        }
+        if self.armor != 0 {
+            parts.push(format!("Arm:{}", self.armor));
+        }
+        if self.capacity != 0 {
+            parts.push(format!("Vol:{}", self.capacity));
+        }
+        let weight = self.weight * u64::from(count);
+        if weight != 0 {
+            parts.push(format!(" {}.{:02} oz", weight / 100, weight % 100));
+        }
+        parts
+    }
+
+    fn count(&self) -> u32 {
+        if self.stackable { 2 } else { 1 }
+    }
+}
+
+fn crystal_uses() -> BTreeMap<u32, &'static str> {
+    CRYSTAL
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| {
+            let mut fields = line.split('\t');
+            let id = fields.next()?.parse().ok()?;
+            fields.next()?;
+            Some((id, fields.next()?))
+        })
+        .collect()
+}
+
+/// Every Item somebody can carry, by id.
+fn census(definitions: &Path) -> TestResult<BTreeMap<u32, Item>> {
+    let uses = crystal_uses();
+    let mut items = BTreeMap::new();
+    for shard in std::fs::read_dir(definitions)? {
+        let path = shard?.path();
+        let named = path.file_name().and_then(std::ffi::OsStr::to_str);
+        if !named.is_some_and(|name| name.starts_with("items-") && name.ends_with(".json")) {
+            continue;
+        }
+        let shard: Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+        for record in shard["records"].as_array().ok_or("Item shard records")? {
+            if let Some(item) = item(record, &uses) {
+                items.insert(item.id, item);
+            }
+        }
+    }
+    Ok(items)
+}
+
+fn batch(value: Option<&str>) -> TestResult<(usize, usize)> {
+    let Some(value) = value else {
+        return Ok((0, LOGIN));
+    };
+    value
+        .split_once(':')
+        .and_then(|(start, len)| Some((start.parse().ok()?, len.parse().ok()?)))
+        .filter(|&(_, len)| len != 0)
+        .ok_or_else(|| format!("invalid {BATCH_VARIABLE}={value:?}, expected start:len").into())
+}
+
+#[derive(Default)]
+struct Tally {
+    pass: usize,
+    failed: BTreeMap<&'static str, Vec<u32>>,
+}
+
+impl Tally {
+    /// Print a failed step at once; the passed ones are only counted.
+    fn row<T>(&mut self, id: u32, step: &'static str, result: TestResult<T>) -> Option<T> {
+        match result {
+            Ok(value) => {
+                self.pass += 1;
+                Some(value)
+            }
+            Err(error) => {
+                self.failed.entry(step).or_default().push(id);
+                evidence(&format!(
+                    "IS.i{id}.{step} status=FAIL observed={:?}",
+                    error.to_string()
+                ));
+                None
+            }
+        }
+    }
+}
+
+pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
+    let (start, len) = batch(std::env::var(BATCH_VARIABLE).ok().as_deref())?;
+    let vocation = std::env::var(VOCATION_VARIABLE)
+        .unwrap_or_else(|_| "knight".to_owned())
+        .to_ascii_uppercase();
+    let (_, profile) = *PROFILES
+        .iter()
+        .find(|(name, _)| *name == vocation)
+        .ok_or_else(|| format!("unknown {VOCATION_VARIABLE}={vocation}"))?;
+    let definitions = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/items/definitions");
+    let items: Vec<Item> = census(&definitions)?
+        .into_values()
+        .filter(|item| item.vocation() == vocation)
+        .collect();
+    let selected: Vec<&Item> = items.iter().skip(start).take(len).collect();
+    evidence(&format!(
+        "item_sweep census vocation={vocation} total={} start={start} selected={}",
+        items.len(),
+        selected.len()
+    ));
+    if selected.is_empty() {
+        return Err(format!("{BATCH_VARIABLE} selects none of {} Items", items.len()).into());
+    }
+    character_prep::declare_seeded(
+        "item_sweep",
+        "level-1000,granted-items,low-health-and-mana",
+        "the Items are under test, not the way to them",
+    );
+    character_prep::prepare_build(clients, CHARACTER, LEVEL, profile).await?;
+    let mut sweep = Sweep {
+        clients,
+        world,
+        index: provisioning::item_index()?,
+        tally: Tally::default(),
+        kit: None,
+        path: Vec::new(),
+        walked: 0,
+    };
+    let started = std::time::Instant::now();
+    let mut queue: std::collections::VecDeque<Vec<&Item>> =
+        selected.chunks(LOGIN).map(<[&Item]>::to_vec).collect();
+    let mut lost = 0;
+    while let Some(group) = queue.pop_front() {
+        verdict::Harness::global().progress("item-sweep-login");
+        let budget = Duration::from_secs(600);
+        match verdict::indexed_timeout(budget, verdict::observe(sweep.login(&group))).await {
+            Ok(Ok(Granted::Yes)) => lost = 0,
+            Ok(Ok(Granted::No(error))) => {
+                // One Item that the node cannot make refuses the whole request.
+                if let [item] = group[..] {
+                    sweep.tally.row::<()>(item.id, "grant", Err(error.into()));
+                } else {
+                    let (left, right) = group.split_at(group.len() / 2);
+                    queue.push_front(right.to_vec());
+                    queue.push_front(left.to_vec());
+                }
+            }
+            outcome => {
+                let error = match outcome {
+                    Ok(Err(error)) => error.to_string(),
+                    _ => format!("deadline exceeded ({}s)", budget.as_secs()),
+                };
+                for item in &group {
+                    sweep
+                        .tally
+                        .row::<()>(item.id, "session", Err(error.clone().into()));
+                }
+                lost += 1;
+                if lost == 3 {
+                    evidence(&format!("item_sweep stopped open={}", queue.len()));
+                    break;
+                }
+            }
+        }
+    }
+    let open: usize = queue.iter().map(Vec::len).sum();
+    let tally = sweep.tally;
+    for (step, ids) in &tally.failed {
+        evidence(&format!(
+            "item_sweep failed step={step} count={} ids={ids:?}",
+            ids.len()
+        ));
+    }
+    let failed: usize = tally.failed.values().map(Vec::len).sum();
+    evidence(&format!(
+        "item_sweep summary vocation={vocation} start={start} selected={} open={open} steps_pass={} steps_fail={failed} seconds={:.1}",
+        selected.len(),
+        tally.pass,
+        started.elapsed().as_secs_f64()
+    ));
+    if failed > 0 || open > 0 {
+        return Err(format!("item sweep: {failed} FAIL steps, {open} Items not reached").into());
+    }
+    Ok(())
+}
+
+enum Granted {
+    Yes,
+    No(String),
+}
+
+struct Sweep<'a> {
+    clients: &'a SeamClients<'a>,
+    world: &'a BundleWorld,
+    index: crate::content::item_ref::ItemDefinitionIndex,
+    tally: Tally,
+    /// The naked character has dropped its first kit.
+    kit: Option<()>,
+    /// The street along which the tested Items are left behind.
+    path: Vec<StepDirection>,
+    walked: usize,
+}
+
+impl Sweep<'_> {
+    /// Get the Items, come back with little health and mana, and test each of them.
+    async fn login(&mut self, group: &[&Item]) -> TestResult<Granted> {
+        let grants: Vec<_> = group.iter().map(|item| (item.id, item.count())).collect();
+        let mut client = connect_character(self.clients, 0x15, CHARACTER).await?;
+        if self.kit.is_none() {
+            self.undress(&mut client).await?;
+            self.kit = Some(());
+        }
+        let granted = character_prep::grant_items(&client, &grants).await;
+        harness_support::seed_logout(&mut client).await?;
+        drop(client);
+        if let Err(error) = granted {
+            return Ok(Granted::No(error.to_string()));
+        }
+        self.weaken().await?;
+        let mut client = connect_character(self.clients, 0x15, CHARACTER).await?;
+        for item in group {
+            self.try_item(&mut client, item).await?;
+        }
+        self.next_tile(&mut client).await?;
+        self.drop_all(&mut client).await?;
+        harness_support::seed_logout(&mut client).await?;
+        Ok(Granted::Yes)
+    }
+
+    /// A released character with little health and mana, so that a potion shows its whole effect.
+    async fn weaken(&self) -> TestResult {
+        wait_character_released(self.clients, CHARACTER).await?;
+        let mut database = sqlx::PgConnection::connect(self.clients.url).await?;
+        let changed = sqlx::query(
+            "UPDATE game_character_last_positions SET health = 50, mana = 0
+             WHERE character_id = encode($1, 'hex')::uuid AND world_id = encode($2, 'hex')::uuid",
+        )
+        .bind(self.clients.characters[CHARACTER].as_slice())
+        .bind(self.clients.world.as_slice())
+        .execute(&mut database)
+        .await?
+        .rows_affected();
+        full_row_a17::require(changed == 1, ("weakened characters", changed))
+    }
+
+    async fn try_item(&mut self, client: &mut DevClientSession, item: &Item) -> TestResult {
+        let key = provisioning::item_reference(&self.index, item.id)?;
+        let Some(entry) = self.tally.row(
+            item.id,
+            "carried",
+            carried(client, key)
+                .filter(|entry| entry.count.get() == item.count())
+                .ok_or_else(|| format!("not carried: {:?}", carried(client, key)).into()),
+        ) else {
+            return Ok(());
+        };
+        let looked = step(look(client, item, entry.handle)).await?;
+        self.tally.row(item.id, "look", looked);
+        if item.capacity != 0 {
+            let opened = step(async {
+                let view = full_e2ef3::e2ei_a::open_container(client, entry.handle).await?;
+                full_row_a17::require(
+                    u64::from(view.capacity) == item.capacity,
+                    ("container size", view.capacity, item.capacity),
+                )
+            })
+            .await?;
+            self.tally.row(item.id, "open", opened);
+        }
+        if let Some(slot) = item.slot {
+            let worn = step(wear(client, item, key, slot)).await?;
+            self.tally.row(item.id, "wear", worn);
+        }
+        // Wearing can give the Item another handle or form.
+        let Some(entry) = carried(client, key) else {
+            self.tally.row::<()>(
+                item.id,
+                "kept",
+                Err("the Item is gone after wearing".into()),
+            );
+            return Ok(());
+        };
+        let used = step(use_it(client, item, key, entry.handle)).await?;
+        self.tally.row(item.id, "use", used);
+        Ok(())
+    }
+
+    /// Take the first kit off and leave it behind: the combat pages then show one Item alone.
+    async fn undress(&mut self, client: &mut DevClientSession) -> TestResult {
+        let worn: Vec<_> = inventory(client)?
+            .equipment
+            .iter()
+            .map(|entry| entry.item.handle)
+            .collect();
+        for handle in worn {
+            let outcome = put(client, handle, ItemMoveDestination::MainBackpack).await?;
+            full_row_a17::require(outcome == ItemMoveOutcome::Moved, ("undress", outcome))?;
+        }
+        self.drop_all(client).await
+    }
+
+    /// Leave every carried Item on the character's own tile.
+    async fn drop_all(&mut self, client: &mut DevClientSession) -> TestResult {
+        let here = client.world_spatial().actor_position;
+        let at = WorldTilePosition {
+            x: here.x,
+            y: here.y,
+            floor: i16::try_from(here.floor)?,
+        };
+        let entries = inventory(client)?.entries.clone();
+        let mut kept = 0;
+        for entry in entries {
+            let outcome = put(client, entry.handle, ItemMoveDestination::Ground(at)).await?;
+            if outcome == ItemMoveOutcome::Moved {
+                self.tally.pass += 1;
+                continue;
+            }
+            kept += 1;
+            let key = entry.item_definition_ref;
+            evidence(&format!(
+                "item_sweep drop status=FAIL ref={key} observed={outcome:?}"
+            ));
+            self.tally.failed.entry("drop").or_default().push(key.get());
+        }
+        // Eight new Items must fit into the next login's backpack.
+        full_row_a17::require(kept + LOGIN < 20, ("the backpack fills up", kept))
+    }
+
+    /// One step further down the street, so that the ground does not fill up.
+    async fn next_tile(&mut self, client: &mut DevClientSession) -> TestResult {
+        for _ in 0..8 {
+            if self.walked == self.path.len() {
+                let from = tile(client.world_spatial().actor_position)?;
+                let standing = visible_blocking_tiles(client);
+                self.path = [40_u16, 20, 10, 5]
+                    .into_iter()
+                    .find_map(|far| {
+                        route_avoiding(
+                            self.world,
+                            from,
+                            |at| {
+                                at.floor == from.floor
+                                    && at.x.abs_diff(from.x).max(at.y.abs_diff(from.y)) == far
+                            },
+                            |at| !standing.contains(&at),
+                        )
+                    })
+                    .ok_or("no way on from here")?;
+                self.walked = 0;
+            }
+            let direction = self.path[self.walked];
+            let outcome = client.step(direction).await?;
+            client
+                .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
+                .await?;
+            if outcome.disposition == StepDisposition::Moved {
+                self.walked += 1;
+                return Ok(());
+            }
+            // Somebody stands in the way: look for another one.
+            self.path.clear();
+            self.walked = 0;
+        }
+        Err("eight steps in a row were refused".into())
+    }
+}
+
+/// A failed step keeps the session; a step without an answer in time ends it, because its late
+/// reply could be read as the answer to the next one.
+async fn step<T>(action: impl Future<Output = TestResult<T>>) -> TestResult<TestResult<T>> {
+    match tokio::time::timeout(STEP, action).await {
+        Ok(result) => Ok(result),
+        Err(_) => Err(format!("no answer within {}s", STEP.as_secs()).into()),
+    }
+}
+
+fn inventory(client: &DevClientSession) -> TestResult<&CharacterInventory> {
+    client.inventory().ok_or_else(|| "no inventory".into())
+}
+
+fn carried(client: &DevClientSession, key: NonZeroU32) -> Option<ItemEntry> {
+    client
+        .inventory()?
+        .entries
+        .iter()
+        .find(|entry| entry.item_definition_ref == key)
+        .cloned()
+}
+
+async fn put(
+    client: &mut DevClientSession,
+    source: ItemHandle,
+    destination: ItemMoveDestination,
+) -> TestResult<ItemMoveOutcome> {
+    let intent = ItemMoveIntent {
+        source,
+        destination,
+    };
+    let (reply, _, _) = character_prep::move_item_unless_busy(client, &intent).await?;
+    Ok(reply.outcome)
+}
+
+async fn look(client: &mut DevClientSession, item: &Item, handle: ItemHandle) -> TestResult {
+    let text = full_row_a04::item_text(client, handle).await?;
+    let missing: Vec<_> = item
+        .look_parts(item.count())
+        .into_iter()
+        .filter(|part| !text.contains(part.as_str()))
+        .collect();
+    full_row_a17::require(missing.is_empty(), ("missing", missing, text))
+}
+
+/// Armour, attack, defence and the seven protections as the Cyclopedia shows them.
+async fn combat(client: &mut DevClientSession) -> TestResult<BTreeMap<u8, i64>> {
+    let offence = full_row_c03::tab(client, CharacterTab::Offence).await?;
+    let defence = full_row_c03::tab(client, CharacterTab::Defence).await?;
+    let mut page = BTreeMap::from([(
+        Stat::AttackEquipment as u8,
+        offence.get(Stat::AttackEquipment).unwrap_or(0),
+    )]);
+    for stat in [Stat::Armor, Stat::DefenceEquipment]
+        .into_iter()
+        .chain(ABSORBS)
+    {
+        page.insert(stat as u8, defence.get(stat).unwrap_or(0));
+    }
+    Ok(page)
+}
+
+async fn wear(
+    client: &mut DevClientSession,
+    item: &Item,
+    key: NonZeroU32,
+    slot: EquipmentSlot,
+) -> TestResult {
+    let bare = combat(client).await?;
+    let source = carried(client, key).ok_or("not carried")?.handle;
+    let outcome = put(client, source, ItemMoveDestination::Equipment(slot)).await?;
+    if item.level > u64::from(LEVEL) {
+        return full_row_a17::require(
+            outcome == ItemMoveOutcome::RequirementNotMet,
+            ("level", item.level, outcome),
+        );
+    }
+    full_row_a17::require(outcome == ItemMoveOutcome::Moved, (slot, outcome))?;
+    // The Item can take another form while it is worn (rings, soft boots).
+    let worn = character_prep::await_state(client, "item in its slot", |client, _| {
+        client
+            .inventory()?
+            .equipment
+            .iter()
+            .find(|entry| entry.slot == slot)
+            .map(|entry| entry.item.handle)
+    })
+    .await?;
+    let dressed = combat(client).await;
+    let outcome = put(client, worn, ItemMoveDestination::MainBackpack).await?;
+    full_row_a17::require(outcome == ItemMoveOutcome::Moved, ("take off", outcome))?;
+    character_prep::await_state(client, "item back in the backpack", |client, _| {
+        carried(client, key)
+    })
+    .await?;
+    let dressed = dressed?;
+    let shown = |stat: Stat| *dressed.get(&(stat as u8)).unwrap_or(&0);
+    let added = |stat: Stat| shown(stat) - bare.get(&(stat as u8)).unwrap_or(&0);
+    let mut values = vec![(Stat::Armor, added(Stat::Armor), item.armor)];
+    // The hands show the Item itself: bare fists have an attack and a defence of their own.
+    if slot == EquipmentSlot::RightHand && item.melee {
+        let attack = item.attack + item.elemental;
+        values.push((Stat::AttackEquipment, shown(Stat::AttackEquipment), attack));
+    }
+    if matches!(slot, EquipmentSlot::RightHand | EquipmentSlot::LeftHand) {
+        let defence = item.defense + item.extra_defense;
+        values.push((
+            Stat::DefenceEquipment,
+            shown(Stat::DefenceEquipment),
+            defence,
+        ));
+    }
+    for stat in ABSORBS {
+        let authored = item.absorb.get(&(stat as u8)).copied().unwrap_or(0);
+        values.push((stat, added(stat), authored));
+    }
+    values.retain(|(_, shown, authored)| shown != authored);
+    full_row_a17::require(values.is_empty(), ("stat, shown, authored", &values))?;
+    let after = combat(client).await?;
+    full_row_a17::require(after == bare, ("stats stay after taking off", bare, after))
+}
+
+/// The own natural regeneration while one potion is drunk.
+const REGENERATION: u64 = 60;
+
+async fn use_it(
+    client: &mut DevClientSession,
+    item: &Item,
+    key: NonZeroU32,
+    handle: ItemHandle,
+) -> TestResult {
+    let pool = |client: &DevClientSession| {
+        client
+            .actor_vitals()
+            .map(|vitals| [u64::from(vitals.health), u64::from(vitals.mana)])
+            .ok_or("no vitals")
+    };
+    let before = pool(client)?;
+    let (reply, mut disposition, _) =
+        character_prep::use_item_unless_busy(client, handle, Duration::from_secs(10)).await?;
+    if disposition == UseDisposition::Exhausted {
+        client
+            .service_liveness(Duration::from_millis(1_100))
+            .await?;
+        disposition = character_prep::use_item_unless_busy(client, handle, Duration::from_secs(10))
+            .await?
+            .1;
+    }
+    if !item.food && item.potion.is_none() {
+        return full_row_a17::require(
+            !(item.action || item.rune) || acts(disposition),
+            ("Crystal has an action for it", disposition, reply.status),
+        );
+    }
+    full_row_a17::require(disposition == UseDisposition::Committed, disposition)?;
+    let left = item.count() - 1;
+    character_prep::await_state(client, "one piece consumed", |client, _| {
+        (carried(client, key).map_or(0, |entry| entry.count.get()) == left).then_some(())
+    })
+    .await?;
+    let Some(restores) = item.potion else {
+        return Ok(());
+    };
+    client.service_liveness(Duration::from_millis(500)).await?;
+    let after = pool(client)?;
+    for ((restore, before), after) in restores.into_iter().zip(before).zip(after) {
+        let gained = after.saturating_sub(before);
+        let (low, high) = restore.unwrap_or((0, 0));
+        full_row_a17::require(
+            (low..=high + REGENERATION).contains(&gained),
+            ("restored", gained, "authored", low, high),
+        )?;
+    }
+    Ok(())
+}
+
+/// The answer to a USE of an Item that does something: also the one that asks for a target or
+/// for a condition that this character does not meet.
+fn acts(disposition: UseDisposition) -> bool {
+    !matches!(
+        disposition,
+        UseDisposition::NothingToUse | UseDisposition::Rejected | UseDisposition::StaleState
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn all() -> TestResult<BTreeMap<u32, Item>> {
+        census(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/items/definitions"))
+    }
+
+    #[test]
+    fn the_census_reads_slots_values_and_effects() -> TestResult {
+        let items = all()?;
+        assert!(items.len() > 6_000, "{}", items.len());
+        let potion = &items[&266];
+        assert_eq!(potion.potion, Some([Some((125, 175)), None]));
+        assert!(potion.action && potion.stackable);
+        assert_eq!(items[&3412].slot, Some(EquipmentSlot::LeftHand));
+        assert_eq!(items[&2920].slot, Some(EquipmentSlot::Ammo));
+        assert!(items[&2920].action, "Crystal lights a torch on USE");
+        assert!(items[&3577].food);
+        assert!(items[&3155].rune, "sudden death rune");
+        Ok(())
+    }
+
+    #[test]
+    fn every_item_belongs_to_one_vocation() -> TestResult {
+        let known: BTreeSet<_> = PROFILES.iter().map(|(name, _)| *name).collect();
+        for item in all()?.values() {
+            assert!(known.contains(item.vocation()), "{item:?}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_batch_is_a_start_and_a_length() -> TestResult {
+        assert_eq!(batch(None)?, (0, LOGIN));
+        assert_eq!(batch(Some("8:16"))?, (8, 16));
+        assert!(batch(Some("8:0")).is_err() && batch(Some("8")).is_err());
+        Ok(())
+    }
+}

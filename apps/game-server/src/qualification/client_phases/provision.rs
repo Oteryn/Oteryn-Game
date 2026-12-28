@@ -35,7 +35,7 @@ pub(in crate::qualification) async fn provision_profile(
         | "rune-sorcerer" | "w09-aid-audit" | "w20b-sorcerer" => "sorcerer",
         "rune-druid" => "druid",
         crate::node::serve::W11_BOSS_PROFILE => "knight",
-        _ => profile,
+        _ => profile.strip_prefix("sweep-").unwrap_or(profile),
     };
     let (max_health, max_mana, _) = oteryn_gameplay_characters::vitals::maxima(
         vocation,

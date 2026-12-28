@@ -211,7 +211,10 @@ async fn open_non_container(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-async fn item_text(client: &mut DevClientSession, handle: ItemHandle) -> TestResult<String> {
+pub(super) async fn item_text(
+    client: &mut DevClientSession,
+    handle: ItemHandle,
+) -> TestResult<String> {
     let payload = look::encode_item_look_intent(look::ItemLookIntent {
         target: look::ItemLookTarget::Item(handle),
     })
