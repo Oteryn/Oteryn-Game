@@ -16,6 +16,13 @@ PREFIX = "oteryn:quest-callback/lightbearer/"
 DEFINITIONS = "content/quests/definitions/quests-00300-00351.json"
 WIKI = "https://www.tibiawiki.com.br/index.php?title=The_Lightbearer&oldid=450104"
 
+FANDOM = "https://tibia.fandom.com/wiki/"
+DEED_TEXT = (
+    "Deed of Ownership\n"
+    "Having opened this chest enables you to receive a very special present from Santa this year. "
+    "Deed does not need to be presented and will not have any effect for other adventurers if passed on."
+)
+
 # Four precise Wiki coordinates and retained locations for
 # the screenshot-only sites. Keep the order stable for durable credit bits.
 BASINS = {
@@ -125,13 +132,19 @@ def generate():
                  failure_message="A successful world and at least one renewed basin are required."),
         callback("all", ALL, 8524, {**mission, "set": 1, "at_least": True},
                  "You earned the reward for renewing every basin.",
+                 sources=[*sources, FANDOM + "The_Lightbearer/Spoiler#Rewards_for_Lighting_All_10_Basins"],
+                 # Only the root can have contents. Grant the second bag and shards as siblings.
                  effects={"item_reward": reward(
                      9605, [(3098, 2), (3048, 1), (9058, 4), (6499, 50), (3036, 1),
-                            (3028, 40)], [(9615, 10), (9626, 1)])},
+                            (3028, 40)], [(8860, 1), (9615, 10), (9626, 1)])},
                  failure_message="Renew every basin on a successful world to claim this reward."),
         callback("deed", MOUNT, 8524, {"track": DEED, "minimum": -1, "maximum": 0, "set": 1},
                  "You received the Blazebringer deed.",
-                 effects={"item_reward": reward(9604, [(7866, 1)]),
+                 sources=[*sources, FANDOM + "Deed_of_Ownership_(Book)", FANDOM + "Document_(Certificate)"],
+                 effects={"item_reward": {
+                              **reward(9604, [(637, 1)]),
+                              "text": {"contents": [{"index": 0, "text": DEED_TEXT}]},
+                          },
                           "mount_reward": {"mount": "oteryn:content.mount.blazebringer"}},
                  failure_message="This deed is awarded once for renewing every basin on a successful world."),
     ])
