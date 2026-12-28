@@ -143,11 +143,14 @@ pub(super) fn setup(
     }
 }
 
+type SetupTools<'w, 's> =
+    Query<'w, 's, (&'static mut Node, &'static LoginControl), (With<SetupAction>, Without<Retry>)>;
+
 fn project(
     owner: NonSend<HostOwner>,
     mut status: Query<&mut Text, With<Status>>,
     mut retry: Query<&mut Node, With<Retry>>,
-    mut tools: Query<(&mut Node, &LoginControl), (With<SetupAction>, Without<Retry>)>,
+    mut tools: SetupTools,
     mut caption: Query<&mut Text, (With<RetryCaption>, Without<Status>)>,
 ) {
     if !owner.login.visible || owner.selection.pending().is_some() {

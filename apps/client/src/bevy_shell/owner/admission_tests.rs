@@ -519,6 +519,7 @@ fn training_marked_in_the_character_picker_admits_the_confirmed_batch() -> TestR
 fn an_automatic_reconnect_can_be_cancelled_from_the_login_window() -> TestResult {
     test_thread(|| {
         let stack = Stack::start_two_channels()?;
+        stack.set_training_roster(true);
         let mut owner = sign_in_with_explicit_character(&stack)?;
         owner.settings.preferences.miscellaneous.stay_logged_in = true;
         let rt = tokio::runtime::Builder::new_current_thread()
