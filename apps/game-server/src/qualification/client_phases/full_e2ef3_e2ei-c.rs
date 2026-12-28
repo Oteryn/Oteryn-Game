@@ -126,11 +126,14 @@ async fn travel(
 ) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
     let occupied = occupied_tiles(client);
-    let path = off_session_task(client, move || travel_path(world, from, goal, &occupied))
-        .await?
-        .ok_or_else(|| {
-            format!("no served route from {from:?} avoiding occupied cells and {WOLF_TILE:?}")
-        })?;
+    let path = off_session_task(client, move || {
+        // A body in a narrow passage closes every way around it. It moves on, and the walk
+        // waits for it, so take the way through it then.
+        travel_path(world, from, &goal, &occupied)
+            .or_else(|| travel_path(world, from, &goal, &BTreeSet::new()))
+    })
+    .await?
+    .ok_or_else(|| format!("no served route from {from:?} avoiding {WOLF_TILE:?}"))?;
     town_actions::walk_town_actions(client, world, &path).await
 }
 
