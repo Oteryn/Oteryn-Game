@@ -144,10 +144,14 @@
           },
           "ordinal": 0,
           "appearance": 4971
+        },
+        "position": {
+          "x": 33657,
+          "y": 31657,
+          "floor": -7
         }
       },
       "reversible": false,
-      "requires_world_admission": true,
       "passages": [],
       "storage": [
         {
@@ -4326,7 +4330,7 @@
         {
           "track": "oteryn:quest-progress/krailos/repaired",
           "minimum": 0,
-          "maximum": 9,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -4378,7 +4382,7 @@
         {
           "track": "oteryn:quest-progress/krailos/repaired",
           "minimum": 0,
-          "maximum": 9,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -4430,7 +4434,7 @@
         {
           "track": "oteryn:quest-progress/krailos/repaired",
           "minimum": 0,
-          "maximum": 9,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -4482,7 +4486,7 @@
         {
           "track": "oteryn:quest-progress/krailos/repaired",
           "minimum": 0,
-          "maximum": 9,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -4534,7 +4538,7 @@
         {
           "track": "oteryn:quest-progress/krailos/repaired",
           "minimum": 0,
-          "maximum": 9,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -4586,7 +4590,7 @@
         {
           "track": "oteryn:quest-progress/krailos/repaired",
           "minimum": 0,
-          "maximum": 9,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -4638,7 +4642,7 @@
         {
           "track": "oteryn:quest-progress/krailos/repaired",
           "minimum": 0,
-          "maximum": 9,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -4690,7 +4694,7 @@
         {
           "track": "oteryn:quest-progress/krailos/repaired",
           "minimum": 0,
-          "maximum": 9,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -4742,7 +4746,7 @@
         {
           "track": "oteryn:quest-progress/krailos/repaired",
           "minimum": 0,
-          "maximum": 9,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -4794,7 +4798,7 @@
         {
           "track": "oteryn:quest-progress/krailos/repaired",
           "minimum": 0,
-          "maximum": 9,
+          "maximum": 8,
           "set": 1,
           "increment": true
         }
@@ -4811,6 +4815,516 @@
         "count": 1,
         "selected_instance": true,
         "reusable": true
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/repaired-last-33597-31753",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33597,
+            "y": 31753,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/repaired",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 10
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/revolt",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins",
+        "content/world/placements/region-z09-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22680",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/repaired-last-33597-31790",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33597,
+            "y": 31790,
+            "floor": -8
+          },
+          "ordinal": 3,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/repaired",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 10
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/revolt",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins",
+        "content/world/placements/region-z08-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22680",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/repaired-last-33604-31720",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33604,
+            "y": 31720,
+            "floor": -10
+          },
+          "ordinal": 2,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/repaired",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 10
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/revolt",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins",
+        "content/world/placements/region-z10-x131-y123.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22680",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/repaired-last-33605-31765",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33605,
+            "y": 31765,
+            "floor": -10
+          },
+          "ordinal": 2,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/repaired",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 10
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/revolt",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins",
+        "content/world/placements/region-z10-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22680",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/repaired-last-33622-31767",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33622,
+            "y": 31767,
+            "floor": -10
+          },
+          "ordinal": 2,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/repaired",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 10
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/revolt",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins",
+        "content/world/placements/region-z10-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22680",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/repaired-last-33631-31760",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33631,
+            "y": 31760,
+            "floor": -9
+          },
+          "ordinal": 4,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/repaired",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 10
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/revolt",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins",
+        "content/world/placements/region-z09-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22680",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/repaired-last-33632-31727",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33632,
+            "y": 31727,
+            "floor": -10
+          },
+          "ordinal": 2,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/repaired",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 10
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/revolt",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins",
+        "content/world/placements/region-z10-x131-y123.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22680",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/repaired-last-33632-31760",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33632,
+            "y": 31760,
+            "floor": -9
+          },
+          "ordinal": 3,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/repaired",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 10
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/revolt",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins",
+        "content/world/placements/region-z09-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22680",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/repaired-last-33633-31759",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33633,
+            "y": 31759,
+            "floor": -8
+          },
+          "ordinal": 3,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/repaired",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 10
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/revolt",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins",
+        "content/world/placements/region-z08-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22680",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "transform": 22697,
+        "reset_after_ms": 180000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-krailos/repaired-last-33633-31761",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33633,
+            "y": 31761,
+            "floor": -9
+          },
+          "ordinal": 3,
+          "appearance": 22696
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/krailos/repaired",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 10
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:krailos/revolt",
+        "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#Revolt_of_the_Goblins",
+        "content/world/placements/region-z09-x131-y124.b3"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22680",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
       },
       "effects": {
         "transform": 22697,
