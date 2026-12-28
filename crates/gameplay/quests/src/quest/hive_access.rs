@@ -179,7 +179,13 @@ pub fn destination(key: &str, actor: Position) -> Option<Position> {
     }
     Some(target)
 }
+/// The Hive callbacks on objects of the map: the gates, then the objects of the shared tasks.
 pub fn callbacks() -> Vec<Callback> {
+    let mut callbacks = gate_callbacks();
+    callbacks.extend(super::shared_world_progress::object_callbacks());
+    callbacks
+}
+fn gate_callbacks() -> Vec<Callback> {
     GATES.iter().enumerate().map(|(index,gate)|Callback {
         step_requirements: None,
         use_range: 1,
