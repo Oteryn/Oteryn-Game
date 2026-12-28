@@ -904,6 +904,12 @@
             "x": 33051,
             "y": 32117,
             "floor": -12
+          },
+          "return_after_ms": 300000,
+          "return_position": {
+            "x": 33056,
+            "y": 32004,
+            "floor": -11
           }
         }
       },
@@ -1003,6 +1009,12 @@
             "x": 33051,
             "y": 32117,
             "floor": -12
+          },
+          "return_after_ms": 300000,
+          "return_position": {
+            "x": 33056,
+            "y": 32004,
+            "floor": -11
           }
         }
       },
