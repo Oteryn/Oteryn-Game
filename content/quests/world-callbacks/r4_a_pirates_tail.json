@@ -49,6 +49,62 @@
         "count": 1,
         "contents": []
       }
+    },
+    {
+      "key": "oteryn:quest-callback/pirates-tail-tentugly-access",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33800,
+          "y": 31358,
+          "floor": -7
+        },
+        "native": {
+          "position": {
+            "x": 33800,
+            "y": 31358,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 34111
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33802,
+        "y": 31384,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/tentugly_door",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:3022-3026",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:64606-64611",
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Tentugly",
+        "content/world/placements/region-z07-x132-y122.b3:1#(33800,31358,7)"
+      ],
+      "effects": {
+        "step_in_transition": {
+          "teleport": {
+            "destination": {
+              "x": 33802,
+              "y": 31384,
+              "floor": -7
+            }
+          }
+        }
+      }
     }
   ]
 }

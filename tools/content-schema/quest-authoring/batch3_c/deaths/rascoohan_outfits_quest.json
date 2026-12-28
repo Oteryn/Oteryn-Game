@@ -58,7 +58,6 @@
       "creature": "oteryn:creature.tentugly_s_head",
       "transition": "oteryn:quest-transition/quest/u12_60/apirates_tail/tentugly_killed/creature_event_3",
       "define_transition": false,
-      "room": null,
       "effects": [
         {
           "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/tentugly_killed",
