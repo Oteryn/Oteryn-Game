@@ -325,13 +325,18 @@
         "count": 1,
         "contents": []
       },
+      "mint_decay": {
+        "duration_millis": 86400000,
+        "target": "oteryn:item.tibia.i8453"
+      },
       "outfit": null,
       "achievement": null,
       "reply": [
         "The crystal absorbs a trace of my grief."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_wandering_soul.lua:83-95"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_wandering_soul.lua:83-95",
+        "https://tibia.fandom.com/wiki/Blood_Crystal_(Charged)"
       ]
     },
     {
