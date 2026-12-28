@@ -760,6 +760,7 @@ async fn feed(
     )
     .ok_or("Sinatuki greeting")?;
     assert_eq!(reply.text, "Sajoq, jinuma!");
+    assert!(entry.matches_focus_or_dialogue("chuqua"));
     assert_eq!(
         (reward.item.as_str(), reward.count),
         ("oteryn:item.tibia.i7290", 5)
