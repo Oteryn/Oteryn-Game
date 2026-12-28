@@ -694,7 +694,6 @@
     {
       "npc": "oteryn:npc.avar_tar",
       "keywords": [
-        "outfit",
         "demon outfit"
       ],
       "topic": 0,
@@ -702,6 +701,22 @@
       "storage": [],
       "reply": [
         "Choose the base, shield or helmet."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.avar_tar",
+      "keywords": [
+        "outfit",
+        "outfits"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "reply": [
+        "Complete the Annihilator Quest for the base Demon outfit.",
+        "Finish the Demon Helmet Quest for the shield.",
+        "For the helmet, hunt down 6666 demons and finish the Demon Oak Quest.",
+        "Are you interested?"
       ]
     },
     {

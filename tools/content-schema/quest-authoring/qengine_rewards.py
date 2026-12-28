@@ -1942,6 +1942,36 @@ def build():
                 "reply": ["Let me analyse the samples."],
             }
         )
+    # Fandom Demon Outfits Quest/Spoiler and Crystal 201189f8 avar_tar.lua:57-129.
+    # Use the existing five occurrence tracks. The accepted base request also
+    # witnesses the opening dialogue. Either addon can finish the outfit.
+    demon_quest = "oteryn:quest.demon_outfits_quest"
+    demon_source = "crystal:201189f8:data-global/npc/avar_tar.lua:57-129"
+    demon_wiki = "https://tibia.fandom.com/wiki/Demon_Outfits_Quest/Spoiler"
+    demon_stage = "oteryn:quest-progress/chosen-source/demon_outfits_quest/s"
+    completion_tracks = []
+    for stage in range(1, 6):
+        target = completion_tracks if stage == 5 else declarations
+        target.append({
+            "key": demon_stage + str(stage), "quest": demon_quest,
+            "initial": 0, "min": 0, "max": 1, "writable": True,
+            "sources": [demon_source, demon_wiki],
+        })
+
+    def demon_progress(stages, final=False):
+        callback = callbacks[-1]
+        callback["sources"].extend([demon_source, demon_wiki])
+        progress = [storage(demon_stage + str(stage), 0, 1) for stage in stages]
+        if final:
+            # Only a primary transition can complete a quest. Keep the
+            # prerequisite's storage update in the same fenced transaction.
+            callback["participants"] = [
+                {"quest": callback["quest"], "storage": callback["storage"]}
+            ]
+            callback.update(quest=demon_quest, storage=progress, completes=True)
+        else:
+            callback["participants"] = [{"quest": demon_quest, "storage": progress}]
+
     annihilator = prefix + "u7_24/the_annihilator/reward"
     add(
         "l3-demon-base",
@@ -1952,6 +1982,7 @@ def build():
         outfit=("demon", 0),
         topic=2,
     )
+    demon_progress([1, 2])
     demon_helmet = prefix + "u6_4/demon_helmet/rewards/demon_helmet"
     demon_oak = prefix + "u8_2/the_demon_oak/done"
     for name, quest, track, before, after, bit, other, other_done in [
@@ -1975,6 +2006,8 @@ def build():
                 requires=[requirement(annihilator, 2), guard],
                 achievement="oteryn:achievement/true_dedication" if complete else None,
             )
+            stage = 3 if name == "shield" else 4
+            demon_progress([stage, 5] if complete else [stage], final=complete)
             if complete:
                 callbacks[-1]["requires_addons"] = [
                     {"outfit": "oteryn:outfit.demon", "addons": 3 - bit}
@@ -1982,10 +2015,18 @@ def build():
                 callbacks[-1]["sources"].append(
                     "wiki:True Dedication:achievementid=324:full Demon Outfits"
                 )
-    # Avar Tar's donor selector matches the word outfit in the Demon Outfit phrase.
-    for words, topic, next_topic in [
-        (["outfit", "demon outfit"], 0, 1),
-        (["yes"], 1, 2),
+    # Offer rejects extra source fields. Sources for these lines are attached
+    # to the above reward rows: avar_tar.lua:57-74 and the Fandom plural.
+    choice = ["Choose the base, shield or helmet."]
+    for words, topic, next_topic, reply in [
+        (["demon outfit"], 0, 1, choice),
+        (["outfit", "outfits"], 0, 1, [
+            "Complete the Annihilator Quest for the base Demon outfit.",
+            "Finish the Demon Helmet Quest for the shield.",
+            "For the helmet, hunt down 6666 demons and finish the Demon Oak Quest.",
+            "Are you interested?",
+        ]),
+        (["yes"], 1, 2, choice),
     ]:
         offers.append(
             {
@@ -1994,7 +2035,7 @@ def build():
                 "topic": topic,
                 "next_topic": next_topic,
                 "storage": [],
-                "reply": ["Choose the base, shield or helmet."],
+                "reply": reply,
             }
         )
     dark = prefix + "u10_50/dark_trails/"
@@ -5780,7 +5821,7 @@ def build():
     ]
     numbered_key_document = {"schema": 1, "callbacks": numbered_keys["callbacks"]}
     validate_callbacks(numbered_key_document)
-    outfit_document = {"schema": 1, "callbacks": outfit_completions}
+    outfit_document = {"schema": 1, "tracks": completion_tracks, "callbacks": outfit_completions}
     validate_callbacks(handoff_document)
     validate_callbacks(outfit_document)
     validate_callbacks(

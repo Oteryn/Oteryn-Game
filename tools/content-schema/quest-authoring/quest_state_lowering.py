@@ -232,6 +232,28 @@ def lower_quest(definition, owned, mission_values):
         'transitions': sorted(transitions, key=lambda t: t['key'])})
 
 
+# Crystal 201189f8 chest.lua and avar_tar.lua share these storage slots.
+# Chest ownership remains with each prerequisite. Avar Tar advances 1 to 2.
+DEMON_CHESTS = {
+    'quest/u6_4/demon_helmet/rewards/demon_helmet': ('oteryn:quest.demon_helmet_quest', 810, 111),
+    'quest/u7_24/the_annihilator/reward': ('oteryn:quest.the_annihilator_quest', 1239, 100),
+}
+
+
+def demon_chest_tracks(quests, records):
+    definitions = {r['identity']['key']: r for r in records}
+    for marker, (owner, _, _) in DEMON_CHESTS.items():
+        claim = 'oteryn:reward-claim.' + marker.replace('/', '.')
+        require(any(c['key'] == claim for c in definitions[owner]['claims']), 'missing claim ' + claim)
+        quests.append({
+            'quest': owner, 'source_quest': definitions[owner]['identity'],
+            'completion': 'NOT_LOWERED_NO_MISSIONS',
+            'tracks': [{'key': 'oteryn:quest-progress/' + marker, 'quest': owner,
+                        'initial': -1, 'min': -1, 'max': 2, 'bounds_basis': 'observed_values',
+                        'source_key': 'canary:quest-progress/' + marker}],
+            'transitions': []})
+
+
 def chest_transitions(root, quests):
     """Add the exact-match chest transitions to `quests`; the report of what bound and what did not."""
     tracks = {t['source_key']: (q, t) for q in quests for t in q['tracks']}
@@ -260,6 +282,13 @@ def chest_transitions(root, quests):
                          'effect': {'kind': 'SET', 'value': write['value']}}],
             'requested_by': None,
             'source': {'key': 'chest', 'owner': 'chest', 'script': write['source']['script'], 'servers': ['canary']}})
+        if write['marker'] in DEMON_CHESTS:
+            owner, chest_line, npc_line = DEMON_CHESTS[write['marker']]
+            require(quest['quest'] == owner and write['value'] == 1, 'Demon prerequisite drift')
+            quest['transitions'][-1]['source']['sources'] = [
+                f'crystal:201189f8:data-global/startup/tables/chest.lua:{chest_line}',
+                'crystal:201189f8:data-global/scripts/actions/system/quest_reward_common.lua:224,260',
+                f'crystal:201189f8:data-global/npc/avar_tar.lua:{npc_line}']
         bound.append(write['marker'])
     for quest in quests:
         quest['transitions'].sort(key=lambda t: t['key'])
@@ -369,6 +398,7 @@ def expected(root):
     import new_frontier_horizons
     new_frontier_horizons.raise_bounds(quests)
     quests.sort(key=lambda q: q['quest'])
+    demon_chest_tracks(quests, records)
     chests = chest_transitions(root, quests)
     validate(quests)
     transitions = [t for q in quests for t in q['transitions']]
