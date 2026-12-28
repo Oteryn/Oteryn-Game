@@ -21,6 +21,7 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::q
 use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::quest_dialogue::{
     Pending, RetainedReply, reply,
 };
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::reward_callbacks::DIALOGUE;
 
 // Jorge's souvenirs which only the donor sale covers.
 oteryn_gameplay_domain::content_profile!(
@@ -133,14 +134,15 @@ pub(super) fn prepare<H: NpcHost>(
     // transitions for the replicas it covers and use the donor sale for the
     // two remaining souvenirs, retaining the real topic for the commit fence.
     use oteryn_gameplay_quests::quest::dark_trails::message_contains;
-    let donor_topic = Topic::from(101);
+    let [first_topic, donor_topic] = DIALOGUE.purchase_topics;
+    let donor_topic = Topic::from(donor_topic);
     let selection_topic = if context.2 == crate::gameplay_transport::npc_command::JORGE
-        && topic.number == 1
+        && topic.number == first_topic
         && PROFILE
             .donor_souvenirs
             .iter()
             .any(|name| message_contains(&intent.text, name))
-        && !message_contains(&intent.text, "souvenir")
+        && !message_contains(&intent.text, DIALOGUE.souvenir)
         && !oteryn_gameplay_quests::quest::reward_callbacks::offered_rows(
             admission.quest_catalogue.as_deref()?,
         )
@@ -148,7 +150,7 @@ pub(super) fn prepare<H: NpcHost>(
         .iter()
         .any(|row| {
             row.npc == context.2
-                && row.topic == 1
+                && row.topic == first_topic
                 && row.give.is_some()
                 && row
                     .keywords
