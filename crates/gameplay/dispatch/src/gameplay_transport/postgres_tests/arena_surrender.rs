@@ -177,7 +177,7 @@ async fn exercise(harness: &Harness) -> TestResult {
             .get(&runtime, deps.actor, session)
             .ok_or("spell state")?
             .owned_conditions()
-            .outfit_at(owner.owner_now().get() / 1_000)
+            .outfit_at(owner.owner_now().get())
     };
     assert_eq!(look, Some(111));
     let map = owner.bundle_map().ok_or("arena bundle map")?;
