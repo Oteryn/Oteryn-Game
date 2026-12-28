@@ -473,6 +473,8 @@ impl Sweep<'_> {
             self.undress(&mut client).await?;
             self.kit = Some(());
         }
+        // A login that broke off left its Items in the backpack.
+        self.drop_all(&mut client).await?;
         let granted = character_prep::grant_items(&client, &grants).await;
         harness_support::seed_logout(&mut client).await?;
         drop(client);
@@ -495,7 +497,8 @@ impl Sweep<'_> {
         wait_character_released(self.clients, CHARACTER).await?;
         let mut database = sqlx::PgConnection::connect(self.clients.url).await?;
         let changed = sqlx::query(
-            "UPDATE game_character_last_positions SET health = 50, mana = 0
+            "UPDATE game_character_last_positions SET health = 50, mana = 0,
+                 write_sequence = write_sequence + 1
              WHERE character_id = encode($1, 'hex')::uuid AND world_id = encode($2, 'hex')::uuid",
         )
         .bind(self.clients.characters[CHARACTER].as_slice())
@@ -559,7 +562,7 @@ impl Sweep<'_> {
             let outcome = put(client, handle, ItemMoveDestination::MainBackpack).await?;
             full_row_a17::require(outcome == ItemMoveOutcome::Moved, ("undress", outcome))?;
         }
-        self.drop_all(client).await
+        Ok(())
     }
 
     /// Leave every carried Item on the character's own tile.
