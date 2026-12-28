@@ -474,7 +474,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         let (count, words) = hunt_rat(&mut client, clients, world, spawns).await?;
         looted |= count > 0;
         evidence(&format!("W22B_LOOT gut corpse_entries={count} report={words:?}"));
-        Err(modifier_gap("Gut", count).into())
+        // Gut raises a chance and the loot line never names it, so one kill cannot show its share;
+        // the raised roll is proven in `loot_plan.rs`. The report must still not credit the Charm.
+        if names_modifier(&words, "gut") {
+            return Err(format!("the loot report names Gut: {words:?}").into());
+        }
+        Ok(())
     }.await;
     row.observed(4, step4);
 
@@ -599,10 +604,6 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         evidence(&format!("W22B_FIXTURE final-release error={error}"));
     }
     Ok(())
-}
-
-fn modifier_gap(modifier: &str, count: usize) -> String {
-    format!("{modifier} corpse_entries={count}; need modifier-attributable loot evidence, native corpse view exposes only merged item stacks")
 }
 
 /// The reasons stand in the parentheses that end the loot report.
