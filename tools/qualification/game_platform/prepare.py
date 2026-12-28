@@ -135,6 +135,12 @@ def main():
                 "accountId": account["accountId"],
                 "operationId": f"019a0000-0000-7000-8000-000000c01{index:03x}", "amount": 1000,
             }})
+        # The second reference wallet also buys furniture, a mount, an outfit and a hireling.
+        for index, account in enumerate(accounts[3:] * 2):
+            steps.append({"name": f"storeWalletTopUp{index + 1}", "entity": "coin-credit", "args": {
+                "accountId": account["accountId"],
+                "operationId": f"019a0000-0000-7000-8000-000000c02{index:03x}", "amount": 1000,
+            }})
     if character_services:
         steps.append({"name": "characterServiceCredit", "entity": "coin-credit", "args": {
             "accountId": account_a,

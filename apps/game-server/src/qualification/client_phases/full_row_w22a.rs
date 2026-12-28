@@ -177,7 +177,7 @@ fn note_loot_report(event: &SessionEvent, name: &str, report: &mut String) {
 }
 
 /// Whether `text` starts the loot line of `name`, with or without an article: "Loot of a rat: ".
-fn names_loot_of(text: &str, name: &str) -> bool {
+pub(super) fn names_loot_of(text: &str, name: &str) -> bool {
     text.strip_prefix("Loot of ")
         .and_then(|rest| rest.split_once(':'))
         .is_some_and(|(creature, _)| {

@@ -90,7 +90,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     });
 }
 
-fn snapshot(client: &mut DevClientSession) -> TestResult<appearance::Snapshot> {
+pub(super) fn snapshot(client: &mut DevClientSession) -> TestResult<appearance::Snapshot> {
     let state = client
         .session_mut()
         .gated_snapshot(appearance::STATE_DOMAIN_APPEARANCE)
@@ -178,7 +178,7 @@ pub(super) async fn wait_for_selection(
     }
 }
 
-fn content_revision() -> TestResult<String> {
+pub(super) fn content_revision() -> TestResult<String> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .join("content/cosmetics/outfits/authoring.json");
@@ -189,7 +189,7 @@ fn content_revision() -> TestResult<String> {
         .ok_or_else(|| "step=appearance-input observed=missing-content-revision".into())
 }
 
-async fn change(
+pub(super) async fn change(
     client: &mut DevClientSession,
     request: &appearance::Change,
 ) -> TestResult<(CommandStatus, appearance::ChangeResult, u64)> {

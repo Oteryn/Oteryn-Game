@@ -24,10 +24,10 @@ use oteryn_protocol_oteryn::world_object::*;
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug)]
-struct Object {
-    at: TilePos,
-    ordinal: u8,
-    appearance: u16,
+pub(super) struct Object {
+    pub(super) at: TilePos,
+    pub(super) ordinal: u8,
+    pub(super) appearance: u16,
 }
 
 const CASES: [(&str, u32, u16, u16); 6] = [
@@ -68,7 +68,7 @@ fn matches_terrain_action(appearance: u16, action: Option<u16>) -> bool {
     appearance != 4848 || action == Some(40041)
 }
 
-fn objects(bytes: &[u8]) -> TestResult<Vec<Object>> {
+pub(super) fn objects(bytes: &[u8]) -> TestResult<Vec<Object>> {
     let mut result = Vec::new();
     oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
         for tile in sector.tiles {
@@ -127,7 +127,7 @@ async fn approach(
     Err(format!("step=approach-{appearance} observed=no-reachable-authored-target need=compiled-world-target").into())
 }
 
-fn inventory_item(
+pub(super) fn inventory_item(
     client: &DevClientSession,
     reference: std::num::NonZeroU32,
 ) -> Option<oteryn_dev_client::ItemEntry> {
@@ -307,7 +307,7 @@ async fn buy(
     )
 }
 
-fn target(world: &BundleWorld, object: Object, revision: u64) -> TestResult<WorldObjectTarget> {
+pub(super) fn target(world: &BundleWorld, object: Object, revision: u64) -> TestResult<WorldObjectTarget> {
     let key =
         crate::map::view::placement_key(object.at, object.ordinal).ok_or("M08 placement key")?;
     let mut placement = world.base().digest().to_vec();
