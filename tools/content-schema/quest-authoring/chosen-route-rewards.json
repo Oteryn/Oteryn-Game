@@ -1179,7 +1179,7 @@
       "achievement": null,
       "requires_premium": false,
       "reply": [
-        "You are marked blue; retain the remaining powder for a differently marked participant."
+        "You are marked blue. Use the remaining powder on a player marked yellow."
       ],
       "sources": [
         "https://tibia.fandom.com/index.php?curid=50851&oldid=844647",
@@ -1221,7 +1221,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Here is blue powder and a letter. Use the powder on yourself, then use the remainder on a differently marked player."
+        "Here is blue powder and a letter. Use the powder on yourself, then use the rest on a player marked yellow."
       ],
       "sources": [
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml",
@@ -1262,7 +1262,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Here is yellow powder and a letter. Use the powder on yourself, then use the remainder on a differently marked player."
+        "Here is yellow powder and a letter. Use the powder on yourself, then use the rest on a player marked red."
       ],
       "sources": [
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml",
@@ -1308,7 +1308,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "You are marked yellow. Retain the remaining powder for a differently marked participant."
+        "You are marked yellow. Use the remaining powder on a player marked red."
       ],
       "sources": [
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml",
@@ -1351,7 +1351,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Here is red powder and a letter. Use the powder on yourself, then use the remainder on a differently marked player."
+        "Here is red powder and a letter. Use the powder on yourself, then use the rest on a player marked blue."
       ],
       "sources": [
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml",
@@ -1397,7 +1397,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "You are marked red. Retain the remaining powder for a differently marked participant."
+        "You are marked red. Use the remaining powder on a player marked blue."
       ],
       "sources": [
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml",
@@ -1481,11 +1481,12 @@
       ],
       "give": null,
       "outfit": null,
-      "achievement": null,
+      "achievement": "oteryn:achievement/i_did_my_part",
       "reply": [
         "You have joined a wizard. Ask Friedolin for your chess box."
       ],
       "sources": [
+        "https://tibia.fandom.com/wiki/I_Did_My_Part",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml",
         "https://www.tibiawiki.com.br/index.php?oldid=428851",
         "https://tibia.fandom.com/index.php?curid=50860&oldid=1128664",
@@ -1571,11 +1572,12 @@
       ],
       "give": null,
       "outfit": null,
-      "achievement": null,
+      "achievement": "oteryn:achievement/i_did_my_part",
       "reply": [
         "You have joined a wizard. Ask Paulette for your chess box."
       ],
       "sources": [
+        "https://tibia.fandom.com/wiki/I_Did_My_Part",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml",
         "https://www.tibiawiki.com.br/index.php?oldid=428851",
         "https://tibia.fandom.com/index.php?curid=50860&oldid=1128664",
