@@ -85,22 +85,23 @@ fn hunt() -> TestResult {
             assert_eq!(track(h, hunt.track).await?, 0, "wrong wolf species");
 
             for n in 1..=hunt.maximum {
-                death(owner, a, hunt.creature, 608 + u64::try_from(n)?).await?;
+                let command = 602 + 3 * u64::try_from(n)?;
+                death(owner, a, hunt.creature, command).await?;
                 assert_eq!(track(h, hunt.track).await?, n);
                 if n == hunt.maximum - 1 {
                     move_actor(owner, actor, home).await?;
-                    talk(owner, a, npc, 630, "hi").await?;
-                    talk_outcome(owner, a, npc, 631, "report").await?;
+                    talk(owner, a, npc, command + 1, "hi").await?;
+                    talk_outcome(owner, a, npc, command + 2, "report").await?;
                     assert_eq!(track(h, hunt.gate).await?, 1);
                     assert_eq!(carried(h, 3084).await?, 0);
                     move_actor(owner, actor, local(at)).await?;
                 }
             }
             move_actor(owner, actor, home).await?;
-            talk(owner, a, npc, 650, "hi").await?;
-            assert_eq!(talk(owner, a, npc, 651, "report").await?, report.reply);
+            talk(owner, a, npc, 663, "hi").await?;
+            assert_eq!(talk(owner, a, npc, 664, "report").await?, report.reply);
             assert_eq!(track(h, hunt.gate).await?, 2);
-            let replay = talk_outcome(owner, a, npc, 652, "report").await?;
+            let replay = talk_outcome(owner, a, npc, 665, "report").await?;
             assert_ne!(
                 replay.conversation.map(|c| c.lines).as_ref(),
                 Some(&report.reply)
@@ -116,6 +117,35 @@ fn hunt() -> TestResult {
                 "SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE quest_key=$1",
             ).bind(hunt.quest).fetch_one(&h.pool).await?;
             assert!(!complete, "the hunt alone cannot finish the quest");
+            let fence = owner
+                .current_quest_fence(a.game_session_id)
+                .await
+                .map_err(debug)?
+                .ok_or("quest fence")?;
+            let state = owner
+                .root
+                .read_character_quest_state(owner.character, fence.character_id)
+                .await
+                .map_err(debug)?;
+            let lowered =
+                oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+                    .map_err(debug)?;
+            let log =
+                oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?
+                    .content;
+            let index = log
+                .active()
+                .quests()
+                .iter()
+                .position(|q| q.key == hunt.quest)
+                .ok_or("hunt journal")?;
+            let line = log
+                .line(&state, u32::try_from(index)?)
+                .ok_or("visible hunt journal")?;
+            assert!(!line.completed);
+            assert!(line.missions.iter().any(|m| !m.done
+                && m.text.contains("Trollwut")
+                && m.text.contains("Maddening Mushroom")));
             eprintln!("POSTGRES_HUNT_VERIFIED {}", hunt.quest);
             Ok(())
         })
