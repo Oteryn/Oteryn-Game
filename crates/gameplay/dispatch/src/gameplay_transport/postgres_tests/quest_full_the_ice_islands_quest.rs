@@ -1,5 +1,6 @@
 //! Earn Sven's clearance in play, then continue on the same Premium character.
-//! Only travel between sites, purchased supplies and the initial level are prepared.
+//! Only travel between sites, purchased supplies, the initial level and the age of the
+//! memory crystal stamp are prepared.
 use super::TestResult;
 use super::classic_quests_fixtures::{install_published, progress, travel};
 use super::fixture::{Harness, debug, id};
