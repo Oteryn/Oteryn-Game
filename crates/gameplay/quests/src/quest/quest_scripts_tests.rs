@@ -72,7 +72,7 @@ fn a_script_that_cannot_run_as_written_is_refused() {
         ("/on", json!({"tool": {"items": ["oteryn:item.tibia.i7"]}})),
         ("/on", json!({"step": {"positions": []}})),
         ("/require/0/check/track/minimum", Value::Null),
-        ("/require/0/effect", json!(256)),
+        ("/require/0/effect", json!(310)),
         ("/require/2/check/unlocked/lock", json!("Test Lever")),
         // The steps run in the order of their times.
         ("/then/1/after_ms", json!(40_000)),
@@ -120,6 +120,22 @@ fn an_item_answers_only_the_objects_of_its_row() -> TestResult {
     assert!(!tool.takes("oteryn:item.tibia.i22255", near, 500));
     assert!(!tool.takes("oteryn:item.tibia.i22254", near, 501));
     assert!(!tool.takes("oteryn:item.tibia.i22254", below, 500));
+    assert!(tool.accepts_fluid(None) && tool.accepts_fluid(Some(5)));
+
+    let vial = |fluid: u8| {
+        let mut row = row();
+        row["on"] = json!({"tool": {
+            "items": ["oteryn:item.tibia.i2874"], "targets": [500], "fluid": fluid
+        }});
+        read(row)
+    };
+    let blood = vial(5)?;
+    let On::Tool(tool) = &blood.on else {
+        return Err("vial".into());
+    };
+    assert!(tool.accepts_fluid(Some(5)));
+    assert!(!tool.accepts_fluid(Some(1)) && !tool.accepts_fluid(None));
+    assert!(vial(0).is_err() && vial(21).is_err());
     Ok(())
 }
 
@@ -518,12 +534,31 @@ fn a_used_or_paid_row_starts_a_script_that_knows_its_player() {
     let carries = json!({"carries": {"items": [item]}});
     let wears = json!({"wears": {"items": [item]}});
     assert!(with(used.clone(), carries.clone()).is_ok());
-    assert!(with(used, json!({"protection_zone": {}})).is_ok());
+    assert!(with(used.clone(), json!({"protection_zone": {}})).is_ok());
+    assert!(with(used, json!({"zone_locked": {}})).is_ok());
+    let talk = json!({"reward": "oteryn:quest-reward/test"});
+    assert!(with(talk, json!({"zone_locked": {}})).is_ok());
     assert!(with(paid.clone(), wears.clone()).is_ok());
+    // A vocation is known at once. The Premium time has to be read first, like the bags.
+    let paladins = json!({"vocation": {"any_of": ["paladin", "royal_paladin"]}});
+    assert!(with(paid.clone(), paladins.clone()).is_ok());
+    for refused in [json!([]), json!(["archer"]), json!(["paladin", "paladin"])] {
+        assert!(with(paid.clone(), json!({"vocation": {"any_of": refused}})).is_err());
+    }
+    let spell = |keys: Value| json!({"knows_spell": {"any_of": keys}});
+    assert!(with(paid.clone(), spell(json!(["SPELL"]))).is_ok());
+    for refused in [json!([]), json!([""]), json!(["SPELL", "SPELL"])] {
+        assert!(with(paid.clone(), spell(refused)).is_err());
+    }
+    let used = json!({"use": {"items": [item]}});
+    assert!(with(used, json!({"premium": {}})).is_ok());
+    assert!(with(paid.clone(), json!({"premium": {}})).is_err());
     // Nobody waits for the bags there.
     assert!(with(paid, carries).is_err());
     let death = json!({"death": {"creatures": ["oteryn:creature.snake"]}});
-    assert!(with(death, wears).is_err());
+    assert!(with(death.clone(), wears).is_err());
+    assert!(with(death.clone(), json!({"zone_locked": {}})).is_err());
+    assert!(with(death, paladins).is_err());
 }
 
 #[test]
@@ -614,6 +649,16 @@ fn a_worn_item_is_exchanged_and_dropped() {
     assert!(with(death, killers.clone()).is_ok_and(|script| script.asks_killers()));
     assert!(with(lever.clone(), killers).is_err());
 
+    let banked = |npc: &str, balance: &str| json!({"banked": {"npc": npc, "balance": balance}});
+    let credit = json!({"credit": {"callback": "oteryn:quest-callback/test/deposit"}});
+    let raised = with(banked("oteryn:npc.adrian", "raised"), credit.clone());
+    assert!(raised.is_ok_and(|script| matches!(
+        &script.on,
+        On::Banked(on) if on.npc == "oteryn:npc.adrian" && on.balance == BalanceMove::Raised
+    )));
+    assert!(with(banked("adrian", "lowered"), credit.clone()).is_err());
+    assert!(with(banked("oteryn:npc.adrian", "same"), credit).is_err());
+
     let after = json!({"exchanged": {"from": OLD, "to": NEW}});
     let drop = json!({"drop_worn": {"items": [NEW]}});
     assert!(with(after, drop.clone()).is_ok());
@@ -680,4 +725,91 @@ fn unsafe_release_step_spawn_requires_a_creature_key() {
     assert!(read(script.clone()).is_err());
     script["on"]["step"]["spawn"] = json!("oteryn:creature.rat");
     assert!(read(script).is_ok());
+}
+
+fn wave() -> Value {
+    json!({
+        "key": "oteryn:quest-script/test/wave",
+        "on": {"every": {"every_ms": 2000, "near": {"from": at(1000), "to": at(1010)}}},
+        "then": [{"do": [{"wave": {
+            "creature": "oteryn:creature.test",
+            "area": {"from": at(1000), "to": at(1010)},
+            "widths": [1, 3],
+            "effect": 37,
+            "harm": {"element": "fire", "minimum": 1000, "maximum": 1500},
+            "text": "Hit.",
+            "guard": {
+                "lock": "test/water",
+                "uses": 6,
+                "harm": {"element": "fire", "minimum": 500, "maximum": 1000}
+            }
+        }}]}],
+        "sources": ["fixture"]
+    })
+}
+
+#[test]
+fn a_wave_opens_before_the_face_of_its_creature() -> TestResult {
+    let script = read(wave())?;
+    let [Action::Wave(wave)] = script.then[0].actions.as_slice() else {
+        return Err("wave".into());
+    };
+    let from = Position {
+        x: 100,
+        y: 200,
+        floor: -14,
+    };
+    for (look, expected) in [
+        (
+            Direction::North,
+            [(100, 199), (99, 198), (100, 198), (101, 198)],
+        ),
+        (
+            Direction::East,
+            [(101, 200), (102, 199), (102, 200), (102, 201)],
+        ),
+        (
+            Direction::South,
+            [(100, 201), (99, 202), (100, 202), (101, 202)],
+        ),
+        (
+            Direction::West,
+            [(99, 200), (98, 199), (98, 200), (98, 201)],
+        ),
+    ] {
+        let tiles: Vec<_> = wave
+            .tiles(from, look)
+            .map(|tile| (tile.x, tile.y))
+            .collect();
+        assert_eq!(tiles, expected, "{look:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_wave_that_cannot_strike_as_written_is_refused() {
+    for (field, value) in [
+        ("creature", json!("oteryn:item.tibia.i1")),
+        ("widths", json!([])),
+        ("widths", json!([2])),
+        ("widths", json!(vec![1; 15])),
+        ("effect", json!(310)),
+        (
+            "harm",
+            json!({"element": "fire", "minimum": 0, "maximum": 1}),
+        ),
+        ("text", json!(" ")),
+        (
+            "guard",
+            json!({"lock": "Water", "uses": 6, "harm": {"element": "fire", "minimum": 1, "maximum": 1}}),
+        ),
+        (
+            "guard",
+            json!({"lock": "water", "uses": 0, "harm": {"element": "fire", "minimum": 1, "maximum": 1}}),
+        ),
+    ] {
+        let mut row = wave();
+        row["then"][0]["do"][0]["wave"][field] = value.clone();
+        assert!(read(row).is_err(), "{field} {value}");
+    }
 }

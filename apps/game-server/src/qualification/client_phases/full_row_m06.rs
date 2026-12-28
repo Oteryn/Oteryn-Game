@@ -164,7 +164,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld, bytes: &[u8]) -
     let key = reach_door(
         &mut client, world,
         authored.iter().copied().filter(|door| door.appearance == 1628),
-        "step=locked-door-route missing=reachable-authored-locked-key-door owner=crates/gameplay/dispatch/src/gameplay_transport/map_door.rs:230",
+        "step=locked-door-route missing=reachable-authored-locked-key-door owner=crates/gameplay/dispatch-core/src/gameplay_transport/map_door.rs:40",
     ).await?;
     let before = client.world_spatial().actor_position;
     let direct = use_door(&mut client, world, key).await?;
