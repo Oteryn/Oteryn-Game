@@ -5303,6 +5303,9 @@
         "crystal-summer:00ce02a57ca5a12e48f32a3476e37471167e4c3f:data-global/npc/wayland_smythers.lua:1-128:sha256:9a6b7b1ff8c351bc44275c053a6992093e69984f6ae77a519dcdc9040be7b851",
         "wiki:111141:1196354"
       ],
+      "requires_completed_quests": [
+        "oteryn:quest.authored.make_believe_quest"
+      ],
       "forbids_outfits": [
         "oteryn:outfit.illuminated_warrior"
       ]
@@ -5340,13 +5343,14 @@
         "outfit": "oteryn:outfit.illuminated_warrior",
         "addons": 2
       },
-      "achievement": null,
+      "achievement": "oteryn:achievement/enlightened_indeed",
       "reply": [
         "Your Illuminated Warrior commission is ready."
       ],
       "sources": [
         "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/5/definition:sha256:951aeaaae185096fe5a0b3c34db7b7fe953649f6c64a947925fd362c303c5a8b",
         "crystal-summer:00ce02a57ca5a12e48f32a3476e37471167e4c3f:data-global/npc/wayland_smythers.lua:1-128:sha256:9a6b7b1ff8c351bc44275c053a6992093e69984f6ae77a519dcdc9040be7b851",
+        "wiki:111047:1200274",
         "wiki:111141:1196354"
       ],
       "requires_outfits": [
