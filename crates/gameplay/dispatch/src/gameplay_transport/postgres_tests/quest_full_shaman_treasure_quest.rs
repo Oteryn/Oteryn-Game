@@ -96,6 +96,13 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     walk_to(w.owner, w.admitted, tile(x - 1, y, floor)).await?;
     assert!(loot(w).await?.is_empty());
 
+    // Refuse the same adjacent character without current Premium before minting.
+    let premium = w.owner.premium_coordinator.take();
+    use_expect(w.owner, w.admitted, &skeleton, UseDisposition::Rejected).await?;
+    claims(w.h, w.admitted, &[], 0).await?;
+    assert!(loot(w).await?.is_empty());
+    w.owner.premium_coordinator = premium;
+
     use_expect(w.owner, w.admitted, &skeleton, UseDisposition::Committed).await?;
     claims(w.h, w.admitted, &[key], 0).await?;
     let awarded = loot(w).await?;

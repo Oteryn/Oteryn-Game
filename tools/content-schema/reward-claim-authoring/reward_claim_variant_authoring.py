@@ -28,7 +28,8 @@ def canonical_schema(root):
     props = {'identity': {'$ref': '#/$defs/identity'}, 'claim': defs['claim']['properties']['claim'],
         'provenance': {'type': 'object', 'additionalProperties': False,
             'required': ['pilot_key', 'pilot_revision'], 'properties': {
-                'pilot_key': {'type': 'string'}, 'pilot_revision': {'type': 'string'}}},
+                'pilot_key': {'type': 'string'}, 'pilot_revision': {'type': 'string'},
+                'premium_source': {'type': 'string', 'minLength': 1}}},
         'definition_profile': {'const': PROFILE},
         'readiness': {'enum': ['waiting_implementation', 'waiting_data']},
         'native_admission': {'const': 'WAITING_IMPLEMENTATION'},
@@ -253,6 +254,10 @@ def derive_definitions(packet, items, stack_problem, root=Path(__file__).resolve
                 # The donor projection retains the original once-only recipe.
                 # BR wiki revision 428720 documents a seven-day replacement.
                 definition['claim']['repeat'] = {'kind': 'cooldown', 'hours': 7 * 24}
+        if marker == 'kv.shamantreasure':
+            # Shaman Treasure Quest infobox: premium = yes.
+            definition['claim']['requires_premium'] = True
+            definition['provenance']['premium_source'] = 'https://tibia.fandom.com/index.php?curid=3797&oldid=683967'
         if marker == 'quest.u8_1.strong_potions.reward':
             definition['claim']['requires_premium'] = True
         key = definition['identity']['key']
