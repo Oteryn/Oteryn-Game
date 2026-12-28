@@ -1,5 +1,5 @@
 //! Edron to the blocked Bloom entrance. The production deck skips the sailing challenge.
-//! Prepare Premium, the admission level, an empty pack and travel between distant sites.
+//! Prepare a Premium druid, the admission level, an empty pack and travel between distant sites.
 use super::classic_quest_native_fixtures as native;
 use super::classic_quests_fixtures::{install_positions, talk};
 use super::fixture::{Harness, debug, id, run};
@@ -197,22 +197,31 @@ async fn journey(h: &Harness) -> TestResult {
         .map_err(debug)?;
 
     super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
+    super::memory_cast_fixtures::store_druid(h, 0).await?;
     super::qengine_outfit_stories_fixtures::seed_production_progression_context(
         h,
         &owner,
         admitted.game_session_id,
     )
     .await?;
-    super::w11_journey_session::prepare(&deps, &owner, &mut admitted).await?;
-    assert_eq!(at(&owner, &admitted).await?, start);
-
+    // The encounter reads the live actor. Admit the durable build after earning
+    // the level, since the default fixture Monk cannot refresh another vocation.
+    deps.bind_lease(fence.item_fence()).await?;
+    deps.runtime
+        .lock()
+        .await
+        .initialize_first_entry_position(deps.actor)
+        .map_err(debug)?;
+    admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
+    admitted.runtime_actor = Some(deps.actor);
+    admitted.item_fence = Some(fence.item_fence());
+    owner.admit_progression_session(&mut admitted).await;
     super::qengine_outfit_stories_fixtures::earn_level(&owner, &admitted, &authority, level)
         .await?;
-    // The encounter checks live vitals and the world's movement policy.
-    owner.states.level_refresh.mark([fence.character_id]);
-    owner
-        .refresh_level_up_vitals(deps.actor, admitted.game_session_id)
-        .await;
+    super::ADMIT_DURABLE_CAST_FACTS.set(true);
+    deps.initialize(&owner).await;
+    owner.admit_quest_session(&admitted).await;
+    assert_eq!(at(&owner, &admitted).await?, start);
     super::fresh_session_fixtures::publish_open_world_policy(h).await?;
     // Like the shared callback harness, this crop has no native onDeath room.
     owner
