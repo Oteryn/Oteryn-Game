@@ -449,7 +449,7 @@ async fn play(h: &Harness) -> TestResult {
     speak(owner, admitted, iskan, &["hi", "mission"]).await?;
     stage!("mission01", 3);
     stage!("questline", 3);
-    speak(owner, admitted, iskan, &["passage", "yes"]).await?;
+    speak(owner, admitted, iskan, &["hi", "passage", "yes"]).await?;
     let pos = owner
         .runtime
         .lock()
@@ -560,7 +560,7 @@ async fn play(h: &Harness) -> TestResult {
     approach!(witch);
     speak(owner, admitted, siflind, &["hi", "mission"]).await?;
     stage!("questline", 10);
-    speak(owner, admitted, siflind, &["mission"]).await?;
+    speak(owner, admitted, siflind, &["hi", "mission"]).await?;
     stage!("questline", 11);
     stage!("mission05", 1);
     for (item, count, stage, mission) in [
@@ -577,7 +577,7 @@ async fn play(h: &Harness) -> TestResult {
         };
         world::input_item(owner, fence.item_fence(), &offer, u64::from(item), true).await?;
         assert_eq!(quantity(h, owner, item).await?, i64::from(count));
-        speak(owner, admitted, siflind, &["mission", "yes"]).await?;
+        speak(owner, admitted, siflind, &["hi", "mission", "yes"]).await?;
         stage!("questline", stage);
         stage!("mission05", mission);
         assert_eq!(quantity(h, owner, item).await?, 0);
@@ -596,7 +596,7 @@ async fn play(h: &Harness) -> TestResult {
         world::input_item(owner, fence.item_fence(), &offer, u64::from(item), true).await?;
     }
     let gold = quantity(h, owner, 3031).await?;
-    speak(owner, admitted, nilsor, &["waterskin", "yes"]).await?;
+    speak(owner, admitted, nilsor, &["hi", "waterskin", "yes"]).await?;
     assert_eq!(quantity(h, owner, 3031).await?, gold - 25);
     assert_eq!(quantity(h, owner, 7286).await?, 1);
     for (appearance, tool, ingredient) in [
@@ -629,7 +629,6 @@ async fn play(h: &Harness) -> TestResult {
         );
     }
     approach!(kennels);
-    speak(owner, admitted, nilsor, &["hi"]).await?;
     for (i, word) in [
         "cactus",
         "water",
@@ -644,12 +643,12 @@ async fn play(h: &Harness) -> TestResult {
     {
         let item = 7245 + u32::try_from(i)?;
         assert_eq!(quantity(h, owner, item).await?, 1);
-        speak(owner, admitted, nilsor, &[word, "yes"]).await?;
+        speak(owner, admitted, nilsor, &["hi", word, "yes"]).await?;
         stage!("mission06", i64::try_from(i)? + 2);
         stage!("questline", i64::try_from(i)? + 22);
         assert_eq!(quantity(h, owner, item).await?, 0);
     }
-    speak(owner, admitted, nilsor, &["mission"]).await?;
+    speak(owner, admitted, nilsor, &["hi", "mission"]).await?;
     stage!("questline", 29);
     stage!("mission07", 1);
     approach!(shaman);
@@ -694,7 +693,7 @@ async fn play(h: &Harness) -> TestResult {
     .await?;
     assert!(stamp > 0);
     let clock = h.root.scoped_test_quest_clock(stamp + 300)?;
-    speak(owner, admitted, lurik, &["mission"]).await?;
+    speak(owner, admitted, lurik, &["hi", "mission"]).await?;
     drop(clock);
     stage!("questline", 35);
     stage!("mission09", 1);
