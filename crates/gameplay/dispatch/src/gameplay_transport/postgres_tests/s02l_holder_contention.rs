@@ -10,6 +10,7 @@ use crate::gameplay_transport::connection::{
     serve_admitted,
 };
 use crate::gameplay_transport::tcp_tls::write_frame;
+use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1;
 use oteryn_protocol_oteryn::logout::LogoutResult;
 use oteryn_protocol_oteryn::party_skull::{
     CAPABILITY_PARTY_SKULL_V1, COMMAND_TYPE_PARTY_SKULL_QUERY, PartyIcon, decode_party_icons,
@@ -68,12 +69,7 @@ fn logout_waits_for_gameplay_fence_holder_at_condition_checkpoint() -> TestResul
 #[test]
 fn party_icon_query_retries_and_returns_typed_busy_until_holder_returns() -> TestResult {
     with_player("s02l_icons", async |h, owner, mut admitted| {
-        let world = admitted.world_id;
-        let policy = "policy-1";
-        sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,$2) ON CONFLICT DO NOTHING")
-            .bind(world.as_bytes().as_slice()).bind(policy).execute(&h.pool).await?;
-        sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,$2,2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'party-skull-fixture') ON CONFLICT DO NOTHING")
-            .bind(world.as_bytes().as_slice()).bind(policy).execute(&h.pool).await?;
+        install_policy(h, admitted.world_id).await?;
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
             owner.offered_capabilities(),
             &[CAPABILITY_WORLD_SPATIAL_ENTITIES, CAPABILITY_PARTY_V1, CAPABILITY_PARTY_SKULL_V1],
@@ -139,6 +135,105 @@ fn party_icon_query_retries_and_returns_typed_busy_until_holder_returns() -> Tes
     })
 }
 
+/// What a client asks for every second or oftener leaves the one write connection to the
+/// players' actions: it is answered while a write holds that connection.
+#[test]
+fn periodic_looks_are_answered_while_the_write_connection_is_busy() -> TestResult {
+    with_player_and_reads("s02l_looks", 2, async |h, owner, mut admitted| {
+        let world = admitted.world_id;
+        install_policy(h, world).await?;
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[
+                CAPABILITY_WORLD_SPATIAL_ENTITIES,
+                CAPABILITY_PARTY_V1,
+                CAPABILITY_PARTY_SKULL_V1,
+                CAPABILITY_INVENTORY_CAPACITY_V1,
+            ],
+        )
+        .ok_or("periodic look capabilities")?;
+        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+        let icons = owner.observe_party_icons_for_push(admitted).await?;
+        assert_eq!(
+            icons.iter().map(|icon| (icon.shield, icon.skull)).collect::<Vec<_>>(),
+            [(0, 0)]
+        );
+        assert!(
+            owner
+                .take_party_membership_notices(admitted)
+                .await
+                .is_some_and(|notices| notices.is_empty())
+        );
+        assert!(owner.observe_inventory_capacity(admitted).await.is_some());
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+
+        // An unannounced change shows after the shared read is renewed, and the pushed icons
+        // are the ones a query answers.
+        let character = admitted.item_fence.ok_or("fence")?.character_id;
+        sqlx::query("INSERT INTO game_character_pvp_state(character_id,world_id,white_skull_until) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,clock_timestamp()+interval '1 hour') ON CONFLICT(character_id) DO UPDATE SET white_skull_until=EXCLUDED.white_skull_until")
+            .bind(character.as_bytes().as_slice())
+            .bind(world.as_bytes().as_slice())
+            .execute(&h.pool)
+            .await?;
+        let expected = owner.observe_party_icons(admitted).await?;
+        assert_eq!(expected.iter().map(|icon| icon.skull).collect::<Vec<_>>(), [3]);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while owner.observe_party_icons_for_push(admitted).await.ok().as_ref()
+                != Some(&expected)
+            {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await?;
+        Ok(())
+    })
+}
+
+/// Two characters that log in together share one write connection. A login that finds it busy
+/// at its reservation waits there: it does not start its whole admission round again.
+#[test]
+fn a_login_reserves_its_place_while_another_login_holds_the_write_connection() -> TestResult {
+    with_player_and_reads("s02l_reserve_read", 2, async |h, owner, _| {
+        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+        let reserved = reserve(h, owner, 110).await;
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        owner.rollback_runtime_player(reserved?).await.map_err(debug)?;
+        Ok(())
+    })?;
+    with_player("s02l_reserve_wait", async |h, owner, _| {
+        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+        let (reserved, released) = tokio::join!(reserve(h, owner, 111), async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            held.run(|_, _| Box::pin(async { Ok(()) })).await
+        });
+        released?;
+        owner.rollback_runtime_player(reserved?).await.map_err(debug)?;
+        Ok(())
+    })
+}
+
+async fn reserve(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    seed: u8,
+) -> TestResult<oteryn_gameplay_entities::carrier::PlayerActorReservation> {
+    let session = crate::foundation::GameSessionId::decode(&super::fixture::id(seed)).map_err(debug)?;
+    let budget = crate::gameplay_transport::AdmissionRetryBudget::for_root(&session, &h.root);
+    owner
+        .reserve_runtime_player(session, [seed; 32], [seed; 16], &budget)
+        .await
+        .map_err(debug)
+}
+
+async fn install_policy(h: &Harness, world: crate::foundation::WorldId) -> TestResult {
+    let policy = "policy-1";
+    sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,$2) ON CONFLICT DO NOTHING")
+        .bind(world.as_bytes().as_slice()).bind(policy).execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,$2,2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'party-skull-fixture') ON CONFLICT DO NOTHING")
+        .bind(world.as_bytes().as_slice()).bind(policy).execute(&h.pool).await?;
+    Ok(())
+}
+
 async fn query(
     client: &mut DuplexStream,
     generation: u64,
@@ -173,11 +268,24 @@ fn with_player(
         AdmittedSession,
     ) -> TestResult + Send + 'static,
 ) -> TestResult {
+    with_player_and_reads(tag, 0, case)
+}
+
+fn with_player_and_reads(
+    tag: &'static str,
+    read_connections: u32,
+    case: impl for<'a, 'f, 's> AsyncFnOnce(
+        &'a Harness,
+        &'a crate::gameplay_transport::ComposedFreshAdmission<'a, 'f, 's>,
+        AdmittedSession,
+    ) -> TestResult + Send + 'static,
+) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     run_async(async move |admin| {
-        let h = Harness::create_with_admission_seed(admin, tag, true, false).await?;
+        let mut h = Harness::create_with_admission_seed(admin, tag, true, false).await?;
+        h.root = h.root.clone().with_test_read_connections(read_connections);
         prepare_current_session(&h).await?;
         let deps = Dependencies::new()?;
         let result = {

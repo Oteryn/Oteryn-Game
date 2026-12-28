@@ -732,12 +732,13 @@ pub(super) async fn qualify_first_transform(
     // The database clock is independent of Tokio. Move only the fixture's
     // receipt clock, then use a paused executor to elapse the projected wait.
     use std::sync::atomic::Ordering;
+    // The age first: the time this write takes must not count against the second below.
+    set_corpse_age(h, item, schedule.0 - 950).await?;
     let owner_start = owner.owner_now().get() + 2_000_000;
     owner
         .states
         .test_owner_time
         .store(owner_start + 1, Ordering::Relaxed);
-    set_corpse_age(h, item, schedule.0 - 950).await?;
     owner_sweep(owner).await?;
     let next = owner
         .states

@@ -288,7 +288,8 @@
               "quest": "oteryn:quest.authored.podzilla_quest",
               "npc": "oteryn:npc.two_lips",
               "keywords": [
-                "worth"
+                "worth",
+                "help"
               ],
               "topic": 0,
               "next_topic": 0,
