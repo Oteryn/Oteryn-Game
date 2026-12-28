@@ -1324,38 +1324,56 @@ async fn shop_quiver(
         })
         .collect();
     let here = tile(client.world_spatial().actor_position)?;
-    let in_reach = |at: TilePos, p: &oteryn_world_bundle::npc::Placement| {
-        at.floor == p.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3
-    };
-    // The hunt before this step can end below the town, so the way may use ladders and stairs.
-    let (npc, path) = npcs
+    let sellers: Vec<_> = npcs
         .npcs
         .iter()
         .filter(|npc| sellers.contains(&npc.key))
-        .filter_map(|npc| {
-            town_actions::town_action_route_avoiding(
-                world,
-                here,
-                |at| npc.placements.iter().any(|p| in_reach(at, p)),
-                true,
-                |at| {
-                    route_available(at)
-                        && at != WOLF_TILE
-                        && !npc
-                            .placements
-                            .iter()
-                            .any(|p| p.x == at.x && p.y == at.y && p.floor == at.floor)
-                },
-            )
-            .map(|path| (npc, path))
+        .collect();
+    let stands: Vec<TilePos> = sellers
+        .iter()
+        .flat_map(|npc| &npc.placements)
+        .map(|p| TilePos {
+            x: p.x,
+            y: p.y,
+            floor: p.floor,
         })
-        .min_by_key(|(_, path)| path.len())
-        .ok_or_else(|| {
-            format!(
-                "NPC trade route from {here:?} to {sellers:?} unreachable for quiver 35562 / arrow 3447"
-            )
-        })?;
+        .collect();
+    let in_reach = |at: TilePos, p: TilePos| {
+        at.floor == p.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3
+    };
+    // The hunt before this step can end below the town, so the way may use ladders and stairs.
+    // The search can outlast the server's liveness wait, so it runs beside the session.
+    let goals = stands.clone();
+    let path = off_session_task(client, move || {
+        town_actions::town_action_route_avoiding(
+            world,
+            here,
+            |at| goals.iter().any(|p| in_reach(at, *p)),
+            true,
+            |at| route_available(at) && at != WOLF_TILE && !goals.contains(&at),
+        )
+    })
+    .await?
+    .ok_or_else(|| {
+        format!(
+            "NPC trade route from {here:?} to {stands:?} unreachable for quiver 35562 / arrow 3447"
+        )
+    })?;
     town_actions::walk_town_actions(client, world, &path).await?;
+    let arrived = tile(client.world_spatial().actor_position)?;
+    let npc = sellers
+        .into_iter()
+        .find(|npc| {
+            npc.placements.iter().any(|p| {
+                let stand = TilePos {
+                    x: p.x,
+                    y: p.y,
+                    floor: p.floor,
+                };
+                in_reach(arrived, stand)
+            })
+        })
+        .ok_or("no quiver seller at the end of the route")?;
     let name = npc
         .key
         .strip_prefix("oteryn:npc.")
