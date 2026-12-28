@@ -24,8 +24,9 @@ fn outpost_defence_and_survey() -> TestResult {
         return Ok(());
     }
     let start = Instant::now();
-    let result =
-        scenario_thread::run_async_with_stack(scenario_thread::LARGE_STACK_BYTES, async |admin| {
+    let result = scenario_thread::run_async_with_stack(
+        scenario_thread::LARGE_STACK_BYTES,
+        async |admin| {
             let callbacks = world_callbacks::load()?;
             let find = |name| {
                 callbacks
@@ -322,7 +323,8 @@ fn outpost_defence_and_survey() -> TestResult {
                 Ok(())
             })
             .await
-        });
+        },
+    );
     eprintln!(
         "POSTGRES_CASE_COMPLETED hive_outpost duration={:?} success={}",
         start.elapsed(),
