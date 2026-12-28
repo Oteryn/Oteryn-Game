@@ -733,7 +733,14 @@ where
             let (current, _) = FreshAdmissionStore::from_root(self.root.clone())
                 .current_session_at(transfer.destination_session)
                 .await
-                .map_err(|error| Durable("destination_session_read", error))?;
+                .map_err(|error| {
+                    // The entry is committed and kept in the attempt, so the parked USE goes on
+                    // from here once the holder is free.
+                    if attempt.soulpit.is_some() {
+                        flag_checkout_ref(&error);
+                    }
+                    Durable("destination_session_read", error)
+                })?;
             let fence = item_fence_of(current).ok_or(Stage("destination_item_fence"))?;
             if current.session_state() != GameSessionState::Active
                 || current.current_transport() != Some(transport)

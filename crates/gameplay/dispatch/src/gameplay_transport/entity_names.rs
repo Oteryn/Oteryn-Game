@@ -71,13 +71,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                             AdmissionRefusal::Unavailable
                                         }
                                         _ => AdmissionRefusal::Rejected,
-                                    })?
-                                    .ok_or(AdmissionRefusal::Rejected)
+                                    })
                             });
                             let (result, contended) =
                                 Box::pin(crate::durability::with_holder_contention(read)).await;
                             match result {
-                                Ok(name) => name.as_str().to_owned(),
+                                Ok(Some(name)) => name.as_str().to_owned(),
+                                // Another player whose session just ended has no name to read.
+                                // They stay unnamed; the observer's own entry goes on.
+                                Ok(None) if !own => continue,
+                                Ok(None) => return Err(AdmissionRefusal::Rejected),
                                 Err(AdmissionRefusal::Unavailable)
                                     if joining && !own && contended =>
                                 {
@@ -172,14 +175,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let source = match entity.kind {
                     EntityKind::Player => {
                         let near = players.iter().find(|(actor, _)| same(*actor));
-                        Source::Player(match near {
-                            Some((_, session)) => *session,
-                            None if house.is_some() => return None,
+                        let session = match near {
+                            Some((_, session)) => Some(*session),
+                            None if house.is_some() => None,
                             None => {
                                 let all = runtime.positioned_melee_player_census().ok()?;
-                                all.iter().find(|(actor, ..)| same(*actor))?.2
+                                all.iter()
+                                    .find(|(actor, ..)| same(*actor))
+                                    .map(|(.., session)| *session)
                             }
-                        })
+                        };
+                        match session {
+                            Some(session) => Source::Player(session),
+                            None if same(observer) => return None,
+                            // They left between the spatial read and this one.
+                            None => continue,
+                        }
                     }
                     EntityKind::Npc => {
                         let name =
@@ -191,7 +202,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     Some(entry) => entry.actor,
                                     None => {
                                         let all = runtime.visible_players_and_npcs().npcs;
-                                        all.iter().find(|entry| same(entry.actor))?.actor
+                                        match all.iter().find(|entry| same(entry.actor)) {
+                                            Some(entry) => entry.actor,
+                                            None => continue,
+                                        }
                                     }
                                 };
                                 let key = runtime.npc_key(actor)?;

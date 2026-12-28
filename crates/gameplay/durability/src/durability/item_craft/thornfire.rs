@@ -141,7 +141,7 @@ impl DurabilityRoot {
              .bind(intent).bind(RELEASE).bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice())
              .bind(epoch.to_string()).bind(fence.scope_ownership_generation.get().to_string())
              .fetch_optional(&mut **tx).await?;
-            tx.commit(deadline).await?;
+            tx.commit_read(deadline).await?;
             event.map(|bytes| bytes.try_into().map_err(|_| DurabilityError::InvalidStoredState)).transpose()
         })).await
     }

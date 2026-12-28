@@ -159,6 +159,7 @@ pub(super) async fn observe(
 async fn floor_tile(
     admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     context: &HouseActionContext,
+    (actor, session): (ExactActorRef, crate::foundation::GameSessionId),
     to: WorldTilePosition,
 ) -> Result<HouseFloorTarget, super::super::item_move::LoopMoveResult> {
     use super::super::item_move::LoopMoveResult;
@@ -187,6 +188,20 @@ async fn floor_tile(
     if shut {
         return Err(blocked);
     }
+    let occupied = {
+        let at = crate::foundation::LocalPosition {
+            x: cell.x,
+            y: cell.y,
+            floor: i16::try_from(cell.z).map_err(|_| blocked.clone())?,
+        };
+        (x, y, z) == (cell.x, cell.y, cell.z)
+            || admission
+                .runtime
+                .lock()
+                .await
+                .house_cell_occupied_except(actor, session, at)
+                .map_err(|_| LoopMoveResult::Refused(LoopMoveRefusal::Rejected))?
+    };
     let base_items = admission
         .host
         .bundle_map()
@@ -198,6 +213,7 @@ async fn floor_tile(
     Ok(HouseFloorTarget::Tile {
         position,
         stored_max,
+        occupied,
     })
 }
 
@@ -271,10 +287,12 @@ pub(super) async fn move_item(
             HouseFloorTarget::Container(parent),
         ),
         LoopTarget::Container(_) => return refused(LoopMoveRefusal::NotSupported),
-        LoopTarget::Ground(to) => match floor_tile(admission, &context, to).await {
-            Ok(target) => (None, target),
-            Err(result) => return result,
-        },
+        LoopTarget::Ground(to) => {
+            match floor_tile(admission, &context, (actor, command.game_session_id), to).await {
+                Ok(target) => (None, target),
+                Err(result) => return result,
+            }
+        }
     };
     let Ok(id) = crate::foundation::CommandId::new(command.command_id) else {
         return refused(LoopMoveRefusal::Rejected);
@@ -341,6 +359,7 @@ pub(super) async fn move_item(
                 target: floor_target,
                 binding,
                 equipped_slot,
+                slot: request.slot,
             },
         ))
         .await

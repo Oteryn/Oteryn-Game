@@ -330,6 +330,10 @@ pub trait ItemLoopContent: ItemWeightLookup {
     fn loop_ground_facts(&self, definition: &TypedDefinitionRef) -> Option<ItemDefinitionFacts> {
         self.loop_facts(definition)
     }
+    /// Whether the item on a tile keeps a creature from stepping there. Unknown counts as yes.
+    fn blocks_step(&self, _definition: &TypedDefinitionRef) -> bool {
+        true
+    }
     /// Called only after the durable native corpse source proof and Ground-only
     /// destination gate. It grants no inventory or trade admission.
     fn loop_native_corpse_facts(

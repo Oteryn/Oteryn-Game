@@ -48,6 +48,9 @@ def select(files, changed_count, metadata, complete=True):
         # The same implementation used for PostgreSQL/Windows lane reachability;
         # includes optional, dev, build and target-specific workspace dependencies.
         lanes.expand_reverse_closure(selected, reverse)
+        # The dispatch archives build the tests of dispatch in the scenario package.
+        if "oteryn-gameplay-dispatch-scenarios" in selected and "oteryn-gameplay-dispatch" in roots:
+            selected.add("oteryn-gameplay-dispatch")
         return {"mode": "workspace" if selected == set(roots) else "packages" if selected else "none",
                 "packages": sorted(selected)}
     except (KeyError, TypeError, ValueError, AttributeError):

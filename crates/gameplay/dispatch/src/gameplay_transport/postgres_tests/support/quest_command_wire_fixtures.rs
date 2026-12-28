@@ -126,7 +126,10 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
                     .map_err(debug)?;
                 assert_eq!(command.command_id, id);
                 result = Some(command.payload.to_vec());
-                client.shutdown().await?;
+                // A busy holder defers the award line to the next cadence: stay for it.
+                if expected.is_none() {
+                    client.shutdown().await?;
+                }
             } else if envelope.message_type() == MessageType::ProtocolError
                 && kind == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
             {
@@ -156,6 +159,7 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
             {
                 let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())
                     .map_err(debug)?;
+                let mut awarded = false;
                 if delta.domain_id == STATE_DOMAIN_TUTORIAL_NOTICES
                     && let TutorialNotice::StatusText(text) =
                         decode_tutorial_notice(delta.payload).map_err(debug)?
@@ -163,7 +167,11 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
                 {
                     assert!(!status_seen, "the award emits one status line");
                     assert_eq!(text, expected);
+                    awarded = true;
+                }
+                if awarded {
                     status_seen = true;
+                    client.shutdown().await?;
                 }
             }
         }
