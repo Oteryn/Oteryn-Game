@@ -115,7 +115,7 @@ def captured(basic):
         "slot": SLOTS.get(basic.get("Body Position")),
         "level": int(basic.get("Required Level", 0)),
         "vocations": sorted(
-            v.strip().upper().removesuffix("S") for v in basic.get("Vocations", "").split(",") if v
+            v.strip().upper().removesuffix("S").replace("PLAYERS WITHOUT VOCATION", "NONE") for v in basic.get("Vocations", "").split(",") if v
         ),
     }
     attack = basic.get("Attack", "0")

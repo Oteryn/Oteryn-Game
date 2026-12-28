@@ -568,7 +568,7 @@ impl Sweep<'_> {
         let at = WorldTilePosition {
             x: here.x,
             y: here.y,
-            floor: i16::try_from(here.floor)?,
+            floor: here.floor,
         };
         let entries = inventory(client)?.entries.clone();
         let mut kept = 0;
