@@ -288,6 +288,7 @@ def donor_inputs():
         "data-global/scripts/quests/25_years_of _tibia_quest/lord_retro_death.lua",
     ]
     paths += [f"data-global/npc/{npc}.lua" for npc in GOLDEN_ALTERNATE_NPCS]
+    paths.append("data-global/npc/kallimae.lua")
     paths += qmech_m39.source_paths()
     paths = sorted(set(paths))
     result = {}
@@ -4549,18 +4550,64 @@ def build():
             source_offer(npc, [word], before, after, [])
             offers[-1]["reply"] = [reply]
     wanted = "oteryn:quest-progress/chosen-source/kilmaresh_quest/s21"
-    declarations.append(
-        {
-            "key": wanted,
+    wanted_source = "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted"
+    phase = "oteryn:quest-progress/kilmaresh/wanted/phase"
+    outlaws = [
+        "oteryn:quest-progress/kilmaresh/wanted/" + name
+        for name in ("amenef", "hetai", "neferi")
+    ]
+    for track, limit in [(wanted, 1), *[(key, 2) for key in outlaws], (phase, 5)]:
+        declarations.append({
+            "key": track,
             "quest": "oteryn:quest.kilmaresh_quest",
             "initial": 0,
             "min": 0,
-            "max": 1,
-            "sources": [
-                "owner:chosen-Kilmaresh-s21:report-three-Wanted-outlaws:read-only"
-            ],
-        }
+            "max": limit,
+            "writable": True,
+            "sources": [wanted_source],
+        })
+    # Fandom Wanted transcript. The offer has no sources field in the wire schema.
+    offers.append({
+        "npc": "oteryn:npc.eshaya",
+        "keywords": ["wanted"],
+        "topic": 0,
+        "next_topic": 1,
+        "storage": [],
+        "requires": [requirement(phase, 0), requirement(wanted, 0)],
+        "reward_order": "before",
+        "reply": [
+            "The poster names Amenef, Neferi, Petaris and Hetai. Will you help the Sapphire Blade find them?"
+        ],
+    })
+    add("kilmaresh-wanted-accept", "kilmaresh_quest", "eshaya", ["yes"],
+        [storage(phase, 0, 1)], topic=1, requires=[requirement(wanted, 0)], source=wanted_source)
+    callbacks[-1]["reply"] = [
+        "One of them may be innocent. Speak to Kallimae of the Midnight Flame before you pursue the outlaws."
+    ]
+    add("kilmaresh-wanted-ritual", "kilmaresh_quest", "kallimae", ["wanted"],
+        [storage(phase, 1, 2)], source=wanted_source)
+    callbacks[-1]["reply"] = [
+        "Find a golden hand mirror and blacken it over a fire. Take an ivory mask to the shrine of Suon north-west of Issavi.",
+        "Wear the mask and scratch the soot from the mirror before the Benevolent King's statue. Ask Suon which of the four is innocent."
+    ]
+    # The case advances 2 to 3. Only a successful masked shrine ritual may advance 3 to 4.
+    add("kilmaresh-wanted-petaris", "kilmaresh_quest", "eshaya", ["wanted"],
+        [storage(phase, 4, 5), *(storage(key, 0, 1) for key in outlaws)], source=wanted_source)
+    callbacks[-1]["reply"] = [
+        "Good to know that Petaris is innocent. My heart could not betray me! Bring the rest of them to justice now."
+    ]
+    # The report and the base outfit commit together. The existing s21 reader
+    # still serves a completed Kilmaresh save without a base entitlement.
+    add("kilmaresh-wanted-report", "kilmaresh_quest", "eshaya", ["wanted"],
+        [storage(wanted, 0, 1), storage(phase, 5, 5, preserve=True),
+         *(storage(key, 2, 2, preserve=True) for key in outlaws)],
+        outfit=("citizen_of_issavi", 0), source=wanted_source)
+    callbacks[-1].update(
+        minimum_level=250,
+        requires_premium=True,
+        forbids_outfits=["oteryn:outfit.citizen_of_issavi"],
     )
+    callbacks[-1]["sources"].append("https://tibia.fandom.com/wiki/Citizen_of_Issavi_Outfits_Quest")
     desks = [
         (
             "issavi",
@@ -5474,7 +5521,7 @@ def build():
     dream_document = {"schema": 1, "tracks": dream_tracks, "callbacks": dream_callbacks}
     validate_callbacks(dream_document)
     declarations = [row for row in declarations if row not in dream_tracks]
-    classic_routes = ("sven-", "l12-cave-explorer-", "l12-spike-", "l2-battle-mage-")
+    classic_routes = ("kilmaresh-wanted-", "sven-", "l12-cave-explorer-", "l12-spike-", "l2-battle-mage-")
     classic_callbacks = [
         row
         for row in callbacks
