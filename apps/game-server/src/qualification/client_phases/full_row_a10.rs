@@ -1051,7 +1051,7 @@ pub(super) fn furniture_at(
     })
 }
 
-async fn furniture_request(
+pub(super) async fn furniture_request(
     client: &mut DevClientSession,
     action: oteryn_protocol_oteryn::house_wrap::Action,
     handle: Option<oteryn_protocol_oteryn::item_view::ItemHandle>,
@@ -1086,7 +1086,7 @@ async fn furniture_request(
     Err(format!("no {action:?} entry for the selected item").into())
 }
 
-async fn furniture_commit(
+pub(super) async fn furniture_commit(
     client: &mut DevClientSession,
     mut request: oteryn_protocol_oteryn::house_wrap::Request,
     handle: oteryn_protocol_oteryn::item_view::ItemHandle,

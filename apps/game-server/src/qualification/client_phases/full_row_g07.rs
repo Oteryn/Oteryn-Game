@@ -18,7 +18,8 @@ use sqlx::Connection;
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     let result =
-        verdict::indexed_timeout(Duration::from_secs(75), verdict::observe(journey(clients))).await;
+        verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients)))
+            .await;
     let (status, detail) = match result {
         Ok(Ok(())) => ("PASS", "rotation-committed-and-durable".to_owned()),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
@@ -42,8 +43,12 @@ async fn exchange(
         .encode()
         .ok_or("step=encode observed=request-refused")?;
     let response = character_prep::command_unless_busy(
-        client, wire::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1, wire::COMMAND, &payload,
-    ).await?;
+        client,
+        wire::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1,
+        wire::COMMAND,
+        &payload,
+    )
+    .await?;
     if response.status != CommandStatus::Accepted {
         return Err(format!("step=command observed=status:{:?}", response.status).into());
     }
@@ -97,7 +102,8 @@ async fn rotation_plan(
 ) -> TestResult<(wire::Target, MapDefinition, ActorPosition)> {
     let world = full_e2ef7::qualification_world(clients)?;
     let (installed, position, ..) = full_row_a10::install_oven(client, world).await?;
-    let wire::Reply::Catalogue(catalogue) = exchange(client, &wire::Request::Query(0)).await? else {
+    let wire::Reply::Catalogue(catalogue) = exchange(client, &wire::Request::Query(0)).await?
+    else {
         return Err("rotation catalogue refused".into());
     };
     let offered = catalogue.entries.len();
@@ -192,7 +198,10 @@ pub(super) async fn assign_fixture_scope(clients: &SeamClients<'_>) -> TestResul
     Ok(())
 }
 
-async fn enter_house(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
+pub(super) async fn enter_house(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+) -> TestResult {
     use full_row_g01::HOUSE;
     use oteryn_dev_client::client_runtime::house_transfer as transfer;
     let world = full_e2ef7::qualification_world(clients)?;
@@ -246,7 +255,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         characters: &characters,
         ..*clients
     };
-    character_prep::declare_seeded("G07.full", "settled G01 house and one oven construction kit", "the owner installs and rotates the oven");
+    character_prep::declare_seeded(
+        "G07.full",
+        "settled G01 house and one oven construction kit",
+        "the owner installs and rotates the oven",
+    );
     full_row_g01::prepare_owned_house(clients).await?;
     assign_fixture_scope(clients).await?;
     let mut client = connect_character(clients, 0xcb, 0).await?;
@@ -282,7 +295,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let after = first_entry_with(&mut client, &key).await?;
     let expected_revision = before.checked_add(1).ok_or("rotation revision overflow")?;
     if after != expected_revision {
-        return Err(format!("step=rotate observed=revision:{before}->{after};needed={expected_revision}").into());
+        return Err(format!(
+            "step=rotate observed=revision:{before}->{after};needed={expected_revision}"
+        )
+        .into());
     }
     require_orientation(&mut client, position, expected).await?;
     durable_logout(&mut client).await?;

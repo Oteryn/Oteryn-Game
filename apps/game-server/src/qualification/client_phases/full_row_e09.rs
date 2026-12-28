@@ -626,8 +626,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step=final-logout observed=refused need=accepted-logout".into());
     }
-    evidence(
-        "E09_OBSERVATION fresh session retained exact letter and parcel Inbox counts after reconnect",
+    row.pass(
+        "fresh-admission-durable-inbox",
+        (inbox(&letter_after), inbox(&parcel_after)),
     );
     Ok(())
 }
