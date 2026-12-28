@@ -365,8 +365,30 @@ def complete_client_modifiers(records, captured):
         )
 
 
+def complete_plain_equipment(records, objects):
+    """State that worn equipment holds no items where its source left that out.
+
+    The equip owner refuses an Item whose container fact is unknown. The Global
+    client's appearance flag decides, so a real container is never closed here.
+    """
+    for row in records:
+        semantics = row["semantics"]
+        key = row["production_definition"]["production_key"]
+        if (
+            not key.startswith(PREFIX)
+            or not row["admission"]["materializable"]
+            or semantics.get("equipment", {}).get("state") != "KNOWN"
+            or semantics.get("container", UNKNOWN) != UNKNOWN
+        ):
+            continue
+        appearance = objects.get(int(key.removeprefix(PREFIX)))
+        if appearance is not None and not appearance["flags"].get("flags.container"):
+            semantics["container"] = {"state": "NOT_APPLICABLE"}
+
+
 def complete(root, records):
     """Fill the consumer facts after every source owner has added its records."""
+    complete_plain_equipment(records, client_objects(root))
     complete_marketability(records, market_facts(root))
     complete_client_modifiers(records, load_capture(root))
 
