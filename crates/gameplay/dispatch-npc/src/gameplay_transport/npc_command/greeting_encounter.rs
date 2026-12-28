@@ -1,6 +1,7 @@
 //! A committed source greeting may create a hostile wave and decline focus.
 use super::host::{NpcHost, NpcOwner, UseCommand};
 use super::*;
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::quest_dialogue::Pending;
 use oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback;
 
 pub(super) fn publish<H: NpcHost>(
@@ -35,6 +36,37 @@ pub(super) fn publish<H: NpcHost>(
     if let Some(conversation) = &mut outcome.conversation {
         conversation.open = None;
     }
+    summon(admission, runtime, &npc, callback);
+    true
+}
+
+/// The wave of a greeting whose commit was only confirmed after the talk had ended.
+pub(super) fn recover<H: NpcHost>(
+    admission: &NpcOwner<'_, '_, '_, '_, H>,
+    runtime: &mut ChannelRuntimeV1,
+    session: GameSessionId,
+    pending: &Pending,
+) {
+    let Some(callback) = pending.greeting.as_deref() else {
+        return;
+    };
+    let named = pending.intent.npc_actor;
+    if let Some(npc) = service_context::live_npc(runtime, pending.actor, session, named)
+        && npc.key == callback.npc
+    {
+        if admission.host.chat().engaged(session) == Some(npc.actor) {
+            admission.host.chat().end_engagement(session, npc.actor);
+        }
+        summon(admission, runtime, &npc, callback);
+    }
+}
+
+fn summon<H: NpcHost>(
+    admission: &NpcOwner<'_, '_, '_, '_, H>,
+    runtime: &mut ChannelRuntimeV1,
+    npc: &service_context::LiveNpc,
+    callback: &RewardCallback,
+) {
     let at = crate::foundation::MovementLocalPosition {
         x: npc.position.x,
         y: npc.position.y,
@@ -46,5 +78,4 @@ pub(super) fn publish<H: NpcHost>(
         .map(String::as_str)
         .collect();
     let _ = admission.host.spawn_quest_creatures(runtime, at, &guards);
-    true
 }
