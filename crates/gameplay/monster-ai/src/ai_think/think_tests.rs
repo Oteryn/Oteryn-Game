@@ -10,6 +10,7 @@ mod crystal_parity;
 pub(super) mod movement_fixtures;
 mod native_parity;
 mod source_target_snapshot;
+mod target_choice_tests;
 
 use super::behaviour_profile::{CREATUREAI0_PROPOSALS_PER_THINK, ProfileRefusal};
 use super::profile_schedule::ScheduleList;
@@ -271,6 +272,13 @@ fn rat_targets_the_nearer_player_and_chases_until_adjacent() {
 #[test]
 fn ineligible_and_other_floor_players_are_never_targeted_and_targets_are_dropped() {
     let facts = Facts::new();
+    // Crystal 201189f8 `monster.cpp:1558-1592`: a player it may not attack keeps it
+    // awake, and an awake monster without a target steps at random.
+    let wander = MovementGoal::Wander {
+        anchor: at(100, 100),
+        radius: 50,
+        interval_ms: 1_000,
+    };
     let mut protected = player(10, at(101, 100));
     protected.eligible = false;
     let other_floor = TargetCandidate {
@@ -292,7 +300,7 @@ fn ineligible_and_other_floor_players_are_never_targeted_and_targets_are_dropped
                 sequence * 1_000_000,
             ),
         );
-        assert_eq!((report.target, report.goal), (None, MovementGoal::Stand));
+        assert_eq!((report.target, report.goal), (None, wander));
     }
     let mut eligible = player(12, at(102, 100));
     let report = think(
@@ -307,7 +315,7 @@ fn ineligible_and_other_floor_players_are_never_targeted_and_targets_are_dropped
         5,
         &facts.at(at(100, 100), 20, &[eligible], 5_000_000),
     );
-    assert_eq!((report.target, report.goal), (None, MovementGoal::Stand));
+    assert_eq!((report.target, report.goal), (None, wander));
     assert_eq!(state.target(), None);
     // An unseen player is not perceived: the think is idle.
     let report = think(
@@ -784,4 +792,103 @@ fn wander_steps_near_the_anchor_only_while_a_player_is_perceived() {
         let report = think(&mut state, sequence, &facts.at(at(100, 100), 20, &[], 0));
         assert!(report.idle && report.goal == MovementGoal::Stand);
     }
+}
+
+/// Crystal201189f `monster.cpp:1049-1071,1558-1592`: a hostile monster that sees only players it
+/// may not attack keeps stepping at random, a second apart; content authors no `wander` for it.
+#[test]
+fn a_hostile_monster_that_sees_only_a_protected_player_still_steps() {
+    let facts = Facts::new();
+    let profile = project(&behavior(
+        rat_targeting(),
+        vec![entry("bite", 2000, 8)],
+        vec![],
+        None,
+    ))
+    .expect("profile");
+    let mut protected = player(10, at(104, 100));
+    protected.eligible = false;
+    let mut state = CreatureAiState::new(rat(), profile.clone(), at(100, 100));
+    let report = think(&mut state, 1, &facts.at(at(100, 100), 20, &[protected], 0));
+    let random = MovementGoal::Wander {
+        anchor: at(100, 100),
+        radius: 50,
+        interval_ms: 1_000,
+    };
+    assert_eq!(report.goal, random);
+    assert!(random.local_step(at(100, 100), 0, 0, |_| true).is_some());
+    // The same player, once it may be attacked, is chased.
+    let hunted = think(
+        &mut state,
+        2,
+        &facts.at(at(100, 100), 20, &[player(10, at(104, 100))], 1_000_000),
+    );
+    assert!(matches!(hunted.goal, MovementGoal::Chase { .. }));
+    // Placed beside an occupied spawn cell, it strolls around the spawn cell.
+    let mut state = CreatureAiState::new(rat(), profile.clone(), at(101, 100));
+    state.spawn = Some(at(100, 100));
+    let report = think(&mut state, 1, &facts.at(at(101, 100), 20, &[protected], 0));
+    assert_eq!(report.goal, random);
+    // A summon follows its master and never strolls off by itself.
+    let mut state = CreatureAiState::new(rat(), profile, at(100, 100));
+    state.is_summon = true;
+    let report = think(&mut state, 1, &facts.at(at(100, 100), 20, &[protected], 0));
+    assert_eq!(report.goal, MovementGoal::Stand);
+}
+
+/// The published behaviours, not a fixture: no walking hostile monster stands still while a player
+/// it may not attack is near, and each one goes after a player it may attack.
+#[test]
+fn every_published_hostile_walker_moves_when_a_player_is_near() {
+    let facts = Facts::new();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/behaviors");
+    let mut walkers = 0;
+    for file in std::fs::read_dir(root).expect("behaviour shards") {
+        let path = file.expect("shard").path();
+        let shard: Value =
+            serde_json::from_slice(&std::fs::read(&path).expect("shard bytes")).expect("json");
+        for record in shard["records"].as_array().into_iter().flatten() {
+            let source = &record["authoring"]["profile"];
+            let on = |section: &str, field: &str| source[section][field] == json!(true);
+            if !(on("movement", "can_walk")
+                && on("targeting", "hostile")
+                && on("targeting", "can_target"))
+            {
+                continue;
+            }
+            // Movement alone is asked about: the abilities need the whole catalogue.
+            let authored = serde_json::from_value(json!({"movement":source["movement"],
+                "targeting":source["targeting"],"attacks":[],"defenses":[]}))
+            .expect("published behaviour");
+            let profile = project(&authored).expect("published profile");
+            let key = &record["definition"]["identity"]["key"];
+            let mut near = player(10, at(103, 100));
+            near.eligible = false;
+            let mut state = CreatureAiState::new(rat(), profile, at(100, 100));
+            let idle = think(
+                &mut state,
+                1,
+                &facts.at(at(100, 100), 9_999_999, &[near], 0),
+            );
+            assert!(
+                matches!(idle.goal, MovementGoal::Wander { .. }),
+                "{key} stands beside a protected player: {:?}",
+                idle.goal
+            );
+            near.eligible = true;
+            let near_list = [near];
+            let now = facts.at(at(100, 100), 9_999_999, &near_list, 1_000_000);
+            let hunting = think(&mut state, 2, &now);
+            assert!(
+                !matches!(
+                    hunting.goal,
+                    MovementGoal::Stand | MovementGoal::Wander { .. }
+                ),
+                "{key} ignores a player it may attack: {:?}",
+                hunting.goal
+            );
+            walkers += 1;
+        }
+    }
+    assert!(walkers > 2_000, "{walkers} walking hostile behaviours");
 }

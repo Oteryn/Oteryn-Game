@@ -1,6 +1,7 @@
 //! World Board text projected from the current reset and live occurrence owners.
 use super::*;
-use oteryn_gameplay_world_change::{daily::DailyWorldChanges, owner::is_active};
+use oteryn_gameplay_world_change::{announcements, daily::DailyWorldChanges, owner::is_active};
+use oteryn_protocol_oteryn::chat::MAX_CHAT_TEXT_BYTES;
 use std::borrow::Cow;
 
 #[derive(serde::Deserialize)]
@@ -18,6 +19,9 @@ struct Lines<'a> {
     oriental_trader: &'a str,
     stampede: &'a str,
     thawing: &'a str,
+    /// More changes by key, announced below the lines above.
+    #[serde(default)]
+    changes: announcements::Texts,
 }
 
 #[allow(
@@ -25,8 +29,16 @@ struct Lines<'a> {
     reason = "invalid embedded text is a build defect"
 )]
 static LINES: std::sync::LazyLock<Lines<'static>> = std::sync::LazyLock::new(|| {
-    let source =
-        include_str!("../../../../../../content/encounters/world-changes/world-board.json");
+    parse(include_str!(
+        "../../../../../../content/encounters/world-changes/world-board.json"
+    ))
+});
+
+#[allow(
+    clippy::expect_used,
+    reason = "invalid embedded text is a build defect"
+)]
+fn parse(source: &str) -> Lines<'_> {
     assert!(source.trim_start().starts_with('{'));
     let lines: Lines = serde_json::from_str(source).expect("invalid world-board text");
     for line in [lines.granary_active, lines.granary_complete] {
@@ -35,14 +47,34 @@ static LINES: std::sync::LazyLock<Lines<'static>> = std::sync::LazyLock::new(|| 
                 .is_some_and(|(_, tail)| tail.contains("{goal}"))
         );
     }
-    assert_eq!(source.matches('{').count(), 5);
-    assert_eq!(source.matches('}').count(), 5);
+    // Two markers in each granary line, the object itself and the optional map of changes,
+    // whose own texts hold no marker.
+    let braces = 5 + usize::from(source.contains("\"changes\""));
+    assert_eq!(source.matches('{').count(), braces);
+    assert_eq!(source.matches('}').count(), braces);
+    assert!(announcements::valid(&lines.changes, MAX_CHAT_TEXT_BYTES));
     lines
-});
+}
 
 #[test]
 fn embedded_world_board_loads() {
     std::sync::LazyLock::force(&LINES);
+}
+
+#[test]
+fn a_world_board_file_may_add_changes_by_key() {
+    let source =
+        include_str!("../../../../../../content/encounters/world-changes/world-board.json");
+    let object = source.trim_end().strip_suffix('}').unwrap_or_default();
+    let object = object.split("\"changes\"").next().unwrap_or_default();
+    let object = object.trim_end().trim_end_matches(',');
+    let extended = format!("{object}, \"changes\": {{\"spider_nest\": \"A \\\"nest\\\"\"}}}}");
+    let lines = parse(&extended);
+    assert_eq!(lines.thawing, LINES.thawing);
+    assert_eq!(
+        lines.changes.get("spider_nest").map(String::as_str),
+        Some("A \"nest\"")
+    );
 }
 
 impl DurabilityRoot {
@@ -85,6 +117,8 @@ impl DurabilityRoot {
                 let grimvale = change_active(&mut tx, world, "grimvale").await?;
                 let lumberjack = change_active(&mut tx, world, "lumberjack").await?;
                 lines.extend(daily_lines(&day, fury, grimvale, lumberjack)?.map(Cow::Borrowed));
+                let more = super::announcements::active_lines(&mut tx, world, &day, &LINES.changes).await?;
+                lines.extend(more.into_iter().map(Cow::Borrowed));
                 if let Some((count, goal, active)) = granary {
                     if count > goal || active != (count < goal) {
                         return Err(DurabilityError::InvalidStoredState);

@@ -32,130 +32,34 @@ use super::item_view::corpse_open::within_reach;
 use super::item_view::{
     InventoryItems, ItemKey, ItemTargetObservation, ItemViewDelta, SessionItemView, UseItemTarget,
 };
-pub use crate::durability::character_equipment::{EquipmentMoveRefusal, EquipmentMoveReplay};
+pub use crate::durability::character_equipment::EquipmentMoveRefusal;
+#[cfg(test)]
+pub use crate::durability::character_equipment::EquipmentMoveReplay;
 use crate::durability::item_loop_move::HouseMoveBinding;
 pub use crate::durability::item_loop_move::{LoopMoveRefusal, LoopMoveReplay};
-use crate::durability::item_transfer::{
-    ItemTransferError, ItemTransferOutcome, ItemTransferRefusal,
-};
+use crate::durability::item_transfer::ItemTransferError;
+#[cfg(test)]
+use crate::durability::item_transfer::{ItemTransferOutcome, ItemTransferRefusal};
 use crate::foundation::{ExactActorRef, GameSessionId};
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_move::{
+    EquipmentMove, EquipmentMoveResult, LoopMove, LoopMoveResult, LoopTarget,
+};
+pub use oteryn_gameplay_dispatch_items::gameplay_transport::item_move::CorpsePickupError;
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::item_move::loop_detail;
+pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::item_move::{
+    INVENTORY_SNAPSHOT_ATTEMPTS, ItemMoveStep, decode_move, detail_of, equipment_outcome,
+    outcome_of, retry_sql_step,
+};
+use oteryn_gameplay_dispatch_items::gameplay_transport::item_move::{
+    admitted, carried_move, corpse_loot, refused, refused_loop_move, worn_move,
+};
+#[cfg(test)]
+use oteryn_protocol_oteryn::item_view::WorldTilePosition;
 use oteryn_protocol_oteryn::item_view::{
-    EquipmentSlot, ItemMoveDestination, ItemMoveOutcome, ItemMoveSelection, WorldTilePosition,
-    decode_item_move_intent_for, decode_item_move_intent_with_count_for,
+    EquipmentSlot, ItemMoveDestination, ItemMoveOutcome, ItemMoveSelection,
 };
 use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
-
-/// One equipment move of command 9 (ITEM-MOVE-WIRE-1 §4), by the item's server-internal key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EquipmentMove {
-    /// A main backpack entry into a free slot.
-    Equip { item: ItemKey, to: EquipmentSlot },
-    /// A slot's item into the main backpack.
-    Unequip { item: ItemKey, from: EquipmentSlot },
-}
-
-/// Where one item loop move of command 9 puts its source.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LoopTarget {
-    /// A direct entry of the main backpack.
-    MainBackpack,
-    /// A direct entry of this visible container of the carried tree.
-    Container(ItemKey),
-    /// The Ground cell, in reach of the actor.
-    Ground(WorldTilePosition),
-}
-
-/// One item loop move of command 9 (ITEM-LOOP-1), by the source's server-internal key. The whole
-/// stack moves when `count` is absent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LoopMove {
-    pub item: ItemKey,
-    /// Explicit requested quantity, bound into the existing durable receipt.
-    pub count: Option<u32>,
-    pub target: LoopTarget,
-    /// Capability 510: the slot a placed entry takes in a carried target container's view order
-    /// (newest first); past the last entry is last. `None` is the default first slot.
-    pub slot: Option<u32>,
-}
-
-/// What the loop owner did with one [`LoopMove`].
-#[must_use]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LoopMoveResult {
-    Committed,
-    /// Temporary snapshot or statement contention.
-    Busy,
-    /// The holder refused checkout. A partial map pickup resumes from its MINT receipt.
-    HolderBusy(super::HolderBusy),
-    /// Nothing was written.
-    Refused(LoopMoveRefusal),
-    /// The Ground cell of a drop or a pickup is out of the actor's reach; nothing was written.
-    TooFar,
-    /// The write was never attempted or rolled back under brief contention.
-    Retry,
-    /// Whether it committed is unknown: the replay decides on the resend.
-    Unknown,
-}
-
-/// The §4 result of one refused loop move. The wire has no weight result: an overweight or
-/// unknown-weight pickup is `REJECTED`.
-pub(super) const fn loop_outcome(refusal: LoopMoveRefusal) -> ItemMoveOutcome {
-    match refusal {
-        LoopMoveRefusal::Stale => ItemMoveOutcome::Stale,
-        LoopMoveRefusal::NoBackpack => ItemMoveOutcome::NoBackpack,
-        LoopMoveRefusal::NoRoom => ItemMoveOutcome::NoRoom,
-        LoopMoveRefusal::Blocked => ItemMoveOutcome::Blocked,
-        LoopMoveRefusal::NotSupported => ItemMoveOutcome::NotSupported,
-        LoopMoveRefusal::NotPickupable => ItemMoveOutcome::NotPickupable,
-        LoopMoveRefusal::Overweight
-        | LoopMoveRefusal::WeightUnknown
-        | LoopMoveRefusal::HouseAccess
-        | LoopMoveRefusal::Rejected => ItemMoveOutcome::Rejected,
-    }
-}
-
-/// PARITY-REFUSAL-DETAIL-1: the cause [`loop_outcome`] folds into `REJECTED` that Canary names
-/// (`RETURNVALUE_NOTENOUGHCAPACITY`); `None` leaves the outcome's own detail.
-pub(super) const fn loop_detail(refusal: LoopMoveRefusal) -> Option<RefusalDetail> {
-    match refusal {
-        LoopMoveRefusal::Overweight => Some(RefusalDetail::NotEnoughCapacity),
-        LoopMoveRefusal::NotPickupable => Some(RefusalDetail::CannotPickup),
-        LoopMoveRefusal::HouseAccess => Some(RefusalDetail::HouseItemMoveDenied),
-        _ => None,
-    }
-}
-
-/// What the equipment owner did with one [`EquipmentMove`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[must_use]
-pub enum EquipmentMoveResult {
-    Busy(super::HolderBusy),
-    Committed,
-    /// An earlier kill reward still owns the equipment qualification.
-    Deferred,
-    /// Nothing was written.
-    Refused(EquipmentMoveRefusal),
-    /// Whether it committed is unknown: the replay decides on the resend.
-    Unknown,
-}
-
-/// The §4 result of one refused equipment move.
-pub(super) const fn equipment_outcome(refusal: EquipmentMoveRefusal) -> ItemMoveOutcome {
-    match refusal {
-        EquipmentMoveRefusal::Stale => ItemMoveOutcome::Stale,
-        EquipmentMoveRefusal::NoBackpack => ItemMoveOutcome::NoBackpack,
-        EquipmentMoveRefusal::NoRoom => ItemMoveOutcome::NoRoom,
-        EquipmentMoveRefusal::SlotMismatch => ItemMoveOutcome::SlotMismatch,
-        EquipmentMoveRefusal::RequirementNotMet => ItemMoveOutcome::RequirementNotMet,
-        EquipmentMoveRefusal::Occupied | EquipmentMoveRefusal::TimedNotHosted => {
-            ItemMoveOutcome::NotSupported
-        }
-        EquipmentMoveRefusal::Rejected => ItemMoveOutcome::Rejected,
-    }
-}
-
-/// How many times [`observe_inventory`] reads the two custody halves before it gives up.
-pub(super) const INVENTORY_SNAPSHOT_ATTEMPTS: usize = 3;
 
 /// Domain 9's content for `view`: the main backpack and its entries, and under capability 12 the
 /// occupied equipment slots. The two halves are separate durable reads, so under capability 12
@@ -202,107 +106,6 @@ pub(super) async fn observe_inventory<A: FreshAdmissionAuthority>(
         }
     }
     None
-}
-
-/// What the connection does with one command 9.
-#[derive(Debug, PartialEq, Eq)]
-#[must_use]
-pub(super) enum ItemMoveStep {
-    /// The result, then the view deltas in order.
-    Result(ItemMoveOutcome, Vec<ItemViewDelta>),
-    /// PARITY-REFUSAL-DETAIL-1: a refusal without deltas whose cause its outcome folds; the
-    /// detail reaches only a session that selected capability 66.
-    Refused(ItemMoveOutcome, RefusalDetail),
-    HolderBusy(super::HolderBusy),
-    /// The receipt probe needs another holder turn before dispatch can continue.
-    ReceiptHolderBusy(super::HolderBusy),
-    /// An earlier kill reward deferred this move before any equipment write.
-    Deferred,
-    /// Retry within the SQL budget; no item move was committed by this attempt.
-    RetryPrecommitSql,
-    /// Retry within the SQL budget; reading the prior outcome did not succeed.
-    RetryReceiptSql,
-    /// A receipt read failed before this attempt issued a mutation.
-    ReceiptUnavailable,
-    /// A mutation may have issued without a known outcome.
-    IssuedUnknown,
-}
-
-/// The admission result for a corpse entry after the wire-level precheck.
-#[derive(Debug)]
-pub enum CorpsePickupError {
-    TooFar,
-    SourceMismatch,
-    Content(crate::combat_pickup::PickupContentError),
-    Transfer(ItemTransferError),
-}
-
-impl From<ItemTransferError> for CorpsePickupError {
-    fn from(error: ItemTransferError) -> Self {
-        Self::Transfer(error)
-    }
-}
-
-/// The WIRE-0 §5 result of one corpse-entry TRANSFER.
-pub(super) fn outcome_of(
-    result: &Result<ItemTransferOutcome, CorpsePickupError>,
-) -> ItemMoveOutcome {
-    use ItemTransferRefusal as Refusal;
-    match result {
-        Ok(ItemTransferOutcome::Committed(_) | ItemTransferOutcome::AlreadyCommitted(_)) => {
-            ItemMoveOutcome::Moved
-        }
-        Err(CorpsePickupError::TooFar) => ItemMoveOutcome::TooFar,
-        Err(CorpsePickupError::SourceMismatch) => ItemMoveOutcome::Stale,
-        Err(CorpsePickupError::Content(_)) => ItemMoveOutcome::Rejected,
-        Err(CorpsePickupError::Transfer(error)) => match error {
-            ItemTransferError::Refused(refusal) => match refusal {
-                Refusal::SourceNotOnGround => ItemMoveOutcome::Stale,
-                Refusal::NoMainBackpack => ItemMoveOutcome::NoBackpack,
-                Refusal::MainBackpackFull => ItemMoveOutcome::NoRoom,
-                Refusal::CorpseExclusiveWindow => ItemMoveOutcome::NotOwner,
-                Refusal::CorpseNotPickupable => ItemMoveOutcome::NotPickupable,
-                Refusal::ContainerNotEmpty => ItemMoveOutcome::NotSupported,
-                Refusal::WeightUnknown
-                | Refusal::WeightGenerationMismatch
-                | Refusal::WeightDefinitionMismatch
-                | Refusal::Overweight
-                | Refusal::DefinitionMismatch
-                | Refusal::UnknownStackClass
-                | Refusal::UnsupportedStackMaximum
-                | Refusal::QuantityAboveStackMaximum
-                | Refusal::NotContainerSlotEquippable
-                | Refusal::ContainerSlotOccupied
-                | Refusal::UnsupportedContainerCapacity => ItemMoveOutcome::Rejected,
-            },
-            ItemTransferError::InvalidInput
-            | ItemTransferError::CapacityExceeded
-            | ItemTransferError::AuthorityRejected
-            | ItemTransferError::ConflictingCause
-            | ItemTransferError::ConflictingCandidate
-            | ItemTransferError::Unavailable(_) => ItemMoveOutcome::Rejected,
-        },
-    }
-}
-
-/// PARITY-REFUSAL-DETAIL-1: the cause [`outcome_of`] folds into `REJECTED` that Canary names.
-pub(super) const fn detail_of(
-    result: &Result<ItemTransferOutcome, CorpsePickupError>,
-) -> Option<RefusalDetail> {
-    match result {
-        Err(CorpsePickupError::Transfer(ItemTransferError::Refused(
-            ItemTransferRefusal::Overweight,
-        ))) => Some(RefusalDetail::NotEnoughCapacity),
-        _ => None,
-    }
-}
-
-/// The step of a refusal without deltas: [`ItemMoveStep::Refused`] when it has a detail.
-fn refused(outcome: ItemMoveOutcome, detail: Option<RefusalDetail>) -> ItemMoveStep {
-    match detail {
-        Some(detail) => ItemMoveStep::Refused(outcome, detail),
-        None => ItemMoveStep::Result(outcome, Vec::new()),
-    }
 }
 
 /// One command 9 of an admitted session that selected capability 4.
@@ -357,24 +160,6 @@ pub(super) async fn item_move_with_house_capacity<A: FreshAdmissionAuthority>(
         view,
     )
     .await
-}
-
-pub(super) fn decode_move(
-    payload: &[u8],
-    selection: ItemMoveSelection,
-    stack_count: bool,
-) -> Result<
-    (
-        oteryn_protocol_oteryn::item_view::ItemMoveIntent,
-        Option<u32>,
-    ),
-    oteryn_protocol_oteryn::item_view::ItemViewWireError,
-> {
-    if stack_count {
-        decode_item_move_intent_with_count_for(payload, selection)
-    } else {
-        decode_item_move_intent_for(payload, selection).map(|intent| (intent, None))
-    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -624,21 +409,6 @@ async fn execute_move<A: FreshAdmissionAuthority>(
     }
 }
 
-/// `outcome`, or `REJECTED` when the session's selection does not admit it: the results 10 to
-/// 12 are never sent without capability 12 (`BLOCKED` also with capability 11).
-fn admitted(outcome: ItemMoveOutcome, selection: ItemMoveSelection) -> ItemMoveOutcome {
-    let admitted = match outcome {
-        ItemMoveOutcome::SlotMismatch | ItemMoveOutcome::RequirementNotMet => selection.equip_drop,
-        ItemMoveOutcome::Blocked => selection.equip_drop || selection.world_interaction,
-        _ => true,
-    };
-    if admitted {
-        outcome
-    } else {
-        ItemMoveOutcome::Rejected
-    }
-}
-
 /// ITEM-LOOP-1 / MAP-PICKUP-1: a durable item or eligible base-map entry into the carried
 /// tree or Ground through the loop owner. Equipped sources name their exact slot
 /// so the owner can detach them in the destination transaction.
@@ -716,89 +486,6 @@ async fn loop_move<A: FreshAdmissionAuthority>(
     }
 }
 
-fn refused_loop_move(refusal: LoopMoveRefusal, selection: ItemMoveSelection) -> ItemMoveStep {
-    let (outcome, detail) = (loop_outcome(refusal), loop_detail(refusal));
-    // The client gets no cause here, so the log keeps it.
-    if outcome == ItemMoveOutcome::Rejected && detail.is_none() {
-        super::operator_event(&format!("event=item_move_refused cause={refusal:?}"));
-    }
-    refused(admitted(outcome, selection), detail)
-}
-
-/// The move that `intent` asks for, if it goes from the carried tree as `view` shows it into one
-/// of its containers or to the Ground. An end that is stale is refused by the owner.
-fn carried_move(
-    intent: &oteryn_protocol_oteryn::item_view::ItemMoveIntent,
-    count: Option<u32>,
-    view: &SessionItemView,
-) -> Option<LoopMove> {
-    let item = view.resolve(intent.source)?;
-    if !matches!(item, ItemKey::Instance(_))
-        || view.is_main_backpack(&item)
-        || view.equipped_slot(&item).is_some()
-        || view.open_corpse_of(&item).is_some()
-    {
-        return None;
-    }
-    let (target, slot) = match intent.destination {
-        ItemMoveDestination::MainBackpack => (LoopTarget::MainBackpack, None),
-        ItemMoveDestination::Container(handle, slot) => match view.resolve(handle)? {
-            container if view.is_main_backpack(&container) => (LoopTarget::MainBackpack, slot),
-            container => (LoopTarget::Container(container), slot),
-        },
-        ItemMoveDestination::Ground(mut at) => {
-            at.floor = at.floor.checked_neg()?;
-            (LoopTarget::Ground(at), None)
-        }
-        ItemMoveDestination::Equipment(_) => return None,
-    };
-    Some(LoopMove {
-        item,
-        count,
-        target,
-        slot,
-    })
-}
-
-/// The item that `intent` puts into a slot or takes off, if `view` shows it there. As
-/// [`execute_move`] reads it.
-fn worn_move(
-    intent: &oteryn_protocol_oteryn::item_view::ItemMoveIntent,
-    count: Option<u32>,
-    view: &SessionItemView,
-) -> Option<EquipmentMove> {
-    let item = view.resolve(intent.source)?;
-    if count.is_some() || !view.equip_drop() || view.is_main_backpack(&item) {
-        return None;
-    }
-    match intent.destination {
-        ItemMoveDestination::Equipment(to) => view
-            .is_backpack_entry(&item)
-            .then_some(EquipmentMove::Equip { item, to }),
-        ItemMoveDestination::MainBackpack => view
-            .equipped_slot(&item)
-            .map(|from| EquipmentMove::Unequip { item, from }),
-        ItemMoveDestination::Container(..) | ItemMoveDestination::Ground(_) => None,
-    }
-}
-
-/// The corpse and its entry that `intent` takes whole into the main backpack, if the open corpse
-/// of `view` shows that entry.
-fn corpse_loot(
-    intent: &oteryn_protocol_oteryn::item_view::ItemMoveIntent,
-    count: Option<u32>,
-    view: &SessionItemView,
-) -> Option<(ItemKey, ItemKey)> {
-    let entry = view.resolve(intent.source)?;
-    if count.is_some()
-        || !matches!(intent.destination, ItemMoveDestination::MainBackpack)
-        || view.equipped_slot(&entry).is_some()
-    {
-        return None;
-    }
-    Some((view.open_corpse_of(&entry)?, entry))
-}
-
 /// Command 9 answered from the memory of the Channel, before every owner that asks the
 /// database. `None`: nothing has happened, and the owners decide.
 pub(super) async fn move_from_memory<A: FreshAdmissionAuthority>(
@@ -869,16 +556,6 @@ async fn moved_inside<A: FreshAdmissionAuthority>(
         ItemMoveOutcome::Moved,
         delta.flatten().into_iter().collect(),
     )
-}
-
-pub(super) fn retry_sql_step() -> ItemMoveStep {
-    if crate::gameplay_transport::current_write()
-        == crate::gameplay_transport::WriteState::not_issued()
-    {
-        ItemMoveStep::RetryPrecommitSql
-    } else {
-        ItemMoveStep::RetryReceiptSql
-    }
 }
 
 /// ITEM-MOVE-1: an entry of the open corpse into the main backpack.
