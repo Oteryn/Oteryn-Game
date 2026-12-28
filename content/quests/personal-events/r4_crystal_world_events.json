@@ -157,7 +157,10 @@
           "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua",
           "line": 1888
         }
-      }
+      },
+      "offered_callbacks": [
+        "oteryn:quest-reward/worldchg-m31/kingsday/greeting"
+      ]
     },
     {
       "quest": "oteryn:quest.authored.lumberjack_mini_world_change",

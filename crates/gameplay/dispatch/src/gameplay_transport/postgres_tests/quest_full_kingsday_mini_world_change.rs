@@ -1,4 +1,4 @@
-//! The seasonal roll is live, but respectful attendance has no award binding.
+//! Kingsday attendance opens the royal offer. The durable writer still refuses its award.
 use super::classic_quests_fixtures::{install_positions, talk, talk_expecting};
 use super::engworldchg_journals_fixtures::{scene, step, value};
 use super::fixture::{Harness, debug, id};
@@ -65,6 +65,7 @@ async fn visit(h: &Harness) -> TestResult {
         .into_iter()
         .find(|c| c.quest == quest)
         .ok_or("royal visit")?;
+    assert_eq!(entry.world_change.as_deref(), Some("kingsday"));
     let world = scene(&entry, &entry, None)?;
     let visit = entry.selector.position.ok_or("visit")?;
     let origin = local(Position {
@@ -141,6 +142,13 @@ async fn visit(h: &Harness) -> TestResult {
     owner.movement_cells = (&cells).into();
     let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
         .map_err(debug)?;
+    let offered =
+        oteryn_gameplay_quests::quest::reward_callbacks::offered_rows(lowered.catalogue())?;
+    assert!(
+        offered
+            .iter()
+            .any(|row| row.quest == quest && reward["key"] == row.key && row.npc == king)
+    );
     owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
     let mut admitted = deps.admitted;
     admitted.first_entry = FirstEntryOutcome::Positioned;
@@ -225,13 +233,13 @@ async fn visit(h: &Harness) -> TestResult {
             .is_empty()
         );
     }
-    assert_unawarded(h, quest, phase, achievement).await?;
+    assert_unawarded(h, quest, phase, 0, achievement).await?;
     step(&owner, &mut admitted, 1, StepDirection::West).await?;
     assert_eq!(
         super::l6_paradox_native_fixtures::at(&owner, &admitted).await?,
         visit
     );
-    assert_unawarded(h, quest, phase, achievement).await?;
+    assert_unawarded(h, quest, phase, 1, achievement).await?;
     step(&owner, &mut admitted, 2, StepDirection::East).await?;
     for (id, text) in [(102, "Hello King"), (105, "Hail King!")] {
         owner.open_npc_session(admitted.game_session_id).await;
@@ -239,18 +247,28 @@ async fn visit(h: &Harness) -> TestResult {
             talk(&mut owner, &admitted, npc, id, text).await?,
             ["I greet thee, my loyal subject."]
         );
-        assert_unawarded(h, quest, phase, achievement).await?;
-        for (cmd, query) in [(id + 1, "celebration"), (id + 2, keyword)] {
-            let lines = talk(&mut owner, &admitted, npc, cmd, query).await?;
+        assert_unawarded(h, quest, phase, 1, achievement).await?;
+        for (cmd, query, expected) in [
+            (id + 1, "celebration", NpcIntentDisposition::Ok),
+            // The unavailable donor profile still blocks the durable NPC write.
+            (id + 2, keyword, NpcIntentDisposition::Rejected),
+        ] {
+            let lines = talk_expecting(&mut owner, &admitted, npc, cmd, query, expected).await?;
             assert!(!lines.iter().any(|line| reward["reply"][0] == *line));
-            assert_unawarded(h, quest, phase, achievement).await?;
+            assert_unawarded(h, quest, phase, 1, achievement).await?;
         }
     }
     Ok(())
 }
 
-async fn assert_unawarded(h: &Harness, quest: &str, phase: &str, achievement: &str) -> TestResult {
-    assert_eq!(value(h, phase).await?, 0);
+async fn assert_unawarded(
+    h: &Harness,
+    quest: &str,
+    phase: &str,
+    expected_phase: i64,
+    achievement: &str,
+) -> TestResult {
+    assert_eq!(value(h, phase).await?, expected_phase);
     let granted: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_account_achievements WHERE achievement_key=$1)
              OR EXISTS(SELECT 1 FROM game_character_quest_receipts WHERE quest_key=$2 AND completes)",
