@@ -11,7 +11,7 @@ use oteryn_protocol_oteryn::{
     presentation::{PresentationEventKind, PresentationValueKind},
 };
 use std::{
-    collections::{BTreeSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     num::NonZeroU32,
     ops::RangeInclusive,
 };
@@ -34,6 +34,8 @@ const BOW_RANGE: i16 = 6;
 const ENERGY_WAND: u32 = 3073;
 const ENERGY_MANA: u32 = 8;
 const ENERGY_DAMAGE: RangeInclusive<u64> = 37..=53;
+/// Every player has 5 % critical chance with 10 % extra damage (equipped_offence.rs).
+const ENERGY_CRITICAL: u64 = 53 * 110 / 100;
 const DEATH_WAND: u32 = 3072;
 const DEATH_MANA: u32 = 5;
 /// Personal light spells with their mana, the dearest first.
@@ -300,8 +302,6 @@ async fn zones(
         .await;
     steps
         .check("attack-into-protection-zone", 60, async {
-            // Secure mode refuses an unmarked player before the zone is looked at.
-            full_e2ef4::keep_alive(knight, attack_unmarked_players(shooter)).await?;
             let outside = tile(shooter.world_spatial().actor_position)?;
             let blocked = visible_blocking_tiles(knight);
             let path = route_avoiding(
@@ -425,12 +425,24 @@ fn alive_children(client: &DevClientSession, old: &BTreeSet<EntityRef>) -> BTree
         .collect()
 }
 
+/// Free tiles around `at`, where a child can appear.
+fn free_beside(client: &DevClientSession, world: &BundleWorld, at: TilePos) -> usize {
+    let blocked = visible_blocking_tiles(client);
+    CARDINAL_STEPS
+        .iter()
+        .filter_map(|&step| destination(world, at, step))
+        .filter(|at| !blocked.contains(at))
+        .count()
+}
+
 async fn children(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
     let old = alive_children(client, &BTreeSet::new());
     let summoner = full_row_p05::spawn_beside(client, world, SUMMONER, ROW)
         .await?
         .entity;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(100);
+    // Every child ever seen with its last tile and that of the master, for the failure text.
+    let mut met = BTreeMap::new();
     let born = loop {
         client.service_liveness(Duration::from_millis(100)).await?;
         client.take_events();
@@ -439,12 +451,19 @@ async fn children(client: &mut DevClientSession, world: &BundleWorld) -> TestRes
         for &child in &born {
             let at = position_of(client, child).ok_or("child without a position")?;
             require(within(at, master, 7), (at, master))?;
+            met.insert(child, (at, master));
         }
         if born.len() >= CHILDREN {
             break born;
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("children={} of {CHILDREN}", born.len()).into());
+            return Err(format!(
+                "children={} of {CHILDREN}; met={:?}; free tiles beside the master={}",
+                born.len(),
+                met.values(),
+                free_beside(client, world, master)
+            )
+            .into());
         }
     };
     // The authored maximum also holds while the master lives on.
@@ -664,7 +683,7 @@ async fn range(
         steps.blocked(RANGE_STEPS, "resistant-target-placed");
         return;
     };
-    let resisted = ENERGY_DAMAGE.end() * (100 - ENERGY_RESISTANCE) / 100 + 1;
+    let resisted = ENERGY_CRITICAL * (100 - ENERGY_RESISTANCE) / 100 + 1;
     steps
         .check(
             "wand-resisted",
@@ -835,7 +854,7 @@ async fn wall(
                 require(
                     shots
                         .iter()
-                        .all(|value| (least..=*ENERGY_DAMAGE.end()).contains(value)),
+                        .all(|value| (least..=ENERGY_CRITICAL).contains(value)),
                     &shots,
                 )
             }),
