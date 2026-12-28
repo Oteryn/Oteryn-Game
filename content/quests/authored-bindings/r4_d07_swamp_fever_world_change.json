@@ -24,7 +24,7 @@
             {
               "track": "oteryn:quest-progress/swamp-fever/medicine-pouches",
               "minimum": 0,
-              "maximum": 1,
+              "maximum": 2,
               "set": 0
             }
           ],
@@ -33,11 +33,12 @@
           "outfit": null,
           "achievement": null,
           "reply": [
-            "Bring me five medicine pouches."
+            "Bring me five medicine pouches. Say 'five pouches' to exchange them for one patient's belongings."
           ],
           "sources": [
             "content/quests/definitions/quests-00200-00299.json#/records/12/definition/oteryn_recipe/payload/recipe",
-            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ottokar.lua:61-78:sha256:fe8c4a6740a75448c3af035f27c3b2783b9fe91ecad7ba4d255544003370a951"
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ottokar.lua:61-78",
+            "https://tibia.fandom.com/wiki/Swamp_Fever_World_Change/Spoiler?oldid=749214"
           ]
         }
       },
@@ -46,7 +47,7 @@
           "key": "oteryn:quest-progress/swamp-fever/medicine-pouches",
           "initial": 0,
           "minimum": 0,
-          "maximum": 1
+          "maximum": 2
         }
       ],
       "stages": [
@@ -73,6 +74,53 @@
               ],
               "sources": [
                 "content/quests/definitions/quests-00200-00299.json#/records/12/definition/oteryn_recipe/payload/recipe"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s3",
+          "completes": true,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/swamp-fever-five-pouches",
+              "quest": "oteryn:quest.swamp_fever_world_change",
+              "npc": "oteryn:npc.ottokar",
+              "keywords": [
+                "five pouches"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/swamp-fever/medicine-pouches",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i12517",
+                  "count": 5
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i12413",
+                "count": 1,
+                "contents": []
+              },
+              "per_occurrence_mint": true,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Here you are."
+              ],
+              "sources": [
+                "content/quests/definitions/quests-00200-00299.json#/records/12/definition/oteryn_recipe/payload/recipe",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ottokar.lua:61-78",
+                "https://tibia.fandom.com/wiki/Swamp_Fever_World_Change/Spoiler?oldid=749214"
               ]
             }
           }
