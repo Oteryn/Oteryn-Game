@@ -2,17 +2,6 @@
   "schema": 1,
   "tracks": [
     {
-      "key": "oteryn:quest-progress/roshamuul/ending-the-horror",
-      "quest": "oteryn:quest.roshamuul_quest",
-      "initial": 0,
-      "min": 0,
-      "max": 1,
-      "writable": true,
-      "sources": [
-        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#A_Retched_Beginning"
-      ]
-    },
-    {
       "key": "oteryn:quest-progress/roshamuul/fears-reported",
       "quest": "oteryn:quest.roshamuul_quest",
       "initial": 0,
@@ -149,56 +138,6 @@
       ]
     },
     {
-      "key": "oteryn:quest-reward/roshamuul/horrors-first",
-      "quest": "oteryn:quest.roshamuul_quest",
-      "npc": "oteryn:npc.dream_butterfly",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 1,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/roshamuul/retching-horror-kills",
-          "minimum": 100,
-          "maximum": 100,
-          "set": 0
-        },
-        {
-          "track": "oteryn:quest-progress/roshamuul/ending-the-horror",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1
-        }
-      ],
-      "take": [],
-      "give": {
-        "item": "oteryn:item.tibia.i20138",
-        "count": 3,
-        "contents": []
-      },
-      "outfit": null,
-      "achievement": "oteryn:achievement/ending_the_horror",
-      "reply": [
-        "Many killed! Take their distilled quintessence as our thanks."
-      ],
-      "sources": [
-        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#A_Retched_Beginning"
-      ],
-      "state_ops": [
-        {
-          "track": "oteryn:quest-progress/roshamuul/horrors-reported",
-          "from": {
-            "kind": "elapsed_at_least",
-            "seconds": 10800
-          },
-          "effect": {
-            "kind": "set_now"
-          }
-        }
-      ]
-    },
-    {
       "key": "oteryn:quest-reward/roshamuul/horrors-report",
       "quest": "oteryn:quest.roshamuul_quest",
       "npc": "oteryn:npc.dream_butterfly",
@@ -245,13 +184,6 @@
           "minimum": 100,
           "maximum": 100,
           "set": 0
-        },
-        {
-          "track": "oteryn:quest-progress/roshamuul/ending-the-horror",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1,
-          "preserve": true
         }
       ],
       "take": [],
@@ -261,14 +193,13 @@
         "contents": []
       },
       "outfit": null,
-      "achievement": null,
+      "achievement": "oteryn:achievement/ending_the_horror",
       "reply": [
         "Many killed! Take their distilled quintessence as our thanks."
       ],
       "sources": [
         "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#A_Retched_Beginning"
       ],
-      "per_occurrence_mint": true,
       "state_ops": [
         {
           "track": "oteryn:quest-progress/roshamuul/horrors-reported",
@@ -280,7 +211,11 @@
             "kind": "set_now"
           }
         }
-      ]
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/roshamuul/horrors-reports",
+        "maximum": 2147483647
+      }
     },
     {
       "key": "oteryn:quest-reward/roshamuul/sandomo-bridge",

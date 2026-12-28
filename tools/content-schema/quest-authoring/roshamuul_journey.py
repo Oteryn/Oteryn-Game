@@ -92,6 +92,7 @@ def callbacks():
     # retained box in his camp is five tiles east and four north.
     mouthpiece = use("mouthpiece", (33502, 32545, 7), 2469, None, progress=[])
     mouthpiece["sources"] = [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world-npc.xml:2196-2197",
         SPOILER + "#Blowing_Horns",
         "https://tibia.fandom.com/wiki/Mouthpiece_for_a_Horn",
     ]
