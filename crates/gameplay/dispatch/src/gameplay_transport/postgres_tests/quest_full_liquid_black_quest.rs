@@ -106,8 +106,7 @@ fn liquid_black_visitor_unlocks_the_fiehonja_shortcut() -> TestResult {
         statue,
     ]
     .map(|p| (p.x, p.y));
-    let start = std::time::Instant::now();
-    let result = journey::run(
+    journey::run(
         "liquid_black_visitor_unlocks_the_fiehonja_shortcut",
         quest,
         areas.to_vec(),
@@ -132,6 +131,17 @@ fn liquid_black_visitor_unlocks_the_fiehonja_shortcut() -> TestResult {
                 NpcIntentDisposition::Ok
             );
             stage(j, 1).await?;
+
+            // Crystal movements_ladder.lua returns an unequipped player to the approach.
+            let approach = Position {
+                y: stairs.y - 1,
+                ..stairs
+            };
+            j.seat(approach).await?;
+            j.step(South).await?;
+            assert_eq!(j.position().await?, approach);
+            stage(j, 1).await?;
+            assert!(j.inventory().await?.is_empty());
 
             // The machine cannot be used before acquiring the notes.
             let cave = Position {
@@ -167,11 +177,7 @@ fn liquid_black_visitor_unlocks_the_fiehonja_shortcut() -> TestResult {
                 NpcIntentDisposition::Ok
             );
             stage(j, 4).await?;
-            j.seat(Position {
-                y: stairs.y - 1,
-                ..stairs
-            })
-            .await?;
+            j.seat(approach).await?;
             j.step(South).await?;
             assert_eq!(j.position().await?, lower);
             stage(j, 4).await?;
@@ -196,11 +202,5 @@ fn liquid_black_visitor_unlocks_the_fiehonja_shortcut() -> TestResult {
             stage(j, 5).await?;
             j.assert_completed_log_on_wire().await
         },
-    );
-    eprintln!(
-        "POSTGRES_CASE_COMPLETED liquid_black_visitor_unlocks_the_fiehonja_shortcut duration={:?} success={}",
-        start.elapsed(),
-        result.is_ok()
-    );
-    result
+    )
 }
