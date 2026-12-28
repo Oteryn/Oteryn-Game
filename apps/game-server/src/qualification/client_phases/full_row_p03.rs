@@ -95,6 +95,30 @@ async fn hunt(
     full_row_p05::hunt_target(client, race, target).await
 }
 
+/// Give the active slot of the released slot 1 character the experience bonus of its grade.
+async fn seed_experience_bonus(clients: &SeamClients<'_>, slot: u8) -> TestResult {
+    use sqlx::Connection as _;
+    wait_character_released(clients, 1).await?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = db.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let written = sqlx::query(
+        "UPDATE game_character_prey_slots SET bonus_type='XP',bonus_percent=3*grade+10
+         WHERE character_id=encode($1,'hex')::uuid AND slot=$2 AND state='ACTIVE'",
+    )
+    .bind(clients.characters[1].as_slice())
+    .bind(i16::from(slot))
+    .execute(&mut *tx)
+    .await?;
+    if written.rows_affected() != 1 {
+        return Err("P03 step=seeded-bonus observed=no-active-slot".into());
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let (accounts, characters) =
         character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_P02_ACCOUNT")]).await?;
@@ -113,8 +137,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )?;
     character_prep::declare_seeded(
         "P03.full",
-        "level 1000 Knight, crystal coins and drawn creatures spawned beside the character",
-        "an ordinary new character cannot kill every drawn race or pay for list rerolls",
+        "level 1000 Knight, crystal coins and the drawn creature spawned beside the character",
+        "an ordinary new character cannot kill every drawn race",
     );
     character_prep::prepare_build(clients, 1, W11_BOSS_LEVEL, W11_BOSS_PROFILE).await?;
     let mut client =
@@ -129,66 +153,69 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let number = unlocked.slot;
     let before_deadline = unlocked.free_reroll_at;
 
+    let drawn = accepted(
+        &mut client,
+        wire::Request::ListReroll { slot: number },
+        "draw-reroll",
+    )
+    .await?;
+    let draw = slot(&drawn, number)?;
+    if draw.state != 1 || draw.creatures.is_empty() || draw.free_reroll_at <= before_deadline {
+        return Err(format!(
+            "P03 step=draw-reroll observed=state:{}-candidates:{}-deadline:{}",
+            draw.state,
+            draw.creatures.len(),
+            draw.free_reroll_at
+        )
+        .into());
+    }
+    let creature = &draw.creatures[0];
+    let baseline = hunt(&mut client, world, creature).await?;
+    let mut active = accepted(
+        &mut client,
+        wire::Request::Select {
+            slot: number,
+            index: 1,
+        },
+        "select",
+    )
+    .await?;
+    let mut selected = slot(&active, number)?.clone();
+    if selected.state != 2
+        || selected.selected != *creature
+        || selected.bonus == 0
+        || selected.grade == 0
+        || selected.percent == 0
+        || selected.hunting_seconds != 7_200
+        || selected.selection_epoch == 0
+    {
+        return Err(format!("P03 step=select observed={selected:?}").into());
+    }
+    evidence(&format!("P03_CHECK step=select bonus={}", selected.bonus));
     // Only the experience bonus has an exact measurable award. The bonus kind is a server
-    // roll, so a selection with another bonus is replaced by a new paid list.
-    const DRAWS: u32 = 6;
-    let mut draws = 0;
-    let (baseline, active, selected) = loop {
-        draws += 1;
-        let drawn = accepted(
-            &mut client,
-            wire::Request::ListReroll { slot: number },
-            "draw-reroll",
-        )
-        .await?;
-        let draw = slot(&drawn, number)?;
-        if draw.state != 1
-            || draw.creatures.is_empty()
-            || (draws == 1 && draw.free_reroll_at <= before_deadline)
+    // roll that a new list keeps, so another kind is replaced in the released character.
+    if selected.bonus != 3 {
+        character_prep::declare_seeded(
+            "P03.full",
+            "the experience kind of the drawn Prey bonus",
+            "the kind is random and only experience has an exact award",
+        );
+        full_row_p05::logout_after_combat(&mut client).await?;
+        drop(client);
+        seed_experience_bonus(clients, number).await?;
+        client = connect_world(clients, 0xa3).await?;
+        active = query(&mut client, "seeded-bonus").await?;
+        let seeded = slot(&active, number)?.clone();
+        if seeded.state != 2
+            || seeded.selected != selected.selected
+            || seeded.bonus != 3
+            || seeded.grade != selected.grade
+            || seeded.selection_epoch != selected.selection_epoch
         {
-            return Err(format!(
-                "P03 step=draw-reroll observed=state:{}-candidates:{}-deadline:{}",
-                draw.state,
-                draw.creatures.len(),
-                draw.free_reroll_at
-            )
-            .into());
+            return Err(format!("P03 step=seeded-bonus observed={seeded:?}").into());
         }
-        let creature = &draw.creatures[0];
-        let baseline = hunt(&mut client, world, creature).await?;
-        let active = accepted(
-            &mut client,
-            wire::Request::Select {
-                slot: number,
-                index: 1,
-            },
-            "select",
-        )
-        .await?;
-        let selected = slot(&active, number)?.clone();
-        if selected.state != 2
-            || selected.selected != *creature
-            || selected.bonus == 0
-            || selected.grade == 0
-            || selected.percent == 0
-            || selected.hunting_seconds != 7_200
-            || selected.selection_epoch == 0
-        {
-            return Err(format!("P03 step=select observed={selected:?}").into());
-        }
-        evidence(&format!(
-            "P03_CHECK step=select draw={draws} bonus={}",
-            selected.bonus
-        ));
-        if selected.bonus == 3 {
-            break (baseline, active, selected);
-        }
-        if draws == DRAWS {
-            return Err(
-                format!("P03 step=select no experience bonus in {DRAWS} selections").into(),
-            );
-        }
-    };
+        selected = seeded;
+    }
 
     let bonus_reroll = command(&mut client, wire::Request::BonusReroll { slot: number }).await?;
     let selected = if matches!(

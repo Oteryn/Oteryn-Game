@@ -660,8 +660,9 @@ pub(super) async fn hunt_target_reported(
             break (corpse, *raw, *gained);
         }
         if tokio::time::Instant::now() >= deadline {
+            let left = client.world_entities().and_then(|entities| entities.get(&target.entity).copied());
             client.session_mut().attack_target(None).await?;
-            return Err(format!("step=hunt-credit race={key} missing target corpse, kill credit or XP; kills={kills:?} experience={experience:?}").into());
+            return Err(format!("step=hunt-credit race={key} missing target corpse, kill credit or XP; kills={kills:?} experience={experience:?} target={left:?}").into());
         }
     };
     client.session_mut().attack_target(None).await?;

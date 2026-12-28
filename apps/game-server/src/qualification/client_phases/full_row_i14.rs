@@ -172,6 +172,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         "two pots of blackjack",
         "no NPC sells this special food; the row proves its effect and its shared rest",
     );
+    character_prep::declare_seeded(
+        "I14.full",
+        "1,000 bank gold for the shop",
+        "the loot of a rat hunt is random and this row checks food and potions",
+    );
+    full_row_e06::deposit_bank_gold(clients, 1, "I14", 1_000).await?;
     let mut client =
         character_prep::connect_world_with_items(clients, 0xb4, &[(SPECIAL_FOOD, 2)]).await?;
     let purchase_meat = acquire(&mut client, world, 3577, 2).await?;
