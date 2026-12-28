@@ -55,7 +55,7 @@ fn child(commands: &mut Commands, parent: Entity, node: Node) -> Entity {
 }
 
 // Keep feedback independent of the selected interface theme and its restored gradient.
-fn feedback(commands: &mut Commands, parent: Entity) {
+pub(super) fn feedback(commands: &mut Commands, parent: Entity) {
     use bevy::picking::events::{PointerEnter, PointerLeave};
     let tint = commands
         .spawn((

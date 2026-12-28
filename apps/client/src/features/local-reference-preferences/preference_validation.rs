@@ -2,6 +2,9 @@ use super::*;
 impl ReferencePreferences {
     pub const MOUSE_PRESETS: [&'static str; 2] = ["Right-handed", "Left-handed"];
 
+    /// The most characters the picker keeps pinned.
+    pub const MAX_PINNED_CHARACTERS: usize = 256;
+
     pub const EFFECT_OPACITY_SLIDERS: [(&'static str, &'static str); 3] = [
         (
             "Own effects opacity %",
@@ -107,6 +110,17 @@ impl ReferencePreferences {
                     .enumerate()
                     .any(|(i, id)| id.len() > 128 || ids[..i].contains(id))
         }) {
+            return Err(PreferenceError);
+        }
+        let pins = &self.pinned_characters;
+        if pins.len() > Self::MAX_PINNED_CHARACTERS
+            || pins.iter().enumerate().any(|(i, id)| {
+                id.is_empty()
+                    || id.len() > 128
+                    || id.chars().any(char::is_control)
+                    || pins[..i].contains(id)
+            })
+        {
             return Err(PreferenceError);
         }
         if self.shortcut_order.len() > WINDOW_ACTIONS.len()
