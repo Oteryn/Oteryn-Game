@@ -1042,7 +1042,7 @@ def unnatural_selection_journey():
              [storage('questline', 0, 0)], response, line, requires=frontier)
     talk('lazaran', 'skull-accept', 'yes', 1, 0,
          [storage('questline', 0, 1), storage('mission01', 0, 1)],
-         'Bring back the skull from the orc fortress.', '114-119', requires=frontier)
+         'Bring back the skull from the orc fortress.', '114-119', requires_premium=True, requires=frontier)
     for name, stage, topic, prompt, offer_lines in (
         ('skull-return', 1, 2, 'Have you found the skull?', '75-77'),
         ('sightseeing-start', 2, 3, 'Will you carry the skull to see the world?', '78-84'),
@@ -1099,7 +1099,24 @@ def unnatural_selection_journey():
          'Thank you for the beer. Take this Tribal Crest.', '152-162',
          take=[{**item(3465), 'fluid_subtype': 3}], give=reward(10198), completes=True,
          failure_reply=['Bring a pot filled with beer.'], failure_topic=0)
+    # Offer rejects source metadata, so keep the transcript references beside the inputs.
+    # https://tibia.fandom.com/wiki/Unnatural_Selection_Quest/Spoiler#Mission_2:_All_Around_the_World
+    thanita = [
+        {'npc': 'oteryn:npc.thanita', 'keywords': [word],
+         'topic': 0, 'next_topic': 0, 'storage': [storage('questline', 3, 3)], 'reply': [reply]}
+        for word, reply in (
+            # Fandom, Mission 2, Thanita / skull
+            ('skull', "What the.. what is that thing?! Is that supposed to be from a human? "
+             "And what are you doing with it up here? I'm not sure if I want to know... "
+             "do whatever you need to do, I pretend not to notice, lalala!"),
+            # Fandom, Mission 2, Thanita / Zao
+            ('zao', "Zao? I never heard of that place. But if you say there are THAT many orcs "
+             "I don't really know if I want to go there."),
+        )
+    ]
     return {
+        Path('content/quests/npc-offers/r4_unnatural_selection.json'):
+            encoded({'schema': 1, 'offers': thanita}),
         Path('content/quests/world-callbacks/unnatural-selection-journey.json'):
             encoded({'schema': 1, 'callbacks': sorted(world, key=lambda row: row['key'])}),
         Path('content/quests/npc-callbacks/unnatural-selection-journey.json'):
