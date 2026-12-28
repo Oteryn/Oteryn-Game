@@ -90,7 +90,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     });
 }
 
-fn snapshot(client: &mut DevClientSession) -> TestResult<appearance::Snapshot> {
+pub(super) fn snapshot(client: &mut DevClientSession) -> TestResult<appearance::Snapshot> {
     let state = client
         .session_mut()
         .gated_snapshot(appearance::STATE_DOMAIN_APPEARANCE)

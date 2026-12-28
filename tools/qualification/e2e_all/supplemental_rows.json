@@ -83,7 +83,8 @@
     ["A10", "House access, transfer offers, furniture, mailbox and reward wall"],
     ["A12", "Market sell offer, partial fill, coin buy offer and Store claims"],
     ["A13", "Clock, rain, personal light and damage number in the desktop scene"],
-    ["A01", "Level door and earned quest door"]
+    ["A01", "Level door and earned quest door"],
+    ["A17", "Party loot window, Task Board shop and a boss reward item"]
   ],
   "client": [
     ["N01", "House guest list capture"],
