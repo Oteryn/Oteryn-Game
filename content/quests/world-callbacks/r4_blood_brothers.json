@@ -21,7 +21,6 @@
           "appearance": 599
         }
       },
-      "requires_world_admission": true,
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
@@ -99,7 +98,7 @@
       "offerings": [],
       "return_on_failure": false,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/blood_brothers_quest/movements_unlock_entrace.lua:1-110",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/blood_brothers_quest/movements_unlock_entrace.lua:1-120",
         "content/world/placements/region-z07-x128-y122.b3:1:sha256:c341a0fbe1737e05423f14616191b281f3c37a2a1b86f8acafa4b162ca85e20d"
       ],
       "success_message": "Vengoth castle beckons to you... Report back to Julius."
