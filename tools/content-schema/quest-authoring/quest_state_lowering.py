@@ -205,6 +205,10 @@ def lower_quest(definition, owned, mission_values):
             })
         initial = -1 if -1 in values else 0
         low = min([initial, *values])
+        # Crystal 201189f8 data-global/npc/gerimor.lua:264-266,361,397-400:
+        # the report advances the boss mission from 5 to 6.
+        if key == 'oteryn:quest-progress/quest/u11_40/cults_of_tibia/minotaurs/mission':
+            values.append(6)
         high = max([initial, *values])
         basis = 'observed_values'
         if 'SET_NOW' in kinds:

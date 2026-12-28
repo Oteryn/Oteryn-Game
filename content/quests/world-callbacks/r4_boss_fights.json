@@ -12518,6 +12518,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_spawn_boss.lua:10-12",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:47",
         "oteryn:docs/agents/tasks/s2-content-formats/boss-fights-format.md@49d3b2bed3e80fa12c9fbc117cdd4d67c5093373:233",
+        "https://tibia.fandom.com/index.php?curid=81513&oldid=1162736#The_Souldespoiler",
         "content/world/placements/region-z15-x129-y124.b3:1#(33127,31891,15)"
       ],
       "effects": {
@@ -12861,7 +12862,8 @@
                         ]
                       }
                     },
-                    "delay_ms": 4000,
+                    "delay_ms": 10000,
+                    "jitter_ms": 5000,
                     "actions": [
                       {
                         "become": {
@@ -15579,6 +15581,7 @@
       "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_bosses_levers.lua:486-556",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/quests/cults_of_tibia/bosses/summons/dark_soul.lua:19",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_guilt.lua:1-56",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_check_tile.lua:1-14",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:1-54",

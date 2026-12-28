@@ -1318,6 +1318,43 @@
     },
     {
       "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/misguided_glow",
+      "on": {
+        "credited": "oteryn:quest-callback/cults_of_tibia/misguided_charge"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/monsters",
+              "minimum": 10,
+              "maximum": 10
+            }
+          }
+        }
+      ],
+      "then": [
+        {
+          "only_if": [],
+          "do": [
+            {
+              "exchange_worn": {
+                "from": "oteryn:item.tibia.i25296",
+                "to": "oteryn:item.tibia.i25297"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_glowing_rubbish_amulet.lua:21-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:48636-48651",
+        "https://tibia.fandom.com/index.php?curid=81513&oldid=1162736#Misguided",
+        "https://tibia.fandom.com/wiki/Glowing_Rubbish_Amulet"
+      ]
+    },
+    {
+      "kind": "quest_script",
       "key": "oteryn:quest-script/cults_of_tibia/museum_document",
       "on": {
         "callback": "oteryn:quest-callback/cults_of_tibia/museum_document"
