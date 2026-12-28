@@ -103,7 +103,8 @@
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua",
+        "https://tibia.fandom.com/wiki/The_Rookie_Guard_Quest/Spoiler#Transcripts"
       ]
     },
     {
@@ -253,7 +254,8 @@
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua",
+        "https://tibia.fandom.com/wiki/The_Rookie_Guard_Quest/Spoiler#Transcripts"
       ]
     },
     {
@@ -299,7 +301,8 @@
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua",
+        "https://tibia.fandom.com/wiki/The_Rookie_Guard_Quest/Spoiler#Transcripts"
       ],
       "experience": 30
     },
@@ -363,7 +366,8 @@
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lily.lua"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lily.lua",
+        "https://tibia.fandom.com/wiki/The_Rookie_Guard_Quest/Spoiler#Transcripts"
       ]
     },
     {
@@ -450,7 +454,8 @@
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hyacinth.lua"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hyacinth.lua",
+        "https://tibia.fandom.com/wiki/The_Rookie_Guard_Quest/Spoiler#Transcripts"
       ]
     },
     {
@@ -483,7 +488,8 @@
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hyacinth.lua"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hyacinth.lua",
+        "https://tibia.fandom.com/wiki/The_Rookie_Guard_Quest/Spoiler#Transcripts"
       ]
     },
     {
@@ -516,7 +522,8 @@
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hyacinth.lua"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hyacinth.lua",
+        "https://tibia.fandom.com/wiki/The_Rookie_Guard_Quest/Spoiler#Transcripts"
       ]
     },
     {
@@ -544,7 +551,8 @@
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua",
+        "https://tibia.fandom.com/wiki/The_Rookie_Guard_Quest/Spoiler#Transcripts"
       ]
     },
     {
@@ -572,14 +580,15 @@
         }
       ],
       "reply": [
-        "Use the greasy stone in the spider lair, then fetch a sample of the deeper chamber's web."
+        "Follow the path north to the spider lair. Don't fight the queen! Rub the blue greasy stones on yourself to hide your scent, then quickly collect a sample of her web."
       ],
       "give": null,
       "take": [],
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua",
+        "https://tibia.fandom.com/wiki/The_Rookie_Guard_Quest/Spoiler#Transcripts"
       ]
     },
     {
@@ -606,7 +615,7 @@
         }
       ],
       "reply": [
-        "Take this armor and ask Tom about the war wolf."
+        "Take this studded armor. For boots, go to Tom the tanner and ask him for a mission."
       ],
       "give": {
         "item": "oteryn:item.tibia.i3378",
@@ -618,7 +627,8 @@
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua",
+        "https://tibia.fandom.com/wiki/The_Rookie_Guard_Quest/Spoiler#Transcripts"
       ],
       "experience": 50
     },
@@ -677,7 +687,8 @@
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tom.lua"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tom.lua",
+        "https://tibia.fandom.com/wiki/The_Rookie_Guard_Quest/Spoiler#Transcripts"
       ]
     },
     {
@@ -792,7 +803,8 @@
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua",
+        "https://tibia.fandom.com/wiki/The_Rookie_Guard_Quest/Spoiler#Transcripts"
       ]
     },
     {
@@ -843,7 +855,8 @@
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua",
+        "https://tibia.fandom.com/wiki/The_Rookie_Guard_Quest/Spoiler#Transcripts"
       ],
       "experience": 100,
       "inventory": [
@@ -892,7 +905,8 @@
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua",
+        "https://tibia.fandom.com/wiki/The_Rookie_Guard_Quest/Spoiler#Transcripts"
       ],
       "experience": 100,
       "inventory": [
@@ -935,7 +949,8 @@
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua",
+        "https://tibia.fandom.com/wiki/The_Rookie_Guard_Quest/Spoiler#Transcripts"
       ]
     },
     {
@@ -991,14 +1006,15 @@
         }
       ],
       "reply": [
-        "Find the troll tunnel. Take a pick from the chest and weaken the supports."
+        "Search the northern ruins for the troll tunnel into the library. Use the trolls' tools to collapse it. Bring food and a potion!"
       ],
       "give": null,
       "take": [],
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua",
+        "https://tibia.fandom.com/wiki/The_Rookie_Guard_Quest/Spoiler#Transcripts"
       ]
     },
     {
@@ -1060,7 +1076,8 @@
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua",
+        "https://tibia.fandom.com/wiki/The_Rookie_Guard_Quest/Spoiler#Transcripts"
       ]
     },
     {
@@ -1094,7 +1111,7 @@
         }
       ],
       "reply": [
-        "Search the sarcophagus in the crypt and bring me the bone."
+        "Wear this garlic necklace to protect yourself from the undead. Go east to the graveyard and search the crypt for a bone with meat still on it."
       ],
       "give": {
         "item": "oteryn:item.tibia.i3083",
@@ -1106,7 +1123,8 @@
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua",
+        "https://tibia.fandom.com/wiki/The_Rookie_Guard_Quest/Spoiler#Transcripts"
       ]
     },
     {
@@ -1146,7 +1164,8 @@
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua",
+        "https://tibia.fandom.com/wiki/The_Rookie_Guard_Quest/Spoiler#Transcripts"
       ],
       "experience": 150,
       "inventory": [
@@ -1405,7 +1424,8 @@
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua",
+        "https://tibia.fandom.com/wiki/The_Rookie_Guard_Quest/Spoiler#Transcripts"
       ],
       "experience": 150,
       "inventory": [
@@ -1446,7 +1466,8 @@
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua",
+        "https://tibia.fandom.com/wiki/The_Rookie_Guard_Quest/Spoiler#Transcripts"
       ]
     },
     {
@@ -1480,14 +1501,15 @@
         }
       ],
       "reply": [
-        "Collect the supplies from the academy chest and infiltrate the fortress."
+        "Collect your bag from the academy basement near Paulie. Head south from the wasps' nest to the orc fortress. Use a disguise to get past the guards, distract them with the bone and pour the wasp poison into Kraknaknork's soup."
       ],
       "give": null,
       "take": [],
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua",
+        "https://tibia.fandom.com/wiki/The_Rookie_Guard_Quest/Spoiler#Transcripts"
       ]
     },
     {

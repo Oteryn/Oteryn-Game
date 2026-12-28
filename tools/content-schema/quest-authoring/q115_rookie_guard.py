@@ -61,6 +61,12 @@ def tool(identity, *, reusable=False, replacement=None, target_replacement=None,
 
 
 def npc(name, keyword, storage, text, *, speaker="vascalir", give=None, take=(), **options):
+    if name in {"defence", "rats", "rats-done", "herbs", "herbs-delivered", "potions", "ring",
+                "home-brewed", "spider", "spider-done", "wolf", "library-search", "library-done",
+                "library-lost", "bank", "trolls", "trolls-done", "tomb", "tomb-report", "wasp-poison",
+                "wasp-reward", "fortress-start"}:
+        options["sources"] = [source(f"npc/{speaker}.lua"),
+                              "https://tibia.fandom.com/wiki/The_Rookie_Guard_Quest/Spoiler#Transcripts"]
     return {"key": f"oteryn:quest-reward/rookie-{name}", "quest": QUEST,
             "npc": f"oteryn:npc.{speaker}", "topic": 0, "next_topic": 0,
             "keywords": [keyword], "storage": storage, "reply": [text],
@@ -494,7 +500,7 @@ def navigation():
                 # A message cooldown must never open a blocked path.
                 guards = [state(mission, low, low, maximum=high, at_least=True)]
             else:
-                options["state_ops"] = [{
+                options["state_operations"] = [{
                     "track": TRACK+"tutorial_delay",
                     "from": {"kind": "elapsed_at_least", "seconds": 4},
                     "effect": {"kind": "set_now"},
@@ -572,9 +578,9 @@ def dialogue():
         npc("home-brewed", "help", [state(4, 5, 6)],
             "The spider queen's web causes paralysis. I could make a trap from it. Dare you go into her lair and fetch a sample?"),
         npc("spider", "yes", [state(4, 6), state(5, -1, 1)],
-            "Use the greasy stone in the spider lair, then fetch a sample of the deeper chamber's web."),
+            "Follow the path north to the spider lair. Don't fight the queen! Rub the blue greasy stones on yourself to hide your scent, then quickly collect a sample of her web."),
         npc("spider-done", "yes", [state(5, 3, 6), state(6, -1, 1)],
-            "Take this armor and ask Tom about the war wolf.", give=reward(3378), experience=50),
+            "Take this studded armor. For boots, go to Tom the tanner and ask him for a mission.", give=reward(3378), experience=50),
         npc("wolf-offer", "mission", [state(6, 1)],
             "A poacher went to the wolves' den. Bring me a war wolf skin and I'll make you boots. Deal?",
             speaker="tom", keywords=["mission", "yes"], next_topic=60, sources=[source("npc/tom.lua:94-132")]),
@@ -599,14 +605,14 @@ def dialogue():
         npc("bank-done", "saving", [state(8, 1, 2)], "You can deposit your savings here. Return to Vascalir.",
             speaker="paulie"),
         npc("trolls", "yes", [state(8, 2), state(9, -1, 1)],
-            "Find the troll tunnel. Take a pick from the chest and weaken the supports."),
+            "Search the northern ruins for the troll tunnel into the library. Use the trolls' tools to collapse it. Bring food and a potion!"),
         npc("trolls-report", "hi", [state(9, 8, 9)],
             "Welcome back! Great work in the tunnel. Would you like a helmet?",
             experience=50, sources=[source("npc/vascalir.lua:144-148")]),
         npc("trolls-done", "yes", [state(9, 9, 10)], "This brass helmet will protect your head. Come back when you are ready for your next mission.",
             give=reward(3354)),
         npc("tomb", "yes", [state(9, 10), state(10, -1, 1), state("unholy_crypt_door", 0, 1)],
-            "Search the sarcophagus in the crypt and bring me the bone.", give=reward(3083)),
+            "Wear this garlic necklace to protect yourself from the undead. Go east to the graveyard and search the crypt for a bone with meat still on it.", give=reward(3083)),
         npc("tomb-report", "yes", [state(10, 1, 2), state("sarcophagus", 1)], "This bone is exactly what I needed. Would you like a sword?",
             take=(12674,), experience=150, inventory=inventory(12674, 1, 2147483647)),
         npc("tomb-lost", "yes", [state(10, 1, 2), state("sarcophagus", 1)],
@@ -630,7 +636,7 @@ def dialogue():
         npc("wasp-reward", "yes", [state(11, 4, 5)], "Take this brass shield. Are you ready to vanquish Kraknaknork?",
             give=reward(3411)),
         npc("fortress-start", "yes", [state(11, 5), state(12, -1, 1), state("academy_door", -1, 1)],
-            "Collect the supplies from the academy chest and infiltrate the fortress."),
+            "Collect your bag from the academy basement near Paulie. Head south from the wasps' nest to the orc fortress. Use a disguise to get past the guards, distract them with the bone and pour the wasp poison into Kraknaknork's soup."),
         npc("berserker-trap", "tarantula trap", [state(12, 8, 9)], "Run to the lair while the guard is distracted.",
             carried_item=item(12788)["item"], creature_target="oteryn:creature.furious_orc_berserker",
             take=(12788,), sources=[source("scripts/quests/the_rookie_guard/mission12_into_fortress.lua:321-344")]),

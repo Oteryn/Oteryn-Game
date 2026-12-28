@@ -81,7 +81,7 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     w.stand(tile(road.x, road.y - 1, road.floor)).await?;
     w.step(oteryn_protocol_oteryn::world_spatial::StepDirection::South)
         .await?;
-    assert_eq!(w.track(&guide.state_ops[0].track).await?, Some(now));
+    assert_eq!(w.track(&guide.state_operations[0].track).await?, Some(now));
     assert_eq!(w.track(mission).await?, Some(1));
     let before = xp(w).await?;
     for (i, name) in [(1, "rookie-catapult-2"), (2, "rookie-catapult-3")] {
@@ -123,7 +123,9 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     let kills = &rats.storage[2].track;
     talk(w.owner, w.admitted, npc, 107, "no").await?;
     talk(w.owner, w.admitted, npc, 108, "yes").await?;
-    assert_eq!(w.track(hunt).await?, None);
+    // The dialogue may persist the initial value without starting the hunt.
+    let unstarted = rats.storage[1].minimum;
+    assert_eq!(w.track(hunt).await?.unwrap_or(unstarted), unstarted);
     talk(w.owner, w.admitted, npc, 109, "yes").await?;
     assert_eq!(w.track(hunt).await?, Some(1));
     // The report is no longer eligible, even under a fresh command ID.

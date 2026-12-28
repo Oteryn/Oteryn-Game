@@ -3050,7 +3050,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission02_defence.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -3137,7 +3137,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission03_rational_request.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -3188,7 +3188,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission02_defence.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -3249,7 +3249,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission02_defence.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -3310,7 +3310,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission02_defence.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -3371,7 +3371,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission02_defence.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -3456,7 +3456,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission02_defence.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -3543,7 +3543,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission02_defence.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -3623,7 +3623,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission02_defence.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -3706,7 +3706,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission04_home_brewed.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -3799,7 +3799,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission04_home_brewed.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -3895,7 +3895,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission04_home_brewed.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -3984,7 +3984,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission06_run_like_wolf.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -4066,7 +4066,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission09_rock_troll.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -4148,7 +4148,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission10_tomb_raiding.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -4216,7 +4216,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission11_sweet_poison.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -4277,7 +4277,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -4355,7 +4355,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission04_home_brewed.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -4459,7 +4459,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission04_home_brewed.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -4553,7 +4553,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission04_home_brewed.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -4627,7 +4627,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission04_home_brewed.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -4721,7 +4721,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission10_tomb_raiding.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -4815,7 +4815,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission10_tomb_raiding.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -4889,7 +4889,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission10_tomb_raiding.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -4976,7 +4976,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission04_home_brewed.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -5063,7 +5063,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission04_home_brewed.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -5150,7 +5150,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission04_home_brewed.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -5227,7 +5227,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission04_home_brewed.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -5321,7 +5321,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission05_web_terror.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -5400,7 +5400,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission05_web_terror.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -5488,7 +5488,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission09_rock_troll.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -5571,7 +5571,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission09_rock_troll.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -5669,7 +5669,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission05_web_terror.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -5730,7 +5730,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission05_web_terror.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -5805,7 +5805,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission05_web_terror.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -5873,7 +5873,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission11_sweet_poison.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -5956,7 +5956,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission05_web_terror.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -6054,7 +6054,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission05_web_terror.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -6152,7 +6152,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission05_web_terror.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -6225,7 +6225,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission05_web_terror.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -6303,7 +6303,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission06_run_like_wolf.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -6400,7 +6400,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission06_run_like_wolf.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -6482,7 +6482,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission06_run_like_wolf.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -6569,7 +6569,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission06_run_like_wolf.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -6651,7 +6651,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission06_run_like_wolf.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -6739,7 +6739,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission06_run_like_wolf.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -6800,7 +6800,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission06_run_like_wolf.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -6897,7 +6897,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission06_run_like_wolf.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -6981,7 +6981,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission07_attack.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -7060,7 +7060,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -7133,7 +7133,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -7208,7 +7208,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission07_attack.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -7268,7 +7268,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -7348,7 +7348,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission07_attack.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -7415,7 +7415,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission07_attack.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -7485,7 +7485,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission07_attack.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -7553,7 +7553,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission07_attack.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -7614,7 +7614,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission09_rock_troll.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -7702,7 +7702,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission09_rock_troll.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -7807,7 +7807,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission10_tomb_raiding.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -7912,7 +7912,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission10_tomb_raiding.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -7997,7 +7997,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission10_tomb_raiding.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -8082,7 +8082,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission10_tomb_raiding.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -8157,7 +8157,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission10_tomb_raiding.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -8232,7 +8232,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission10_tomb_raiding.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -8307,7 +8307,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission10_tomb_raiding.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -8385,7 +8385,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission11_sweet_poison.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -8453,7 +8453,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission11_sweet_poison.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -8514,7 +8514,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -8599,7 +8599,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission11_sweet_poison.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -8676,7 +8676,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -8776,7 +8776,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:111"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -8848,7 +8848,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -8905,7 +8905,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -8992,7 +8992,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -9059,7 +9059,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -9205,7 +9205,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -9267,7 +9267,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -9408,7 +9408,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
@@ -9465,7 +9465,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua"
       ],
-      "state_ops": [
+      "state_operations": [
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/tutorial_delay",
           "from": {
