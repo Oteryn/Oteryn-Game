@@ -2769,7 +2769,7 @@ def build():
     ]
     for words, before, after in [
         (["addon", "outfit"], 0, 1),
-        (["backpack", "minotaur", "leather"], 1, 2),
+        (["backpack", "minotaur", "leather", "minotaur leather"], 1, 2),
     ]:
         offers.append(
             {

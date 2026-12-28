@@ -341,9 +341,16 @@ async fn journey(h: &Harness) -> TestResult {
     eprintln!("Starting {} without progress", hat.quest);
     say!(norma, "hi");
     say!(norma, "hat");
-    say!(norma, "yes");
+    let instructions = say!(norma, "yes");
     stage(h, step("hat-start")?, [1, 1]).await?;
-    // The generated acceptance line omits the list. Ask again for the recipe.
+    assert!(
+        instructions
+            .iter()
+            .any(|line| line.contains("legion helmet")
+                && line.contains("100 chicken feathers")
+                && line.contains("50 honeycombs")),
+        "{instructions:?}"
+    );
     let recipe = say!(norma, "hat");
     assert!(
         recipe
@@ -416,8 +423,11 @@ async fn journey(h: &Harness) -> TestResult {
     visit!(positions[2]);
     say!(amber, "hi");
     say!(amber, "addon");
-    // Crystal accepts "leather" at topic 1. The generated offer uses exact words.
-    say!(amber, "leather");
+    let short_offer = say!(amber, "leather");
+    say!(amber, "bye");
+    say!(amber, "hi");
+    say!(amber, "addon");
+    assert_eq!(say!(amber, "minotaur leather"), short_offer);
     say!(amber, "yes");
     stage(h, step("backpack-start")?, [1, 1]).await?;
     say!(amber, "bye");
@@ -499,5 +509,11 @@ async fn grants(h: &Harness, bits: &[u8]) -> TestResult {
     .await?;
     assert_eq!(saved, expected);
     assert_eq!(receipts, expected);
+    let awards: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_account_achievements WHERE achievement_key = 'oteryn:achievement/exemplary_citizen'",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(awards, i64::from(bits.contains(&1) && bits.contains(&2)));
     Ok(())
 }
