@@ -10,7 +10,7 @@
 //!    inventory or vitals mutation.
 //! 5. Logout, obtain a fresh admission, and assert a new game-session id plus the durable
 //!    potion/meat/flask quantities and vitals observed after the committed uses.
-//! 6. Through the native hotkey encoder, attempt an uncarried consumable variant (268); assert
+//! 6. Through the native hotkey encoder, attempt an uncarried consumable variant (orange 3586); assert
 //!    `NothingToUse` and no state delta. This exercises the audited missing-profile path rather
 //!    than turning a source inspection into a verdict.
 use super::*;
@@ -166,7 +166,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let potion = provisioning::item_reference(&index, 266)?;
     let meat = provisioning::item_reference(&index, 3577)?;
     let flask = provisioning::item_reference(&index, 285)?;
-    let missing = provisioning::item_reference(&index, 268)?;
+    let missing = provisioning::item_reference(&index, 3586)?;
     character_prep::declare_seeded(
         "I14.full",
         "two pots of blackjack",
@@ -237,6 +237,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     // inventory frame; encode the hotkey command directly, as required for an uncarried variant.
     let intent = oteryn_protocol_oteryn::world_object::UseIntent { target: oteryn_protocol_oteryn::world_object::UseTarget::ItemByDefinition(missing), use_with: None, use_with_map_item: None, use_with_position: None };
     let payload = oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent).map_err(|error| format!("variant encoder: {error:?}"))?;
+    if client.inventory().is_none_or(|v| v.entries.iter().any(|entry| entry.item_definition_ref == missing)) {
+        return Err("the uncarried variant is in the inventory".into());
+    }
     let before_missing = quantities(&client)?;
     let until = tokio::time::Instant::now() + Duration::from_secs(15);
     let reply = loop {

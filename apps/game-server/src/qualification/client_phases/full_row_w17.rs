@@ -29,6 +29,7 @@ use oteryn_protocol_oteryn::analyser::AnalyserFact;
 use oteryn_protocol_oteryn::arena::{
     self as wire, ArenaAction, ArenaDisposition, ArenaState, DromeAction, DromeResult,
 };
+use oteryn_protocol_oteryn::attack::{AttackIntentDisposition, ChaseMode, FightMode, FightModes};
 
 struct Journey {
     started: std::time::Instant,
@@ -366,6 +367,18 @@ async fn win_pit(client: &mut DevClientSession, pit: u8) -> TestResult<ArenaStat
     let (mut target, mut kills) = (None, 0_usize);
     let mut lowest_health = u64::MAX;
     let mut next_heal = tokio::time::Instant::now();
+    // A player follows the opponent, and clicks it again when no hit has shown for a while.
+    let modes = FightModes {
+        fight_mode: FightMode::Offensive,
+        chase: ChaseMode::Chase,
+        secure: true,
+    };
+    let reply = client.session_mut().set_fight_modes(&modes).await?;
+    if reply.disposition != AttackIntentDisposition::Ok {
+        return Err(format!("step-5 pit={pit} chase refused: {reply:?}").into());
+    }
+    let (mut attacked_at, mut clicks) = (tokio::time::Instant::now(), 0_usize);
+    let mut last_seen = None;
     loop {
         // Ten fights in a row wound even a strong Knight, so they heal as a player does.
         if let Some(vitals) = client.actor_vitals().copied() {
@@ -397,14 +410,21 @@ async fn win_pit(client: &mut DevClientSession, pit: u8) -> TestResult<ArenaStat
                 })
                 .copied()
         });
+        if let Some(next) = next {
+            last_seen = Some((next.position, next.detail));
+        }
         match next {
-            Some(next) if target != Some(next.entity) => {
+            Some(next)
+                if target != Some(next.entity)
+                    || attacked_at.elapsed() >= Duration::from_secs(10) =>
+            {
                 let attack = client
                     .session_mut()
                     .attack_target(Some(&next.entity))
                     .await?;
-                if attack.disposition == oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
-                {
+                clicks += 1;
+                attacked_at = tokio::time::Instant::now();
+                if attack.disposition == AttackIntentDisposition::Ok {
                     target = Some(next.entity);
                 }
             }
@@ -433,7 +453,7 @@ async fn win_pit(client: &mut DevClientSession, pit: u8) -> TestResult<ArenaStat
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
-                "step-5 pit={pit} opponent={key} observed=no-victory kills={kills} lowest-health={lowest_health} at={:?} vitals={:?}",
+                "step-5 pit={pit} opponent={key} observed=no-victory kills={kills} lowest-health={lowest_health} clicks={clicks} opponent-last={last_seen:?} at={:?} vitals={:?}",
                 client.world_spatial().actor_position,
                 client.actor_vitals()
             )
