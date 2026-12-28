@@ -115,6 +115,8 @@ pub(super) async fn exercise(
     super::classic_quests_fixtures::talk(owner, admitted, kesar, 2401, "help").await?;
     // This historical track requires an actual committed Character revision >=2.
     // Advance through the existing XP owner before capturing the unchanged-state baseline.
+    // The Stag offer needs level 250 and Premium.
+    super::qengine_outfit_stories_fixtures::earn_level(owner, admitted, authority, 250).await?;
     let before = owner
         .current_quest_fence(admitted.game_session_id)
         .await

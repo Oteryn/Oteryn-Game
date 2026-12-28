@@ -1079,7 +1079,7 @@
         10
       ],
       "action": 42521,
-      "track": "oteryn:quest-progress/quest/u8_5/shadows_of_yalahar/door_10",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_10",
       "item": null,
       "table_line": 1011,
       "storage_line": 1540,
@@ -1287,7 +1287,7 @@
         4
       ],
       "action": 47418,
-      "track": "oteryn:quest-progress/quest/u12_40/the_order_of_the_lion/augustin_door",
+      "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/augustin_door",
       "item": null,
       "table_line": 894,
       "storage_line": 3006,
@@ -1562,7 +1562,7 @@
         8
       ],
       "action": 42536,
-      "track": "oteryn:quest-progress/quest/u8_5/the_isle_of_evil/door_05",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/door_05",
       "item": 1642,
       "table_line": 1052,
       "storage_line": 1581,
@@ -1653,7 +1653,7 @@
         12
       ],
       "action": 42534,
-      "track": "oteryn:quest-progress/quest/u8_5/the_isle_of_evil/door_04",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/door_04",
       "item": 7723,
       "table_line": 1046,
       "storage_line": 1579,
@@ -1770,7 +1770,7 @@
         10
       ],
       "action": 42521,
-      "track": "oteryn:quest-progress/quest/u8_5/shadows_of_yalahar/door_10",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_10",
       "item": null,
       "table_line": 1011,
       "storage_line": 1540,
@@ -1822,7 +1822,7 @@
         10
       ],
       "action": 42515,
-      "track": "oteryn:quest-progress/quest/u8_5/shadows_of_yalahar/door_07",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_07",
       "item": 8363,
       "table_line": 992,
       "storage_line": 1534,
@@ -1913,7 +1913,7 @@
         14
       ],
       "action": 42529,
-      "track": "oteryn:quest-progress/quest/u8_5/the_isle_of_evil/questline",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
       "item": 7721,
       "table_line": 1040,
       "storage_line": 1574,
@@ -1926,7 +1926,7 @@
         14
       ],
       "action": 42538,
-      "track": "oteryn:quest-progress/quest/u8_5/the_isle_of_evil/door_06",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/door_06",
       "item": 1644,
       "table_line": 1058,
       "storage_line": 1583,
@@ -1991,7 +1991,7 @@
         13
       ],
       "action": 42521,
-      "track": "oteryn:quest-progress/quest/u8_5/shadows_of_yalahar/door_10",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_10",
       "item": null,
       "table_line": 1011,
       "storage_line": 1540,
@@ -2004,7 +2004,7 @@
         9
       ],
       "action": 42511,
-      "track": "oteryn:quest-progress/quest/u8_5/shadows_of_yalahar/door_05",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_05",
       "item": 8361,
       "table_line": 980,
       "storage_line": 1530,
@@ -2212,7 +2212,7 @@
         10
       ],
       "action": 41921,
-      "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/blood_crystal_door",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/blood_crystal_door",
       "item": null,
       "table_line": 452,
       "storage_line": 1202,
@@ -2290,7 +2290,7 @@
         8
       ],
       "action": 42519,
-      "track": "oteryn:quest-progress/quest/u8_5/shadows_of_yalahar/door_09",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_09",
       "item": 1674,
       "table_line": 1005,
       "storage_line": 1538,
@@ -2472,12 +2472,12 @@
         11
       ],
       "action": 40801,
-      "minimum": 1,
       "track": "oteryn:quest-progress/quest/u7_8/knight_outfits/ramsays_helmet_door",
       "item": 5122,
       "table_line": 701,
       "storage_line": 669,
-      "repository": "opentibiabr/canary"
+      "repository": "opentibiabr/canary",
+      "minimum": 1
     },
     {
       "position": [
@@ -2668,7 +2668,7 @@
         9
       ],
       "action": 42523,
-      "track": "oteryn:quest-progress/quest/u8_5/shadows_of_yalahar/door_11",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_11",
       "item": 8363,
       "table_line": 1021,
       "storage_line": 1542,
@@ -2681,7 +2681,7 @@
         10
       ],
       "action": 42513,
-      "track": "oteryn:quest-progress/quest/u8_5/shadows_of_yalahar/door_06",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_06",
       "item": 8363,
       "table_line": 986,
       "storage_line": 1532,
@@ -2759,7 +2759,7 @@
         7
       ],
       "action": 41923,
-      "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/library_door",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/library_door",
       "item": 8259,
       "table_line": 456,
       "storage_line": 1204,
@@ -2772,7 +2772,7 @@
         13
       ],
       "action": 42517,
-      "track": "oteryn:quest-progress/quest/u8_5/shadows_of_yalahar/door_08",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_08",
       "item": null,
       "table_line": 998,
       "storage_line": 1536,
@@ -2785,7 +2785,7 @@
         13
       ],
       "action": 42517,
-      "track": "oteryn:quest-progress/quest/u8_5/shadows_of_yalahar/door_08",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_08",
       "item": null,
       "table_line": 998,
       "storage_line": 1536,
@@ -2798,7 +2798,7 @@
         6
       ],
       "action": 41928,
-      "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/arthei_marziel_door",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/arthei_marziel_door",
       "item": null,
       "table_line": 478,
       "storage_line": 1207,
@@ -2811,7 +2811,7 @@
         6
       ],
       "action": 41924,
-      "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/boreth_door",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/boreth_door",
       "item": 8259,
       "table_line": 463,
       "storage_line": 1205,
@@ -2824,7 +2824,7 @@
         6
       ],
       "action": 41928,
-      "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/arthei_marziel_door",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/arthei_marziel_door",
       "item": 8261,
       "table_line": 478,
       "storage_line": 1207,
@@ -2837,7 +2837,7 @@
         4
       ],
       "action": 41928,
-      "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/arthei_marziel_door",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/arthei_marziel_door",
       "item": null,
       "table_line": 478,
       "storage_line": 1207,
@@ -2850,7 +2850,7 @@
         7
       ],
       "action": 41926,
-      "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/lersatio_door",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/lersatio_door",
       "item": null,
       "table_line": 470,
       "storage_line": 1206,
@@ -2876,7 +2876,7 @@
         7
       ],
       "action": 41922,
-      "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/castle_hidden_entrance",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/castle_hidden_entrance",
       "item": 8261,
       "table_line": 490,
       "storage_line": 1203,
@@ -2889,7 +2889,7 @@
         8
       ],
       "action": 41928,
-      "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/arthei_marziel_door",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/arthei_marziel_door",
       "item": null,
       "table_line": 478,
       "storage_line": 1207,
@@ -2902,7 +2902,7 @@
         6
       ],
       "action": 41926,
-      "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/lersatio_door",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/lersatio_door",
       "item": null,
       "table_line": 470,
       "storage_line": 1206,
@@ -2915,7 +2915,7 @@
         6
       ],
       "action": 41923,
-      "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/library_door",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/library_door",
       "item": 8259,
       "table_line": 456,
       "storage_line": 1204,
@@ -2941,7 +2941,7 @@
         7
       ],
       "action": 41924,
-      "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/boreth_door",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/boreth_door",
       "item": 8259,
       "table_line": 463,
       "storage_line": 1205,
@@ -3071,7 +3071,7 @@
         12
       ],
       "action": 42521,
-      "track": "oteryn:quest-progress/quest/u8_5/shadows_of_yalahar/door_10",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_10",
       "item": null,
       "table_line": 1011,
       "storage_line": 1540,
@@ -3162,7 +3162,7 @@
         9
       ],
       "action": 42521,
-      "track": "oteryn:quest-progress/quest/u8_5/shadows_of_yalahar/door_10",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_10",
       "item": null,
       "table_line": 1011,
       "storage_line": 1540,
@@ -3981,7 +3981,7 @@
         11
       ],
       "action": 42528,
-      "track": "oteryn:quest-progress/quest/u8_5/shadows_of_yalahar/door_final",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_final",
       "item": 1642,
       "table_line": 1033,
       "storage_line": 1547,
@@ -4007,7 +4007,7 @@
         11
       ],
       "action": 42528,
-      "track": "oteryn:quest-progress/quest/u8_5/shadows_of_yalahar/door_final",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_final",
       "item": 1642,
       "table_line": 1033,
       "storage_line": 1547,
@@ -4059,7 +4059,7 @@
         6
       ],
       "action": 42527,
-      "track": "oteryn:quest-progress/quest/u8_5/shadows_of_yalahar/door_lab",
+      "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_lab",
       "item": 1644,
       "table_line": 1027,
       "storage_line": 1546,

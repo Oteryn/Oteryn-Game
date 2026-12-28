@@ -200,6 +200,7 @@ oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/s2
 oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/s3
 oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/s4
 oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/visited
+oteryn:quest-progress/chosen-source/spike_task/lower_spike_entry
 oteryn:quest-progress/chosen-source/the_ancient_tombs_quest/s1
 oteryn:quest-progress/chosen-source/the_ancient_tombs_quest/s10
 oteryn:quest-progress/chosen-source/the_ancient_tombs_quest/s11
@@ -397,6 +398,7 @@ oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_so
 oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/augustin_door
 oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/bounac_trust
 oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/dal_kills
+oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/dal_task
 oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/evrard
 oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/fral_task
 oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/fugue_spawn_time
@@ -404,7 +406,10 @@ oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/fugue_spa
 oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/jehan_task
 oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission
 oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_siege_timer
+oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/map_storage
 oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/onfroi_kills
+oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/onfroi_task
+oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/parchment
 oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/wes_task
 oteryn:quest-progress/crystalserver/quest/u12_60/apirates_tail/ratmiral_killed
 oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task
@@ -413,7 +418,9 @@ oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/forgemas
 oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/forgemaster_door/reward
 oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/hard_kills
 oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/kill_arbaziloth/questline
+oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/collect_essences
 oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/initial_essences
+oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/tower_crystals
 oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/questlog
 oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/bloodbath
 oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/dance_of_death
@@ -653,6 +660,7 @@ oteryn:quest-progress/hunting-tasks/rotworms/count
 oteryn:quest-progress/hunting-tasks/rotworms/phase
 oteryn:quest-progress/hunting-tasks/trolls/count
 oteryn:quest-progress/hunting-tasks/trolls/phase
+oteryn:quest-progress/ice-islands/geyser-water
 oteryn:quest-progress/ice-islands/inukaya-sled/rides
 oteryn:quest-progress/krailos/floating-green-flask/used-at
 oteryn:quest-progress/kv/adoreduh/claimed
@@ -1646,7 +1654,10 @@ oteryn:quest-progress/quest/u8_0/barbarian_test/mission01
 oteryn:quest-progress/quest/u8_0/barbarian_test/mission02
 oteryn:quest-progress/quest/u8_0/barbarian_test/mission03
 oteryn:quest-progress/quest/u8_0/barbarian_test/questline
+oteryn:quest-progress/quest/u8_0/the_ice_islands/flower_bush
+oteryn:quest-progress/quest/u8_0/the_ice_islands/flower_cactus
 oteryn:quest-progress/quest/u8_0/the_ice_islands/formorgar_mines_door
+oteryn:quest-progress/quest/u8_0/the_ice_islands/frostbite_herb
 oteryn:quest-progress/quest/u8_0/the_ice_islands/husky_kill
 oteryn:quest-progress/quest/u8_0/the_ice_islands/memory_crystal
 oteryn:quest-progress/quest/u8_0/the_ice_islands/mission01
@@ -1669,6 +1680,8 @@ oteryn:quest-progress/quest/u8_0/the_ice_islands/obelisk04
 oteryn:quest-progress/quest/u8_0/the_ice_islands/paint_seal
 oteryn:quest-progress/quest/u8_0/the_ice_islands/painted_seal_targets
 oteryn:quest-progress/quest/u8_0/the_ice_islands/questline
+oteryn:quest-progress/quest/u8_0/the_ice_islands/spores_mushroom
+oteryn:quest-progress/quest/u8_0/the_ice_islands/sulphur_lava
 oteryn:quest-progress/quest/u8_0/the_ice_islands/waterskin_of_mead
 oteryn:quest-progress/quest/u8_0/the_ice_islands/yakchal_door
 oteryn:quest-progress/quest/u8_1/koshei_the_deathless/reward_door
@@ -1787,6 +1800,7 @@ oteryn:quest-progress/quest/u8_2/the_beginning_quest/carlos_npc_trade_storage
 oteryn:quest-progress/quest/u8_2/the_beginning_quest/carlos_quest_log
 oteryn:quest-progress/quest/u8_2/the_beginning_quest/santiago_npc_greet_storage
 oteryn:quest-progress/quest/u8_2/the_beginning_quest/santiago_quest_log
+oteryn:quest-progress/quest/u8_2/the_beginning_quest/santiago_torch
 oteryn:quest-progress/quest/u8_2/the_beginning_quest/zirella_npc_greet_storage
 oteryn:quest-progress/quest/u8_2/the_beginning_quest/zirella_quest_log
 oteryn:quest-progress/quest/u8_2/the_beginning_quest/zirella_rope
@@ -2283,8 +2297,12 @@ oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/catapult-1
 oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/catapult-2
 oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/catapult-3
 oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/catapult-4
+oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/crypt-box
+oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/crypt-coffin
+oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/den-chest
 oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/eggs
 oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/lair-chest
+oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/leather-legs
 oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/pillar-1
 oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/pillar-2
 oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/pillar-3
@@ -2669,6 +2687,7 @@ oteryn:quest-progress/storage/34125
 oteryn:quest-progress/storage/34126
 oteryn:quest-progress/storage/34127
 oteryn:quest-progress/storage/41300
+oteryn:quest-progress/storage/47975
 oteryn:quest-progress/storage/48951
 oteryn:quest-progress/storage/48952
 oteryn:quest-progress/storage/48953
@@ -2807,6 +2826,11 @@ oteryn:quest-progress/world-change-journal/insectoid_invasion/enabled
 oteryn:quest-progress/world-change-journal/insectoid_invasion/kills
 oteryn:quest-progress/world-change-journal/insectoid_invasion/phase
 oteryn:quest-progress/world-change-journal/insectoid_invasion/waves
+oteryn:quest-progress/world-change-journal/jungle_camp/dworc-active
+oteryn:quest-progress/world-change-journal/jungle_camp/dworcs
+oteryn:quest-progress/world-change-journal/jungle_camp/hunt-active
+oteryn:quest-progress/world-change-journal/jungle_camp/hunters
+oteryn:quest-progress/world-change-journal/jungle_camp/phase
 oteryn:quest-progress/world-change-journal/kingsday/phase
 oteryn:quest-progress/world-change-journal/lumberjack/phase
 oteryn:quest-progress/world-change-journal/noodles_is_gone/escorts
