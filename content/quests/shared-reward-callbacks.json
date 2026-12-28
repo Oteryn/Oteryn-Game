@@ -6199,7 +6199,8 @@
         "Just in time! Your backpack is finished. Here you go, I hope you like it."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/amber.lua:sha256:00a81c0a699f019923ec1d906166c7dae13f7f60b4e3fcc321aff41c9b32a7f9"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/amber.lua:sha256:00a81c0a699f019923ec1d906166c7dae13f7f60b4e3fcc321aff41c9b32a7f9",
+        "https://tibia.fandom.com/wiki/Exemplary_Citizen"
       ],
       "state_ops": [
         {
@@ -6230,7 +6231,13 @@
       "account_reservation": {
         "action": "finish",
         "key": "oteryn:quest-reservation/citizen-backpack"
-      }
+      },
+      "achievement_progress": [
+        {
+          "key": "oteryn:achievement/exemplary_citizen",
+          "target": 2
+        }
+      ]
     },
     {
       "key": "oteryn:quest-reward/l6-citizen-rook-backpack-materials",
@@ -6326,7 +6333,9 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/amber.lua:sha256:00a81c0a699f019923ec1d906166c7dae13f7f60b4e3fcc321aff41c9b32a7f9",
-        "https://tibia.fandom.com/wiki/Citizen_Outfits_Quest_on_Rook"
+        "https://tibia.fandom.com/wiki/Citizen_Outfits_Quest_on_Rook",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/amber.lua:98",
+        "https://tibia.fandom.com/wiki/Citizen_Outfits_Quest_on_Rook/Spoiler"
       ],
       "participants": [
         {
@@ -6397,12 +6406,19 @@
         "Great job! That must have taken a lot of work. Okay, you put it like this... then glue like this... here!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/norma.lua:sha256:c1eb0cbfdf9520fe110dd90b07674729d70aeaf69926f8f40a5f65d2983e2105"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/norma.lua:sha256:c1eb0cbfdf9520fe110dd90b07674729d70aeaf69926f8f40a5f65d2983e2105",
+        "https://tibia.fandom.com/wiki/Exemplary_Citizen"
       ],
       "forbids_addons": [
         {
           "outfit": "oteryn:outfit.citizen",
           "addons": 2
+        }
+      ],
+      "achievement_progress": [
+        {
+          "key": "oteryn:achievement/exemplary_citizen",
+          "target": 2
         }
       ]
     },
