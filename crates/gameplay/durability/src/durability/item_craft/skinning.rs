@@ -138,9 +138,11 @@ impl DurabilityRoot {
                 } else {
                     UseDisposition::Rejected.into()
                 };
-                tx.commit(deadline).await?; return Ok(Some(result));
+                tx.commit_read(deadline).await?; return Ok(Some(result));
             }
-            if probe { tx.commit(deadline).await?; return Ok(None); }
+            // The probe runs before every item USE with a target. It ends as a read, so a later busy
+            // holder repeats the command instead of leaving its outcome open.
+            if probe { tx.commit_read(deadline).await?; return Ok(None); }
             let digest = context.1.loop_content_digest();
             let current = if fence.runtime_scope.instance_id().is_some() {
                 crate::durability::db::lock_admission_relations(&mut tx).await?;
