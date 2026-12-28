@@ -645,3 +645,40 @@ fn bestiary_prey_and_market_stack_raise_on_click_and_close_front_to_back() -> Te
     assert!(!open(&app, prey));
     Ok(())
 }
+
+#[test]
+fn window_menu_ignores_custom_focusable_battle_rows_and_their_children() -> TestResult {
+    let mut app = app();
+    app.insert_resource(skins());
+    let (window, panel) = window(&mut app, "market", 157);
+    show(&mut app, window)?;
+    app.world_mut().entity_mut(panel).insert(WindowId("market"));
+    let row = app
+        .world_mut()
+        .spawn((
+            Node::default(),
+            bevy::input_focus::tab_navigation::TabIndex(0),
+            ChildOf(panel),
+        ))
+        .id();
+    let caption = app.world_mut().spawn((Node::default(), ChildOf(row))).id();
+    for target in [row, caption] {
+        right_click(&mut app, target);
+        assert_eq!(
+            app.world_mut()
+                .query::<&menu::WindowMenu>()
+                .iter(app.world())
+                .count(),
+            0
+        );
+    }
+    right_click(&mut app, panel);
+    assert_eq!(
+        app.world_mut()
+            .query::<&menu::WindowMenu>()
+            .iter(app.world())
+            .count(),
+        1
+    );
+    Ok(())
+}

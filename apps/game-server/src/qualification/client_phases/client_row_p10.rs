@@ -14,7 +14,7 @@ async fn wall(client: &mut DevClientSession) -> TestResult<daily_reward::DailyRe
     loop {
         let reply = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 daily_reward::CAPABILITY_DAILY_REWARD_V2,
                 daily_reward::COMMAND_TYPE_DAILY_REWARD_QUERY,
                 &[],
@@ -79,7 +79,7 @@ async fn capture_status(
     let session = client.join_snapshot().game_session_id;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             rest_status::CAPABILITY_REST_STATUS_V1,
             rest_status::COMMAND_TYPE_REST_STATUS_QUERY,
             &[],

@@ -202,6 +202,13 @@ include!("full_row_w24_mount.rs");
 include!("full_row_w25_mount.rs");
 include!("full_row_a01_mount.rs");
 include!("full_row_a13_mount.rs");
+include!("full_row_a14_mount.rs");
+include!("full_row_a15_mount.rs");
+include!("full_row_a16_mount.rs");
+include!("full_row_a17_mount.rs");
+include!("full_row_a18_mount.rs");
+include!("full_row_a19_mount.rs");
+include!("full_row_a20_mount.rs");
 include!("full_row_a12_mount.rs");
 include!("full_row_a10_mount.rs");
 include!("full_row_a03_mount.rs");
@@ -359,7 +366,7 @@ mod map_journey;
 include!("native_content.rs");
 #[path = "character_prep.rs"]
 mod character_prep;
-pub(super) use character_prep::move_item_unless_busy;
+pub(super) use character_prep::{SettledReply, move_item_unless_busy, take_busy_answers};
 #[path = "full_e2ef1.rs"]
 mod provisioning;
 #[path = "pvp_fixture.rs"]
@@ -915,11 +922,15 @@ async fn walk(
 }
 
 #[derive(Debug)]
-struct WalkLandingRedirect(String);
+struct WalkLandingRedirect {
+    message: String,
+    /// The tile the last step should have reached.
+    expected: Option<TilePos>,
+}
 
 impl std::fmt::Display for WalkLandingRedirect {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.0)
+        formatter.write_str(&self.message)
     }
 }
 
@@ -965,7 +976,7 @@ const BLOCKED_STEP_WAITS: u32 = 6;
 
 /// How many creatures one walk may fight out of its way between two steps before it fails. A
 /// crowded cave has more of them than that, but each step taken shows the walk still advances.
-const BLOCKING_CREATURE_FIGHTS: u32 = 4;
+const BLOCKING_CREATURE_FIGHTS: u32 = 8;
 /// Waits before a creature that is seen standing in the way is fought: a chasing one stays.
 const SEEN_CREATURE_WAITS: u32 = 2;
 
@@ -1199,9 +1210,13 @@ async fn walk_with_landing_budget(
             }
         }
         if Some(tile(after)?) != expected {
-            return Err(Box::new(WalkLandingRedirect(format!(
-                "town step changed position unexpectedly: {before:?} -> {after:?}"
-            ))));
+            return Err(Box::new(WalkLandingRedirect {
+                message: format!(
+                    "town step changed position unexpectedly: {before:?} -> {after:?} direction={direction:?} expected={expected:?} vitals={:?}",
+                    client.actor_vitals(),
+                ),
+                expected,
+            }));
         }
         for event in client.take_events() {
             observe(&event);
@@ -1567,11 +1582,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(7) {
-                verdict::indexed("W22b.full", async {
-                    full_row_w22b::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                full_row_w22b::run_packet("W22b.full", clients).await;
             }
             if e2e_row_selected(8) {
                 verdict::indexed("C05.full", async {
@@ -3784,6 +3795,56 @@ pub(super) async fn journeys(
             if e2e_row_selected(319) {
                 verdict::indexed("A01.full", async {
                     full_row_a01::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(320) {
+                // Requires current Premium.
+                verdict::indexed("A14.full", async {
+                    full_row_a14::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(321) {
+                verdict::indexed("A15.full", async {
+                    full_row_a15::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(322) {
+                verdict::indexed("A16.full", async {
+                    full_row_a16::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(323) {
+                verdict::indexed("A17.full", async {
+                    full_row_a17::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(324) {
+                verdict::indexed("A18.full", async {
+                    full_row_a18::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(325) {
+                verdict::indexed("A19.full", async {
+                    full_row_a19::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(326) {
+                verdict::indexed("A20.full", async {
+                    full_row_a20::run_packet(clients).await;
                     release_row_characters(clients).await
                 })
                 .await;

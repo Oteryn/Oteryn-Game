@@ -54,7 +54,7 @@ async fn json_call(
 ) -> TestResult<serde_json::Value> {
     let response = client
         .session_mut()
-        .gated_command(capability, kind, payload)
+        .settled_reply(capability, kind, payload)
         .await?;
     if response.status != CommandStatus::Accepted {
         return Err(format!("step=call-{kind} observed=status:{:?}", response.status).into());

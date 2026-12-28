@@ -12,9 +12,11 @@ pub(super) fn entrance_map(
     let panel = commands
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
-            source::frame(skin.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
             Node {
+                position_type: PositionType::Absolute,
                 width: px(680.),
+                overflow: Overflow::clip(),
                 max_width: percent(96.),
                 max_height: percent(94.),
                 padding: UiRect {
@@ -33,7 +35,11 @@ pub(super) fn entrance_map(
     source::dialog_caption(
         commands,
         panel,
-        "House entrances — north up",
+        if polish() {
+            "Wejścia do domów — północ u góry"
+        } else {
+            "House entrances — north up"
+        },
         skin.font.clone(),
     );
     let floor = houses.first().map_or(0, |house| house.position.2);
@@ -41,13 +47,18 @@ pub(super) fn entrance_map(
         commands,
         skin,
         panel,
-        &format!("Floor {floor} · selected entrance ◆ · other entrances ⌂ · page fitted to view"),
+        &if polish() {
+            format!("Piętro {floor} · wybrane wejście ◆ · pozostałe wejścia ⌂")
+        } else {
+            format!("Floor {floor} · selected entrance ◆ · other entrances ⌂ · page fitted to view")
+        },
     );
     let area = commands
         .spawn(Node {
-            width: px(656.),
+            width: percent(100.),
             height: px(400.),
-            flex_shrink: 0.,
+            min_height: px(0.),
+            overflow: Overflow::clip(),
             ..default()
         })
         .id();
@@ -66,19 +77,29 @@ pub(super) fn entrance_map(
                 ),
                 Node {
                     position_type: PositionType::Absolute,
-                    left: px(house.pixel.0 as f32),
-                    top: px((house.pixel.1 - 40) as f32),
+                    left: percent((house.pixel.0 as f32 / 656.).clamp(0., 0.65) * 100.),
+                    top: percent(((house.pixel.1 as f32 - 40.) / 400.).clamp(0., 0.8) * 100.),
+                    width: percent(35.),
+                    max_height: percent(20.),
+                    overflow: Overflow::clip(),
                     ..default()
                 },
             ))
             .id();
+        commands.entity(marker).try_insert(TextLayout::linebreak(
+            bevy::text::LineBreak::WordOrCharacter,
+        ));
         commands.entity(area).add_child(marker);
     }
     label(
         commands,
         skin,
         panel,
-        "Entrances on the selected floor. Query another page or row in Houses to change the map.",
+        if polish() {
+            "Aby zmienić widok, wybierz inną stronę lub pozycję w oknie Domy."
+        } else {
+            "Entrances on the selected floor. Query another page or row in Houses to change the map."
+        },
     );
     let button = commands
         .spawn((
@@ -92,7 +113,10 @@ pub(super) fn entrance_map(
         .observe(activate)
         .id();
     let text = commands
-        .spawn(source::button_caption("Close map", skin.font.clone()))
+        .spawn(source::button_caption(
+            label_for("Close map"),
+            skin.font.clone(),
+        ))
         .id();
     commands.entity(button).add_child(text);
     commands.entity(panel).add_child(button);

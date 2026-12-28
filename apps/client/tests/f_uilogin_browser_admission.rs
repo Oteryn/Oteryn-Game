@@ -293,8 +293,13 @@ async fn serve_platform(
         "POST /api/v1/game-auth/tickets",
         "POST /v1/login",
     ] {
-        let (stream, _) = listener.accept().await?;
-        let mut stream = BufReader::new(stream);
+        let mut stream = loop {
+            let (stream, _) = listener.accept().await?;
+            let mut stream = BufReader::new(stream);
+            if !optional_probe(&mut stream).await {
+                break stream;
+            }
+        };
         let body = expect_platform_request(&mut stream, expected).await?;
         let response = match expected {
             "GET /v1/client/directory" => DIRECTORY.to_owned(),
@@ -325,6 +330,21 @@ async fn serve_platform(
         respond(stream.get_mut(), "200 OK", &response).await?;
     }
     Ok(())
+}
+
+/// Answers the optional latency probe request of the open picker. The picker may drop that
+/// request at any time, so a connection without a request counts as one too.
+async fn optional_probe(
+    stream: &mut BufReader<impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>,
+) -> bool {
+    let probe = match stream.fill_buf().await {
+        Ok(start) => start.is_empty() || start.starts_with(b"GET /v1/client/channel-probes "),
+        Err(_) => true,
+    };
+    if probe {
+        let _ = respond(stream.get_mut(), "404 Not Found", "{}").await;
+    }
+    probe
 }
 
 async fn expect_platform_request(
@@ -730,8 +750,17 @@ mod device {
         }
         let now = now()?;
         for route in routes {
-            let (stream, _) = platform.accept().await?;
-            let mut stream = BufReader::new(acceptor.accept(stream).await?);
+            let mut stream = loop {
+                let (stream, _) = platform.accept().await?;
+                // A picker that closed early drops its probe request during the handshake.
+                let Ok(stream) = acceptor.accept(stream).await else {
+                    continue;
+                };
+                let mut stream = BufReader::new(stream);
+                if !optional_probe(&mut stream).await {
+                    break stream;
+                }
+            };
             let request = expect_platform_request(&mut stream, route).await?;
             let mut status = "200 OK";
             let response = match route {

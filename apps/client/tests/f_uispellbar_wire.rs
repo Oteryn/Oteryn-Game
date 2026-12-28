@@ -445,6 +445,17 @@ async fn scenario() -> Result<(), Error> {
         assert_eq!(link.actor_vitals(), Some(vitals(30)));
     }
 
+    // The mixed slot skips a spell on a known cooldown, so wait until the heal is ready again.
+    tokio::time::timeout(WAIT, async {
+        while link
+            .cooldown_bar_icons_at(std::time::Instant::now())
+            .iter()
+            .any(|icon| icon.remaining_ms > 0 && (icon.group || icon.id == HEAL.get()))
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await?;
     link.cast_spell_slot(HEAL);
     cast_command(&mut peer, 2, 9, HEAL).await?;
     // Generation 1 vitals with zero mana, arriving while generation 2 awaits its result.

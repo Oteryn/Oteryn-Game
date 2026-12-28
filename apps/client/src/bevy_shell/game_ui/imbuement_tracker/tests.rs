@@ -72,6 +72,7 @@ fn tracker_projects_equipped_inspection_filters_closes_and_rejects_stale_control
     .insert_non_send(owner);
     install(&mut app);
     app.update();
+    open_menu(&mut app)?;
     assert!(texts(app.world_mut()).contains("Helmet"));
     let root = app.world().resource::<State>().root.ok_or("tracker root")?;
     assert!(app.world().get::<super::super::GameModal>(root).is_none());
@@ -266,6 +267,7 @@ fn parity_a_tracker_retains_empty_slots_and_independent_duration_groups() -> Tes
     .insert_non_send(owner);
     install(&mut app);
     app.update();
+    open_menu(&mut app)?;
     assert!(texts(app.world_mut()).contains("Helmet"));
 
     assert!(texts(app.world_mut()).contains("unused imbuement slot"));
@@ -273,7 +275,7 @@ fn parity_a_tracker_retains_empty_slots_and_independent_duration_groups() -> Tes
     let text = texts(app.world_mut());
     assert!(text.contains("10 minutes"));
     assert!(text.contains("unused imbuement slot"));
-    for label in ["Under 1 hour", "Items without active imbuements"] {
+    for label in ["Under 1 hour", "No active effects"] {
         let button = app
             .world_mut()
             .query::<(&Text, &ChildOf)>()
@@ -352,3 +354,65 @@ fn parity_a_tracker_retains_empty_slots_and_independent_duration_groups() -> Tes
 
 #[path = "rebuild_cases.rs"]
 mod rebuild_cases;
+
+#[test]
+fn docked_equipment_rows_match_confirmed_handles_and_filters() -> TestResult {
+    use oteryn_client_ui::imbue::{
+        ImbuePanel,
+        equipment_tracker::{GearRecord, GearScope, Timer},
+    };
+    let item = ItemEntry {
+        appearance_id: 108,
+        handle: 7.try_into()?,
+        item_definition_ref: 42.try_into()?,
+        count: 1.try_into()?,
+        sub_type: 0,
+    };
+    let mut panel = ImbuePanel::default();
+    panel.equipment.scope.push(GearScope {
+        handle: item.handle,
+        definition_ref: 42,
+        label: "Head".into(),
+    });
+    panel.equipment.records.insert(
+        item.handle,
+        GearRecord {
+            name: "Helmet".into(),
+            timers: vec![Timer {
+                slot: "Imbuement Slot 1".into(),
+                description: "Strike".into(),
+                minutes: 10,
+            }],
+            empty: vec!["Imbuement Slot 2".into()],
+            ended: vec![],
+        },
+    );
+    assert_eq!(dock::rows(&panel, &[item]).len(), 1);
+    assert!(dock::rows(&panel, &[]).is_empty());
+    assert!(
+        dock::rows(
+            &panel,
+            &[ItemEntry {
+                handle: 8.try_into()?,
+                ..item
+            }]
+        )
+        .is_empty()
+    );
+    panel.tracker_hidden[0] = true;
+    assert!(dock::rows(&panel, &[item]).is_empty());
+    Ok(())
+}
+
+fn open_menu(app: &mut App) -> TestResult {
+    let world = app.world_mut();
+    let entity = world
+        .query::<(Entity, &dock::Toggle)>()
+        .iter(world)
+        .find_map(|(id, toggle)| matches!(toggle, dock::Toggle::Menu).then_some(id))
+        .ok_or("tracker filter menu")?;
+    world.trigger(Activate { entity });
+    app.update();
+    assert!(app.world().resource::<State>().menu);
+    Ok(())
+}

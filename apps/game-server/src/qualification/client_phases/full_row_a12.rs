@@ -61,7 +61,7 @@ pub(super) async fn run_packet(
     npcs: &oteryn_world_bundle::npc::Table,
 ) {
     let started = std::time::Instant::now();
-    // The longest path through the named step deadlines totals 472 seconds.
+    // The longest path through the named step deadlines totals 512 seconds.
     // Separate deadlines let setup or action failures reach later independent checks.
     let mut steps = Steps::default();
     journey(&mut steps, clients, world, npcs).await;
@@ -76,7 +76,7 @@ pub(super) async fn run_packet(
     ));
 }
 
-async fn command(
+pub(super) async fn command(
     client: &mut DevClientSession,
     capability: u32,
     kind: u32,
@@ -89,7 +89,7 @@ async fn command(
     Ok(reply.payload)
 }
 
-fn require(valid: bool, observed: impl std::fmt::Debug) -> TestResult {
+pub(super) fn require(valid: bool, observed: impl std::fmt::Debug) -> TestResult {
     if !valid {
         return Err(format!("unexpected visible result: {observed:?}").into());
     }
@@ -117,7 +117,7 @@ async fn market_ok(
     Ok(reply)
 }
 
-async fn search(client: &mut DevClientSession, item: u32) -> TestResult<depot_search::Reply> {
+pub(super) async fn search(client: &mut DevClientSession, item: u32) -> TestResult<depot_search::Reply> {
     let request = depot_search::encode_request(depot_search::Request::Search { client_id: item })
         .map_err(|error| format!("depot search input: {error:?}"))?;
     let reply = command(
@@ -130,7 +130,7 @@ async fn search(client: &mut DevClientSession, item: u32) -> TestResult<depot_se
     depot_search::decode_reply(&reply).map_err(|error| format!("depot search: {error:?}").into())
 }
 
-fn inbox(reply: &depot_search::Reply, item: u32) -> u32 {
+pub(super) fn inbox(reply: &depot_search::Reply, item: u32) -> u32 {
     reply
         .results
         .iter()
@@ -139,7 +139,7 @@ fn inbox(reply: &depot_search::Reply, item: u32) -> u32 {
         .sum()
 }
 
-async fn at_locker(
+pub(super) async fn at_locker(
     client: &mut DevClientSession,
     world: &BundleWorld,
     occupied: Option<TilePos>,
@@ -315,7 +315,6 @@ async fn market_journey(
 
 async fn connect_world_with_sale_stock(scope: &SeamClients<'_>) -> TestResult<DevClientSession> {
     let mut maker = connect_world(scope, 0xa1).await?;
-    character_prep::grant_premium(&maker).await?;
     character_prep::grant_item(&maker, WARE, LISTED + 1).await?;
     harness_support::seed_logout(&mut maker).await?;
     drop(maker);
@@ -542,7 +541,7 @@ async fn trade(
         .await;
 }
 
-async fn coin_call(
+pub(super) async fn coin_call(
     client: &mut DevClientSession,
     request: oteryn_protocol_oteryn::coin_market::Request,
 ) -> TestResult<Value> {
@@ -628,11 +627,15 @@ async fn logout(client: &mut DevClientSession, clients: &SeamClients<'_>) -> Tes
     Ok(())
 }
 
-const STORE_ITEMS: &[u8] = include_bytes!("../../../../../rulesets/economy/store/catalogue.json");
+pub(super) const STORE_ITEMS: &[u8] =
+    include_bytes!("../../../../../rulesets/economy/store/catalogue.json");
 const EXERCISE: &str = "store:exercise-sword";
-const POTIONS: &str = "store:great-health-potion-250";
+const POTIONS: &str = "store:health-potion-300";
 
-fn store_offer(catalogue: &Value, key: &str) -> TestResult<(String, u64, u32, Vec<u32>)> {
+pub(super) fn store_offer(
+    catalogue: &Value,
+    key: &str,
+) -> TestResult<(String, u64, u32, Vec<u32>)> {
     let offer = catalogue["offers"]
         .as_array()
         .ok_or("pinned Store offers absent")?
@@ -653,7 +656,7 @@ fn store_offer(catalogue: &Value, key: &str) -> TestResult<(String, u64, u32, Ve
     Ok((category.into(), price, id, pieces))
 }
 
-async fn quotes(
+pub(super) async fn quotes(
     client: &mut DevClientSession,
     category: &str,
 ) -> TestResult<store::StoreCataloguePage> {
@@ -673,7 +676,7 @@ async fn quotes(
         .map_err(|error| format!("Store catalogue: {error:?}").into())
 }
 
-async fn buy(
+pub(super) async fn buy(
     client: &mut DevClientSession,
     key: &str,
     revision: String,
@@ -699,7 +702,9 @@ async fn buy(
         .map_err(|error| format!("Store purchase reply: {error:?}").into())
 }
 
-async fn store_inbox(client: &mut DevClientSession) -> TestResult<Vec<store::StoreInboxEntry>> {
+pub(super) async fn store_inbox(
+    client: &mut DevClientSession,
+) -> TestResult<Vec<store::StoreInboxEntry>> {
     let bytes = command(
         client,
         store::CAPABILITY_STORE_V1,
@@ -710,7 +715,10 @@ async fn store_inbox(client: &mut DevClientSession) -> TestResult<Vec<store::Sto
     store::decode_inbox_entries(&bytes).map_err(|error| format!("Store Inbox: {error:?}").into())
 }
 
-async fn claim(client: &mut DevClientSession, entry: &store::StoreInboxEntry) -> TestResult {
+pub(super) async fn claim(
+    client: &mut DevClientSession,
+    entry: &store::StoreInboxEntry,
+) -> TestResult {
     let key = entry.claim_key();
     let payload = store::encode_inbox_claim_request(&store::StoreInboxClaimRequest {
         fulfilment_unit_id: key.clone(),
@@ -731,7 +739,11 @@ async fn claim(client: &mut DevClientSession, entry: &store::StoreInboxEntry) ->
     )
 }
 
-async fn buy_and_claim(client: &mut DevClientSession, catalogue: &Value, key: &str) -> TestResult {
+pub(super) async fn buy_and_claim(
+    client: &mut DevClientSession,
+    catalogue: &Value,
+    key: &str,
+) -> TestResult {
     let (category, price, id, expected_stacks) = store_offer(catalogue, key)?;
     let definition = provisioning::item_reference(&provisioning::item_index()?, id)?;
     let page = quotes(client, &category).await?;
@@ -830,7 +842,8 @@ async fn assign_pouch(client: &mut DevClientSession) -> TestResult {
         .map_err(|error| format!("assign pouch input: {error:?}"))?;
     command(
         client,
-        wire::CAPABILITY_QUICK_LOOT_V2,
+        // Capability 799 owns the command; 800 only admits its second version.
+        wire::CAPABILITY_QUICK_LOOT_TARGET_HANDLES,
         wire::COMMAND_TYPE_QUICK_LOOT_V2,
         &payload,
     )
@@ -865,6 +878,19 @@ async fn assign_pouch(client: &mut DevClientSession) -> TestResult {
 }
 
 async fn store_journey(steps: &mut Steps, clients: &SeamClients<'_>) {
+    // The Store refuses goods the buyer cannot carry: 300 Health Potions weigh 810 oz.
+    character_prep::declare_seeded(
+        ROW,
+        "level 100 knight as the Store buyer",
+        "a starter cannot carry three full potion stacks",
+    );
+    steps
+        .check(
+            "store-buyer-capacity",
+            40,
+            character_prep::prepare_build(clients, 1, 100, "knight"),
+        )
+        .await;
     let Some((mut buyer, catalogue)) = steps
         .check("store-admission", 18, async {
             let catalogue: Value = serde_json::from_slice(STORE_ITEMS)?;
@@ -910,7 +936,19 @@ async fn pouch_journey(steps: &mut Steps, clients: &SeamClients<'_>) {
     let Some((mut buyer, catalogue)) = steps
         .check("pouch-admission", 12, async {
             Ok((
-                connect_character(clients, 0xa4, 0).await?,
+                connect_character_with_capabilities(
+                    clients,
+                    0xa4,
+                    0,
+                    &world_join_capabilities(
+                        &[
+                            oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_TARGET_HANDLES,
+                            oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_V2,
+                        ],
+                        &[],
+                    ),
+                )
+                .await?,
                 serde_json::from_slice::<Value>(STORE_ITEMS)?,
             ))
         })

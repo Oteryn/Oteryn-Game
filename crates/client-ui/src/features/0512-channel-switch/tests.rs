@@ -316,3 +316,60 @@ fn c0512_failed_status_refresh_clears_stale_lock_and_explains_failure() -> Resul
     }
     Ok(())
 }
+
+#[test]
+fn c0512_a_running_commit_names_what_the_player_waits_for() -> Result<(), &'static str> {
+    for (lock, text) in [
+        (
+            SwitchLock::ValueTransaction,
+            "Wait until your transaction is complete before you change the channel.",
+        ),
+        (
+            SwitchLock::Transition,
+            "You cannot change the channel while you are moving to a house, instance or another place.",
+        ),
+        (
+            SwitchLock::Checkpoint,
+            "Your character is being saved. Try again in a moment.",
+        ),
+    ] {
+        let status = SwitchStatus {
+            lock,
+            cooldown_left_ms: 0,
+        };
+        // The lock already holds when the window opens.
+        let mut p = panel();
+        apply_status(&mut p, &result(CommandStatus::Accepted, status)?, 0);
+        select(&mut p, C, 0);
+        assert_eq!(p.error.as_deref(), Some(text), "{lock:?}");
+        assert!(confirm(&mut p).is_none(), "{lock:?}");
+        // The lock starts between the confirmation and the server's answer.
+        let mut p = panel();
+        select(&mut p, C, 0);
+        confirm(&mut p).ok_or("a request")?;
+        let refused = result(CommandStatus::Rejected, status)?;
+        assert_eq!(apply_request(&mut p, &refused, 0), None);
+        assert_eq!(p.error.as_deref(), Some(text), "{lock:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn c0512_a_vanished_destination_is_named_and_another_can_be_chosen() -> Result<(), &'static str> {
+    let mut p = panel();
+    select(&mut p, C, 0);
+    confirm(&mut p).ok_or("first request")?;
+    let status = SwitchStatus {
+        lock: SwitchLock::Destination,
+        cooldown_left_ms: 0,
+    };
+    apply_request(&mut p, &result(CommandStatus::Rejected, status)?, 1);
+    assert_eq!(p.error.as_deref(), Some("This channel is not available."));
+    assert_eq!(p.switching, None);
+    select(&mut p, B, 2);
+    assert_eq!(p.error, None);
+    let text = confirm_text(&p).ok_or("a confirmation")?;
+    assert!(text.starts_with("Do you want to change to channel Borealis?"));
+    assert_eq!(confirm(&mut p).ok_or("second request")?.payload, B);
+    Ok(())
+}

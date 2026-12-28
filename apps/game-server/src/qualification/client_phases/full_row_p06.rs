@@ -170,7 +170,7 @@ async fn own_level(client: &mut DevClientSession) -> TestResult<u32> {
     use oteryn_protocol_oteryn::cyclopedia_character as wire;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
             wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
             &[1, 0, 0, 1],

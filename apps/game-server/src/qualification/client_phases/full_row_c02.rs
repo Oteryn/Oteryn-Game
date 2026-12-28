@@ -103,7 +103,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 fn reference(id: u32) -> TestResult<NonZeroU32> {
     provisioning::item_reference(&provisioning::item_index()?, id)
 }
-fn count(client: &DevClientSession, key: NonZeroU32) -> TestResult<u64> {
+pub(super) fn count(client: &DevClientSession, key: NonZeroU32) -> TestResult<u64> {
     Ok(inventory_count(
         client.inventory().ok_or("inventory-frame-absent")?,
         key,
@@ -318,7 +318,7 @@ async fn wait_moved_inventory(
     })?
 }
 
-async fn clear_bow_offhand(client: &mut DevClientSession) -> TestResult {
+pub(super) async fn clear_bow_offhand(client: &mut DevClientSession) -> TestResult {
     let inventory = client.inventory().ok_or("bow-offhand-inventory-absent")?;
     let Some(offhand) = inventory
         .equipment
@@ -896,7 +896,7 @@ async fn general_stats(
     let tab = wire::CharacterTab::GeneralStats as u8;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
             wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
             &[tab, 0, 0, 50],

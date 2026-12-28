@@ -152,7 +152,7 @@ async fn exchange(
     let command = highscores::command(query).map_err(|e| format!("ranking input: {e:?}"))?;
     Ok(client
         .session_mut()
-        .gated_command(command.capability, command.command_type, &command.payload)
+        .settled_reply(command.capability, command.command_type, &command.payload)
         .await?)
 }
 
@@ -1707,7 +1707,7 @@ fn light_premium_is_current(overview: &oteryn_protocol_oteryn::premium_overview:
 
 pub(super) async fn require_current_light_premium(client: &mut DevClientSession) -> TestResult {
     use oteryn_protocol_oteryn::{character_info, premium_overview};
-    let reply = client.session_mut().gated_command(
+    let reply = client.session_mut().settled_reply(
         character_info::CAPABILITY_CHARACTER_INFO_V1,
         character_info::COMMAND_TYPE_CHARACTER_INFO,
         &[premium_overview::OPERATION],
@@ -3982,7 +3982,7 @@ async fn character_tab(
 ) -> TestResult<Vec<u8>> {
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
             character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
             &[tab as u8, 0, 0, 50],
@@ -5919,7 +5919,7 @@ pub(super) async fn player_turn(client: &mut DevClientSession) -> TestResult {
     bytes_field(&mut payload, 3, &encode_step_intent(StepDirection::North));
     let result = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             native::target_move::CAPABILITY_TARGET_MOVE_V1,
             native::target_move::COMMAND_TYPE_TARGET_MOVE_INTENT,
             &payload,
@@ -6506,7 +6506,7 @@ pub(super) async fn player_gold(client: &mut DevClientSession) -> TestResult<u64
     use native::atelier::resources as money;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             money::CAPABILITY_ATELIER_RESOURCES_V1,
             money::COMMAND_TYPE_ATELIER_RESOURCES_QUERY,
             &[],

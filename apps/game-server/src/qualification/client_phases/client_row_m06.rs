@@ -74,16 +74,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )?;
     let mut client = connect_world(clients, 0xc6).await?;
     let from = tile(client.world_spatial().actor_position)?;
-    let (door, path) = key_doors(&bytes, world)?
-        .into_iter()
-        .find_map(|door| {
-            route(world, from, |at| {
-                at.floor == door.at.floor
-                    && at.x.abs_diff(door.at.x).max(at.y.abs_diff(door.at.y)) == 1
-            })
-            .map(|path| (door, path))
-        })
-        .ok_or("M06 client has no reachable authored key door")?;
+    let (door, beside) = super::client_row_m05::nearest_public_door(
+        world,
+        from,
+        key_doors(&bytes, world)?.into_iter(),
+        |door| door.at,
+    )
+    .ok_or("M06 client has no public authored key door")?;
     // The native M06 key fixture uses the authored copper key definition i2967.
     const COPPER_KEY: u32 = 2967;
     let item_index = provisioning::item_index()?;
@@ -95,10 +92,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     );
     character_prep::seed_numbered_key(clients, 1, &mut client, COPPER_KEY, door.number).await?;
     client = connect_world(clients, 0xc7).await?;
-    if tile(client.world_spatial().actor_position)? != from {
-        return Err("M06 key preparation changed the approach starting position".into());
-    }
-    walk(&mut client, world, &path).await?;
+    super::client_row_m05::stand_beside(clients, &mut client, "M06.client", 0xc7, beside).await?;
     let bundle_map = client
         .selected_capabilities()
         .contains(&oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1);
@@ -142,8 +136,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         let open = crate::map::door::open_of(1629)
             .and_then(|id| u16::try_from(id).ok())
             .ok_or("M06 authored key door has no open counterpart")?;
-        return super::client_row_m05::expect_map_pose(&mut client, door.at, door.ordinal, open, 1)
-            .await;
+        super::client_row_m05::expect_map_pose(&mut client, door.at, door.ordinal, open, 1).await?;
+        evidence("M06_LIVE_MAP door-poses PASS");
+        return Ok(());
     }
     let delta = client
         .session_mut()

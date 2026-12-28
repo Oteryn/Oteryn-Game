@@ -25,7 +25,7 @@ async fn slots(
     let payload = request.encode().ok_or("slot request encoder")?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
             COMMAND_TYPE_BOSSTIARY_SLOTS,
             &payload,
@@ -43,7 +43,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let query = boss_encounter::query_taints("").ok_or("cooldown encoder")?;
     let reply = client
         .session_mut()
-        .gated_command(query.capability, query.kind, &query.payload)
+        .settled_reply(query.capability, query.kind, &query.payload)
         .await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("cooldown query status={:?}", reply.status).into());

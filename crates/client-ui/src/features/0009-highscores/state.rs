@@ -26,6 +26,8 @@ pub struct HighscoresPanel {
     pub vocation: u32,
     pub reply: Option<HighscoresResult>,
     pub feedback: Option<String>,
+    /// A retry hint only for a server-confirmed transient refusal.
+    pub busy_retry: Option<Action>,
     pub(super) query: Option<HighscoresQuery>,
     pub(super) admitted_world: Option<WorldId>,
     pub(super) refresh_expired_snapshot: bool,
@@ -50,6 +52,7 @@ impl Default for HighscoresPanel {
             vocation: 0,
             reply: None,
             feedback: None,
+            busy_retry: None,
             query: None,
             admitted_world: None,
             refresh_expired_snapshot: false,
@@ -57,6 +60,31 @@ impl Default for HighscoresPanel {
     }
 }
 impl HighscoresPanel {
+    // submit_query already committed the filters and world. Retry the
+    // requested page against its retained snapshot via a new exchange.
+    pub(super) fn retry_action(&self) -> Option<Action> {
+        if self.catalogue_pending {
+            return Some(Action::Catalogue);
+        }
+        let query = self.query.as_ref()?;
+        if query.snapshot_id == 0 {
+            return Some(Action::Refresh);
+        }
+        let reply = self.reply.as_ref()?;
+        if query.snapshot_id != reply.snapshot_id {
+            return None;
+        }
+        if self.own_page() == Some(query.page) {
+            Some(Action::ShowMe)
+        } else if query.page == reply.page.saturating_add(1) {
+            Some(Action::Next)
+        } else if query.page == reply.page.saturating_sub(1) {
+            Some(Action::Previous)
+        } else {
+            None
+        }
+    }
+
     fn page_limit(&self) -> u32 {
         if super::loyalty_v2::is_active(self) {
             6
@@ -77,7 +105,7 @@ impl HighscoresPanel {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Catalogue,
     WorldType(Option<oteryn_client_runtime::highscores::catalogue::WorldType>),

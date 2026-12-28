@@ -48,6 +48,14 @@ fn production_market_charts_server_prices_and_clears_stale_statistics() -> TestR
         })?,
     );
     app.update();
+    assert_eq!(
+        section_display(&mut app, "market.book"),
+        Some(Display::Flex)
+    );
+    assert_eq!(
+        section_display(&mut app, "market.details"),
+        Some(Display::None)
+    );
     let ranges: Vec<Node> = app
         .world_mut()
         .query::<(&Name, &Node)>()
@@ -191,6 +199,18 @@ fn production_market_charts_flat_prices_and_preserves_empty_sides() -> TestResul
     );
     app.update();
     assert_eq!(
+        section_display(&mut app, "market.book"),
+        Some(Display::None)
+    );
+    assert_eq!(
+        section_display(&mut app, "market.details"),
+        Some(Display::Flex)
+    );
+    assert_eq!(
+        section_display(&mut app, "market.editor"),
+        Some(Display::None)
+    );
+    assert_eq!(
         app.world_mut()
             .query::<&Name>()
             .iter(app.world())
@@ -205,4 +225,11 @@ fn production_market_charts_flat_prices_and_preserves_empty_sides() -> TestResul
             .any(|text| text.0 == "No completed prices to chart")
     );
     Ok(())
+}
+
+fn section_display(app: &mut App, target: &str) -> Option<Display> {
+    app.world_mut()
+        .query::<(&Name, &Node)>()
+        .iter(app.world())
+        .find_map(|(name, node)| (name.as_str() == target).then_some(node.display))
 }

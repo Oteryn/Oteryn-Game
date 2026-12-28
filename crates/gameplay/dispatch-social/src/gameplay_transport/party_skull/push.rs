@@ -27,7 +27,8 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
         let updates = self.host.party_icon_updates();
         let (scope, generation) = {
             let runtime = self.runtime.try_lock().map_err(busy)?;
-            assert_observer(&runtime, &admitted, actor, &fence)?;
+            let states = self.host.spell_states().try_lock().map_err(busy)?;
+            assert_observer(&runtime, &states, &admitted, actor, &fence)?;
             let binding = runtime.binding();
             (binding.runtime_scope(), binding.scope_generation())
         };
@@ -56,7 +57,7 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
                         false,
                     )?
                     .await;
-                match read {
+                let facts = match read {
                     Ok(read) => turn.finish(read),
                     Err(error)
                         if error.is_holder_unavailable()
@@ -68,7 +69,12 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
                         turn.refuse();
                         return Err(error);
                     }
-                }
+                };
+                // The session may have ended or moved on during the read.
+                let runtime = self.runtime.try_lock().map_err(busy)?;
+                let states = self.host.spell_states().try_lock().map_err(busy)?;
+                assert_observer(&runtime, &states, &admitted, actor, &fence)?;
+                facts
             }
         };
         let scene = match updates.icon_scene(&facts) {

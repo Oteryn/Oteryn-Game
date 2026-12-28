@@ -45,7 +45,9 @@ pub(crate) fn xp_text(panel: &Panel, seconds: u64) -> String {
     if panel.display.visible(Section::XpGauge) {
         text.push_str(&format!(
             "\r\n{}",
-            panel.display.gauge(Rate::Xp, "XP/h", hourly.into())
+            panel
+                .display
+                .gauge(Rate::Xp, analyser_local!("XP/h", "PD/h"), hourly.into())
         ));
     }
     if panel.display.visible(Section::XpGraph) {

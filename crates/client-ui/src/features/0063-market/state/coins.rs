@@ -447,4 +447,25 @@ mod tests {
         assert!(p.view.is_none());
         Ok(())
     }
+
+    #[test]
+    fn the_last_history_page_has_no_older_one() -> Result<(), &'static str> {
+        let older = "01900000-0000-7000-8000-000000000001";
+        let fields: [String; 3] = Default::default();
+        let mut p = CoinPanel::default();
+        coin_control(&mut p, true, 8, fields.clone(), [0; 16]).ok_or("recent history")?;
+        answer(
+            &mut p,
+            serde_json::json!({"result": "ok", "history": [], "next_cursor": older}),
+        )?;
+        coin_control(&mut p, true, 9, fields.clone(), [0; 16]).ok_or("the older page")?;
+        assert_eq!(p.pending.as_ref().ok_or("a request")?.cursor, older);
+        // The last page names no further cursor.
+        answer(&mut p, serde_json::json!({"result": "ok", "history": []}))?;
+        assert!(!coin_text(&p).contains("No older history page"));
+        assert!(coin_control(&mut p, true, 9, fields, [0; 16]).is_none());
+        assert!(p.pending.is_none(), "nothing is sent");
+        assert!(coin_text(&p).contains("No older history page"));
+        Ok(())
+    }
 }

@@ -407,9 +407,10 @@ pub fn text(panel: &Panel, now: Duration) -> String {
         },
         panel.loot_tracked.len()
     );
-    let _ = writeln!(
+    let _ = analyser_writeln!(
         text,
         "Auto-track at unit value: {} (0 disables)",
+        "Śledź automatycznie od ceny: {} (0 wyłącza)",
         panel.auto_track_value
     );
     let ids: std::collections::BTreeSet<_> = panel
@@ -427,9 +428,9 @@ pub fn text(panel: &Panel, now: Duration) -> String {
             .get(&item)
             .map_or(tr!("Name unresolved"), |info| info.name.as_str());
         let marker = if panel.loot_tracked.contains(&item) {
-            "tracked"
+            analyser_local!("tracked", "śledzony")
         } else {
-            "observed"
+            analyser_local!("observed", "zaobserwowany")
         };
         let _ = write!(text, "\r\n#{item} {name} ({marker})");
         if let Some(row) = panel.loot.get(&item) {

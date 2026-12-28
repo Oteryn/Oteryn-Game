@@ -1,11 +1,12 @@
 //! P02 full-row scenario, derived from its audit/matrix row and Bosstiary owners:
 //! 1. Send BOSS_COOLDOWNS; require an accepted progress/points snapshot.
-//! 2. Walk to a compiled-world boss, ATTACK until death, and require kill/point deltas.
+//! 2. Spawn a declared compiled-world boss beside the character, ATTACK until death, and require kill/point deltas.
 //! 3. Earn prowess by those kills; Equip slot one and require unlock/bonus/slot deltas.
 //! 4. Repeat Equip and require a refusal reply with unchanged state.
 //! 5. ATTACK the daily boosted boss and require its three-kill delta and slot refusal.
 //! 6. LOGOUT, freshly admit, query both commands, and re-check all durable state.
 use super::*;
+use crate::node::serve::{W11_BOSS_LEVEL, W11_BOSS_PROFILE};
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::boss_encounter;
 use oteryn_protocol_oteryn::bosstiary_slots::{
@@ -83,7 +84,7 @@ async fn snapshot(c: &mut DevClientSession) -> TestResult<boss_encounter::Snapsh
     let q = boss_encounter::query("").ok_or("cooldown encoder")?;
     let r = c
         .session_mut()
-        .gated_command(q.capability, q.kind, &q.payload)
+        .settled_reply(q.capability, q.kind, &q.payload)
         .await?;
     if r.status != CommandStatus::Accepted {
         return Err(format!("step cooldown-query: reply={r:?}").into());
@@ -95,7 +96,7 @@ async fn slot(c: &mut DevClientSession, q: BossSlotRequest) -> TestResult<BossSl
     let p = q.encode().ok_or("slot encoder")?;
     let r = c
         .session_mut()
-        .gated_command(
+        .settled_reply(
             boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
             COMMAND_TYPE_BOSSTIARY_SLOTS,
             &p,
@@ -126,13 +127,13 @@ fn bosses() -> TestResult<Vec<crate::domain::bosstiary::BosstiaryBoss>> {
     };
     Ok(crate::content::canonical_title_catalogue(l)?.bosstiary)
 }
-async fn kill(
-    c: &mut DevClientSession,
-    w: &BundleWorld,
-    s: &oteryn_world_bundle::spawn::Table,
-    key: &str,
-) -> TestResult {
-    let target = full_row_p05::wait_for_spawn(c, w, s, key).await?;
+async fn kill(c: &mut DevClientSession, w: &BundleWorld, key: &str) -> TestResult {
+    let target = full_row_p05::spawn_beside(c, w, key, "P02.full").await?;
+    let modes = oteryn_protocol_oteryn::attack::FightModes {
+        chase: oteryn_protocol_oteryn::attack::ChaseMode::Chase,
+        ..oteryn_protocol_oteryn::attack::FightModes::DEFAULT
+    };
+    c.session_mut().set_fight_modes(&modes).await?;
     let r = c.session_mut().attack_target(Some(&target.entity)).await?;
     if r.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
         return Err(format!("step boss-kill {key}: ATTACK reply={r:?}").into());
@@ -179,6 +180,13 @@ fn boosted_exclusion_slot(
 }
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_P02_ACCOUNT")]).await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let meta = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
@@ -188,6 +196,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    character_prep::declare_seeded(
+        "P02.full",
+        "level 1000 Knight and bosses spawned beside the character",
+        "an ordinary character cannot reach and kill the daily boosted boss",
+    );
+    character_prep::prepare_build(clients, 1, W11_BOSS_LEVEL, W11_BOSS_PROFILE).await?;
     let mut c = connect_world(clients, 0xb2).await?;
     let mut before = snapshot(&mut c).await?;
     let initial_slot = slot(&mut c, BossSlotRequest::Query).await?;
@@ -196,14 +210,35 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         (&before.progress, before.points, &initial_slot),
     );
     let catalog = bosses()?;
-    let from = tile(c.world_spatial().actor_position)?;
-    let spawned = catalog
+    let daily = slot(
+        &mut c,
+        BossSlotRequest::Detailed(Box::new(BossSlotRequest::Query)),
+    )
+    .await?
+    .details
+    .ok_or("step=boosted-kill the detailed query has no daily boss")?
+    .boosted;
+    let daily = catalog
         .iter()
-        .filter(|boss| full_row_p05::has_reachable_spawn(world, from, &meta.spawns, &boss.key));
+        .find(|boss| boss.key == daily)
+        .ok_or_else(|| format!("step=boosted-kill boss={daily:?} is not in the catalogue"))?;
+    let mut open_world = Vec::new();
+    for boss in &catalog {
+        if boss.key != daily.key && !full_row_p05::spawn_points(&meta.spawns, &boss.key).is_empty()
+        {
+            let goal = crate::domain::bosstiary::kill_thresholds(&boss.category)
+                .ok_or_else(|| format!("step=prowess unknown boss category={}", boss.category))?[0];
+            open_world.push((goal, boss));
+        }
+    }
+    open_world.sort_by(|left, right| (left.0, &left.1.key).cmp(&(right.0, &right.1.key)));
+    let (_, plain) = open_world
+        .first()
+        .ok_or("step=boss-kill no Bosstiary boss has an authored spawn")?;
     let mut ordinary = None;
     let mut boosted = None;
-    for b in spawned {
-        kill(&mut c, world, &meta.spawns, &b.key).await?;
+    for b in [daily, *plain] {
+        kill(&mut c, world, &b.key).await?;
         let after = snapshot(&mut c).await?;
         let d = counts(&after)
             .get(&b.key)
@@ -244,7 +279,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     );
     while counts(&before).get(&boss).copied().unwrap_or(0) < prowess {
         let previous = counts(&before).get(&boss).copied().unwrap_or(0);
-        kill(&mut c, world, &meta.spawns, &boss).await.map_err(|error| {
+        kill(&mut c, world, &boss).await.map_err(|error| {
             verdict::record_error(error.as_ref());
             verdict::context(format!("step=prowess boss={boss} kills={previous}/{prowess} need=another-live-boss {error}"), error)
         })?;
@@ -267,7 +302,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .ok_or("step=boosted-exclusion boosted boss prowess threshold missing")?[0];
     let mut boosted_kills = counts(&before).get(&boosted_key).copied().unwrap_or(0);
     while boosted_kills < threshold {
-        kill(&mut c, world, &meta.spawns, &boosted_key).await?;
+        kill(&mut c, world, &boosted_key).await?;
         before = snapshot(&mut c).await?;
         let next = counts(&before).get(&boosted_key).copied().unwrap_or(0);
         if boosted_kills.checked_add(3) != Some(next) {

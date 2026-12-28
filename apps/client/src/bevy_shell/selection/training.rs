@@ -1,8 +1,7 @@
 //! Offline training for several characters: rows are marked in the picker and sent as one batch
 //! through the existing selector callback.
-use super::{Choice, PickerState, Skin, add_button};
+use super::PickerState;
 use crate::character_selection::{CharacterRow, SelectionAction, TrainingSelection};
-use bevy::prelude::*;
 
 /// The row label suffix of a character marked for training.
 pub(super) fn suffix(state: &PickerState, index: usize) -> &'static str {
@@ -11,43 +10,6 @@ pub(super) fn suffix(state: &PickerState, index: usize) -> &'static str {
     } else {
         ""
     }
-}
-
-/// The Mark and Train marked buttons for the current selection and batch.
-pub(super) fn buttons(
-    commands: &mut Commands,
-    skin: &Skin,
-    request: u64,
-    state: &PickerState,
-    rows: &[CharacterRow],
-) -> [Entity; 2] {
-    let selected = state.selected.and_then(|index| rows.get(index));
-    let marked = state
-        .selected
-        .is_some_and(|index| !suffix(state, index).is_empty());
-    let mark = add_button(
-        commands,
-        skin,
-        request,
-        Choice::Mark,
-        if marked {
-            "Unmark training"
-        } else {
-            "Mark for training"
-        },
-        130.,
-        selected.is_none_or(|row| !row.available),
-    );
-    let batch = add_button(
-        commands,
-        skin,
-        request,
-        Choice::TrainMarked,
-        &format!("Train marked ({})", state.marked.len()),
-        140.,
-        state.marked.is_empty(),
-    );
-    [mark, batch]
 }
 
 /// Adds the selected available row with its chosen channel to the batch, or removes it.

@@ -75,9 +75,14 @@ fn load_offer() -> TestResult<Offer> {
     }
     let offers: serde_json::Value =
         serde_json::from_slice(&std::fs::read(root.join("shared-reward-offers.json"))?)?;
-    let returning = offers["offers"].as_array().and_then(|entries| entries.iter().find(|entry| {
-        entry["npc"] == NPC && entry["topic"] == 0 && entry["next_topic"] == 2
-    })).ok_or("Hanna's return offer is absent")?;
+    let returning = offers["offers"]
+        .as_array()
+        .and_then(|entries| {
+            entries.iter().find(|entry| {
+                entry["npc"] == NPC && entry["topic"] == 0 && entry["next_topic"] == 2
+            })
+        })
+        .ok_or("Hanna's return offer is absent")?;
     let return_reply = serde_json::from_value::<Vec<String>>(returning["reply"].clone())?;
     if return_reply.first().is_none_or(String::is_empty) {
         return Err("Hanna's return offer has no reply".into());
@@ -172,20 +177,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         before.push(value);
     }
     walk(&mut client, world, &path).await?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == oteryn_dev_client::EntityKind::Npc
-                    && npc.placements.iter().any(|p| {
-                        entity.position.x == i32::from(p.x)
-                            && entity.position.y == i32::from(p.y)
-                            && entity.position.floor == -i16::from(p.floor)
-                    })
-            })
-        })
-        .map(|entry| entry.entity)
-        .ok_or("step=walk;observed=npc-not-visible")?;
+    let actor = npc_lookup::live_npc(&mut client, world, npc).await?;
     for text in ["hi", "addon"] {
         let reply = runtime::talk(
             client.session_mut(),
@@ -206,7 +198,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     .map_err(|error| format!("step=talk;encode={error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_NPC_SERVICE_V1,
             wire::COMMAND_TYPE_NPC_TALK_INTENT,
             &payload,
@@ -266,33 +258,57 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     // A fresh player session must see the started mission through Hanna's return offer.
     let returned: TestResult = async {
-        let actor = client_row_e02::approach(&mut fresh, world, npc).await?;
+        // The saved position is already within talking range unless Hanna wandered off.
+        let path = route(world, tile(fresh.world_spatial().actor_position)?, |at| {
+            npc.placements.iter().any(|p| {
+                p.floor == at.floor
+                    && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)))
+                        <= wire::TALK_RANGE_TILES
+            })
+        })
+        .ok_or("step=fresh-talk;needed=walkable-hanna-approach")?;
+        walk(&mut fresh, world, &path).await?;
+        let actor = npc_lookup::live_npc(&mut fresh, world, npc).await?;
         for (text, expected) in [("hi", None), ("addon", Some(offer.return_reply.as_slice()))] {
             let payload = wire::encode_npc_talk_intent(&wire::NpcTalkIntent {
                 npc_actor: actor,
                 text: text.into(),
-            }).map_err(|error| format!("fresh talk encode: {error:?}"))?;
+            })
+            .map_err(|error| format!("fresh talk encode: {error:?}"))?;
             let reply = character_prep::command_unless_busy(
-                &mut fresh, wire::CAPABILITY_NPC_SERVICE_V1, wire::COMMAND_TYPE_NPC_TALK_INTENT,
+                &mut fresh,
+                wire::CAPABILITY_NPC_SERVICE_V1,
+                wire::COMMAND_TYPE_NPC_TALK_INTENT,
                 &payload,
-            ).await?;
-            if wire::decode_npc_intent_result(&reply.payload) != Ok(wire::NpcIntentDisposition::Ok) {
+            )
+            .await?;
+            if wire::decode_npc_intent_result(&reply.payload) != Ok(wire::NpcIntentDisposition::Ok)
+            {
                 return Err(format!("step=fresh-talk;text={text};observed={reply:?}").into());
             }
-            let conversation = character_prep::await_state(&mut fresh, "Hanna's fresh reply", |_, events| {
-                events.into_iter().find_map(|event| match event {
-                    SessionEvent::NpcConversation(delta) if delta.server_sequence > reply.server_sequence => Some(delta.value),
-                    _ => None,
+            let conversation =
+                character_prep::await_state(&mut fresh, "Hanna's fresh reply", |_, events| {
+                    events.into_iter().find_map(|event| match event {
+                        SessionEvent::NpcConversation(delta)
+                            if delta.server_sequence > reply.server_sequence =>
+                        {
+                            Some(delta.value)
+                        }
+                        _ => None,
+                    })
                 })
-            }).await?;
+                .await?;
             if conversation.open.map(|(npc, _)| npc) != Some(actor)
                 || expected.is_some_and(|lines| lines != conversation.lines.as_slice())
             {
-                return Err(format!("step=fresh-talk;text={text};observed={conversation:?}").into());
+                return Err(
+                    format!("step=fresh-talk;text={text};observed={conversation:?}").into(),
+                );
             }
         }
         Ok(())
-    }.await;
+    }
+    .await;
     let logged_out = logout(&mut fresh).await;
     returned.and(logged_out)?;
     Ok(format!(

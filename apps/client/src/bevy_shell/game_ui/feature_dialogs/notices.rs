@@ -124,7 +124,7 @@ fn notice_panel(commands: &mut Commands, skins: &Skins, overlay: Entity, title: 
                 order: 3,
                 modal: true,
             },
-            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
             Node {
                 width: px(500.),
                 max_width: percent(95.),
@@ -293,18 +293,24 @@ pub(super) fn project(
             focus.set(entity, FocusCause::Navigated);
         }
         // The death notice lies above the logout dialog, so an open one takes its place.
-        node.display = if dead.is_some() && !owner.dialogs.logout_open() {
+        let display = if dead.is_some() && !owner.dialogs.logout_open() {
             Display::Flex
         } else {
             Display::None
         };
+        if node.display != display {
+            node.display = display;
+        }
     }
     for mut node in &mut notice {
-        node.display = if notices.is_some() {
+        let display = if notices.is_some() {
             Display::Flex
         } else {
             Display::None
         };
+        if node.display != display {
+            node.display = display;
+        }
     }
     for (old_entity, button, parent) in &close {
         let entity = if button.0 != owner.generation() {

@@ -133,6 +133,11 @@ impl ItemLoopContent for NativeItemWeights<'_> {
         oteryn_gameplay_items::item_ref_admission::generation_ground_item_facts(self.0, definition)
             .ok()
     }
+    fn blocks_step(&self, definition: &TypedDefinitionRef) -> bool {
+        self.0
+            .item_policy(&definition.production_key, &definition.revision_ref)
+            .is_none_or(|policy| policy.record().attributes.blocks_movement != Some(false))
+    }
     fn loop_native_corpse_facts(
         &self,
         definition: &TypedDefinitionRef,

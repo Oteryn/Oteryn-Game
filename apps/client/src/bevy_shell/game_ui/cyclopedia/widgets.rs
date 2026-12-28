@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::gameplay_dialogs::popup::context_caption as localized;
 use bevy::{
     input_focus::tab_navigation::TabGroup,
     ui::{Checked, InteractionDisabled},
@@ -6,6 +7,7 @@ use bevy::{
 };
 use oteryn_client_runtime::cyclopedia_character::achievements::Completion;
 use oteryn_client_ui::cyclopedia_character::Gallery;
+use oteryn_client_ui::localization::{Language, current};
 use oteryn_client_ui_bevy as source;
 pub(super) struct Widgets {
     pub overlay: Entity,
@@ -36,18 +38,18 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins) -> Widgets {
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
             Name::new("cyclopedia.window"),
-            source::frame(skin.frame.clone(), [4., 17., 4., 4.]),
-            // Tibia Global Cyclopedia: 700 wide, 36px tab bar over a 420px tab page.
+            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
+            // The tab grid takes its intrinsic height; the page below can shrink.
             crate::bevy_shell::ui::window_layout::window(
                 "cyclopedia",
                 Node {
                     max_width: percent(96.),
                     max_height: percent(94.),
                     padding: UiRect {
-                        top: px(24.),
+                        top: px(34.),
                         bottom: px(10.),
-                        left: px(10.),
-                        right: px(10.),
+                        left: px(14.),
+                        right: px(14.),
                     },
                     flex_direction: FlexDirection::Column,
                     ..default()
@@ -56,6 +58,7 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins) -> Widgets {
         ))
         .id();
     commands.entity(overlay).add_child(panel);
+    crate::bevy_shell::game_ui::cyclopedia_navigation::skin_window(commands, panel);
     source::dialog_caption(commands, panel, "Cyclopedia", skin.font.clone());
     Widgets {
         overlay,
@@ -102,6 +105,40 @@ pub(super) fn holdings_editor(commands: &mut Commands, skin: &Skins, search: &st
         .id()
 }
 
+// Keep all 14 tabs and the optional kill credits visible in three rows.
+// The page heading retains the full label.
+fn tab_caption(tab: Tab) -> &'static str {
+    match tab {
+        Tab::General => localized("General", "Ogólne"),
+        Tab::Character(CharacterTab::Misc) => localized("Miscellaneous", "Pozostałe"),
+        Tab::Character(CharacterTab::RecentPvpKills) => localized("PvP kills", "Zabójstwa PvP"),
+        Tab::Character(CharacterTab::Appearances) => localized("Appearances", "Wyglądy"),
+        Tab::Character(CharacterTab::StoreSummary) => localized("Store", "Sklep"),
+        Tab::Character(CharacterTab::Inspection) => localized("Profile", "Profil"),
+        Tab::Items => localized("Items", "Przedmioty"),
+        Tab::KillCredits => localized("Kill credits", "Punkty za zabójstwa"),
+        Tab::Familiars => localized("Familiars", "Chowańce"),
+        _ => tab.label(),
+    }
+}
+
+fn gallery_caption(name: &str) -> String {
+    if current() != Language::Pl {
+        return format!("Source: {name}");
+    }
+    let source = match name {
+        "All" => "wszystkie",
+        "Starter" => "początkowe",
+        "Quest" => "zadanie",
+        "Store" => "sklep",
+        "Taming" => "oswajanie",
+        "Item" => "przedmiot",
+        "Task Board" => "tablica zadań",
+        other => other,
+    };
+    format!("Źródło: {source}")
+}
+
 pub(super) fn render(
     commands: &mut Commands,
     skin: &Skins,
@@ -138,16 +175,13 @@ pub(super) fn render(
             Name::new("cyclopedia.tabs"),
             ScrollArea,
             crate::bevy_shell::game_ui::install::RememberScroll("cyclopedia", 1),
-            crate::bevy_shell::ui::window_layout::Scaled {
-                height: Some(36.),
-                ..default()
-            },
             Node {
+                display: Display::Grid,
+                grid_template_columns: vec![RepeatedGridTrack::flex(5, 1.)],
                 width: percent(100.),
-                height: px(36.),
                 flex_shrink: 0.,
                 column_gap: px(4.),
-                align_items: AlignItems::Center,
+                row_gap: px(3.),
                 overflow: Overflow::scroll_x(),
                 ..default()
             },
@@ -183,10 +217,22 @@ pub(super) fn render(
                 kind: Kind::Tab(choice),
                 ..control
             },
-            choice.label(),
+            tab_caption(choice),
             !panel.selected,
-            if choice == tab { 200. } else { 140. },
+            100.,
         );
+        commands
+            .entity(button)
+            .try_insert(crate::bevy_shell::ui::window_layout::Scaled {
+                height: Some(20.),
+                ..default()
+            });
+        commands.queue(move |world: &mut World| {
+            if let Some(mut node) = world.get_mut::<Node>(button) {
+                node.width = percent(100.);
+                node.min_width = px(0.);
+            }
+        });
         if choice == tab {
             commands.entity(button).try_insert(Checked);
         }
@@ -203,9 +249,12 @@ pub(super) fn render(
         skin,
         content,
         if panel.request_pending() {
-            "Waiting for the server"
+            localized("Waiting for the server", "Oczekiwanie na serwer")
         } else if !panel.selected {
-            "Feature unavailable in this session"
+            localized(
+                "Feature unavailable in this session",
+                "Opcja niedostępna w tej sesji",
+            )
         } else {
             tab.label()
         },
@@ -252,18 +301,25 @@ pub(super) fn render(
                 kind: Kind::XpBoost,
                 ..control
             },
-            "XP boost shop",
+            localized("XP boost shop", "Sklep z premiami PD"),
             !panel.selected,
         );
     }
     let shortcut = match tab {
-        Tab::General => Some((Kind::Wheel, "Wheel of Destiny")),
+        Tab::General => Some((
+            Kind::Wheel,
+            localized("Wheel of Destiny", "Koło Przeznaczenia"),
+        )),
         Tab::Character(CharacterTab::Defence | CharacterTab::Offence) => {
-            Some((Kind::Blessings, "Blessings"))
+            Some((Kind::Blessings, localized("Blessings", "Błogosławieństwa")))
         }
         Tab::Items => Some((
             Kind::HoldingsLayout,
-            if grid { "List view" } else { "Grid view" },
+            if grid {
+                localized("List view", "Widok listy")
+            } else {
+                localized("Grid view", "Widok siatki")
+            },
         )),
         _ => None,
     };
@@ -286,7 +342,7 @@ pub(super) fn render(
                 kind: Kind::SpellModifiers,
                 ..control
             },
-            "Spell modifiers",
+            localized("Spell modifiers", "Modyfikatory zaklęć"),
             !panel.selected,
         );
     }
@@ -317,15 +373,21 @@ pub(super) fn render(
                 kind: Kind::HoldingsFilter,
                 ..control
             },
-            "Search holdings",
+            localized("Search holdings", "Szukaj przedmiotów"),
             !panel.holdings_selected || panel.target.is_some(),
         );
         for (location, label) in [
-            (None, "All locations"),
-            (Some(Location::Inventory), "Inventory"),
-            (Some(Location::Depot), "Depot"),
-            (Some(Location::Stash), "Stash"),
-            (Some(Location::Inbox), "Inbox"),
+            (None, localized("All locations", "Wszystkie miejsca")),
+            (
+                Some(Location::Inventory),
+                localized("Inventory", "Ekwipunek"),
+            ),
+            (Some(Location::Depot), localized("Depot", "Depozyt")),
+            (Some(Location::Stash), localized("Stash", "Schowek")),
+            (
+                Some(Location::Inbox),
+                localized("Inbox", "Skrzynka odbiorcza"),
+            ),
         ] {
             let choice = button(
                 commands,
@@ -343,17 +405,21 @@ pub(super) fn render(
             }
         }
         if let Some(page) = &panel.items.page {
-            text(
-                commands,
-                skin,
-                content,
-                format!(
-                    "Page {} of {} — {} matching holdings",
-                    usize::from(page.offset) / 24 + 1,
-                    usize::from(page.total).div_ceil(24).max(1),
-                    page.total
-                ),
-            );
+            text(commands, skin, content, {
+                let number = usize::from(page.offset) / 24 + 1;
+                let count = usize::from(page.total).div_ceil(24).max(1);
+                if current() == Language::Pl {
+                    format!(
+                        "Strona {number} z {count} — pasujące przedmioty: {}",
+                        page.total
+                    )
+                } else {
+                    format!(
+                        "Page {number} of {count} — {} matching holdings",
+                        page.total
+                    )
+                }
+            });
         }
     }
     if tab == Tab::Badges && panel.badges.is_some() {
@@ -399,7 +465,10 @@ pub(super) fn render(
                 commands,
                 skin,
                 rows,
-                "Familiars are content catalogue entries, not account unlocks.",
+                localized(
+                    "Familiars are content catalogue entries, not account unlocks.",
+                    "Katalog chowańców nie wskazuje, które odblokowano na koncie.",
+                ),
             );
         } else if tab == Tab::Character(CharacterTab::Appearances) && panel.target.is_none() {
             let filters = commands
@@ -420,7 +489,7 @@ pub(super) fn render(
                         kind: Kind::GallerySource(source),
                         ..control
                     },
-                    &format!("Source: {name}"),
+                    &gallery_caption(name),
                     panel.gallery.page.is_none(),
                 );
                 if panel.gallery.outfit_source == source {
@@ -434,11 +503,11 @@ pub(super) fn render(
                 skin,
                 rows,
                 format!(
-                    "{}: {}–{} of {}.{}",
+                    "{}: {}–{} {} {}.{}",
                     if panel.gallery.owned_selected {
-                        "Owned appearances"
+                        localized("Owned appearances", "Posiadane wyglądy")
                     } else {
-                        "Appearance catalogue"
+                        localized("Appearance catalogue", "Katalog wyglądów")
                     },
                     if page.total == 0 {
                         0
@@ -446,11 +515,15 @@ pub(super) fn render(
                         usize::from(page.offset) + 1
                     },
                     usize::from(page.offset) + page.entries.len(),
+                    localized("of", "z"),
                     page.total,
                     if panel.gallery.owned_selected {
                         ""
                     } else {
-                        " Familiar filtering applies to this page."
+                        localized(
+                            " Familiar filtering applies to this page.",
+                            " Filtr chowańców dotyczy tej strony.",
+                        )
                     },
                 ),
             );
@@ -464,11 +537,17 @@ pub(super) fn render(
             skin,
             rows,
             if tab == Tab::Familiars && tab.can_page(true, panel) {
-                "No confirmed familiars on this appearance page. Use Next to browse further pages."
+                localized(
+                    "No confirmed familiars on this appearance page. Use Next to browse further pages.",
+                    "Brak chowańców na tej stronie. Wybierz Dalej, aby zobaczyć kolejną.",
+                )
             } else if tab == Tab::Familiars {
-                "No confirmed familiars on this appearance page."
+                localized(
+                    "No confirmed familiars on this appearance page.",
+                    "Brak chowańców na tej stronie.",
+                )
             } else {
-                "No confirmed rows"
+                localized("No confirmed rows", "Brak potwierdzonych danych")
             },
         );
     }
@@ -532,9 +611,17 @@ pub(super) fn render(
         commands.entity(rows).add_child(toggles);
         for row in model_badges(panel) {
             let label = if panel.server_hidden_badges.contains(&row.id) {
-                format!("Show {} publicly", row.name)
+                if current() == Language::Pl {
+                    format!("Pokaż publicznie: {}", row.name)
+                } else {
+                    format!("Show {} publicly", row.name)
+                }
             } else {
-                format!("Hide {} publicly", row.name)
+                if current() == Language::Pl {
+                    format!("Ukryj: {}", row.name)
+                } else {
+                    format!("Hide {} publicly", row.name)
+                }
             };
             button(
                 commands,
@@ -774,11 +861,11 @@ fn badge_filters(
         .id();
     commands.entity(parent).add_child(filters);
     for (filter, label) in [
-        (BadgeFilter::All, "All"),
-        (BadgeFilter::Earned, "Earned"),
-        (BadgeFilter::Locked, "Locked"),
-        (BadgeFilter::Public, "Public"),
-        (BadgeFilter::HiddenPublic, "Hidden"),
+        (BadgeFilter::All, localized("All", "Wszystkie")),
+        (BadgeFilter::Earned, localized("Earned", "Zdobyte")),
+        (BadgeFilter::Locked, localized("Locked", "Zablokowane")),
+        (BadgeFilter::Public, localized("Public", "Publiczne")),
+        (BadgeFilter::HiddenPublic, localized("Hidden", "Ukryte")),
     ] {
         let needs_visibility = matches!(filter, BadgeFilter::Public | BadgeFilter::HiddenPublic);
         let button = sized_button(
@@ -797,4 +884,19 @@ fn badge_filters(
             commands.entity(button).try_insert(Checked);
         }
     }
+}
+
+#[test]
+fn gallery_filters_and_title_actions_follow_language() {
+    use oteryn_client_ui::localization::{tr, with_language};
+    with_language(Language::Pl, || {
+        assert_eq!(gallery_caption("Task Board"), "Źródło: tablica zadań");
+        assert_eq!(tr("Clear selection"), "Wyczyść wybór");
+        assert_eq!(tr("Unlock selected"), "Odblokuj wybrany");
+        assert_eq!(tr("Use selected"), "Użyj wybranego");
+    });
+    with_language(Language::En, || {
+        assert_eq!(gallery_caption("Task Board"), "Source: Task Board");
+        assert_eq!(tr("Clear selection"), "Clear selection");
+    });
 }

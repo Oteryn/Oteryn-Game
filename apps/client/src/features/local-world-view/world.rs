@@ -230,6 +230,7 @@ impl World {
             |sprite, x, y| {
                 sheets
                     .cell_rgba(sprite, x, y)
+                    .map(crate::map::terrain::terrain_pixels)
                     .map_err(|error| error.to_string())
             },
         )?;
@@ -328,10 +329,15 @@ struct ItemAnimation {
 
 impl TileAnimation {
     fn sample(&self, elapsed_ms: u128) -> MapTile {
-        let mut tile = MapTile {
-            elevation: self.elevation,
-            ..MapTile::default()
-        };
+        let mut tile = MapTile::default();
+        self.sample_into(elapsed_ms, &mut tile);
+        tile
+    }
+
+    fn sample_into(&self, elapsed_ms: u128, tile: &mut MapTile) {
+        tile.under.clear();
+        tile.over.clear();
+        tile.elevation = self.elevation;
         for item in &self.items {
             let period: u128 = item.frames.iter().map(|(ms, _)| u128::from(*ms)).sum();
             let mut phase_ms = elapsed_ms % period.max(1);
@@ -353,7 +359,6 @@ impl TileAnimation {
                 offset: [0, 0],
             });
         }
-        tile
     }
 }
 
@@ -372,15 +377,18 @@ impl World {
             .saturating_duration_since(Self::animation_epoch(now))
             .as_millis();
         let mut next = None;
+        // Reuse storage across unchanged animated cells, including static
+        // overlays on animated ground. Only a changed cell takes ownership.
+        let mut tile = MapTile::default();
         for animation in self.animations.iter() {
             let position = animation.position;
             let Some((x, y)) = self.project_floor_tile(position) else {
                 continue;
             };
-            let tile = animation.sample(elapsed);
+            animation.sample_into(elapsed, &mut tile);
             if self.floor_tile(position.floor, x, y) != Some(&tile) {
                 next.get_or_insert_with(|| self.clone())
-                    .insert_floor_tile(position, tile);
+                    .insert_floor_tile(position, std::mem::take(&mut tile));
             }
         }
         next

@@ -95,7 +95,7 @@ async fn offline(
     payload.push(value as u8);
     let reply = client
         .session_mut()
-        .gated_command(CAPABILITY_TRAINING_V1, COMMAND_TYPE_OFFLINE_TRAINING, &payload)
+        .settled_reply(CAPABILITY_TRAINING_V1, COMMAND_TYPE_OFFLINE_TRAINING, &payload)
         .await?;
     let decoded = training_reply(&reply.payload).ok_or("malformed training reply")?;
     let expected = if decoded == TrainingResult::REFUSED {

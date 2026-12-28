@@ -91,16 +91,18 @@ async fn command(
     }
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_TRAINING_V1,
             wire::COMMAND_TYPE_EXERCISE_TRAINING,
             &payload,
         )
         .await?;
-    if reply.status != CommandStatus::Accepted {
+    // A refused exercise command is Rejected and still carries its typed result.
+    let refused = decode_result(&reply.payload) == Some(wire::TrainingResult::REFUSED);
+    if reply.status != CommandStatus::Accepted && !refused {
         return Err(format!(
-            "server command status={:?}; need=accepted exercise reply",
-            reply.status
+            "server command status={:?} payload={:?}; need=accepted exercise reply",
+            reply.status, reply.payload
         )
         .into());
     }
@@ -263,6 +265,16 @@ fn dummy_positions(bytes: &[u8]) -> TestResult<std::collections::BTreeSet<TilePo
 }
 
 async fn journey(verdict: &mut Verdict, clients: &SeamClients<'_>) -> TestResult {
+    character_prep::declare_seeded(
+        "P15.full",
+        "level 100 Knight and one exercise sword",
+        "an ordinary new character cannot pay for an exercise weapon",
+    );
+    character_prep::prepare_build(clients, 0, 100, "knight").await?;
+    let mut seed = connect_character(clients, 0xb4, 0).await?;
+    character_prep::grant_item(&seed, 28552, 1).await?;
+    harness_support::seed_logout(&mut seed).await?;
+    drop(seed);
     let mut client = connect_character(clients, 0xb5, 0).await?;
     let initial = command(&mut client, wire::ExerciseIntent::Status).await?;
     if initial.disposition != 2 || initial.revision == 0 {

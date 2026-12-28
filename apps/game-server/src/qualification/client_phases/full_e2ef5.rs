@@ -344,7 +344,15 @@ async fn require_premium_spell_access(
         if tokio::time::Instant::now() < deadline {
             client.service_liveness(Duration::from_millis(100)).await?;
         } else {
-            return Err(format!("spell {} requires Premium and an available native catalog entry; source:crates/protocol-oteryn/src/actor_spell_catalog.rs:24", spell.key).into());
+            let served = client.session_mut().spell_catalog()?.map(|catalog| {
+                catalog
+                    .entries
+                    .iter()
+                    .filter(|entry| matches!(&spell.carrier, crate::spell::Carrier::Instant { words, .. } if words == &entry.words))
+                    .map(|entry| (entry.level, entry.learned, entry.available))
+                    .collect::<Vec<_>>()
+            });
+            return Err(format!("spell {} requires Premium and an available native catalog entry; served(level,learned,available)={served:?}; source:crates/protocol-oteryn/src/actor_spell_catalog.rs:24", spell.key).into());
         }
     }
 }
@@ -3218,7 +3226,7 @@ async fn orient_once(
     // TARGET-MOVE-1's oneof field 3 contains the strict STEP direction codec.
     let result = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_TARGET_MOVE_V1,
             wire::COMMAND_TYPE_TARGET_MOVE_INTENT,
             &[26, 2, 8, direction as u8],
@@ -4723,6 +4731,53 @@ async fn companion_speech_refusal(client: &mut DevClientSession, words: &str) ->
     Ok(reply.result_server_sequence)
 }
 
+/// Walk four tiles away, or three in a narrow place. The owner can neither push nor attack its own
+/// companion out of a corridor, so no route leads through it, and a step it blocks plans anew.
+async fn walk_away_from_companion(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    owned: oteryn_dev_client::EntityRef,
+) -> TestResult {
+    let here = tile(client.world_spatial().actor_position)?;
+    let mut last = None;
+    for _ in 0..6 {
+        let from = tile(client.world_spatial().actor_position)?;
+        let companion = tile(creature(client, owned)?.position)?;
+        let standing = visible_blocking_tiles(client);
+        let path = [4, 3].into_iter().find_map(|distance| {
+            let away = |at: TilePos| {
+                at.floor == here.floor
+                    && at.x.abs_diff(here.x).max(at.y.abs_diff(here.y)) == distance
+                    && world
+                        .base()
+                        .tile(at.x, at.y, at.floor)
+                        .is_some_and(|tile| !tile.protection_zone())
+            };
+            route_avoiding(world, from, away, |at| !standing.contains(&at))
+                .or_else(|| route_avoiding(world, from, away, |at| at != companion))
+        });
+        match path {
+            Some(path) => match walk(client, world, &path).await {
+                Ok(()) => return Ok(()),
+                Err(error) => last = Some(error),
+            },
+            None => last = Some("no ordinary companion follow route".into()),
+        }
+        let occupied = tile(creature(client, owned)?.position)?;
+        let owner = tile(client.world_spatial().actor_position)?;
+        if occupied
+            .x
+            .abs_diff(owner.x)
+            .max(occupied.y.abs_diff(owner.y))
+            > 1
+        {
+            break;
+        }
+        client.service_liveness(Duration::from_secs(1)).await?;
+    }
+    Err(last.unwrap_or_else(|| "no ordinary companion follow route".into()))
+}
+
 // Ownership is behavioral: this exact creature follows the owner's movement,
 // then attacks the owner's exact selected enemy. No master bit is inferred
 // from a name, placement or a successful cast command.
@@ -4734,18 +4789,8 @@ async fn companion_behavior(
 ) -> TestResult<u64> {
     select_monster(client, None).await?;
     let start = creature(client, owned)?.position;
-    let here = tile(client.world_spatial().actor_position)?;
-    let path = route(world, here, |at| {
-        at.floor == here.floor
-            && at.x.abs_diff(here.x).max(at.y.abs_diff(here.y)) == 4
-            && world
-                .base()
-                .tile(at.x, at.y, at.floor)
-                .is_some_and(|tile| !tile.protection_zone())
-    })
-    .ok_or("no four-tile ordinary companion follow route")?;
     client.take_events();
-    walk(client, world, &path).await?;
+    walk_away_from_companion(client, world, owned).await?;
     let until = tokio::time::Instant::now() + Duration::from_secs(15);
     let mut followed = false;
     loop {
@@ -4782,24 +4827,71 @@ async fn companion_behavior(
         }
         client.service_liveness(Duration::from_millis(25)).await?;
     }
-    let victim = wild_rat(client, world, excluded).await?;
-    // Stand beyond fist range; the damage must be from the companion.
+    // The creature can also lose its enemy to another fighter; the next one is attacked then.
+    let mut lost = Vec::new();
+    let mut avoided = excluded.to_vec();
+    while lost.len() < COMPANION_ENEMIES {
+        match companion_attack(client, world, owned, &avoided).await? {
+            Ok(sequence) => return Ok(sequence),
+            Err((victim, report)) => {
+                evidence(&format!("E2EF5_HUNT companion-enemy-lost {report}"));
+                avoided.push(victim);
+                lost.push(report);
+            }
+        }
+        creature(client, owned).map_err(|error| format!("companion: {error}; {lost:?}"))?;
+    }
+    Err(format!(
+        "companion lacks exact attributed damage and target HP loss after owner selection: {lost:?}"
+    )
+    .into())
+}
+
+/// Enemies a companion is sent at before its attack counts as missing.
+const COMPANION_ENEMIES: usize = 3;
+
+/// Selects one enemy and waits for the companion's own damage on it. The inner error names an
+/// enemy that left the view or survived unhurt.
+async fn companion_attack(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    owned: oteryn_dev_client::EntityRef,
+    excluded: &[oteryn_dev_client::EntityRef],
+) -> TestResult<Result<u64, (oteryn_dev_client::EntityRef, String)>> {
+    // A summon walks slower than its owner and does not take stairs, so the enemy is one it can
+    // reach: a rat already in sight on this floor, and only without one the nearest live spawn.
+    let victim = match rat_in_sight(client, world, excluded)? {
+        Some(victim) => victim,
+        None => wild_rat(client, world, excluded).await?,
+    };
+    // Stand beyond fist range where the way is open; the damage counted is the companion's alone.
     let target = tile(victim.position)?;
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        at.floor == target.floor
-            && at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)) == 3
-            && world
-                .base()
-                .tile(at.x, at.y, at.floor)
-                .is_some_and(|tile| !tile.protection_zone())
-    })
-    .ok_or("no companion attack observation tile")?;
-    walk(client, world, &path).await?;
+    let standing = visible_blocking_tiles(client);
+    let path = route_avoiding(
+        world,
+        tile(client.world_spatial().actor_position)?,
+        |at| {
+            at.floor == target.floor
+                && at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)) == 3
+                && world
+                    .base()
+                    .tile(at.x, at.y, at.floor)
+                    .is_some_and(|tile| !tile.protection_zone())
+        },
+        |at| !standing.contains(&at),
+    );
+    if let Some(path) = path.filter(|path| path.len() <= 8) {
+        walk(client, world, &path).await?;
+    }
     client.take_events();
-    let initial_hp = hp(&creature(client, victim.entity)?)?;
+    let initial_hp = match creature(client, victim.entity) {
+        Ok(entry) => hp(&entry)?,
+        Err(error) => return Ok(Err((victim.entity, format!("before selection: {error}")))),
+    };
     select_monster(client, Some(victim.entity)).await?;
     let until = tokio::time::Instant::now() + Duration::from_secs(35);
     let mut hit = 0;
+    let mut seen = [None, None];
     loop {
         hit = hit.max(damage_frames(client, owned, victim.entity));
         let after = creature(client, victim.entity).ok();
@@ -4809,21 +4901,31 @@ async fn companion_behavior(
                 .is_none_or(|entry| hp(entry).is_ok_and(|hp| hp < initial_hp))
         {
             select_monster(client, None).await?;
-            return Ok(hit);
+            return Ok(Ok(hit));
         }
-        if tokio::time::Instant::now() >= until {
-            let place = |entity| creature(client, entity).map(|entry| (entry.position, entry.detail));
-            return Err(format!(
-                "companion lacks exact attributed damage and target HP loss after owner selection: hit={hit} initial_hp={initial_hp} owner={:?} companion={:?} target={:?}",
-                client.world_spatial().actor_position,
-                place(owned),
-                place(victim.entity),
-            )
-            .into());
+        for (last, entity) in seen.iter_mut().zip([owned, victim.entity]) {
+            if let Ok(entry) = creature(client, entity) {
+                *last = Some((entry.position, entry.detail));
+            }
+        }
+        if after.is_none() || tokio::time::Instant::now() >= until {
+            select_monster(client, None).await?;
+            return Ok(Err((
+                victim.entity,
+                format!(
+                    "hit={hit} initial_hp={initial_hp} owner={:?} companion_present={} companion_last={:?} target_present={} target_last={:?}",
+                    client.world_spatial().actor_position,
+                    creature(client, owned).is_ok(),
+                    seen[0],
+                    after.is_some(),
+                    seen[1],
+                ),
+            )));
         }
         client.service_liveness(Duration::from_millis(25)).await?;
     }
 }
+
 fn nearest_named_rat<'a>(
     entries: impl Iterator<Item = &'a oteryn_dev_client::WorldSpatialEntity>,
     here: ActorPosition,
@@ -4875,6 +4977,38 @@ async fn walk_rat_site(
         client.take_events();
     }
     Ok(true)
+}
+
+fn rat_in_sight(
+    client: &DevClientSession,
+    world: &BundleWorld,
+    excluded: &[oteryn_dev_client::EntityRef],
+) -> TestResult<Option<oteryn_dev_client::WorldSpatialEntity>> {
+    let here = client.world_spatial().actor_position;
+    let from = tile(here)?;
+    let entities = client.world_entities().ok_or("rat visibility absent")?;
+    Ok(entities
+        .iter()
+        .filter(|entry| {
+            named(entry, "Rat")
+                && !excluded.contains(&entry.entity)
+                && entry.position.floor == here.floor
+                && tile(entry.position).is_ok_and(|at| {
+                    route(world, from, |next| {
+                        next.floor == at.floor
+                            && next.x.abs_diff(at.x).max(next.y.abs_diff(at.y)) == 3
+                    })
+                    .is_some_and(|path| path.len() <= 8)
+                })
+        })
+        .min_by_key(|entry| {
+            entry
+                .position
+                .x
+                .abs_diff(here.x)
+                .max(entry.position.y.abs_diff(here.y))
+        })
+        .copied())
 }
 
 pub(super) async fn wild_rat(
@@ -5099,6 +5233,8 @@ async fn summons(
     let input = native_input()?;
     let book = native_spell_book()?;
     let mana = companion_mana(input, "Rat")?;
+    // The summon starts where its enemies live: it does not follow its owner over stairs.
+    wild_rat(client, world, &[]).await?;
     let (rat, sequence) = summon_rat(client, world, book, mana, true).await?;
     row.pass("summon-payment-spawn", sequence);
     row.pass(
@@ -5840,7 +5976,7 @@ async fn recent_player_deaths(
     use oteryn_protocol_oteryn::cyclopedia_character as wire;
     let result = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
             wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
             &[wire::CharacterTab::RecentDeaths as u8, 0, 0, 2],

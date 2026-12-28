@@ -1610,6 +1610,21 @@ jobs:
           LD_PRELOAD: ${{ env.MOLD_PRELOAD }}
         run: cargo +1.100.1 nextest run --locked -p oteryn-client --features bevy-shell --lib --no-tests=pass --no-fail-fast < /dev/null
 
+      # Draws the real game window and fails when the map or the player is not visible. The
+      # library run above skips it, because it has no display and no asset path.
+      - name: Render the native client game window
+        if: runner.environment == 'github-hosted'
+        env:
+          WGPU_BACKEND: vulkan
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y libxkbcommon-x11-0 mesa-vulkan-drivers xvfb xauth
+          export OTERYN_BEVY_NATIVE_FIXTURE_ASSETS="$PWD/apps/client/installer/ui-assets"
+          export OTERYN_BEVY_NATIVE_FIXTURE_OUTPUT=client-window.png
+          xvfb-run -a -s "-screen 0 1600x1000x24" \
+            cargo +1.100.1 nextest run --locked -p oteryn-client --features bevy-shell --lib \
+            native_game_shell_renders_retained_owners < /dev/null
+
   integration:
     name: Merge gate / integration
     needs: scope

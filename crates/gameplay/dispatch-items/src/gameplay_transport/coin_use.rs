@@ -13,9 +13,11 @@ use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::{ItemUseError, ItemUseInventory};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId};
 use crate::gameplay_transport::host::{ItemsHost, ItemsOwner};
+use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::Unsaved;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{UseCommand, UseOutcome};
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::NativeItemWeights;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::ItemKey;
+use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::Part;
 use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item::ConverterUpgrade;
 use oteryn_gameplay_economy::coin_exchange::CoinExchange;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
@@ -255,14 +257,30 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 Err(()) => return false,
             },
         };
+        let settled = {
+            let clocks = self.states.timed_items.magic_converters.lock().await;
+            clocks.get(&session).is_none_or(|clock| {
+                revision.is_some_and(|revision| clock.refused == Some((upgrade.source, revision)))
+            })
+        };
+        if settled {
+            return true;
+        }
+        // No command of the player starts this write. What memory knows of the carried coins is
+        // older than the store once it commits, and newer while a move waits for its save: the
+        // next tick tries again then.
+        let Some(writing) =
+            self.states
+                .server_item_write(session, Part::Quiver, Unsaved::RefuseAny)
+        else {
+            return true;
+        };
         let (nonce, serial) = {
             let mut clocks = self.states.timed_items.magic_converters.lock().await;
             let Some(clock) = clocks.get_mut(&session) else {
+                writing.never_ran();
                 return true;
             };
-            if revision.is_some_and(|revision| clock.refused == Some((upgrade.source, revision))) {
-                return true;
-            }
             // Noted before the write: a lost answer leaves the request to resume.
             clock.pending = Some(upgrade.clone());
             (clock.nonce, clock.serial)
@@ -289,6 +307,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
             .map(|(a, b, c)| [a, b, c])
         };
         let Some(permit) = self.host.optional_spell_lane_permit().await else {
+            writing.never_ran();
             return true;
         };
         let ConverterUpgrade {
@@ -321,6 +340,11 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 Some((CoinConverter::Magic(converter), facts)),
             )
             .await;
+        // Before the session is told: its picture must not come from the older copy.
+        match &result {
+            Ok(Some(receipt)) if !receipt.changed => writing.never_ran(),
+            _ => drop(writing),
+        }
         // An ambiguous result keeps its serial, so the next tick resumes the same receipt.
         if let Ok(Some(receipt)) = result {
             if receipt.changed {

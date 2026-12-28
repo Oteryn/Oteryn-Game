@@ -462,7 +462,6 @@ async fn reshape(
     );
     character_prep::prepare_build(clients, 0, 100, "g23").await?;
     let mut seed = connect_character(clients, 0xb0, 0).await?;
-    character_prep::grant_premium(&seed).await?;
     character_prep::grant_items(&seed, &[(gem, 1), (46625, fragments), (3043, coins)]).await?;
     harness_support::seed_logout(&mut seed).await?;
     drop(seed);

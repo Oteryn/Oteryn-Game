@@ -993,36 +993,49 @@ impl Stage<'_, '_, '_> {
         (request, slot): (&LoopMoveRequest, Option<u32>),
     ) -> TestResult<crate::durability::item_loop_move::LoopMoveRefusal> {
         let fence = who.fence()?;
-        let permit = SpellLanePermit::of_fresh_scope(fence.runtime_scope).await?;
         let command = command_of(who.session, command)?;
-        let (h, request) = (self.h, request.clone());
-        let answer = match slot {
-            Some(slot) => {
-                h.root
-                    .commit_item_loop_move_to_slot(
-                        &permit,
-                        self.authority,
-                        &h.node,
-                        &fence,
-                        command,
-                        &Content,
-                        request,
-                        slot,
-                    )
-                    .await
-            }
-            None => {
-                h.root
-                    .commit_item_loop_move(
-                        &permit,
-                        self.authority,
-                        &h.node,
-                        &fence,
-                        command,
-                        &Content,
-                        request,
-                    )
-                    .await
+        let h = self.h;
+        let end = soon();
+        // A busy holder refuses the attempt unsent: it is repeated with a fresh permit, as a
+        // parked command does.
+        let answer = loop {
+            let permit = SpellLanePermit::of_fresh_scope(fence.runtime_scope).await?;
+            let request = request.clone();
+            let answer = match slot {
+                Some(slot) => {
+                    h.root
+                        .commit_item_loop_move_to_slot(
+                            &permit,
+                            self.authority,
+                            &h.node,
+                            &fence,
+                            command,
+                            &Content,
+                            request,
+                            slot,
+                        )
+                        .await
+                }
+                None => {
+                    h.root
+                        .commit_item_loop_move(
+                            &permit,
+                            self.authority,
+                            &h.node,
+                            &fence,
+                            command,
+                            &Content,
+                            request,
+                        )
+                        .await
+                }
+            };
+            match answer {
+                Err(error) if error.is_holder_unavailable() && Instant::now() < end => {
+                    drop(permit);
+                    tokio::task::yield_now().await;
+                }
+                answer => break answer,
             }
         };
         match answer.map_err(debug)? {

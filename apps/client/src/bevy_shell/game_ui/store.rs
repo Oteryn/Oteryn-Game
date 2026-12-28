@@ -157,7 +157,9 @@ fn project(
         .map(|p| Snapshot::read(&p.link))
         .filter(|s| s.store.open);
     let Some(snapshot) = snapshot else {
-        node.display = Display::None;
+        if node.display != Display::None {
+            node.display = Display::None;
+        }
         if let Some(root) = state.root.take() {
             commands.entity(root).despawn();
         }
@@ -167,7 +169,9 @@ fn project(
         *state = State::default();
         return;
     };
-    node.display = Display::Flex;
+    if node.display != Display::Flex {
+        node.display = Display::Flex;
+    }
     if snapshot.store.page == store::StorePage::History
         && state
             .seen

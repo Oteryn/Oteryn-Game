@@ -823,6 +823,7 @@ dependencies = [
  "slotmap",
  "smallvec",
  "thiserror 2.0.20",
+ "tracing",
  "variadics_please",
 ]
 
@@ -4895,7 +4896,9 @@ name = "oteryn-client"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "bevy_ecs",
  "bevy_tasks",
+ "bevy_utils",
  "fs2",
  "oteryn-client-assets",
  "oteryn-client-domain",
@@ -4927,6 +4930,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-rustls",
+ "tracing",
  "url",
  "windows-sys 0.61.2",
  "winit",

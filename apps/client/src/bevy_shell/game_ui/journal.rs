@@ -1,5 +1,6 @@
 //! Source-shaped quest journal and spell archive over the retained feature owners.
 mod actions;
+mod labels;
 mod model;
 mod submission;
 mod tracker;
@@ -266,7 +267,9 @@ fn project(
     let Ok((overlay, mut node)) = overlays.single_mut() else {
         return;
     };
-    node.display = Display::Flex;
+    if node.display != Display::Flex {
+        node.display = Display::Flex;
+    }
     if state.key != Some(key) {
         if let Some(old) = state.widgets.take() {
             commands.entity(old.root).despawn();
@@ -426,7 +429,9 @@ fn hide(
     controls: &Query<(), JournalControls>,
 ) {
     for (_, mut node) in overlays {
-        node.display = Display::None;
+        if node.display != Display::None {
+            node.display = Display::None;
+        }
     }
     if let Some(widgets) = state.widgets.take() {
         if focus.get().is_some_and(|id| controls.contains(id)) {
@@ -563,8 +568,9 @@ fn refresh_labels(
                 .into(),
             _ => continue,
         };
-        if text.0 != value {
-            text.0 = value;
+        let caption = labels::caption(&value);
+        if text.0 != caption {
+            text.0 = caption.to_owned();
         }
     }
 }

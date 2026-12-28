@@ -16,6 +16,18 @@ pub(crate) fn health_rgb(percent: u8) -> [u8; 3] {
     }
 }
 
+pub(super) fn gauge_span(tile: f32, scale: f32) -> (f32, f32) {
+    let width = (31. * scale).round();
+    (((tile - width) * 0.5).floor(), width)
+}
+
+#[test]
+fn gauge_span_tracks_ui_scale_independently_of_map_zoom() {
+    assert_eq!(gauge_span(105., 1.), (37., 31.));
+    assert_eq!(gauge_span(32., 1.), (0., 31.));
+    assert_eq!(gauge_span(105., 2.), (21., 62.));
+}
+
 pub(super) struct Options {
     pvp_frame: bool,
     loot_highlight: bool,
@@ -95,27 +107,27 @@ pub(super) fn draw(
                 pixel(batch, view, atlas, at, size, color)?;
             }
         }
-        if options.health && (if Some(entity.entity) == options.own { options.own_health } else { options.other_health })
+        if options.health && entity.kind != EntityKind::Npc && (if Some(entity.entity) == options.own { options.own_health } else { options.other_health })
             && let EntityDetail::Actor { health_percent, .. } = entity.detail
         {
-            let at = [x + 2.0 * scale, (y - 4.0 * scale).max(10.0 * scale)];
-            let width = (view.tile_px() as f32 - 4.0 * scale).max(1.0);
+            let (left, width) = gauge_span(view.tile_px() as f32, scale);
+            let at = [x + left, (y - 4.0 * scale).max(10.0 * scale)];
             pixel_rgb(
                 batch,
                 view,
                 atlas,
                 at,
-                [width, 3.0 * scale],
+                [width, 4.0 * scale],
                 [0; 3],
             )?;
             pixel_rgb(
                 batch,
                 view,
                 atlas,
-                at,
+                [at[0] + scale, at[1] + scale],
                 [
-                    width * f32::from(health_percent.min(100)) / 100.0,
-                    3.0 * scale,
+                    (width - 2.0 * scale) * f32::from(health_percent.min(100)) / 100.0,
+                    2.0 * scale,
                 ],
                 health_rgb(health_percent).map(|channel| ((u16::from(channel) + 25) / 51) as u8),
             )?;

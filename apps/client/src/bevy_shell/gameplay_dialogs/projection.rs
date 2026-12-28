@@ -31,11 +31,14 @@ pub(super) fn project(
     let Ok((overlay, mut node, mut background)) = overlays.single_mut() else {
         return;
     };
-    node.display = if pending.is_some() {
+    let display = if pending.is_some() {
         Display::Flex
     } else {
         Display::None
     };
+    if node.display != display {
+        node.display = display;
+    }
     let id = pending.map(|request| request.id);
     let switch_view = switch.as_ref().map(|(view, _)| view);
     if previous.as_ref().map(|(id, view)| (*id, view.as_ref())) == id.map(|id| (id, switch_view)) {
@@ -68,7 +71,22 @@ pub(super) fn project(
         // The popup takes the whole overlay so its scrim catches the click outside the menu.
         background.0 = Color::NONE;
         let (rotate, wrap) = owner.furniture(menu.as_deref());
-        let entries = context_items(&request.content, rotate, wrap);
+        let mut entries = context_items(&request.content, rotate, wrap);
+        request.extras.apply(&mut entries);
+        if request.extras.npc_name.is_some() {
+            entries.retain(|(_, c)| {
+                matches!(
+                    c,
+                    Choice::Talk | Choice::Follow | Choice::StopFollow | Choice::Context(_)
+                )
+            });
+            entries.sort_by_key(|(_, c)| match c {
+                Choice::Talk => 0,
+                Choice::Follow | Choice::StopFollow => 1,
+                _ => 2,
+            });
+            entries.push((super::popup::Item::entry("Copy Name"), Choice::CopyName));
+        }
         let entries = if request.rotation.is_some() {
             let mut entries = entries;
             let index = entries
@@ -88,7 +106,7 @@ pub(super) fn project(
         } else {
             entries
         };
-        let items: Vec<_> = entries.iter().map(|(item, _)| item.clone()).collect();
+        let items: Vec<_> = entries.iter().map(|(item, _)| item.context_row()).collect();
         let look = super::popup::Look {
             font: skin.font.clone(),
             frame: skin.frame.clone(),
@@ -185,7 +203,7 @@ pub(super) fn project(
         source::dialog_caption(&mut commands, window, tr!("Logout"), skin.font.clone());
         let text = commands
             .spawn(source::text(
-                if matches!(request.content, Content::StalledLogout(_)) { "The connection is not responding. Disconnect now? Your character may remain online." } else { "Log out of the game?" },
+                if matches!(request.content, Content::StalledLogout(_)) { tr!("The connection is not responding. Disconnect now? Your character may remain online.") } else { tr!("Log out of the game?") },
                 source::font(skin.font.clone(), false),
             ))
             .id();
@@ -336,9 +354,21 @@ pub(super) fn context_items(
     let name = player.as_deref();
     let mut social = Vec::new();
     if let Some(name) = name {
-        social.push((Item::entry(format!("Message to {name}")), Choice::Message));
+        social.push((
+            Item::entry(format!(
+                "{} {name}",
+                super::popup::context_caption("Message to", "Napisz do")
+            )),
+            Choice::Message,
+        ));
         social.push((Item::entry("Add to VIP list"), Choice::Vip));
-        social.push((Item::entry(format!("Ignore {name}")), Choice::Ignore));
+        social.push((
+            Item::entry(format!(
+                "{} {name}",
+                super::popup::context_caption("Ignore", "Ignoruj")
+            )),
+            Choice::Ignore,
+        ));
     }
     if party.is_some() {
         social.push((Item::entry("Invite to Party"), Choice::Invite));
@@ -349,7 +379,12 @@ pub(super) fn context_items(
         social.push((
             Item::entry(name.map_or_else(
                 || "Trade with ...".to_owned(),
-                |name| format!("Trade with {name}"),
+                |name| {
+                    format!(
+                        "{} {name}",
+                        super::popup::context_caption("Trade with", "Handluj z")
+                    )
+                },
             )),
             Choice::Trade,
         ));

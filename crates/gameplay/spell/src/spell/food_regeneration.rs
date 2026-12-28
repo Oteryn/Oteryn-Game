@@ -214,7 +214,7 @@ fn apply(
         regen_health_carry: state.regen_health_carry,
         regen_mana_carry: state.regen_mana_carry,
     };
-    let vocation = effective(state.facts.vocation, state.premium_current);
+    let vocation = state.effective_vocation();
     step(
         &mut regeneration,
         vocation,

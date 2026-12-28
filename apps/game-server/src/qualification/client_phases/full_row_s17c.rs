@@ -57,7 +57,7 @@ async fn refused_by_session(
     )?;
     let reply = client
         .session_mut()
-        .gated_command(capability, command, &payload)
+        .settled_reply(capability, command, &payload)
         .await;
     match reply {
         Err(error @ SessionError::CapabilityNotSelected { capability: refused })

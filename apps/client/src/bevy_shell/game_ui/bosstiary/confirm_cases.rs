@@ -133,7 +133,8 @@ fn selected_slot() -> Result<Fixture, Box<dyn std::error::Error>> {
         commands.try_recv()?;
     }
     outbox.bevy_bosstiary_result(&accepted(page()?));
-    click(&mut app, Kind::Request(Intent::SlotsDetailed))?;
+    tab(&mut app, BossTab::Slots)?;
+    // The first visit to the slots tab requests the server snapshot.
     commands.try_recv()?;
     outbox.bevy_bosstiary_result(&accepted(slots(5000)?));
     assert!(window_text(&mut app).contains("Slot 1:"));
@@ -239,5 +240,86 @@ fn window_keeps_its_scroll_position() -> TestResult {
         .iter(app.world())
         .count();
     assert_eq!(memory, 1);
+    Ok(())
+}
+
+#[test]
+fn card_sheets_keep_the_server_cursor_and_show_all_sixteen_bosses() -> TestResult {
+    let (mut app, mut commands, outbox) = restored_window()?;
+    commands.try_recv()?;
+    let mut listing = Page::decode(&page()?).ok_or("catalogue")?;
+    let example = listing.entries.pop().ok_or("example")?;
+    listing.entries = (0..16)
+        .map(|id| Entry {
+            name: format!("Boss {id:02}"),
+            key: format!("oteryn:creature.boss_{id}"),
+            ..example.clone()
+        })
+        .collect();
+    outbox.bevy_bosstiary_result(&accepted(listing.encode().ok_or("catalogue encoding")?));
+    app.update();
+    for target in [1, 0] {
+        let entity = app
+            .world_mut()
+            .query::<(Entity, &SheetButton)>()
+            .iter(app.world())
+            .find_map(|(id, b)| (b.page == target).then_some(id))
+            .ok_or("sheet")?;
+        app.world_mut().trigger(Activate { entity });
+        app.update();
+        let keys: Vec<_> = app
+            .world_mut()
+            .query::<&TrackToggle>()
+            .iter(app.world())
+            .map(|r| r.key.clone())
+            .collect();
+        assert_eq!(keys.len(), 8);
+        for id in target * 8..target * 8 + 8 {
+            assert!(keys.contains(&format!("oteryn:creature.boss_{id}")));
+        }
+        assert!(commands.try_recv().is_err());
+    }
+    Ok(())
+}
+#[test]
+fn card_selection_and_checkbox_change_follow_confirmed_rows() -> TestResult {
+    let (mut app, mut commands, outbox) = restored_window()?;
+    commands.try_recv()?;
+    outbox.bevy_bosstiary_result(&accepted(two_boss_page().encode().ok_or("catalogue")?));
+    app.update();
+    let target = "oteryn:creature.morgaroth";
+    let card = app
+        .world_mut()
+        .query::<(Entity, &SelectCard)>()
+        .iter(app.world())
+        .find_map(|(id, card)| (card.key == target).then_some(id))
+        .ok_or("boss card")?;
+    app.world_mut().trigger(Activate { entity: card });
+    app.update();
+    let shown = |app: &App| {
+        app.world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .map(|p| p.link.boss_encounter_panel())
+    };
+    assert_eq!(shown(&app).ok_or("catalogue")?.fields[0], target);
+    for value in [false, true] {
+        let (source,checked)=app.world_mut().query_filtered::<(Entity,&Action,Has<bevy::ui::Checked>),With<bevy::ui_widgets::Checkbox>>()
+            .iter(app.world()).find_map(|(id,a,c)|(a.kind==Kind::Stage(0)).then_some((id,c))).ok_or("stage")?;
+        assert_ne!(checked, value);
+        app.world_mut().trigger(bevy::ui_widgets::ValueChange {
+            source,
+            value,
+            is_final: true,
+        });
+        app.update();
+        let panel = shown(&app).ok_or("panel")?;
+        assert_eq!(panel.hidden_stages & 1 == 0, value);
+        assert_eq!(
+            catalogue_cards(&panel).iter().any(|e| e.key == target),
+            value
+        );
+    }
     Ok(())
 }

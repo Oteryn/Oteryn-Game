@@ -1,220 +1,218 @@
-//! I10 concrete player scenario, derived from the matrix/audit and the item-action owners:
-//! 1. Admit the node-boot character and retain its complete native inventory view.
-//! 2. Send HOUSE_FURNITURE_WRAP `Wrap` for carried/house furniture; expect an accepted reply
-//!    with a committed revision and an inventory/house delta replacing it with its kit.
-//! 3. Send `Unwrap` for that construction kit at a free house cell; expect an accepted reply,
-//!    a later revision, and a delta moving the constructed furniture into house custody.
-//! 4. Use an ordinarily held destroy weapon on the furniture; expect the USE reply and the
-//!    furniture/remains delta (a failed deterministic roll must leave the furniture unchanged).
-//! 5. Use an ordinarily held fluid container on a fluid source and then on the constructed
-//!    furniture/map target; expect committed USE replies and subtype/field deltas for fill/pour.
-//! 6. Repeat wrap with a stale revision; expect a `Stale` refusal and no inventory delta.
-//! 7. Log out, freshly admit the character, and re-check the complete durable inventory view.
+//! I10 concrete player scenario: house construction kits (capability 207/737).
+//! 1. Outside a house, wrap and unwrap answer `NotInHouse` and change nothing carried.
+//! 2. In the player's own house, unwrap a carried oven kit on a free tile: the kit leaves the
+//!    backpack and the oven stands on the map.
+//! 3. Wrap the oven with an outdated revision: `Stale`, the oven stays and no kit appears.
+//! 4. Use a destroy weapon on the oven: an oven has no authored remains, so it stays whole.
+//!    Furniture with remains (Items 2295, 2296, 4995) has no kit and cannot be moved by a player;
+//!    the house destroy PostgreSQL cases cover it.
+//! 5. Log out and in again: the oven still stands on the same tile. Wrap it: the kit returns.
+//! 6. Log out and in again: the kit is carried and the tile is free.
 //!
-//! The production node-boot world currently exposes no legitimate player route that assigns an
-//! owned house or supplies the house furniture/kit. The journey nevertheless sends every native
-//! mechanic command and then fails naming the missing precondition; it never provisions state.
+//! The shared G01 fixture supplies the settled house, as for G07. Fluids are rows I11 and A04.
 use super::*;
 use oteryn_dev_client::client_runtime::{item_use, world_interaction::Target};
-use oteryn_dev_client::{CharacterInventory, DevClientSession, ItemHandle};
-use oteryn_protocol_oteryn::{CommandStatus, house_wrap as wrap, world_object};
+use oteryn_dev_client::{DevClientSession, ItemHandle};
+use oteryn_protocol_oteryn::world_map::MapDefinition;
+use oteryn_protocol_oteryn::{
+    house_transfer, house_wrap as wrap, logout::LogoutResult, world_object,
+};
 
-/// The refusal is the server's correct answer outside a house, so the row fails on the missing
-/// precondition: House ownership is only settled by the Control-side auction settlement, which
-/// no player command reaches during the run.
-const GAP: &str = "step=wrap-observed=NotInHouse;needed=owned-house;settlement-only:crates/gameplay/durability/src/durability/house_ownership/settlement.rs:32";
+/// A sword from content/houses/destroy-weapons.json.
+const WEAPON: u32 = 3264;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(300), verdict::observe(journey(clients)))
+            .await;
     let (status, detail) = match result {
-        Ok(Ok(())) => ("PASS", "lifecycle-and-fresh-admission-validated".to_owned()),
-        Ok(Err(error)) => classify(&error.to_string()),
-        Err(_) => ("FAIL", "step=journey observed=timeout".to_owned()),
+        Ok(Ok(())) => ("PASS", "kit-placed-kept-and-wrapped-back".to_owned()),
+        Ok(Err(error)) => ("FAIL", compact(&error.to_string())),
+        Err(_) => ("FAIL", "step=journey-observed=timeout".to_owned()),
     };
-    if status == "FAIL" {
-        evidence(&format!("I10_GAP {detail}"));
-    }
     evidence(&format!(
-        "SEAM_EVIDENCE e2e_all scenario=I10.full status={status} seconds={:.3} evidence={detail}",
+        "e2e_all scenario=I10.full status={status} seconds={:.3} evidence={detail}",
         started.elapsed().as_secs_f64()
     ));
-}
-
-fn classify(error: &str) -> (&'static str, String) {
-    if error.contains("NotInHouse") {
-        ("FAIL", GAP.to_owned())
-    } else {
-        ("FAIL", compact(error))
-    }
 }
 
 fn compact(value: &str) -> String {
     value.split_whitespace().collect::<Vec<_>>().join("-")
 }
 
-async fn wrap_command(
+async fn refused(
     client: &mut DevClientSession,
-    action: wrap::Action,
-    revision: u64,
-) -> TestResult<wrap::Reply> {
-    let request = wrap::Request {
-        action,
-        item: [0; 16],
-        expected_revision: revision,
-        acl_revision: 0,
-        position: [
-            client.world_spatial().actor_position.x,
-            client.world_spatial().actor_position.y,
-            i32::from(client.world_spatial().actor_position.floor),
-        ],
-    };
-    let reply = client
-        .session_mut()
-        .gated_command(
-            wrap::CAPABILITY_HOUSE_FURNITURE_WRAP_V1,
-            wrap::COMMAND_WRAP,
-            &request.encode(),
-        )
-        .await?;
-    wrap::Reply::decode(&reply.payload).ok_or_else(|| {
-        format!(
-            "step={action:?} observed=status:{:?},payload:{:?}",
-            reply.status, reply.payload
-        )
-        .into()
-    })
-}
-
-async fn use_with_self(
-    client: &mut DevClientSession,
-    step: &str,
-    handle: ItemHandle,
+    request: wrap::Request,
+    handle: Option<ItemHandle>,
+    expected: wrap::Refusal,
 ) -> TestResult {
-    let payload = item_use::use_with_payload(handle, &Target::Item(handle))?;
-    let reply = client
-        .session_mut()
-        .world_context_use(&payload)
-        .await?;
-    let disposition = crate::qualification::decode_use_reply(&reply.payload)
-        .map_err(|error| format!("step={step} observed=reply-decode-{error:?}"))?;
-    validate_use_reply(step, reply.status, disposition)
-}
-
-fn validate_use_reply(
-    step: &str,
-    status: CommandStatus,
-    disposition: world_object::UseDisposition,
-) -> TestResult {
-    if status != CommandStatus::Accepted || disposition != world_object::UseDisposition::Committed {
+    let payload = handle.map_or_else(
+        || request.encode(),
+        |handle| request.encode_with_handle(handle),
+    );
+    let reply = character_prep::command_unless_busy(
+        client,
+        wrap::CAPABILITY_HOUSE_FURNITURE_WRAP_V1,
+        wrap::COMMAND_WRAP,
+        &payload,
+    )
+    .await?;
+    if wrap::Reply::decode(&reply.payload) != Some(wrap::Reply::Refused(expected)) {
         return Err(format!(
-            "step={step} observed=status:{status:?},disposition:{disposition:?} needed=accepted-committed-with-state-delta"
+            "step={:?}-refusal observed=status:{:?},payload:{:?} needed={expected:?}",
+            request.action, reply.status, reply.payload
         )
         .into());
     }
-    Err(format!(
-        "step={step} observed=status:{status:?},disposition:{disposition:?} needed=observable-furniture-or-fluid-state-delta"
-    )
-    .into())
+    Ok(())
+}
+
+async fn relog(
+    client: DevClientSession,
+    clients: &SeamClients<'_>,
+    tag: u8,
+) -> TestResult<DevClientSession> {
+    let mut client = client;
+    let (result, detail, _, _) = fixture_logout_retrying_busy(&mut client).await?;
+    if result != Some(LogoutResult::Accepted) {
+        return Err(format!("step=logout observed={detail}").into());
+    }
+    drop(client);
+    connect_character(clients, tag, 0).await
+}
+
+async fn enter_house(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
+    // A new admission may already restore the saved house.
+    if client
+        .session_mut()
+        .gated_snapshot(house_transfer::STATE_DOMAIN_HOUSE_SCOPE)
+        .is_none()
+    {
+        full_row_g07::enter_house(client, clients).await?;
+    }
+    Ok(())
+}
+
+async fn standing_oven(
+    client: &mut DevClientSession,
+    position: ActorPosition,
+    oven: MapDefinition,
+) -> TestResult<ItemHandle> {
+    character_prep::await_state(client, "oven on its house tile", |client, _| {
+        full_row_a10::furniture_at(client, position, oven)
+    })
+    .await
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    let mut client = connect_world(clients, 0xb0).await?;
-    let initial: CharacterInventory = client
-        .inventory()
-        .cloned()
-        .ok_or("step=admit observed=no-inventory")?;
-    let handle = initial
-        .entries
-        .first()
-        .or(initial.main_backpack.as_ref())
-        .map(|entry| entry.handle)
-        .ok_or("step=admit observed=no-ordinary-item")?;
-
-    // Do not short-circuit: even when one owner refuses, every row command is attempted and its
-    // observed result is retained for the final runtime-derived verdict.
-    let wrapped = wrap_command(&mut client, wrap::Action::Wrap, 0).await;
-    client.service_liveness(Duration::from_millis(100)).await?;
-    let after_wrap = client.inventory().cloned();
-    let unwrapped = wrap_command(&mut client, wrap::Action::Unwrap, 0).await;
-    client.service_liveness(Duration::from_millis(100)).await?;
-    let after_unwrap = client.inventory().cloned();
-    let destroyed = use_with_self(&mut client, "destroy", handle).await;
-    let filled = use_with_self(&mut client, "fluid-fill", handle).await;
-    let poured = use_with_self(&mut client, "fluid-pour", handle).await;
-    let before_refused = client.inventory().cloned();
-    let refused = wrap_command(&mut client, wrap::Action::Wrap, u64::MAX).await;
-    client.service_liveness(Duration::from_millis(100)).await?;
-    let after_refused = client.inventory().cloned();
-    let before_logout = client.inventory().cloned();
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=logout observed=refused".into());
-    }
-    let fresh = connect_world(clients, 0xb1).await?;
-    let after_relog = fresh
-        .inventory()
-        .cloned()
-        .ok_or("step=fresh-admission observed=no-inventory")?;
-
-    // Only the expected channel-scope refusal can establish the absent admission route. All six
-    // mechanic commands above have reached the native server before this decision is made.
-    if matches!(wrapped, Ok(wrap::Reply::Refused(wrap::Refusal::NotInHouse)))
-        && matches!(
-            unwrapped,
-            Ok(wrap::Reply::Refused(wrap::Refusal::NotInHouse))
-        )
-        && matches!(refused, Ok(wrap::Reply::Refused(wrap::Refusal::NotInHouse)))
-    {
-        if before_logout.as_ref() != Some(&initial) || after_relog != initial {
-            return Err("step=refusal observed=inventory-changed".into());
-        }
-        return Err(
-            "step=wrap observed=NotInHouse; needed=legitimate-owned-house-admission-route".into(),
-        );
-    }
-
-    let wrap_revision = match wrapped {
-        Err(error) => return Err(format!("step=wrap observed={error}").into()),
-        Ok(wrap::Reply::Committed(revision)) => revision,
-        other => return Err(format!("step=wrap observed={other:?}").into()),
+    let accounts = [required("NODE_BOOT_G01_ACCOUNT")?];
+    let characters = [full_row_g01::fixture_character(clients, &accounts[0]).await?];
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
     };
-    if after_wrap
-        .as_ref()
-        .is_none_or(|inventory| inventory == &initial)
+    character_prep::declare_seeded(
+        "I10.full",
+        "settled G01 house, one oven construction kit and one sword",
+        "the owner places the oven, hits it and packs it again",
+    );
+    full_row_g01::prepare_owned_house(clients).await?;
+    full_row_g07::assign_fixture_scope(clients).await?;
+    let client = connect_character(clients, 0xb0, 0).await?;
+    character_prep::grant_items(&client, &[(WEAPON, 1), (full_row_a10::KIT, 1)]).await?;
+    // Fixture items show in the next admission, not in the open session.
+    let mut client = relog(client, clients, 0xb1).await?;
+    let world = full_e2ef7::qualification_world(clients)?;
+
+    if client
+        .session_mut()
+        .gated_snapshot(house_transfer::STATE_DOMAIN_HOUSE_SCOPE)
+        .is_none()
     {
-        return Err(
-            format!("step=wrap observed=inventory:{after_wrap:?} needed=inventory-delta").into(),
-        );
+        let before = client.inventory().cloned();
+        let at = client.world_spatial().actor_position;
+        for action in [wrap::Action::Wrap, wrap::Action::Unwrap] {
+            let request = wrap::Request {
+                action,
+                item: [0; 16],
+                expected_revision: 0,
+                acl_revision: 0,
+                position: [at.x, at.y, i32::from(at.floor)],
+            };
+            refused(&mut client, request, None, wrap::Refusal::NotInHouse).await?;
+        }
+        if client.inventory() != before.as_ref() {
+            return Err("step=outside-refusal observed=inventory-changed".into());
+        }
+        evidence("I10_CHECK outside-house-refused PASS");
+    } else {
+        return Err("step=admit observed=already-in-house needed=start-outside".into());
     }
-    match unwrapped {
-        Err(error) => return Err(format!("step=unwrap observed={error}").into()),
-        Ok(wrap::Reply::Committed(revision)) if revision > wrap_revision => {}
-        other => return Err(format!("step=unwrap observed={other:?}").into()),
-    }
-    if after_unwrap
-        .as_ref()
-        .is_none_or(|inventory| Some(inventory) == after_wrap.as_ref())
+
+    full_row_g07::enter_house(&mut client, clients).await?;
+    let (item, position, oven, kit, before) =
+        full_row_a10::install_oven(&mut client, world).await?;
+    evidence("I10_CHECK kit-placed PASS");
+
+    let handle = standing_oven(&mut client, position, oven).await?;
+    let mut stale =
+        full_row_a10::furniture_request(&mut client, wrap::Action::Wrap, None, Some(item)).await?;
+    stale.expected_revision = stale
+        .expected_revision
+        .checked_add(1)
+        .ok_or("oven revision overflow")?;
+    refused(&mut client, stale, Some(handle), wrap::Refusal::Stale).await?;
+    let weapon = provisioning::item_reference(&provisioning::item_index()?, WEAPON)?;
+    let weapon = full_row_e09::item(&client, weapon)?.handle;
+    let payload = item_use::use_with_payload(weapon, &Target::Item(handle))?;
+    let hit = client.session_mut().world_context_use(&payload).await?;
+    if let Ok(receipt) = client.session_mut().decode_use_receipt(&hit.payload)
+        && receipt.disposition == world_object::UseDisposition::Committed
     {
         return Err(format!(
-            "step=unwrap observed=inventory:{after_unwrap:?} needed=inventory-or-house-custody-delta"
+            "step=destroy observed={:?} needed=oven-has-no-remains",
+            receipt.disposition
         )
         .into());
     }
-    destroyed.map_err(|error| format!("step=destroy observed={error}"))?;
-    filled.map_err(|error| format!("step=fluid-fill observed={error}"))?;
-    poured.map_err(|error| format!("step=fluid-pour observed={error}"))?;
-    if !matches!(refused, Ok(wrap::Reply::Refused(wrap::Refusal::Stale))) {
-        return Err(format!("step=stale-refusal observed={refused:?}").into());
+    client.service_liveness(Duration::from_secs(1)).await?;
+    standing_oven(&mut client, position, oven).await?;
+    if full_row_e09::units(&client, kit) + 1 != before {
+        return Err("step=stale-and-hit observed=construction-kit-count-changed".into());
     }
-    if after_refused != before_refused {
-        return Err("step=stale-refusal observed=inventory-delta".into());
+    evidence(&format!(
+        "I10_CHECK stale-wrap-and-weapon-hit-refused PASS hit={hit:?}"
+    ));
+
+    let mut client = relog(client, clients, 0xb2).await?;
+    enter_house(&mut client, clients).await?;
+    let handle = standing_oven(&mut client, position, oven).await?;
+    let request =
+        full_row_a10::furniture_request(&mut client, wrap::Action::Wrap, None, Some(item)).await?;
+    full_row_a10::furniture_commit(&mut client, request, handle, position).await?;
+    character_prep::await_state(&mut client, "oven packed into its kit", |client, _| {
+        (full_row_e09::units(client, kit) == before
+            && full_row_a10::furniture_at(client, position, oven).is_none())
+        .then_some(())
+    })
+    .await?;
+    evidence("I10_CHECK placed-oven-durable-and-wrapped PASS");
+
+    let mut client = relog(client, clients, 0xb3).await?;
+    enter_house(&mut client, clients).await?;
+    if full_row_e09::units(&client, kit) != before
+        || full_row_a10::furniture_at(&mut client, position, oven).is_some()
+    {
+        return Err("step=fresh-admission observed=kit-or-tile-changed".into());
     }
-    if before_logout.as_ref() != Some(&after_relog) {
-        return Err("step=fresh-admission observed=inventory-state-changed".into());
+    evidence("I10_CHECK packed-kit-durable PASS");
+    let (result, detail, _, _) = fixture_logout_retrying_busy(&mut client).await?;
+    if result != Some(LogoutResult::Accepted) {
+        return Err(format!("step=final-logout observed={detail}").into());
     }
-    Err("step=construction-kit missing=ordinary-kit-acquisition-install-and-relog-readback owner=crates/gameplay/dispatch-house/src/gameplay_transport/house_wrap.rs:88".into())
+    Ok(())
 }
 
 #[cfg(test)]
@@ -222,37 +220,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn construction_gap_preserves_the_specific_missing_player_action() {
-        let gap = "step=construction-kit missing=ordinary-kit-acquisition-install-and-relog-readback";
-        assert_eq!(classify(gap), ("FAIL", compact(gap)));
-    }
-
-    #[test]
-    fn verdict_depends_on_observed_reply() {
-        assert_eq!(classify("step=wrap observed=NotInHouse"), ("FAIL", GAP.to_owned()));
-        assert_eq!(classify("step=wrap observed=Blocked").0, "FAIL");
-    }
-
-    #[test]
-    fn use_steps_require_committed_reply_and_observable_delta() {
-        let rejected = validate_use_reply(
-            "destroy",
-            CommandStatus::Rejected,
-            world_object::UseDisposition::Rejected,
-        );
-        let rejected = rejected.err().map(|error| error.to_string());
-        assert!(
-            rejected.is_some_and(|error| error.contains("step=destroy observed=status:Rejected"))
-        );
-
-        let unverified = validate_use_reply(
-            "fluid-fill",
-            CommandStatus::Accepted,
-            world_object::UseDisposition::Committed,
-        );
-        let unverified = unverified.err().map(|error| error.to_string());
-        assert!(unverified.is_some_and(|error| {
-            error.contains("needed=observable-furniture-or-fluid-state-delta")
-        }));
+    fn the_hit_uses_an_authored_destroy_weapon_on_furniture_without_remains() -> TestResult {
+        let rules: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../content/houses/destroy-weapons.json"
+        ))?;
+        let weapons: Vec<u32> = serde_json::from_value(rules["destroy_weapons"].clone())?;
+        let remains: Vec<[u32; 4]> = serde_json::from_value(rules["remains"].clone())?;
+        assert!(weapons.contains(&WEAPON));
+        assert!(remains.iter().all(|row| row[0] != full_row_a10::OVEN));
+        assert_eq!(compact("a  b"), "a-b");
+        Ok(())
     }
 }

@@ -1294,7 +1294,7 @@ pub(crate) async fn reserve_p04_delivery_bag(
     .await
 }
 
-#[cfg(any(test, feature = "qualification-spawn"))]
+/// The content revision a weighed mint must carry: the digest its item weights come from.
 pub(crate) fn p04_delivery_weight_revision(digest: [u8; 32]) -> String {
     let hex = digest
         .iter()
@@ -1612,14 +1612,19 @@ async fn prepare_items(
                 root_fluid_subtype: None,
                 root_charges_remaining: None,
                 backpack: backpack.clone(),
-                content_revision: inventory.content_revision.clone(),
+                // A container is minted through the weighed claim, which is pinned to the weights.
+                content_revision: if item.container_capacity.is_some() {
+                    p04_delivery_weight_revision(native.source_digest())
+                } else {
+                    inventory.content_revision.clone()
+                },
                 ruleset_revision: inventory.ruleset_revision.clone(),
                 sim_revision: "qualification-v1".into(),
                 achievement: None,
                 quest_transition: None,
                 key_number: None,
             };
-            mint_fixture_item(root, authority, proof, fence, deadline, request).await?;
+            mint_fixture_item(root, authority, proof, fence, native, deadline, request).await?;
         }
     }
     Ok(())
@@ -1717,11 +1722,14 @@ async fn mint_fixture_item(
     authority: &ReconciledCharacterAuthority<'_, '_>,
     proof: &NodeIncarnationProof,
     fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    native: &NativeGameplayState,
     deadline: tokio::time::Instant,
     request: crate::durability::reward_claim_mint::RewardClaimMintRequest,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use crate::durability::reward_claim_mint::{RewardClaimMintError, RewardClaimMintOutcome};
     let quantity = request.quantity;
+    let candidate_is_container = request.item.container_capacity.is_some();
+    let weights = crate::gameplay_transport::NativeItemWeights(native);
     // Reservation replay retains the same CommandRef and frozen semantic intent.
     let mut candidate = qualification_build::retry_holder(
         Some(root),
@@ -1733,15 +1741,52 @@ async fn mint_fixture_item(
             )
         },
         async || {
-            root.freeze_reward_claim_mint(authority, proof, fence, request.clone())
+            // Only a weighed claim may mint a container; other Items keep the plain claim.
+            if candidate_is_container {
+                root.freeze_reward_claim_mint_weighted(
+                    authority,
+                    proof,
+                    fence,
+                    request.clone(),
+                    &weights,
+                )
                 .await
+            } else {
+                root.freeze_reward_claim_mint(authority, proof, fence, request.clone())
+                    .await
+            }
         },
     )
     .await
     .map_err(|error| format!("qualification Item reserve: {error:?}"))?;
-    let outcome = root
-        .commit_reward_claim_mint_waiting(authority, proof, fence, &mut candidate, deadline)
-        .await;
+    let outcome = if candidate_is_container {
+        qualification_build::retry_holder(
+            Some(root),
+            deadline,
+            |error| {
+                matches!(
+                    error,
+                    RewardClaimMintError::Unavailable(error) if error.is_holder_unavailable()
+                )
+            },
+            async || {
+                root.commit_reward_claim_mint_weighted_noticed(
+                    authority,
+                    proof,
+                    fence,
+                    &mut candidate,
+                    None,
+                    &weights,
+                )
+                .await
+            },
+        )
+        .await
+        .map(|(outcome, _)| outcome)
+    } else {
+        root.commit_reward_claim_mint_waiting(authority, proof, fence, &mut candidate, deadline)
+            .await
+    };
     let outcome = match outcome {
         Ok(outcome) => outcome,
         Err(RewardClaimMintError::Unavailable(DurabilityError::CommitOutcomeUnknown)) => {

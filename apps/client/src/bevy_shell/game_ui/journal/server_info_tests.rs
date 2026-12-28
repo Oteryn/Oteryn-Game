@@ -94,6 +94,22 @@ fn server_info_spell_reply_reaches_bevy_detail_and_cooldown_bar() -> Result {
     assert!(detail.contains("Heals the caster."));
     assert!(detail.contains("Base spell cooldown: 1000 ms"));
     assert!(detail.contains("Base group 2 cooldown: 1000 ms"));
+    use oteryn_client_ui::localization::{Language, with_language};
+    with_language(Language::Pl, || {
+        let detail = model::project(
+            Tab::Spells,
+            &link.quest_panel(),
+            &Default::default(),
+            &panel,
+            Some(7),
+            0,
+        )
+        .detail;
+        assert!(detail.contains("Heals the caster."));
+        assert!(detail.contains("Bazowy czas odnowienia: 1000 ms"));
+        assert!(detail.contains("Czas odnowienia grupy 2: 1000 ms"));
+        assert!(detail.contains("Poznane: tak"));
+    });
     assert!(
         link.cooldown_bar_icons()
             .iter()

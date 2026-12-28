@@ -11,7 +11,6 @@
 use crate::domain::premium::PremiumGate;
 use crate::durability::DurabilityError;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::foundation::GameSessionState;
 use crate::foundation::{ExactActorRef, GameSessionId};
 use crate::gameplay_transport::host::{CombatHost, CombatOwner};
 use crate::gameplay_transport::spell_access_facts::{
@@ -313,9 +312,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         let note = self.states.owner_copies.note(session);
         let gameplay = premium_binding_checkout(budget, || async {
             self.root
-                .read_gameplay_fence_matching(self.character, session, |current| {
-                    current.session_state() == GameSessionState::Active
-                })
+                .read_active_gameplay_fence(self.character, session)
                 .await
                 .map_err(|error| match error {
                     CharacterAuthorityError::Unavailable(error) => error,

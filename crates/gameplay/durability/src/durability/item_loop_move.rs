@@ -43,7 +43,7 @@ pub(in crate::durability) mod floor_transform;
 pub use floor_assembly::FloorAssemblyTarget;
 
 mod house;
-pub use house::HouseMoveBinding;
+pub use house::{HouseFloorMove, HouseFloorOutcome, HouseFloorTarget, HouseMoveBinding};
 mod mail_inbox;
 pub use mail_inbox::{MailInboxRead, MailInboxView};
 mod monster_item_push;
@@ -329,6 +329,10 @@ pub trait ItemLoopContent: ItemWeightLookup {
     /// Only Ground-to-Ground relocation may admit a movable, non-portable profile.
     fn loop_ground_facts(&self, definition: &TypedDefinitionRef) -> Option<ItemDefinitionFacts> {
         self.loop_facts(definition)
+    }
+    /// Whether the item on a tile keeps a creature from stepping there. Unknown counts as yes.
+    fn blocks_step(&self, _definition: &TypedDefinitionRef) -> bool {
+        true
     }
     /// Called only after the durable native corpse source proof and Ground-only
     /// destination gate. It grants no inventory or trade admission.

@@ -84,6 +84,17 @@ def item_tree(value):
                 yield from item_tree(value[key])
 
 
+def constant_module(source, operand):
+    """The row module that owns `module::NAME` or a NAME imported by `use module::{..}`."""
+    if qualified := re.fullmatch(r"(\w+)::[A-Z][A-Z0-9_]*", operand):
+        return qualified[1]
+    if re.fullmatch(r"[A-Z][A-Z0-9_]*", operand):
+        for module, names in re.findall(r"use (?:super::)?(\w+)::(\{[^}]*\}|\w+);", source):
+            if operand in re.findall(r"\w+", names):
+                return module
+    return None
+
+
 def fixture_grants(root, profiles):
     # Literal IDs and local u32 constants are resolved directly from the USE-fixture
     # callers. The bounded variable sources below are the loops using those helpers.
@@ -99,6 +110,11 @@ def fixture_grants(root, profiles):
                 yield int(operand.replace("_", "")), path
             elif operand in literals:
                 yield literals[operand], path
+            elif owner := constant_module(source, operand):
+                # A row may grant the item constant of another row module.
+                name = operand.rpartition("::")[2]
+                found = dict(constant.findall((root / PHASES / f"{owner}.rs").read_text()))
+                yield int(found[name].replace("_", "")), path
             elif operand == "id" and path.name == "full_e2ef3_e2ei-d.rs":
                 bag_list = source.split("const SEEDED_BAGS:", 1)[1].split("];", 1)[0]
                 for value in re.findall(r"\(I\d+,\s*([0-9_]+),", bag_list):

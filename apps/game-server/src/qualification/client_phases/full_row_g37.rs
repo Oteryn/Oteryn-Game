@@ -71,7 +71,7 @@ async fn highscores(client: &mut DevClientSession) -> TestResult {
     let reply = loop {
         let reply = client
             .session_mut()
-            .gated_command(command.capability, command.command_type, &command.payload)
+            .settled_reply(command.capability, command.command_type, &command.payload)
             .await?;
         if reply.status == CommandStatus::Accepted {
             break reply;
@@ -101,7 +101,7 @@ async fn daily_wall(client: &mut DevClientSession) -> TestResult {
     use oteryn_protocol_oteryn::daily_reward as wire;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_DAILY_REWARD_V2,
             wire::COMMAND_TYPE_DAILY_REWARD_QUERY,
             &[],

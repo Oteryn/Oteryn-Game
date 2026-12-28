@@ -691,7 +691,8 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::{
     respawn_cell_admissible, respawn_in_order, respawned_first_entry, retries_release,
     retries_training_after, settle_session_death, settled_respawn_disposition,
     source_callback_ended, transient_preparation, unix_seconds, with_fresh_command_window,
-    within_operation, without_command_parking, without_holder_wait, writes_after_progression,
+    with_fresh_window, within_operation, without_command_parking, without_holder_wait,
+    writes_after_progression,
 };
 #[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::{
@@ -718,6 +719,8 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::{
     ProgressionSessions, SAME_SESSION_GRACE_SECONDS, SecureIdentifiers, SessionProgressionBinding,
 };
 
+/// The Item weights of one admitted native generation, for the weighed mint of a container.
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::NativeItemWeights;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::repeatable_read_refusal;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::{

@@ -41,7 +41,9 @@ impl PlayView {
                 && entity.position.x == tile.x
                 && entity.position.y == tile.y
         })?;
-        let label = entity.display_name.as_ref()?.as_str().ok()?.to_owned();
+        let label = oteryn_client_ui::creature_health_hidden::name(entity)
+            .filter(|name| !name.is_empty())?
+            .to_owned();
         Some(TooltipTarget {
             entity: entity.entity,
             label,

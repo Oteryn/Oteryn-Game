@@ -940,7 +940,52 @@ async fn apply_step<H: NpcHost>(
 
 impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
     /// Recover the exact disconnected talk command before its stream reopens.
+    /// It is called twice: while control is still lost, and again once the player is back.
     pub async fn prepare_quest_dialogue_resume(&self, session: GameSessionId) -> bool {
+        if !self.recover_quest_dialogue(session).await {
+            return false;
+        }
+        self.settle_owed(session).await;
+        true
+    }
+
+    /// Carries out what a step that was recovered without a connection does to the World.
+    async fn settle_owed(&self, session: GameSessionId) {
+        let owed = |change: fn(&mut Option<Pending>)| {
+            let mut sessions = self.host.npc_conversations().sessions.lock().ok()?;
+            let owed = &mut sessions.get_mut(&session)?.quest_dialogue.owed;
+            let pending = owed.clone();
+            change(owed);
+            pending
+        };
+        let Some(actor) = owed(|_| {}).map(|pending| pending.actor) else {
+            return;
+        };
+        let pending = {
+            let mut runtime = self.runtime.lock().await;
+            if runtime
+                .player_control_facts(actor, session)
+                .is_ok_and(|facts| facts.control_loss.is_some())
+            {
+                return;
+            }
+            // The greeting's wave comes once; the scripts stay owed until they ran, because the
+            // resume that waits for them has a time limit.
+            let Some(pending) = owed(|owed| {
+                if let Some(owed) = owed {
+                    owed.greeting = None;
+                }
+            }) else {
+                return;
+            };
+            super::greeting_encounter::recover(self, &mut runtime, session, &pending);
+            pending
+        };
+        settle_recovered(self, &pending, true).await;
+        owed(|owed| *owed = None);
+    }
+
+    async fn recover_quest_dialogue(&self, session: GameSessionId) -> bool {
         let pending = match self.host.npc_conversations().sessions.lock() {
             Ok(sessions) => sessions
                 .get(&session)
@@ -988,7 +1033,15 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
         let recovered = reply.is_some();
         let completion = recovered_completion(reply, pending.failure_topic);
         finish(self, session, completion);
-        settle_recovered(self, &pending, recovered).await;
+        if recovered {
+            if let Ok(mut sessions) = self.host.npc_conversations().sessions.lock()
+                && let Some(state) = sessions.get_mut(&session)
+            {
+                state.quest_dialogue.owed = Some(pending);
+            }
+        } else {
+            settle_recovered(self, &pending, false).await;
+        }
         true
     }
 }
@@ -1127,6 +1180,12 @@ async fn resume_pending<H: NpcHost>(
                 {
                     return Some((pending, rendered));
                 }
+                super::greeting_encounter::recover(
+                    admission,
+                    &mut runtime,
+                    command.game_session_id,
+                    &pending,
+                );
                 let mut reply = publish_committed_reply(
                     admission.host.npc_conversations().current_npc(
                         admission.host.chat(),

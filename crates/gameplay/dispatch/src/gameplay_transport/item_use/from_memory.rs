@@ -188,8 +188,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
 
         // This use is answered here from now on.
-        if states.is_dead(actor) || !states.spell_idle(&runtime, actor, session) {
+        if states.is_dead(actor) {
             return refused(UseDisposition::Rejected);
+        }
+        if !states.spell_idle(&runtime, actor, session) {
+            return Turn::Casting;
         }
         if !*admitted {
             let Some(gate) = states.item_uses.gate(&runtime, actor, session) else {

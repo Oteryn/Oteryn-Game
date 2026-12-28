@@ -79,7 +79,7 @@ async fn exercise(
     }
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_TRAINING_V1,
             wire::COMMAND_TYPE_EXERCISE_TRAINING,
             &payload,

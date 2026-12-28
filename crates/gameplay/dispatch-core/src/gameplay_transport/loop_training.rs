@@ -40,6 +40,8 @@ pub struct ExerciseSession {
     pub run: Option<exercise::Run>,
     pub ready_at_us: u64,
     pub last_weapon: Option<crate::durability::exercise_training::TrainingWeapon>,
+    /// The Character revision of the last saved checkpoint of this session's training.
+    pub saved_revision: Option<crate::domain::CharacterRevision>,
 }
 
 impl TrainingRuntime {

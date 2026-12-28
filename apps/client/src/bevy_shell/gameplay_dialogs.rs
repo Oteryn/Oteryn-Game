@@ -25,6 +25,7 @@ struct Request {
         TileCoord,
         oteryn_session::world_context::world_object::UseTarget,
     )>,
+    extras: StateEntries,
 }
 struct AttackChoice {
     position: oteryn_session::ActorPosition,
@@ -81,6 +82,16 @@ enum Choice {
     Vip,
     Ignore,
     CopyName,
+    StopFollow,
+    JoinParty,
+    RevokeInvitation,
+    PassLeadership,
+    InviteChat,
+    ExcludeChat,
+    Customise,
+    Mount,
+    LeaveParty,
+    SharedExperience,
 }
 impl Dialogs {
     pub fn active(&self) -> bool {
@@ -97,7 +108,11 @@ impl Dialogs {
     }
     /// The player name of the pending context menu `id`.
     fn context_player_name(&self, id: u64) -> Option<String> {
-        match self.pending.as_ref().filter(|request| request.id == id)? {
+        let request = self.pending.as_ref().filter(|request| request.id == id)?;
+        if let Some(name) = &request.extras.npc_name {
+            return Some(name.clone());
+        }
+        match request {
             Request {
                 content:
                     Content::Context {
@@ -119,6 +134,7 @@ impl Dialogs {
             generation,
             content,
             rotation: None,
+            extras: StateEntries::default(),
         });
     }
 }
@@ -407,6 +423,19 @@ impl HostOwner {
                     true
                 })
             }
+            (
+                Content::Context { .. },
+                Choice::StopFollow
+                | Choice::JoinParty
+                | Choice::RevokeInvitation
+                | Choice::PassLeadership
+                | Choice::InviteChat
+                | Choice::ExcludeChat
+                | Choice::Customise
+                | Choice::Mount
+                | Choice::LeaveParty
+                | Choice::SharedExperience,
+            ) => request.extras.choose(self, choice),
             _ => false,
         }
     }
@@ -418,7 +447,6 @@ pub(super) struct Reply {
     id: u64,
     choice: Choice,
 }
-#[cfg(feature = "e2e-automation")]
 impl Reply {
     pub(super) fn confirms_logout(&self) -> bool {
         matches!(self.choice, Choice::Logout)
@@ -496,19 +524,19 @@ pub(super) fn install(app: &mut App) {
         .add_systems(Update, (art::project, popup::layout, scale::zoom))
         .add_systems(
             PostUpdate,
-            scale::apply.before(bevy::ui::UiSystems::Prepare),
+            scale::apply
+                .after(oteryn_client_ui_bevy::TypographyApplied)
+                .before(bevy::ui::UiSystems::Prepare),
         );
 }
 fn setup(
     mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
     assets: Res<AssetServer>,
     fallback: Option<Res<crate::bevy_shell::BuiltInFont>>,
 ) {
     commands.insert_resource(Skin {
-        buttons: source::ButtonImages {
-            up: assets.load("images/skin/classic/button-grey-up.png"),
-            down: assets.load("images/skin/classic/button-grey-down.png"),
-        },
+        buttons: crate::bevy_shell::ui::classic_buttons(&mut images),
         frame: assets.load("images/skin/classic/dialog-frame-borderimage.png"),
         font: crate::bevy_shell::ui_font(&assets, fallback.is_some()),
         checked: assets.load("images/skin/classic/checkbox-checked.png"),
@@ -595,8 +623,12 @@ mod npc;
 pub(super) mod popup;
 mod projection;
 pub(super) mod scale;
+mod state_entries;
+#[cfg(test)]
+mod state_entries_tests;
 mod viewport_marker;
 use projection::project;
+use state_entries::StateEntries;
 
 #[cfg(test)]
 mod furniture_tests;

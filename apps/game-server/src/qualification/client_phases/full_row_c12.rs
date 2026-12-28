@@ -427,6 +427,7 @@ impl Hunt {
         client.take_events();
         let sequence = client.last_server_sequence();
         let evidence_start = std::fs::metadata(&self.cast_evidence_log)?.len();
+        let sent_at = tokio::time::Instant::now();
         let outcome = verdict::indexed_timeout(
             COMMAND_BUDGET,
             client.cast_spell(spell, SpellTarget::AttackTarget, true),
@@ -443,7 +444,7 @@ impl Hunt {
             .as_ref()
             .ok_or("C12 accepted cast omitted actor-vitals")?;
         let vitals = delta.value;
-        let in_flight = client.take_events();
+        let mut in_flight = client.take_events();
         let mana_before_cast = super::client_row_c12::frame_capture::mana_before_cast(
             in_flight.iter().filter_map(|event| match event {
                 SessionEvent::ActorVitals(update) => {
@@ -474,17 +475,16 @@ impl Hunt {
         }
         // No other Greater Tiger Clash can run during this cooldown. Retain every
         // attributed hit before advancing to the next action, including late batches.
+        let cast_at_us = super::client_row_c12::owner_cast_clock(
+            client.session_mut(),
+            &mut in_flight,
+            spell,
+            8_000,
+            sent_at,
+        )
+        .await?;
         let mut hits = Vec::new();
         super::client_row_c12::collect_hits(&in_flight, own, victim, spell, &mut hits)?;
-        let session = hex_bytes(client.join_snapshot().game_session_id.as_bytes());
-        let cast_at_us = committed_cast_clock(
-            &self.cast_evidence_log,
-            evidence_start,
-            &format!(
-                "SEAM_EVIDENCE c12_cast_clock session={session} command={} cast_at_us=",
-                outcome.command_id
-            ),
-        )?;
         let mut timers = super::client_row_c12::validate_client_cast_timers(
             client.session_mut(),
             &in_flight,
@@ -628,21 +628,6 @@ pub(super) struct CommittedDamage {
     pub(super) augmented: u64,
     pub(super) critical: bool,
     pub(super) committed: u64,
-}
-
-pub(super) fn committed_cast_clock(path: &Path, offset: u64, marker: &str) -> TestResult<u64> {
-    use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
-    let mut file = std::fs::File::open(path)?;
-    file.seek(SeekFrom::Start(offset))?;
-    let mut clock = None;
-    for line in BufReader::new(file.take(512 * 1024)).lines() {
-        if let Some(value) = line?.strip_prefix(marker)
-            && clock.replace(value.parse()?).is_some()
-        {
-            return Err("duplicate C12 applied cast clock".into());
-        }
-    }
-    clock.ok_or_else(|| format!("missing C12 applied cast clock for {marker}").into())
 }
 
 pub(super) fn authored_cooldown(
@@ -1773,7 +1758,7 @@ async fn select_fists_damage_perks(
         };
         let reply = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 perks::CAPABILITY_WEAPON_PROFICIENCY_V1,
                 perks::COMMAND_TYPE_PROFICIENCY_SELECT_PERK,
                 &request.encode(),
@@ -2260,7 +2245,7 @@ pub(super) async fn require_current_premium<S: oteryn_dev_client::native_session
 ) -> TestResult {
     use oteryn_protocol_oteryn::{character_info, premium_overview};
     let reply = session
-        .gated_command(
+        .settled_reply(
             character_info::CAPABILITY_CHARACTER_INFO_V1,
             character_info::COMMAND_TYPE_CHARACTER_INFO,
             &[premium_overview::OPERATION],
@@ -2811,7 +2796,9 @@ pub(super) fn verify_harmony_evidence(
             );
         }
     }
-    if !seen {
+    // The server writes the line only for a multiplied roll. Without a charge the hit has none, and
+    // a line that is there failed the exact multiplier above.
+    if !seen && charges > 0 {
         return Err(format!("C12 missing Harmony evidence: {marker}").into());
     }
     Ok(())

@@ -19,6 +19,8 @@ use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::item_look as wire;
 use std::num::NonZeroU64;
 
+const DOCUMENT: &str = "Meet me at the Thais depot.";
+
 async fn look(
     client: &mut DevClientSession,
     target: wire::ItemLookTarget,
@@ -105,7 +107,12 @@ async fn look_at_starter_backpack(client: &mut DevClientSession) -> TestResult {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    let mut client = connect_world(clients, 0xb3).await?;
+    character_prep::declare_seeded(
+        "I03.full",
+        "ten platinum coins",
+        "the row buys its spellbook and letter from NPCs",
+    );
+    let mut client = character_prep::connect_world_with_items(clients, 0xb3, &[(3035, 10)]).await?;
     let mut failures = Vec::new();
     match look_at_self(&mut client).await {
         Ok(()) => evidence("I03_CHECK look-at-self PASS"),
@@ -147,6 +154,28 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .map_err(|error| {
             verdict::context(format!("step=spellbook-purchase observed={error}"), error)
         })?;
+    // A letter the player buys and writes is a carried document of their own.
+    let letter = provisioning::item_reference(&provisioning::item_index()?, 3505)?;
+    super::full_row_i14::acquire(&mut client, world, 3505, 1)
+        .await
+        .map_err(|error| {
+            verdict::context(format!("step=letter-purchase observed={error}"), error)
+        })?;
+    let letter_handle = carried_handle(&client, letter)?;
+    let blank = look(&mut client, wire::ItemLookTarget::Item(letter_handle)).await?;
+    if blank.0 != CommandStatus::Accepted
+        || !matches!(&blank.1, wire::ItemLookResult::Text(value) if !value.contains("You read: "))
+    {
+        return Err(format!("step=blank-document-look observed={blank:?}").into());
+    }
+    full_row_e09::write(&mut client, letter_handle.get(), DOCUMENT.to_owned()).await?;
+    let written = carried_handle(&client, letter)?;
+    let document = look(&mut client, wire::ItemLookTarget::Item(written)).await?;
+    if document.0 != CommandStatus::Accepted
+        || !matches!(&document.1, wire::ItemLookResult::Text(value) if reading_matches(value, DOCUMENT))
+    {
+        return Err(format!("step=written-document-look observed={document:?}").into());
+    }
     let start = tile(client.world_spatial().actor_position)?;
     let mut readable = Vec::new();
     oteryn_world_bundle::bundle::visit(&bytes, |_, sector| {
@@ -256,6 +285,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if look(&mut fresh, wire::ItemLookTarget::Item(handle)).await? != book {
         return Err("step=relog-spellbook observed=spell-list-changed".into());
     }
+    let handle = carried_handle(&fresh, letter)?;
+    if look(&mut fresh, wire::ItemLookTarget::Item(handle)).await? != document {
+        return Err("step=relog-document observed=written-text-changed".into());
+    }
+    evidence("I03_CHECK carried-document written-look-and-relog PASS");
     evidence(&format!(
         "I03_CHECK map-reading-and-spellbook near-far-relog PASS position={at:?}"
     ));
@@ -264,7 +298,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step=relog-spellbook observed=final-logout-refused".into());
     }
-    Err("step=carried-document missing=ordinary-written-document-acquisition-and-relog-comparison owner=crates/gameplay/dispatch-items/src/gameplay_transport/item_look.rs:415".into())
+    Ok(())
 }
 
 fn carried_handle(
@@ -292,7 +326,7 @@ fn reading_matches(value: &str, authored: &str) -> bool {
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     let result =
-        verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients)))
+        verdict::indexed_timeout(Duration::from_secs(300), verdict::observe(journey(clients)))
             .await;
     let evidence_text = match result {
         Ok(Ok(())) => None,
@@ -325,7 +359,7 @@ async fn expected_spellbook(client: &mut DevClientSession) -> TestResult<String>
     let request = [cyclopedia::CharacterTab::GeneralStats as u8, 0, 0, 1];
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             cyclopedia::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
             388,
             &request,

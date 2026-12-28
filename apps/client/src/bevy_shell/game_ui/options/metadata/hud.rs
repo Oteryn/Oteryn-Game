@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) const HUD: [Row; 47] = [
+pub(super) const HUD: [Row; 49] = [
     check!(
         "hud.conditions_bar_all",
         "Show Conditions in Status Bar",
@@ -11,7 +11,11 @@ pub(super) const HUD: [Row; 47] = [
         "Show Conditions in HUD",
         conditions_hud_enabled
     ),
-    check!("hud.status_bars", "Show Status Bars", status_bar_visible),
+    check!(
+        "hud.status_bars",
+        "Show Customisable Status Bars",
+        status_bar_visible
+    ),
     check!(
         "hud.other_health",
         "Show Other Creatures' Health Bars",
@@ -109,11 +113,7 @@ pub(super) const HUD: [Row; 47] = [
         "Show Status Panel",
         status_panel_visible
     ),
-    check!(
-        "hud.status_compact",
-        "Compact Status Panel (not available yet)",
-        compact_status
-    ),
+    check!("hud.status_compact", "Compact Status Panel", compact_status),
     check!("hud.health_arc", "Show Health Arc", arcs.health),
     check!(
         "hud.health_circle",
@@ -131,6 +131,11 @@ pub(super) const HUD: [Row; 47] = [
             write: |p, i| p.arcs.tracked_skill = i as u8,
         },
     },
+    check!(
+        "hud.classic_status_bars",
+        "Show Status Bars",
+        classic_status_bars
+    ),
     check!("hud.mana_arc", "Show Mana Arc", arcs.mana),
     number!(
         "hud.arc_distance",
@@ -140,6 +145,15 @@ pub(super) const HUD: [Row; 47] = [
         u16,
         arcs.distance
     ),
+    Row {
+        id: "hud.arc_preset",
+        label: "Arc Size Preset",
+        editor: Editor::Choice {
+            values: &["Small", "Default", "Large", "Custom"],
+            read: |p| p.arcs.preset(),
+            write: |p, value| p.arcs.apply_preset(value),
+        },
+    },
     Row {
         id: "hud.arc_width",
         label: "Arc Width",
@@ -195,16 +209,8 @@ pub(super) const HUD: [Row; 47] = [
         "Show Hit Point and Mana Values",
         resource_hud.values
     ),
-    check!(
-        "hud.resource_soul",
-        "Show Soul Points (not available yet)",
-        resource_hud.soul
-    ),
-    check!(
-        "hud.resource_stamina",
-        "Show Stamina (not available yet)",
-        resource_hud.stamina
-    ),
+    check!("hud.resource_soul", "Show Soul Points", resource_hud.soul),
+    check!("hud.resource_stamina", "Show Stamina", resource_hud.stamina),
     check!(
         "hud.resource_conditions",
         "Show Condition Icons",
@@ -213,7 +219,28 @@ pub(super) const HUD: [Row; 47] = [
     check!("hud.resource_rest", "Show Rest Icons", resource_hud.rest),
     check!(
         "hud.resource_combo",
-        "Show Harmony Combo (not available yet)",
+        "Show Harmony Combo",
         resource_hud.combo
     ),
 ];
+
+#[cfg(test)]
+#[test]
+fn arc_presets_keep_custom_ellipse_controls_available() -> Result<(), Box<dyn std::error::Error>> {
+    let mut preferences = Preferences::default();
+    let row = |id| HUD.iter().copied().find(|r| r.id == id).ok_or("HUD option");
+    for (index, radius, stroke) in [(0, 36, 6.), (1, 60, 10.), (2, 96, 16.)] {
+        assert!(row("hud.arc_preset")?.set(&mut preferences, Value::Choice(index)));
+        assert_eq!(preferences.arcs.size, radius);
+        assert_eq!(preferences.arcs.stroke_px(), stroke);
+    }
+    assert!(row("hud.arc_width")?.set(&mut preferences, Value::Number(71)));
+    assert!(row("hud.arc_height")?.set(&mut preferences, Value::Number(89)));
+    assert_eq!(row("hud.arc_preset")?.value(&preferences), Value::Choice(3));
+    assert_eq!(
+        (preferences.arcs.width, preferences.arcs.height),
+        (Some(71), Some(89))
+    );
+    assert!(preferences.arcs.valid());
+    Ok(())
+}

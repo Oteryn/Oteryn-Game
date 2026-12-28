@@ -72,12 +72,10 @@ pub(in crate::bevy_shell::game_ui::chat) fn transcript_rows(
                 let (mut text, spans) = oteryn_client_ui::chat::npc_line(line);
                 text.push('\n');
                 let mut row = plain(text);
-                if !spans.is_empty() {
-                    row.npc = Some(NpcKeywords {
-                        source: line.clone(),
-                        spans,
-                    });
-                }
+                row.npc = Some(NpcKeywords {
+                    source: line.clone(),
+                    spans,
+                });
                 rows.push(row);
             }
         }

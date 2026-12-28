@@ -141,6 +141,29 @@ fn channel_log_refuses_to_append_to_a_public_file() -> Result<(), Error> {
 }
 
 #[test]
+fn communication_remove_only_affects_the_chosen_column() -> Result<(), Error> {
+    let (link, _, outbox) = play_channel();
+    outbox.chat_initialize(true);
+    link.chat_lists_open(Some("Alice"));
+    let form = crate::play::FeatureForm::all()
+        .iter()
+        .copied()
+        .find(|form| form.title(&link) == "Communication lists")
+        .ok_or("communication form")?;
+    for action in [0, 1, 2, 9] {
+        link.feature_form_submit(form, action, vec!["Alice".into()]);
+    }
+    let lists = link.chat_panel().console.communication;
+    assert!(!lists.ignored.contains("alice"));
+    assert!(lists.whitelist.contains("alice"));
+    link.feature_form_submit(form, 10, vec!["Alice".into()]);
+    let lists = link.chat_panel().console.communication;
+    assert!(lists.whitelist.is_empty());
+    assert!(lists.blacklist.contains("alice"));
+    Ok(())
+}
+
+#[test]
 fn communication_control_filters_live_lines_and_propagates_whitelist_exceptions() {
     let (link, _, outbox) = play_channel();
     outbox.chat_initialize(true);

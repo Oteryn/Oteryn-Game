@@ -80,7 +80,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
 }
 
-fn own_name(client: &DevClientSession) -> TestResult<String> {
+pub(super) fn own_name(client: &DevClientSession) -> TestResult<String> {
     let entities = client.world_entities().ok_or("world entities missing")?;
     let name = entities
         .iter()
@@ -132,6 +132,42 @@ async fn room_expect(
     chat_expect(client, ChatIntent::PrivateChannel(intent), expected).await
 }
 
+fn chat_capabilities() -> Vec<u32> {
+    world_join_capabilities(
+        &[
+            CAPABILITY_CHAT_PRIVATE_ECHO_V1,
+            oteryn_protocol_oteryn::character_info::CAPABILITY_CHARACTER_INFO_REFUSAL_V1,
+            oteryn_protocol_oteryn::party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1,
+            oteryn_protocol_oteryn::chat::guild_guest::CAPABILITY_CHAT_GUILD_GUEST_V1,
+            oteryn_protocol_oteryn::guild::CAPABILITY_GUILD_BY_NAME_V1,
+        ],
+        &[],
+    )
+}
+
+/// Move the peer to an authored tile through a declared position while the owner stays online.
+async fn relog_peer(
+    clients: &SeamClients<'_>,
+    owner: &mut DevClientSession,
+    peer: &mut DevClientSession,
+    at: TilePos,
+    purpose: &str,
+) -> TestResult {
+    logout(peer).await?;
+    character_prep::declare_seeded(ROW, "the listener's position", purpose);
+    full_e2ef4::keep_alive(
+        owner,
+        character_prep::place_released_character(clients, 1, ROW, at, purpose),
+    )
+    .await?;
+    *peer = full_e2ef4::keep_alive(
+        owner,
+        connect_character_with_capabilities(clients, 0xa8, 1, &chat_capabilities()),
+    )
+    .await?;
+    Ok(())
+}
+
 async fn private_chat(clients: &SeamClients<'_>, steps: &mut Steps) -> TestResult {
     let (accounts, characters) = character_prep::dedicated_slots(
         clients,
@@ -154,16 +190,7 @@ async fn private_chat(clients: &SeamClients<'_>, steps: &mut Steps) -> TestResul
     character_prep::prepare_build(clients, 0, 100, "knight").await?;
     character_prep::prepare_build(clients, 1, 100, "knight").await?;
 
-    let supported = world_join_capabilities(
-        &[
-            CAPABILITY_CHAT_PRIVATE_ECHO_V1,
-            oteryn_protocol_oteryn::character_info::CAPABILITY_CHARACTER_INFO_REFUSAL_V1,
-            oteryn_protocol_oteryn::party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1,
-            oteryn_protocol_oteryn::chat::guild_guest::CAPABILITY_CHAT_GUILD_GUEST_V1,
-            oteryn_protocol_oteryn::guild::CAPABILITY_GUILD_BY_NAME_V1,
-        ],
-        &[],
-    );
+    let supported = chat_capabilities();
     let mut a = connect_character_with_capabilities(clients, 0xa7, 0, &supported).await?;
     let outcome: TestResult = async {
         let mut b = full_e2ef4::keep_alive(
@@ -178,7 +205,7 @@ async fn private_chat(clients: &SeamClients<'_>, steps: &mut Steps) -> TestResul
             .check("guild-guest-room", guild_guest_room(&mut a, &mut b))
             .await;
         steps
-            .check("filtered-show-me", filtered_show_me(&mut a))
+            .check("filtered-show-me", filtered_show_me(clients, &mut a))
             .await;
         if let Err(error) = world_steps(clients, &mut a, &mut b, steps).await {
             steps.fail("world-probes", &error.to_string());
@@ -448,7 +475,7 @@ async fn world_steps(
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    if let Err(error) = neighbour_steps(a, b, steps, world, clients.characters[1]).await {
+    if let Err(error) = neighbour_steps(a, b, steps, world, clients).await {
         steps.fail("neighbour-setup", &error.to_string());
     }
     if let Err(error) = trade_steps(a, b, steps, world).await {
@@ -524,7 +551,7 @@ async fn communication_steps(
         .await;
 }
 
-fn own_actor(client: &DevClientSession) -> TestResult<oteryn_dev_client::EntityRef> {
+pub(super) fn own_actor(client: &DevClientSession) -> TestResult<oteryn_dev_client::EntityRef> {
     let entities = client.world_entities().ok_or("entity snapshot missing")?;
     entities
         .iter()
@@ -612,9 +639,10 @@ async fn neighbour_steps(
     b: &mut DevClientSession,
     steps: &mut Steps,
     world: &BundleWorld,
-    peer_character: [u8; 16],
+    clients: &SeamClients<'_>,
 ) -> TestResult {
     use oteryn_dev_client::ChatSpeechMode::{Say, Whisper, Yell};
+    let peer_character = clients.characters[1];
     let origin = tile(a.world_spatial().actor_position)?;
     steps
         .check("look-at-player", async {
@@ -699,15 +727,29 @@ async fn neighbour_steps(
                 6 | 7 => (0, floor + 2),
                 _ => (floor - 2, (floor + 2).min(15)),
             };
-            walk_to(b, a, world, |at| {
+            let excluded = |at: TilePos| {
                 let listener = -i32::from(at.floor);
                 let offset = floor - listener;
                 !(low..=high).contains(&listener)
                     && i32::from(origin.x).abs_diff(i32::from(at.x) - offset) <= 18
                     && i32::from(origin.y).abs_diff(i32::from(at.y) - offset) <= 14
-            })
-            .await?;
-            speech_absent(a, b, Yell, "A07 beyond yell floors").await
+            };
+            let spot = (high + 1..=15)
+                .filter_map(|listener| i8::try_from(-listener).ok())
+                .flat_map(|floor| {
+                    (origin.x.saturating_sub(32)..=origin.x.saturating_add(32)).flat_map(move |x| {
+                        (origin.y.saturating_sub(32)..=origin.y.saturating_add(32))
+                            .map(move |y| TilePos { x, y, floor })
+                    })
+                })
+                .find(|&at| excluded(at) && world.enterable(at))
+                .ok_or("no enterable tile below the yell floors in the projected rectangle")?;
+            let back = tile(b.world_spatial().actor_position)?;
+            // No walk from this town reaches so deep a floor inside the rectangle.
+            relog_peer(clients, a, b, spot, "listen below the yell floors").await?;
+            let heard = speech_absent(a, b, Yell, "A07 beyond yell floors").await;
+            relog_peer(clients, a, b, back, "return beside the speaker").await?;
+            heard
         })
         .await;
 
@@ -789,7 +831,7 @@ async fn character_look_denied(client: &mut DevClientSession, character: [u8; 16
     Ok(())
 }
 
-async fn party_command(
+pub(super) async fn party_command(
     client: &mut DevClientSession,
     intent: Option<oteryn_protocol_oteryn::party::PartyIntent>,
     expected: oteryn_protocol_oteryn::party::PartyDisposition,
@@ -1048,7 +1090,8 @@ async fn npc_dialogue(
         })
     };
     walk_to(a, b, world, path).await?;
-    walk_to(b, a, world, path).await?;
+    let taken = tile(a.world_spatial().actor_position)?;
+    walk_to(b, a, world, |at| at != taken && path(at)).await?;
     let actor = full_e2ef4::keep_alive(b, npc_lookup::live_npc(a, world, sam)).await?;
     let customer = own_name(a)?;
     // Sam's greet and farewell in content/dialogues/definitions/dialogues-00500-00858.json.
@@ -1212,10 +1255,77 @@ async fn mute_relog(clients: &SeamClients<'_>) -> TestResult {
     observed.and(cleanup)
 }
 
-async fn filtered_show_me(client: &mut DevClientSession) -> TestResult {
+/// The ranks are cut every 30 minutes, before this character became a knight. Append it to the
+/// published Experience cut in the All and Knight lists; the row proves the filter and Show Me.
+/// The other fixture character goes in front of it as a sorcerer, in the All list alone: a server
+/// that ignored the filter would show it.
+async fn seed_ranked_knight(clients: &SeamClients<'_>, name: &str) -> TestResult {
+    character_prep::declare_seeded(
+        ROW,
+        "the last places of a sorcerer and of the character in the published Experience ranks",
+        "the next ranking cut is up to 30 minutes away",
+    );
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = db.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let snapshot = sqlx::query_scalar::<_, Option<i64>>(
+        "SELECT current_snapshot_id FROM game_world_highscore_heads
+         WHERE world_id=encode($1,'hex')::uuid AND category=1",
+    )
+    .bind(clients.world.as_slice())
+    .fetch_optional(&mut *tx)
+    .await?
+    .flatten()
+    .ok_or("no published Experience ranking")?;
+    let other: String = sqlx::query_scalar(
+        "SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[1].as_slice())
+    .fetch_one(&mut *tx)
+    .await?;
+    // Stored list 0 is All and 2 is Knight.
+    for (character, name, vocation, filter) in [
+        (clients.characters[1], other.as_str(), "sorcerer", 0_i16),
+        (clients.characters[0], name, "knight", 0),
+        (clients.characters[0], name, "knight", 2),
+    ] {
+        sqlx::query(
+            "DELETE FROM game_world_highscore_rows
+             WHERE snapshot_id=$1 AND character_id=encode($2,'hex')::uuid AND filter=$3",
+        )
+        .bind(snapshot)
+        .bind(character.as_slice())
+        .bind(filter)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO game_world_highscore_rows
+             (snapshot_id,filter,position,rank,character_id,name,vocation,level,
+              value_primary,value_progress)
+             SELECT $1,$3,COALESCE(max(position),0)+1,COALESCE(max(rank),0)+1,
+                    encode($2,'hex')::uuid,$4,$5,COALESCE(min(level),100),
+                    COALESCE(min(value_primary),0),0
+             FROM game_world_highscore_rows WHERE snapshot_id=$1 AND filter=$3",
+        )
+        .bind(snapshot)
+        .bind(character.as_slice())
+        .bind(filter)
+        .bind(name)
+        .bind(vocation)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn filtered_show_me(clients: &SeamClients<'_>, client: &mut DevClientSession) -> TestResult {
     use oteryn_dev_client::client_runtime::highscores::{self as runtime, wire};
     use oteryn_dev_client::client_ui::highscores as ui;
     let name = own_name(client)?;
+    seed_ranked_knight(clients, &name).await?;
     let mut panel = ui::HighscoresPanel::default();
     panel.selected = true;
     // Experience category 1, knight filter 1. The character was prepared as a knight.
@@ -1241,14 +1351,13 @@ async fn filtered_show_me(client: &mut DevClientSession) -> TestResult {
     // Independently locate the player through the ranked pages, ignoring the own-page
     // hint used by Show Me. Global rank can differ from position in a vocation filter.
     let (expected_page, expected_row) = loop {
-        if let Some(row) = page.rows.iter().find(|row| row.name == name) {
-            if !row.vocation.eq_ignore_ascii_case("knight")
+        if let Some(row) = page.rows.iter().find(|row| {
+            !row.vocation.eq_ignore_ascii_case("knight")
                 && !row.vocation.eq_ignore_ascii_case("elite knight")
-            {
-                return Err(
-                    format!("Knight filter returned the player as {}", row.vocation).into(),
-                );
-            }
+        }) {
+            return Err(format!("Knight filter returned {} as {}", row.name, row.vocation).into());
+        }
+        if let Some(row) = page.rows.iter().find(|row| row.name == name) {
             break (page.page, row.clone());
         }
         if !page.has_more

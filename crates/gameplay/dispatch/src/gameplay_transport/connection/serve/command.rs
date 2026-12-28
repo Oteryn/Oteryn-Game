@@ -846,15 +846,13 @@ fn park_refused_route(
         Ok(Dispatch::ContainerView(wire::container_tree::ContainerViewOutcome::Stale, None)) => {
             true
         }
-        // A USE owner reports a refused lane or read as a receipt it could not read, and the
-        // legacy owners report every failure as a write that may have been issued. The checks
-        // below decide that from the passes this attempt really made.
-        Ok(Dispatch::Interrupted(
-            WriteState::ReceiptReadFailed(
-                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
-            )
-            | WriteState::IssuedUnknown(_),
-        )) => item_use,
+        // An owner reports a refused lane or read as a receipt it could not read, and the legacy
+        // USE owners report every failure as a write that may have been issued. The checks below
+        // decide that from the passes this attempt really made.
+        Ok(Dispatch::Interrupted(WriteState::ReceiptReadFailed(
+            crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+        ))) => true,
+        Ok(Dispatch::Interrupted(WriteState::IssuedUnknown(_))) => item_use,
         Ok(dispatch) if rejected_without_reason(dispatch) => true,
         // The serve loop would replace this answer of an owner that could not read.
         Ok(Dispatch::Use(_)) => item_use && read_failed_here,
@@ -2924,7 +2922,9 @@ mod refused_route_tests {
                 .await
                 .0
         );
-        assert!(!parks(COMMAND_TYPE_ITEM_MOVE_INTENT, unread).await);
+        // A receipt that could not be read behind the busy holder issued nothing, so every command
+        // repeats it; `park_refused_route` proves that from the passes of the attempt.
+        assert!(parks(COMMAND_TYPE_ITEM_MOVE_INTENT, unread).await);
         // A USE or a move refused without a rule may only have met the busy holder.
         let refused = || Ok(Dispatch::Use(UseOutcome::rejected()));
         assert!(parks(item_use, refused).await);

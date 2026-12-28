@@ -136,7 +136,7 @@ async fn look_at_output(client: &mut DevClientSession, handle: ItemHandle) -> Te
     .map_err(|error| format!("recipe output LOOK encode: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::ITEM_LOOK_CAPABILITY_ID.ok_or("LOOK capability absent")?,
             wire::ITEM_LOOK_COMMAND_ID.ok_or("LOOK command absent")?,
             &payload,

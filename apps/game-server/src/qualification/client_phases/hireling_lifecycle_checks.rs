@@ -25,7 +25,7 @@ pub(super) async fn summon_and_outfit(
     let (x, y, floor) = position;
     let response = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             hireling::CAPABILITY_HIRELING_V1,
             hireling::COMMAND_TYPE_HIRELING,
             &hireling::Request::Summon { x, y, floor }.encode(),
@@ -201,7 +201,7 @@ fn same_hireling(
         && matches!(reply, Some(wire::Reply::State(entries)) if entries.as_slice() == std::slice::from_ref(expected))
 }
 
-pub(super) async fn projected_npc(
+pub(in super::super) async fn projected_npc(
     client: &mut DevClientSession,
     expected: &wire::Entry,
 ) -> TestResult<EntityRef> {

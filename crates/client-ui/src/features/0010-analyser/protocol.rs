@@ -573,7 +573,7 @@ pub fn refusal_feedback(
         return None;
     }
     match split_command_refusal_detail(payload).ok()? {
-        ([], Some(detail)) => Some(crate::localization::tr(detail.reference_message())),
+        ([], Some(detail)) => Some(analyser_refusal(detail)),
         _ => None,
     }
 }
@@ -656,4 +656,48 @@ pub fn reset_tool(panel: &mut Panel) {
                 .insert(tool.key(), super::state::Report::default());
         }
     }
+}
+
+fn analyser_refusal(
+    detail: oteryn_client_runtime::cui3::refusal_detail::RefusalDetail,
+) -> &'static str {
+    use oteryn_client_runtime::cui3::refusal_detail::RefusalDetail as Reason;
+    if crate::localization::current() == crate::localization::Language::Pl {
+        match detail {
+            Reason::NotInParty => return "Nie należysz do drużyny.",
+            Reason::NotPartyLeader => return "Tylko lider drużyny może to zrobić.",
+            Reason::InvalidValuationItem => {
+                return "Tego przedmiotu nie można uwzględnić w wycenie drużyny.";
+            }
+            Reason::ValuationUnavailable => return "Wycena drużyny jest chwilowo niedostępna.",
+            Reason::Busy => return "Serwer jest zajęty. Spróbuj ponownie za chwilę.",
+            Reason::Unavailable => return "Ta czynność jest chwilowo niedostępna.",
+            Reason::RateLimited => return "Zbyt wiele żądań. Spróbuj ponownie za chwilę.",
+            Reason::InvalidRequest => return "Nieprawidłowe żądanie.",
+            Reason::UnknownItem => return "Nieznany przedmiot.",
+            Reason::CatalogueUnavailable => return "Katalog jest chwilowo niedostępny.",
+            Reason::InvalidCursor => return "Ta strona wygasła. Wróć do pierwszej strony.",
+            Reason::PendingAction => return "Poczekaj na zakończenie poprzedniej czynności.",
+            Reason::ContentUnavailable => return "Wymagana zawartość jest niedostępna.",
+            Reason::PremiumRequired => return "Ta czynność wymaga konta Premium.",
+            Reason::StaleRevision | Reason::ContentChanged => {
+                return "Dane się zmieniły. Odśwież i spróbuj ponownie.";
+            }
+            _ => {}
+        }
+    }
+    crate::localization::tr(detail.reference_message())
+}
+
+#[test]
+fn party_membership_feedback_is_polish() {
+    use crate::localization::{Language, with_language};
+    with_language(Language::Pl, || {
+        assert_eq!(
+            analyser_refusal(
+                oteryn_client_runtime::cui3::refusal_detail::RefusalDetail::NotInParty
+            ),
+            "Nie należysz do drużyny."
+        );
+    });
 }

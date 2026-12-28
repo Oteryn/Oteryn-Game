@@ -102,10 +102,14 @@ pub(super) fn build(
 ) -> Entity {
     let label = commands
         .spawn(source::text(
-            "Item number or auto-track unit value",
+            labels::translate("Item number or auto-track unit value"),
             source::font(skins.font.clone(), false),
         ))
         .id();
+    commands.entity(label).try_insert((
+        labels::Label("Item number or auto-track unit value"),
+        TextLayout::default(),
+    ));
     commands.entity(panel).add_child(label);
     let mut value = EditableText::new("");
     value.max_characters = Some(20);
@@ -194,7 +198,7 @@ fn button(
     row: Entity,
     generation: u64,
     action: Action,
-    caption: &str,
+    caption: &'static str,
 ) -> Entity {
     let button = commands
         .spawn((
@@ -203,8 +207,14 @@ fn button(
         ))
         .id();
     let label = commands
-        .spawn(source::button_caption(caption, skins.font.clone()))
+        .spawn(source::button_caption(
+            labels::translate(caption),
+            skins.font.clone(),
+        ))
         .id();
+    if !matches!(action, Action::Filter) {
+        commands.entity(label).try_insert(labels::Label(caption));
+    }
     commands.entity(button).add_child(label);
     commands.entity(row).add_child(button);
     label

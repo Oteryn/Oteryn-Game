@@ -174,6 +174,19 @@ fn scenario() -> Result {
             let mut app = open_highscores(link)?;
             settle(&mut app)?;
             let world = wire::WorldId::decode(&id(2)).map_err(|e| e.to_string())?;
+            click(&mut app, Kind::Menu(dropdown::Filter::Protection))?;
+            click(&mut app, Kind::Protection(Some(Protection::Unprotected)))?;
+            click(&mut app, Kind::Menu(dropdown::Filter::World))?;
+            assert!(
+                !app.world_mut()
+                    .query::<&Action>()
+                    .iter(app.world())
+                    .any(|a| a.kind == Kind::World(Some(world)))
+            );
+            click(&mut app, Kind::Dismiss)?;
+            click(&mut app, Kind::Menu(dropdown::Filter::Protection))?;
+            click(&mut app, Kind::Protection(None))?;
+            click(&mut app, Kind::Menu(dropdown::Filter::World))?;
             let button = app
                 .world_mut()
                 .query::<(Entity, &Action, &Children)>()

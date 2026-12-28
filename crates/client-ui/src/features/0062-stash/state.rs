@@ -15,6 +15,8 @@ pub struct StashPanel {
     pub actions_selected: bool,
     pub container_selected: bool,
     pub container_stow: ContainerStow,
+    /// The running preview was asked for with the stow prompt off.
+    pub container_unprompted: bool,
     pub container_stowed: Option<u32>,
     pub row_action: Option<stash::StashRowIntent>,
     pub market_definition: Option<std::num::NonZeroU32>,

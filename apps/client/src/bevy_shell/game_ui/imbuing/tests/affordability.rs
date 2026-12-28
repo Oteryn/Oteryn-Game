@@ -73,6 +73,11 @@ async fn shrine(affordability: bool) -> Result<(), Error> {
     }
     link(&app)?.open_imbue();
     app.update();
+    let pick = control(app.world_mut(), |kind| {
+        matches!(kind, Kind::Pick(Picker::Item))
+    })?;
+    app.world_mut().trigger(Activate { entity: pick });
+    app.update();
     let item = control(app.world_mut(), |kind| matches!(kind, Kind::Item(ITEM)))?;
     app.world_mut().trigger(Activate { entity: item });
     while link(&app)?.imbue_panel().details.is_none() {

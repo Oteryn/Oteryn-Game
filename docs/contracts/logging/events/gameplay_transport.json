@@ -65,7 +65,7 @@
         "class"
       ],
       "codes": [],
-      "note": "PR3106: logical appearance observation refusal; class is content, fence, revision, state, visibility or conditions. Durable failures retain the existing retry diagnostics. No player identifiers, payloads or raw errors."
+      "note": "PR3106: logical appearance observation refusal; class is census, content, fence, revision, state, visibility or conditions. Durable failures retain the existing retry diagnostics. No player identifiers, payloads or raw errors."
     },
     {
       "event": "appearance_observation_skipped",
@@ -92,6 +92,16 @@
       "note": "A temporary look of a player that the active content cannot show; the base look is shown instead. Logged once per look and process. look is an item or outfit key, no player identifiers."
     },
     {
+      "event": "appearance_refresh_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage"
+      ],
+      "codes": [],
+      "note": "An appearance refresh failed; stage is Compose (nothing was sent), Read or Write (the stream refused a frame). No player identity."
+    },
+    {
       "event": "appearance_refresh_slow",
       "level": "info",
       "span": false,
@@ -100,7 +110,7 @@
         "limit"
       ],
       "codes": [],
-      "note": "A periodic appearance refresh ran out of its window with a late read, so the last sent view stays. Count is the number in a row; at the limit the session ends as for a lost read. No player identity."
+      "note": "A periodic appearance refresh ran out of its window with a late read, or could not be composed, so the last sent view stays. Count is the number in a row; at the limit the session ends as for a lost read. No player identity."
     },
     {
       "event": "arena_portal_gate_busy",
@@ -1536,10 +1546,11 @@
       "span": false,
       "fields": [
         "key",
-        "at"
+        "at",
+        "cause"
       ],
       "codes": [],
-      "note": "A quest USE was refused by the check at this source line; unnamed when no check named itself, as at the time limit. Callback key only, no player identity."
+      "note": "A quest USE was refused by the check at this source line; unnamed when no check named itself, as at the time limit. The cause is the durable refusal or error name, none when no transition ran. Callback key only, no player identity."
     },
     {
       "event": "quick_loot_refused",

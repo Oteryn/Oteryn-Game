@@ -259,7 +259,6 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     character_prep::declare_seeded("S05.full", "level 100 knight, Premium and opening bank gold", "make the private bid eligible");
     character_prep::prepare_build(&bidders, 0, 100, "knight").await?;
     let mut client = connect_character(&bidders, 0xb5, 0).await?;
-    character_prep::grant_premium(&client).await?;
 
     let initial = query(&mut client, world_bytes).await?;
     let Some(private) = select(&initial, 1) else {
@@ -422,12 +421,13 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         row.fail("exit", exit_reply);
     }
 
+    // The server wants a full day from the moment it reads the notice, which is after this one.
     let due = u64::try_from(
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
             .as_millis(),
     )?
-    .saturating_add(86_400_000);
+    .saturating_add(86_400_000 + 300_000);
     let base_revision = after_acl
         .iter()
         .find(|candidate| candidate.house == owned_house)

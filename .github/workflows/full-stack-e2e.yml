@@ -144,16 +144,23 @@ jobs:
           printf 'sha=%s\npin=%s\n' "$sha" "$pin" >> "$GITHUB_OUTPUT"
           printf 'Node-boot Platform pin: `%s`\n\nResolved Platform SHA: `%s`\n' "$pin" "$sha" >> "$GITHUB_STEP_SUMMARY"
 
+  # Each image builds on its own runner, so the Platform build does not wait for the Game build.
   build_images:
     needs: resolve
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [game, platform]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: matrix.image == 'game'
         with:
           path: game
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: matrix.image == 'platform'
         with:
           repository: Oteryn/Oteryn-Platform
           ref: ${{ needs.resolve.outputs.platform_sha }}
@@ -165,6 +172,7 @@ jobs:
           sudo rm -rf -- /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h
       - name: Add swap for the release Rust build
+        if: matrix.image == 'game'
         run: |
           set -euo pipefail
           free -h
@@ -180,6 +188,7 @@ jobs:
       # No layer cache: the source revision precedes both compile steps, so they never hit it, and
       # several GB of layers per run evict the shared Cargo cache of the merge gate.
       - name: Build Game runtime
+        if: matrix.image == 'game'
         uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
         with:
           context: game
@@ -194,6 +203,7 @@ jobs:
           push: false
 
       - name: Build Platform runtime
+        if: matrix.image == 'platform'
         uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
         with:
           context: platform/portal-rs
@@ -207,18 +217,17 @@ jobs:
           load: true
           push: false
 
-      - name: Package both production images
+      - name: Package the production image
         env:
-          GAME_SOURCE_SHA: ${{ github.sha }}
-          GAME_PLATFORM_REF: ${{ needs.resolve.outputs.platform_sha }}
+          IMAGE: ${{ matrix.image == 'game' && format('oteryn-full-stack-game:{0}', github.sha) || format('oteryn-full-stack-portal:{0}', needs.resolve.outputs.platform_sha) }}
+          ARCHIVE: ${{ runner.temp }}/${{ matrix.image }}.tar.zst
         run: |
           set -euo pipefail
-          docker save "oteryn-full-stack-game:$GAME_SOURCE_SHA" "oteryn-full-stack-portal:$GAME_PLATFORM_REF" |
-            zstd -T2 -3 -o "$RUNNER_TEMP/full-stack-images.tar.zst"
+          docker save "$IMAGE" | zstd -T2 -3 -o "$ARCHIVE"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: full-stack-images
-          path: ${{ runner.temp }}/full-stack-images.tar.zst
+          name: full-stack-images-${{ matrix.image }}
+          path: ${{ runner.temp }}/${{ matrix.image }}.tar.zst
           compression-level: 0
           if-no-files-found: error
           retention-days: 1
@@ -234,7 +243,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: full-stack-images
+          pattern: full-stack-images-*
+          merge-multiple: true
           path: ${{ runner.temp }}/full-stack-images
       - name: Load and verify both images before publishing
         env:
@@ -242,7 +252,10 @@ jobs:
           PLATFORM_SHA: ${{ needs.resolve.outputs.platform_sha }}
         run: |
           set -euo pipefail
-          zstd -dc "$RUNNER_TEMP/full-stack-images/full-stack-images.tar.zst" | docker load
+          for image in game platform; do
+            zstd -dc "$RUNNER_TEMP/full-stack-images/$image.tar.zst" | docker load
+            rm -- "$RUNNER_TEMP/full-stack-images/$image.tar.zst"
+          done
           revision='{{index .Config.Labels "org.opencontainers.image.revision"}}'
           test "$(docker image inspect -f "$revision" "oteryn-full-stack-game:$GAME_SHA")" = "$GAME_SHA"
           test "$(docker image inspect -f "$revision" "oteryn-full-stack-portal:$PLATFORM_SHA")" = "$PLATFORM_SHA"
@@ -315,14 +328,16 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: full-stack-images
+          pattern: full-stack-images-*
+          merge-multiple: true
           path: ${{ runner.temp }}/full-stack-images
       - name: Load the production images
         run: |
           set -euo pipefail
-          archive="$RUNNER_TEMP/full-stack-images/full-stack-images.tar.zst"
-          zstd -dc "$archive" | docker load
-          rm -- "$archive"
+          for image in game platform; do
+            zstd -dc "$RUNNER_TEMP/full-stack-images/$image.tar.zst" | docker load
+            rm -- "$RUNNER_TEMP/full-stack-images/$image.tar.zst"
+          done
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -384,14 +399,16 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: full-stack-images
+          pattern: full-stack-images-*
+          merge-multiple: true
           path: ${{ runner.temp }}/full-stack-images
       - name: Load the production images
         run: |
           set -euo pipefail
-          archive="$RUNNER_TEMP/full-stack-images/full-stack-images.tar.zst"
-          zstd -dc "$archive" | docker load
-          rm -- "$archive"
+          for image in game platform; do
+            zstd -dc "$RUNNER_TEMP/full-stack-images/$image.tar.zst" | docker load
+            rm -- "$RUNNER_TEMP/full-stack-images/$image.tar.zst"
+          done
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

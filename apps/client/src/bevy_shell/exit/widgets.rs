@@ -1,5 +1,33 @@
 use super::*;
-use bevy::input_focus::FocusCause;
+use bevy::input_focus::{FocusCause, tab_navigation::TabIndex};
+use oteryn_client_ui::localization::{Language, current};
+use oteryn_client_ui_bevy as source;
+
+#[derive(Component)]
+pub(super) struct Logout(u64);
+
+fn logout(
+    event: On<Activate>,
+    controls: Query<&Logout>,
+    guard: ModalGuard,
+    mut state: ResMut<State>,
+    owner: NonSend<HostOwner>,
+) {
+    if !guard.allows(event.entity) || state.closing {
+        return;
+    }
+    let Ok(button) = controls.get(event.entity) else {
+        return;
+    };
+    if state.pending != Some(button.0) {
+        return;
+    }
+    if let Some(play) = &owner.play {
+        play.link.request_logout();
+    }
+    state.pending = None;
+}
+
 pub(super) fn setup(mut commands: Commands) {
     commands.spawn((
         Overlay,
@@ -15,24 +43,33 @@ pub(super) fn setup(mut commands: Commands) {
             align_items: AlignItems::Center,
             ..default()
         },
-        BackgroundColor(Color::srgba(0., 0., 0., 0.45)),
+        BackgroundColor(Color::srgba_u8(0, 0, 0, 90)),
     ));
 }
+/// Any button that answers the exit dialog.
+type ReplyButtons<'w, 's> = Query<'w, 's, (), Or<(With<Reply>, With<Logout>)>>;
+
+#[allow(clippy::too_many_arguments)] // Projection owns the dialog state, its overlay and input focus together.
 pub(super) fn project(
     mut commands: Commands,
     mut state: ResMut<State>,
     skins: Res<Skins>,
+    layout: Res<template::Template>,
+    owner: NonSend<HostOwner>,
     mut overlays: Query<(Entity, &mut Node), With<Overlay>>,
-    replies: Query<(), With<Reply>>,
+    replies: ReplyButtons,
     mut focus: ResMut<InputFocus>,
 ) {
     let mut root = None;
     for (entity, mut node) in &mut overlays {
-        node.display = if state.pending.is_some() {
+        let display = if state.pending.is_some() {
             Display::Flex
         } else {
             Display::None
         };
+        if node.display != display {
+            node.display = display;
+        }
         root = Some(entity);
     }
     if state.rendered == state.pending {
@@ -48,78 +85,131 @@ pub(super) fn project(
     let (Some(id), Some(root)) = (state.pending, root) else {
         return;
     };
+    let playing = owner.play.is_some() && owner.phase == crate::bevy_shell::owner::Phase::Playing;
+    let pl = current() == Language::Pl;
     let panel = commands
         .spawn((
-            crate::bevy_shell::window_drag::DraggableDialog,
-            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::dialog_frame(skins.frame.clone()),
             TabGroup {
                 order: 220,
                 modal: true,
             },
             Name::new("exit.panel"),
             Node {
-                width: px(340.),
-                height: px(140.),
-                max_width: percent(98.),
-                max_height: percent(98.),
+                width: px(layout.min_width.max(if playing { 392. } else { 294. })),
+                max_width: percent(94.),
                 flex_direction: FlexDirection::Column,
-                justify_content: JustifyContent::SpaceBetween,
                 padding: UiRect {
-                    left: px(8.),
-                    right: px(8.),
-                    top: px(25.),
-                    bottom: px(8.),
+                    top: px(layout.top),
+                    bottom: px(13.),
+                    left: px(layout.left),
+                    right: px(layout.right),
                 },
-                row_gap: px(8.),
+                row_gap: px(0.),
                 ..default()
             },
+            ChildOf(root),
         ))
         .id();
+    if layout.draggable {
+        commands
+            .entity(panel)
+            .insert(crate::bevy_shell::window_drag::DraggableDialog);
+    }
     source::dialog_caption(
         &mut commands,
         panel,
-        "Oteryn confirmation",
+        if pl { "Wyjście z gry" } else { "Exit" },
         skins.font.clone(),
     );
-    let body = commands
+    let prompt = match (pl, playing) {
+        (true, true) => {
+            "Po zamknięciu gry postać może pozostać w świecie.
+Aby bezpiecznie opuścić świat, wybierz „Wyloguj”."
+        }
+        (false, true) => {
+            "Your character may stay online if you close the game.
+Choose Logout to leave the world safely."
+        }
+        (true, false) => "Czy chcesz zamknąć Oteryn?",
+        (false, false) => "Do you want to close Oteryn?",
+    };
+    commands
         .spawn((
-            source::text("Close Oteryn?", source::font(skins.font.clone(), false)),
+            Name::new("exit.prompt"),
+            source::text(prompt, source::font(skins.font.clone(), false)),
+            ChildOf(panel),
+        ))
+        .insert((
+            TextLayout::default(),
+            TextColor(layout.color),
             Node {
-                flex_shrink: 0.,
+                width: percent(100.),
                 ..default()
             },
+        ));
+    commands.spawn((
+        Node {
+            margin: UiRect::top(px(layout.separator_gap)),
+            height: px(2.),
+            width: percent(100.),
+            border: UiRect::bottom(px(1.)),
+            ..default()
+        },
+        BorderColor::all(Color::srgb_u8(91, 91, 91)),
+        BackgroundColor(Color::srgb_u8(24, 24, 24)),
+        ChildOf(panel),
+    ));
+    let footer = commands
+        .spawn((
+            Name::new("exit.footer"),
+            Node {
+                justify_content: JustifyContent::Center,
+                margin: UiRect::top(px(layout.footer_gap)),
+                column_gap: px(10.),
+                row_gap: px(4.),
+                flex_wrap: FlexWrap::Wrap,
+                ..default()
+            },
+            ChildOf(panel),
         ))
         .id();
-    let footer = commands
-        .spawn(Node {
-            justify_content: JustifyContent::End,
-            column_gap: px(8.),
-            ..default()
-        })
-        .id();
-    let mut cancel = None;
-    for (confirm, caption) in [(true, "Yes"), (false, "No")] {
+    let actions = [
+        ("exit.no", if pl { "Anuluj" } else { "Cancel" }),
+        ("exit.logout", if pl { "Wyloguj" } else { "Logout" }),
+        ("exit.yes", if pl { "Zamknij grę" } else { "Exit" }),
+    ];
+    for (tab, &(index, width)) in layout.buttons.iter().enumerate() {
+        if index == 1 && !playing {
+            continue;
+        }
+        let (name, caption) = actions[index];
         let button = commands
             .spawn((
-                source::button(skins.buttons.clone(), 80.),
-                Name::new(if confirm { "exit.yes" } else { "exit.no" }),
-                Reply { id, confirm },
+                source::button(skins.buttons.clone(), width),
+                Name::new(name),
+                ChildOf(footer),
             ))
-            .observe(activate)
+            .insert(TabIndex(tab as _))
             .id();
-        let caption = commands
-            .spawn(source::button_caption(caption, skins.font.clone()))
-            .id();
-        commands.entity(button).add_child(caption);
-        commands.entity(footer).add_child(button);
-        if !confirm {
-            cancel = Some(button);
+        if index == 1 {
+            commands.entity(button).insert(Logout(id)).observe(logout);
+        } else {
+            commands
+                .entity(button)
+                .insert(Reply {
+                    id,
+                    confirm: index == 2,
+                })
+                .observe(activate);
+        }
+        commands.spawn((
+            source::button_caption(caption, skins.font.clone()),
+            ChildOf(button),
+        ));
+        if index == 0 {
+            focus.set(button, FocusCause::Navigated);
         }
     }
-    commands.entity(panel).add_children(&[body, footer]);
-    commands.entity(root).add_child(panel);
     state.panel = Some(panel);
-    if let Some(cancel) = cancel {
-        focus.set(cancel, FocusCause::Navigated);
-    }
 }

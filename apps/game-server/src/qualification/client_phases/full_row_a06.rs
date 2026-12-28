@@ -90,14 +90,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    require_open_gate(clients).await?;
     const PLAYER: usize = 1;
     character_prep::declare_seeded(
         "A06",
-        &format!("level {W11_BOSS_LEVEL} Knight with axe, rope and shovel"),
-        "the Fury Gate requires level 60 and the journey requires ten live Fury kills",
+        &format!("level {W11_BOSS_LEVEL} Knight with axe, rope and shovel, Premium"),
+        "the Fury Gate requires Premium and level 60 and the journey requires ten live Fury kills",
     );
     character_prep::prepare_build(clients, PLAYER, W11_BOSS_LEVEL, W11_BOSS_PROFILE).await?;
     let mut client = connect_character(clients, 0xa6, PLAYER).await?;
+    character_prep::grant_premium(&client).await?;
     let initial_session = client.join_snapshot().game_session_id;
     let mut failures = Vec::new();
     let completion = verdict::indexed_timeout(
@@ -110,7 +112,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     });
     record(&mut failures, "fury-gates-complete-and-seal", completion);
 
-    let released = logout(&mut client, clients).await;
+    let released = logout(&mut client, clients, world).await;
     let can_readmit = released.is_ok();
     record(&mut failures, "logout-before-journal-recheck", released);
     drop(client);
@@ -124,7 +126,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         } else {
             completed_journal(&mut fresh, quest_index).await
         };
-        let cleanup = logout(&mut fresh, clients).await;
+        let cleanup = logout(&mut fresh, clients, world).await;
         record(&mut failures, "logout-after-journal-recheck", cleanup);
         result
     }
@@ -137,12 +139,51 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
 }
 
-async fn logout(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
+/// The World draws the Fury Gates city at a server save and closes the gates on other days. The
+/// stored day of the running World says which it is; only an open Thais gate can be played here.
+async fn require_open_gate(clients: &SeamClients<'_>) -> TestResult {
+    use oteryn_gameplay_world_change::{daily::DailyWorldChanges, owner::is_active};
+    use sqlx::Connection as _;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let day: Option<serde_json::Value> = sqlx::query_scalar(
+        "SELECT d.decision FROM game_world_change_days d JOIN game_world_reset_active a USING (world_id, reset_epoch) WHERE d.world_id = encode($1, 'hex')::uuid",
+    )
+    .bind(clients.world.as_slice())
+    .fetch_optional(&mut database)
+    .await?;
+    database.close().await?;
+    let open = match day {
+        Some(day) => is_active(
+            &serde_json::from_value::<DailyWorldChanges>(day)?,
+            "fury_gates/thais",
+        ),
+        None => false,
+    };
+    if !open {
+        return Err(verdict::HarnessError::boxed(
+            verdict::Cause::Precondition {
+                name: "fury-gates-open-in-thais".into(),
+            },
+            "step=fury-gates-open observed=closed-on-this-world-day",
+        ));
+    }
+    Ok(())
+}
+
+async fn logout(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+) -> TestResult {
     if client
         .session_mut()
         .combat_state()
         .is_some_and(|state| state.in_fight)
     {
+        // Creatures beside the gate renew the in-fight lock for as long as they are near.
+        if let Err(error) = full_row_s15b::retreat_to_protection_zone(client, world).await {
+            evidence(&format!("A06_RETREAT error={error}"));
+        }
         return full_row_p01::logout_when_ready(client, clients).await;
     }
     let (result, detail, _, _) = fixture_logout_retrying_busy(client).await?;
@@ -199,13 +240,17 @@ async fn use_fixture(
         expected_revision: world.facts().object_revision(key),
     })
     .map_err(|error| format!("fixture USE encode: {error:?}"))?;
-    let reply = character_prep::command_unless_busy(
-        client,
-        world_object::CAPABILITY_WORLD_INTERACTION_V1,
-        world_object::COMMAND_TYPE_USE_INTENT,
-        &payload,
-    )
-    .await?;
+    // The session sends USE under the interaction version that it negotiated.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    let reply = loop {
+        let reply = client.session_mut().world_context_use(&payload).await?;
+        if !character_prep::is_busy_refusal(reply.status, &reply.payload)
+            || tokio::time::Instant::now() >= deadline
+        {
+            break reply;
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    };
     if reply.status != CommandStatus::Accepted
         || client
             .session_mut()

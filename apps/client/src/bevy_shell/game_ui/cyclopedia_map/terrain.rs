@@ -85,7 +85,7 @@ pub(super) fn project(
             commands.spawn((
                 ChildOf(entity),
                 oteryn_client_ui_bevy::text(
-                    error.clone(),
+                    super::captions::feedback(error),
                     oteryn_client_ui_bevy::font(skin.font.clone(), false),
                 ),
             ));

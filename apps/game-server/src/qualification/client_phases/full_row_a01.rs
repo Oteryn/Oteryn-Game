@@ -118,8 +118,16 @@ async fn use_level_door(
     }
     let from = tile(client.world_spatial().actor_position)?;
     let mut qualified: Vec<_> = doors.iter().filter(|door| door.level <= level).collect();
+    // The step ends with a logout in the doorway, so a door in a no-logout zone comes last.
+    let no_logout = |at: TilePos| {
+        world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_none_or(|tile| tile.no_logout())
+    };
     qualified.sort_by_key(|door| {
         (
+            no_logout(door.at),
             door.at.floor.abs_diff(from.floor),
             door.at.x.abs_diff(from.x).max(door.at.y.abs_diff(from.y)),
         )
@@ -137,29 +145,28 @@ async fn use_level_door(
             route(world, start, beside).ok_or("A01 no route from fixture start to doorway")?
         }
     };
-    walk_exact(client, world, &path).await?;
+    walk(client, world, &path).await?;
     client_row_m05::expect_map_pose(client, door.at, door.ordinal, door.closed, 0).await?;
     open_and_enter(client, world, door.at, door.ordinal, door.open).await
 }
 
-async fn walk_exact(
-    client: &mut DevClientSession,
-    world: &BundleWorld,
-    path: &[StepDirection],
-) -> TestResult {
-    for &direction in path {
-        let from = tile(client.world_spatial().actor_position)?;
-        let to = destination(world, from, direction).ok_or("A01 planned step has no landing")?;
-        harness_support::route_step_expected(client, direction, to).await?;
-    }
-    Ok(())
-}
-
 async fn walk_to(client: &mut DevClientSession, world: &BundleWorld, at: TilePos) -> TestResult {
-    let from = tile(client.world_spatial().actor_position)?;
-    let path = route(world, from, |tile| tile == at)
-        .ok_or_else(|| format!("A01 no route from {from:?} to {at:?}"))?;
-    walk_exact(client, world, &path).await
+    let mut hidden = 0;
+    loop {
+        let from = tile(client.world_spatial().actor_position)?;
+        let path = route(world, from, |tile| tile == at)
+            .ok_or_else(|| format!("A01 no route from {from:?} to {at:?}"))?;
+        match walk(client, world, &path).await {
+            // An Assassin of the roofs that turned invisible holds the way unseen for a while;
+            // once it shows again, the walk fights it.
+            Err(error) if hidden < 8 && error.to_string().contains("disposition: Blocked") => {
+                hidden += 1;
+                evidence(&format!("A01_WALK hidden_blocker={hidden} at={from:?}"));
+                client.service_liveness(Duration::from_secs(1)).await?;
+            }
+            walked => return walked,
+        }
+    }
 }
 
 fn placement(world: &BundleWorld, at: TilePos, ordinal: u8) -> TestResult<Vec<u8>> {
@@ -350,7 +357,7 @@ async fn journey(
     )?;
     let mut failures = Vec::new();
     for name in [STEP, QUEST_STEP] {
-        let result = verdict::indexed_timeout(Duration::from_secs(210), async {
+        let result = verdict::indexed_timeout(Duration::from_secs(300), async {
             let mut client = connect_world(clients, if name == STEP { 0xa1 } else { 0xa2 }).await?;
             let check = if name == STEP {
                 match level_doors(&bytes) {
@@ -360,7 +367,12 @@ async fn journey(
             } else {
                 quest_door(&mut client, clients, fixture, world, &bytes).await
             };
-            let logout = harness_support::seed_logout(&mut client).await;
+            let logout = if name == STEP {
+                harness_support::seed_logout(&mut client).await
+            } else {
+                // The roofs' Assassins leave the character in a fight.
+                full_row_p05::logout_after_combat(&mut client).await
+            };
             if let Err(error) = &logout {
                 evidence(&format!(
                     "A01_CHECK step={name}-logout FAIL observed={error}"
@@ -369,7 +381,7 @@ async fn journey(
             check.and(logout)
         })
         .await
-        .unwrap_or_else(|_| Err("step exceeded 210s".into()));
+        .unwrap_or_else(|_| Err("step exceeded 300s".into()));
         match result {
             Ok(()) => evidence(&format!("A01_CHECK step={name} PASS")),
             Err(error) => {

@@ -703,14 +703,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         };
         self.states.chat.push_quest_feedback(session, &line);
         if let Some(shout) = shout {
-            let runtime = self.runtime.lock().await;
+            let (runtime, mut states) = self.lock_callback_guards().await;
             self.states
                 .chat
                 .publish_quest_speech(&runtime, actor, session, shout);
-            self.states
-                .spell_states
-                .lock()
-                .await
+            states
                 .sounds
                 .record_item_effect(&runtime, actor, p, texts.effect, false);
         }

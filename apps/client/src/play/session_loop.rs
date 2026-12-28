@@ -314,11 +314,24 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 } else { Ok(true) };
                 #[cfg(not(bevy_shell))]
                 let preflight = Ok(true);
+                #[cfg(bevy_shell)]
+                let mut trace=crate::bevy_shell::diagnostics::actions::Trace::direct(
+                    "feature",command.capability as u64,command.kind as u64,started);
+                #[cfg(bevy_shell)]
+                let before_exchange=std::time::Instant::now();
                 let (command, result) = match preflight {
                     Ok(true) => super::session_stepper::exchange_feature(&mut session, &outbox, &mut held, command).await,
                     Ok(false) => { publish(&mut session, &outbox, &mut held); continue; }
                     Err(error) => (command, Err(error)),
                 };
+                #[cfg(bevy_shell)]
+                trace.answered();
+                #[cfg(bevy_shell)]
+                crate::bevy_shell::diagnostics::exchange(started,before_exchange,command.capability as u64,command.kind as u64,match &result {
+                    Ok(v) if v.status == oteryn_session::CommandStatus::Accepted => "accepted",
+                    Ok(_) => "refused",
+                    Err(_) => "error",
+                });
                 match result {
                 Ok(result) => {
                     outbox.performance_command_result(started.elapsed());
@@ -346,9 +359,15 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                     if mount_accepted {
                         outbox.mount_result(&result, false);
                     }
+                    #[cfg(bevy_shell)]
+                    trace.publish(if result.status==oteryn_session::CommandStatus::Accepted {"accepted"}else{"refused"});
                     continue;
                 }
-                Err(error) => error,
+                Err(error) => {
+                    #[cfg(bevy_shell)]
+                    trace.publish("error");
+                    error
+                },
             }},
             Ok(PlayCommand::ServerMechanic(request)) => {
                 if !outbox.retain_store_confirmation(&request) { continue; }

@@ -150,7 +150,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
 }
 
-async fn send_talk(
+pub(super) async fn send_talk(
     client: &mut DevClientSession,
     actor: EntityRef,
     text: &str,
@@ -179,7 +179,7 @@ async fn send_talk(
     Ok(reply.server_sequence)
 }
 
-async fn assert_silent(client: &mut DevClientSession, after: u64) -> TestResult {
+pub(super) async fn assert_silent(client: &mut DevClientSession, after: u64) -> TestResult {
     // A resources reply on the same connection is a barrier for the refusal's deltas.
     npc_sweep::balances(client).await?;
     if client.take_events().into_iter().any(|event| match event {
@@ -192,7 +192,7 @@ async fn assert_silent(client: &mut DevClientSession, after: u64) -> TestResult 
     Ok(())
 }
 
-async fn conversation_after(
+pub(super) async fn conversation_after(
     client: &mut DevClientSession,
     sequence: u64,
 ) -> TestResult<npc::NpcConversation> {
@@ -207,7 +207,7 @@ async fn conversation_after(
     .await
 }
 
-async fn greet(client: &mut DevClientSession, actor: EntityRef) -> TestResult {
+pub(super) async fn greet(client: &mut DevClientSession, actor: EntityRef) -> TestResult {
     let sequence = send_talk(client, actor, "hi", Disposition::Ok).await?;
     if conversation_after(client, sequence).await?.open
         != Some((actor, npc::NpcConversationState::Open))
@@ -217,7 +217,7 @@ async fn greet(client: &mut DevClientSession, actor: EntityRef) -> TestResult {
     Ok(())
 }
 
-async fn window_after(
+pub(super) async fn window_after(
     client: &mut DevClientSession,
     sequence: u64,
 ) -> TestResult<npc::NpcTradeWindow> {
@@ -232,7 +232,7 @@ async fn window_after(
     .await
 }
 
-async fn open_shop(
+pub(super) async fn open_shop(
     client: &mut DevClientSession,
     actor: EntityRef,
 ) -> TestResult<npc::NpcTradeWindow> {
@@ -341,18 +341,36 @@ async fn check(
             }
         }
         Step::TalkRate => {
-            greet(client, actor).await?;
-            let started = tokio::time::Instant::now();
-            // Four distinct talk intents fit in the owner's one-second window, including hi.
-            for ordinal in 1..npc::MAX_TALK_INTENTS_PER_SECOND {
-                send_talk(client, actor, &format!("xyzzy{ordinal}"), Disposition::Ok).await?;
-            }
-            let limited = send_talk(client, actor, "name", Disposition::RateLimited).await;
-            if limited.is_err() && started.elapsed() >= Duration::from_secs(1) {
-                return Err(
-                    "connection latency exceeded the server's one-second talk window".into(),
-                );
-            }
+            // Only talks inside one server second count. A window that latency stretched beyond it
+            // proves nothing, so it is repeated from the start.
+            let mut windows = 0;
+            let limited = loop {
+                windows += 1;
+                let started = tokio::time::Instant::now();
+                greet(client, actor).await?;
+                // Four distinct talk intents fit in the owner's one-second window, including hi.
+                for ordinal in 1..npc::MAX_TALK_INTENTS_PER_SECOND {
+                    send_talk(client, actor, &format!("xyzzy{ordinal}"), Disposition::Ok).await?;
+                }
+                let limited = send_talk(client, actor, "name", Disposition::RateLimited).await;
+                if limited.is_ok() || started.elapsed() < Duration::from_secs(1) || windows == 6 {
+                    break limited;
+                }
+                evidence(&format!(
+                    "A05_TALK_WINDOW attempt={windows} stretched_ms={}",
+                    started.elapsed().as_millis()
+                ));
+                // The next window greets again, so this conversation has to end first.
+                let sequence = send_talk(client, actor, "bye", Disposition::Ok).await?;
+                if conversation_after(client, sequence).await?.open.is_some() {
+                    return Err(
+                        "farewell between talk windows did not close the conversation".into(),
+                    );
+                }
+                client
+                    .service_liveness(Duration::from_millis(1_100))
+                    .await?;
+            };
             assert_silent(client, limited?).await?;
         }
         Step::OutOfRange => {
@@ -470,13 +488,26 @@ async fn check(
                 true,
             )
             .map_err(|error| format!("packed trade encode: {error:?}"))?;
-            let reply = character_prep::command_unless_busy(
-                client,
-                npc::CAPABILITY_NPC_SERVICE_V1,
-                npc::COMMAND_TYPE_NPC_TRADE_INTENT,
-                &payload,
-            )
-            .await?;
+            // RateLimited changes nothing and asks the player to send the same purchase later.
+            let mut attempts = 0;
+            let reply = loop {
+                attempts += 1;
+                let reply = character_prep::command_unless_busy(
+                    client,
+                    npc::CAPABILITY_NPC_SERVICE_V1,
+                    npc::COMMAND_TYPE_NPC_TRADE_INTENT,
+                    &payload,
+                )
+                .await?;
+                if attempts == 4
+                    || npc::decode_npc_intent_result(&reply.payload) != Ok(Disposition::RateLimited)
+                {
+                    break reply;
+                }
+                client
+                    .service_liveness(Duration::from_millis(1_100))
+                    .await?;
+            };
             if npc::decode_npc_intent_result(&reply.payload) != Ok(Disposition::InsufficientFunds) {
                 return Err(
                     format!("unaffordable packed purchase reply: {:?}", reply.payload).into(),

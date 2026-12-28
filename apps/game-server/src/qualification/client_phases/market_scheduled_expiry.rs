@@ -245,7 +245,7 @@ pub(super) async fn journey(
 async fn wire_bank_gold(client: &mut DevClientSession) -> TestResult<u64> {
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             resources::CAPABILITY_ATELIER_RESOURCES_V1,
             resources::COMMAND_TYPE_ATELIER_RESOURCES_QUERY,
             &resources::encode_query(),

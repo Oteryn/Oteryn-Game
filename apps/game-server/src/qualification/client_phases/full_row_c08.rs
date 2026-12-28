@@ -93,7 +93,7 @@ async fn poison_status(client: &mut DevClientSession) -> TestResult<bool> {
 
 async fn poison_remaining(client: &mut DevClientSession) -> TestResult<Option<i64>> {
     use oteryn_protocol_oteryn::condition_status as wire;
-    let reply = client.session_mut().gated_command(
+    let reply = client.session_mut().settled_reply(
         wire::CAPABILITY_CONDITION_STATUS_V1, wire::COMMAND_TYPE_CONDITION_STATUS_QUERY, &[],
     ).await?;
     if reply.status != CommandStatus::Accepted {

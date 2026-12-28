@@ -63,7 +63,7 @@ impl<'de> Deserialize<'de> for WindowLayouts {
 impl WindowLayouts {
     /// A missing file is the first start: every window at its Global size.
     pub(in crate::bevy_shell) fn load(path: &Path) -> io::Result<Self> {
-        let file = match std::fs::File::open(path) {
+        let file = match layout_io(|| std::fs::File::open(path)) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
             Err(error) => return Err(error),
@@ -101,8 +101,23 @@ impl WindowLayouts {
     fn publish(&self, path: &Path) -> io::Result<()> {
         let bytes = serde_json::to_vec_pretty(self)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        crate::atomic_file::replace(path, &bytes, false)
+        layout_io(|| crate::atomic_file::replace(path, &bytes, false))
     }
+}
+
+// A Windows reader can briefly hold the previous file during atomic replacement.
+// Retry only sharing/access conflicts and return the final error if it persists.
+fn layout_io<T>(operation: impl Fn() -> io::Result<T>) -> io::Result<T> {
+    #[cfg(windows)]
+    for delay in [1, 2, 4] {
+        match operation() {
+            Err(error) if matches!(error.raw_os_error(), Some(5 | 32 | 33)) => {
+                std::thread::sleep(std::time::Duration::from_millis(delay))
+            }
+            result => return result,
+        }
+    }
+    operation()
 }
 
 /// How long the layout must stay unchanged before it is written, so a drag writes once.

@@ -653,6 +653,28 @@ fn imbuing_shrine_only_offers_direct_backpack_items() -> TestResult {
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     install(&mut app);
     app.update();
+    let pick = app
+        .world_mut()
+        .query::<(Entity, &Control, &Node)>()
+        .iter(app.world())
+        .find_map(|(entity, c, node)| {
+            if matches!(c.kind, Kind::Pick(Picker::Item)) {
+                assert_eq!(node.width, px(96.));
+                assert_eq!(node.height, px(64.));
+                Some(entity)
+            } else {
+                None
+            }
+        })
+        .ok_or("missing item picker")?;
+    assert!(
+        !app.world_mut()
+            .query::<&Control>()
+            .iter(app.world())
+            .any(|c| matches!(c.kind, Kind::Item(_)))
+    );
+    app.world_mut().trigger(Activate { entity: pick });
+    app.update();
     let items = app
         .world_mut()
         .query::<(Entity, &Control)>()
@@ -695,4 +717,41 @@ impl crate::play::PlayLink {
         click(&owner, &mut state, Kind::Confirm);
         Ok(owner.play.take().ok_or("active shrine play")?.link)
     }
+}
+
+#[test]
+fn imbuing_polish_labels_and_costs() {
+    use oteryn_client_ui::localization::{Language, tr, with_language};
+    with_language(Language::Pl, || {
+        let p = panel();
+        assert_eq!(slot_label(&p, 1), "Gniazdo 2: puste");
+        assert!(offer_rows(&p, Some(2))[0].1.contains("500 szt. złota"));
+        let quote = costs::summary(&p, Some(0));
+        assert!(quote.contains("Szansa powodzenia: 75%"));
+        assert!(quote.contains("ryzyko niepowodzenia: 25%"));
+        assert_eq!(
+            widgets::message(tr("Select an item to imbue")),
+            "Wybierz przedmiot do nasycenia."
+        );
+        assert_eq!(widgets::message("E-123"), "E-123");
+    });
+}
+
+#[test]
+fn imbuing_picker_keeps_blank_scroll_separate() {
+    let scroll = ItemEntry {
+        appearance_id: 51_442,
+        handle: ItemHandle::MIN,
+        item_definition_ref: std::num::NonZeroU32::MIN,
+        count: std::num::NonZeroU32::MIN,
+        sub_type: 0,
+    };
+    let item = ItemEntry {
+        appearance_id: 17,
+        ..scroll
+    };
+    assert!(widgets::matches_picker(&scroll, Picker::Scroll));
+    assert!(!widgets::matches_picker(&scroll, Picker::Item));
+    assert!(widgets::matches_picker(&item, Picker::Item));
+    assert!(!widgets::matches_picker(&item, Picker::Scroll));
 }

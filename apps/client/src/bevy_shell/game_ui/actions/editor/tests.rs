@@ -881,7 +881,7 @@ fn edited_chord_labels_and_executes_the_same_slot() -> TestResult {
         app.world_mut()
             .query::<(&super::super::SlotHotkey, &Text)>()
             .iter(app.world())
-            .any(|(slot, text)| slot.0 == 0 && text.0 == "M+A+F12")
+            .any(|(slot, text)| slot.0 == 0 && text.0 == "...F12")
     );
     {
         let prefs = &app.world().non_send::<HostOwner>().settings.preferences;
@@ -940,7 +940,7 @@ fn unchanged_chat_on_binding_preserves_chat_off_shortcut() -> TestResult {
         app.world_mut()
             .query::<(&super::super::SlotHotkey, &Text)>()
             .iter(app.world())
-            .any(|(slot, text)| slot.0 == 0 && text.0 == "A+F1")
+            .any(|(slot, text)| slot.0 == 0 && text.0 == "...+F1")
     );
     app.world_mut()
         .resource_mut::<EditorState>()

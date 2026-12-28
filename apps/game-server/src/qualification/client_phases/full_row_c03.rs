@@ -211,7 +211,7 @@ async fn tab(client: &mut DevClientSession, tab: CharacterTab) -> TestResult<com
     let response = loop {
         let response = client
             .session_mut()
-            .gated_command(command.capability, command.kind, &command.payload)
+            .settled_reply(command.capability, command.kind, &command.payload)
             .await?;
         if !character_prep::is_busy_refusal(response.status, &response.payload)
             || tokio::time::Instant::now() >= deadline
@@ -491,7 +491,7 @@ async fn press_equip(
     .ok_or("C03 equip tier outside the wire range")?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             // The tier is a longer form of this command; the command still belongs to the base one.
             hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1,
             hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP,

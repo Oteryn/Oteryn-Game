@@ -102,7 +102,7 @@ fn managed_category_picker_blocks_submission_after_premium_expires() -> TestResu
         .iter(app.world())
         .find_map(|(text, parent)| {
             let button = parent.parent();
-            (text.0 == "Choose container"
+            (text.0 == "Set"
                 && app
                     .world()
                     .get::<ChildOf>(button)

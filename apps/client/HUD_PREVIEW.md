@@ -1,0 +1,160 @@
+# Bevy client UI handoff
+
+The development HUD runs the real Bevy widget systems with a local mailbox and a separate, profile-free owner. It does not authenticate, transmit game commands or simulate a server response. A blank world and fixture statistics are intentional. Never infer that combat, login or account actions passed from an offline capture.
+
+## What to edit
+
+- `src/bevy_shell/hud_preview.rs` and `owner.rs` select the offline layout and fixture settings. Keep fixtures out of session data.
+- `src/bevy_shell/game_ui/sidebar.otui` is the fallback sidebar. `build_support/otui.rs` selects bundled inputs or the optional local OTUI source at build time. `import_otui.py` imports the widget catalogue, layout, supported styles and action routes. `otui_anchors.py` resolves geometry. Parsing a node does not implement its callback.
+- `build_support/otclient/` contains MIT sources and adapters for the action bar, battle filters, hotkeys and chat. See its README for regeneration checks. Keep upstream attribution and compare generated tables before changing Rust behavior.
+- `game_ui/hud/local_icons.rs` under the Bevy shell loads optional local PNG groups at startup. Controls use horizontal state pairs, combat uses vertical pairs and battle filters use individual images. A missing or invalid file falls back for that group. Check warnings. Do not commit the local skin directory.
+- `src/bevy_shell/render_settings.rs` computes Bevy UiScale from logical window dimensions and saved zoom. Keep font sizes, icon boxes, padding and hit targets in UI units. Never multiply a pointer by monitor DPI twice. World coordinates and texture source rectangles stay in their own units.
+
+## Reproduce on Windows
+
+Run PowerShell from the repository root with Rust, Python 3 and Pillow. Set $otc to a local OTClient 4.2 directory containing modules and data/styles. Set $uiAssets to the existing Oteryn ui-assets directory (including the packaged fonts), separate from the optional icon root. Run the local development executable from the Cargo target directory. Do not mix it with an installed release manifest. Use a fresh scratch directory outside the checkout.
+
+```powershell
+$tools = Join-Path $PWD 'apps/client/build_support'
+$live = Join-Path $env:TEMP ('oteryn-hud-' + [guid]::NewGuid())
+$env:OTERYN_UI_ASSETS = (Resolve-Path $uiAssets).Path
+$env:OTERYN_ASSET_DIR = "$PWD"
+$env:OTERYN_OTUI_ROOT = "$otc"
+$env:OTERYN_UI_ICON_ROOT = Join-Path $otc 'data/images'
+python -B "$tools/import_otui.py" "$otc" --out "$live"
+python -B "$tools/audit_otui.py" "$live"
+cargo build --release -p oteryn-client --features live-ui --bin oteryn-client
+if ($LASTEXITCODE) { throw 'Build failed' }
+$exe = Join-Path (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).target_directory 'release/oteryn-client.exe'
+$env:OTERYN_LIVE_SIDEBAR = Join-Path $live 'sidebar.otui'
+$env:OTERYN_PREVIEW_SCALE = '100'
+$p = Start-Process $exe -WorkingDirectory $live -ArgumentList '--hud-preview' -PassThru
+Push-Location $live
+$p.Id | Set-Content hud.pid -Encoding ascii
+python -B "$tools/fit_hud.py"
+python -B "$tools/capture_hud.py" $p.Id captures
+Pop-Location
+```
+
+Save the source reference as a client-area PNG without title bar, same language, theme, zoom and open panels. For comparisons use actual crop coordinates from the current capture. Example for the 1270 x 1205 fixture with classic bars, 100% zoom and 176 px right dock:
+
+```powershell
+python -B "$tools/capture_hud.py" $p.Id "$live/captures" --region "$ref/battle.png" 1094 489 --region "$ref/inventory.png" 1094 161 --watch
+```
+
+Open captures/index.html locally. Each comparison shows reference, Bevy and absolute difference. Check mean RGB error and inspect edges and baselines visually. A shifted origin alone can dominate the score. Different content and translated labels are not equivalent fixtures.
+
+## Iterate without rebuilding
+
+F10 opens the live inspector. Select a widget and check its source file, line, geometry and binding status. Change the live sidebar or supported style overrides in the scratch directory. For source edits, run `python -B "$tools/watch_otui.py" "$otc" "$live"` in another terminal. It watches modules and data/styles. Existing widget-styles.json entries win over generated values, so start with an empty JSON object for source-driven iteration. Stop the watcher before editing that JSON directly. The watcher refreshes styles and catalogue only. Copy verified changes back to versioned inputs. Rust behavior, generated code and new callbacks require a rebuild. Restart to reload PNGs.
+
+Repeat at 1280 x 720, 1920 x 1080 and 2560 x 1440. Check bottom chat, toolbar, unclipped glyphs and both states of a filter. Collapse and restore Battle List by clicking its scaled header control. Recheck after returning to the baseline. Record the commit, backend, resolution, zoom and reference revision with each result. Keep captures, local profiles, scratch files and credentials out of Git.
+
+## Native PNG without replacing the running preview
+
+To verify recent Rust changes, use the ignored library test with the same asset and sidebar environment as the preview. From the repository root in PowerShell, choose a new absolute PNG path in an existing directory.
+
+```powershell
+$env:OTERYN_HUD_TEST_PNG = Join-Path $env:TEMP ("hud-" + [guid]::NewGuid() + ".png")
+$env:OTERYN_PREVIEW_SCALE = "122"
+cargo test --locked -p oteryn-client --features live-ui --lib -- --ignored --test-threads=1 offline_hud_png --nocapture
+```
+
+This compiles the library test harness and opens a separate offline window on an interactive desktop. It leaves the game executable alone. The fixture uses the regular preview owner with no login. It waits for the HUD frame asset, text layout and GPU readback, then exits. The capture must contain bright pixels and red pixels. These checks reject blank frames and do not establish visual parity. Compare matching dimensions, language, panel state and scale using build_support/compare_otui.py. To retest only asset changes, invoke the same test executable with the arguments following the double dash and a fresh output path.
+
+## Checking typography and zoom
+
+Use the F10 text controls at fixed viewport size. Compare Skills, the chat input, channel names and action hotkeys after at least three frames. Module font size is the base size plus the F10 delta, then multiplied by the module zoom. The independent chat and action bar zoom levels remain unchanged. The Skills rows reserve a five-unit gap and reduce horizontal glyph width only when a column runs out of space.
+
+Try 100%, 122%, 150% and 200% UI scale. In Skills, check the gap between XP Gain Rate and 200.00% and verify that long Polish captions fit. Close F10 without saving and compare the same crops to the initial capture. Keep the pointer outside the regions under test to avoid hover differences.
+
+## Checking action bar controls
+
+The local game/actionbar folder under OTERYN_UI_ICON_ROOT is optional. The arrow-left, arrow-right, arrow-up and arrow-down PNG files and their double-arrow counterparts are one set. Each 17 by 51 sheet contains three stacked frames for normal, pressed and disabled states. If any direction is missing, the preview keeps the text arrows for all orientations. The 8 by 12 locked.png and unlocked.png files are a separate pair.
+
+Start at the first slot and check that the previous and first controls are disabled. Move one slot, jump to the end and return to the start. Check the same sequence on a vertical bar. Toggle the lock twice to preserve the original state. Empty slots are expected without assigned actions. The numbers are key bindings and do not supply item or spell artwork.
+
+## Checking console icons
+
+The optional local icon directory supplies ui/console_buttons.png for the channel list, close and ignore buttons. The tab arrows use ui/console_flash_left.png and ui/console_flash_right.png. The voice selector switches to local art only when console_say.png, console_yell.png and console_whisper.png are all present under ui/. The preview retains the existing controls and text when a sheet is missing or has unexpected dimensions.
+
+Check the pressed and released states, unread arrows and all three voice modes. The extra server-message and split buttons retain their own symbols. The offline channel picker can open and cancel without a session.
+
+## Checking the minimap offline
+
+The optional local icon directory is read at startup. The compass uses automap/timedisplay_scroll.png (124 by 31) and the floor control uses automap/automap_indicator_maplayers.png (224 by 67). These files stay outside the repository. If the floor strip is missing, the separate arrows and slider remain available. Click the upper and lower halves of the strip to change camera floor. Click the centre of the compass to follow the player again.
+
+The day strip follows the last world minute reported by the server. With no clock, only the offline preview uses a sample offset of 100 pixels. During normal play the strip stays hidden until the first clock update. The two visible portions must occupy exactly 31 logical pixels across midnight. Run the minimap library tests with live-ui to check both display paths.
+
+## Live preset for an already running HUD
+
+Use the sidebar path from the running process, for example $env:OTERYN_LIVE_SIDEBAR. Keep the preset next to the development sidebar and use a scratch copy of the bundled example.
+
+```powershell
+$preset = Join-Path $live 'hud-preset.json'
+if (!(Test-Path $preset)) { Copy-Item "$tools/hud-preset.json" $preset }
+python -B "$tools/live_preset.py" $preset $env:OTERYN_LIVE_SIDEBAR --watch
+```
+
+To import window sizes while editing a preset, run this single watcher instead of the command above. Stop any previous watcher writing to the same directory first.
+
+```powershell
+python -B "$tools/live_preset.py" $preset $env:OTERYN_LIVE_SIDEBAR --otui-root $env:OTERYN_OTUI_ROOT --watch
+```
+
+The optional root points to a local OTUI tree containing modules and data/styles. The watcher imports geometry in a temporary directory after changes. It never writes to the source tree. Use an empty JSON object for the initial widget-styles.json to follow all imported geometry. Existing manual properties override imported values and preset rules have highest priority. Removing a preset property reveals the underlying value. The watcher only publishes styles and the sidebar grid. For the F10 catalog use the separate import procedure in build_support/OTUI.md. Avoid concurrent writers.
+
+For builds with absolute widget offsets, the importer also writes nine minimap compass rectangles. The centre is behind the eight direction targets. Only a complete set of literal direction handlers with in-bounds geometry is accepted. A changed or ambiguous handler leaves the native defaults in place. The editor supports left and top offsets in logical units on absolutely positioned widgets. Older clients reject sheets with these two fields. Keep their watcher on the previous version until the binary is updated.
+
+The imported dock heights are template defaults. A resized reference screenshot can differ from these defaults. Use a preset rule to reproduce a particular saved layout. The dock owns the column width even when the input template includes a width.
+
+Edit hud-preset.json and save. This updates the five-column options grid and named Bevy widgets through the existing file watchers. Grid values are cell size and gap in logical pixels. Style names are exact Bevy Name strings. Padding order is top, right, bottom, left. Each rule can target several widgets. Width, height, padding, row_gap, column_gap, background RGBA and text_rgb are supported where the corresponding components exist. For docked Skills, VIP, Battle List, Containers and Analytics Selector, the dock reads height directly on each update. This requires a live-ui binary with dock height support. Add the following object to the rules array to match the shorter Skills view at 122% scale.
+
+```json
+{"names":["Skills"],"style":{"height":348}}
+```
+
+The value includes the 15-unit header and 4-unit resize handle. At scale 1.22 and normal zoom this gives about 425 physical pixels. Content is clamped to 38?600 logical units. Minimise and floating window sizes take precedence. Remove the height rule to return to the underlying layout or resize by dragging. The rule itself does not change saved preferences. Older builds reset the frame to automatic height every update, so use the lower resize handle there. Other layout-owned dimensions may still be overwritten by their controlling system.
+
+The offline toolbar starts with eight actions. Copy build_support/preview-toolbar.json next to the active sidebar and edit the ordered list to change the preview without rebuilding. Only unique native action IDs are accepted. Manage Buttons changes the current session until the file changes or the preview restarts. Authenticated profiles never read this file.
+
+Use only one writer at a time. Stop watch_otui.py before starting this tool. In watch mode F10 can save the options grid and typography. A grid change updates the grid pair in the preset, preserving all named rules. Let the watcher finish before editing the preset again. Other external sidebar edits still require restarting the watcher. Invalid presets retain the last good layout. External edits stop the writer. On exit the last layout stays on disk. Save the original two files before experimenting if you need to restore them after exiting. On named nine-slice frames the background rule replaces the centre tile only. For example, prey.details uses [73,73,73,255]. Remove the background rule to restore the previous centre even after restarting the watcher. The hidden .<sidebar filename>.live-state.json file records the prior baseline and output. A file edited while the watcher was stopped becomes its new baseline. Keep this scratch file out of Git. The preset does not reload image files, fonts, callbacks or Rust code. Validate changes by capturing the same restored window before and after the edit, then undo and compare the RGB buffers. Run python -B "$tools/test_live_preset.py" for the preset tests.
+
+### Docked Battle List
+
+With a live-ui binary containing the named filter nodes, add
+`"battle_grid": [20, 2, 0]` to hud-preset.json. Values are cell size, gap and
+extra top padding in logical pixels. Each row fits six columns. The offline fixture models an OTClient session
+without GameVocationMonk. The filter for that vocation is skipped before
+packing the grid, so summons ends the first row and NPCs starts the second.
+Connected sessions retain all twelve filters. This is a preview assumption,
+not a protocol feature check. Use matching feature sets when comparing captures.
+With --otui-root, the importer also reads the square cell size, spacing and
+nonnegative top margin delta against the template from game_battle/battle.otui.
+The manual battle_grid preset wins over these imported values.
+With a local icon directory, each filter uses the image dimensions in logical
+pixels, centred within the button and capped at its inner bounds. The icon
+ignores pointer picking. The enclosing button owns focus, tooltip and activation.
+Check at OTERYN_PREVIEW_SCALE 100, 122 and 130 with the same window size.
+The fixture accepts 90 through 130 and otherwise defaults to 122.
+The preset writes battle.filters, battle.filters.row and battle.filters.button.
+Explicit rules take priority. Remove battle_grid to restore the baseline.
+The standalone menu is unaffected. Editing filterPanel margin-top in the
+sidebar file alone still affects only the compiled defaults.
+
+### Expanded equipment grid
+
+The importer checks all ten 34 by 34 slots under maininventorypanel/onPanel
+before deriving equipment.row width and column_gap and equipment.column row_gap.
+The 106 by 142 layout uses a two-unit gap.
+To adjust the shade behind the icons while retaining the sidebar texture, use
+`{"names":["equipment.backdrop"],"style":{"background":[0,0,0,160]}}`.
+The last channel controls opacity. Remove this rule to restore the native tint. Backpack cells retain their own gap.
+To check that the renderer reads these values, use a temporary preset rule
+`{"names":["equipment.column"],"style":{"row_gap":3}}` at 100% scale.
+The helmet should stay fixed and the boots should move down three pixels.
+Remove the rule after the check. For the battle panel, try battle_grid [20, 2, 7]
+and verify both filter rows move down seven pixels. Use the same sidebar path,
+adjacent styles, toolbar file, language and viewport for each pair of captures.
+Changing the sidebar directory without copying its siblings can change other panels.
+Compare the full RGB frames to detect unintended changes elsewhere.
