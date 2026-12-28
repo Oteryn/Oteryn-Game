@@ -4,12 +4,12 @@
 //!    containing auction state, rent, ACL revision, ownership, and building kind.
 //! 2. Walk through the compiled world to the selected House entrance and bid the
 //!    advertised price; expect an accepted command plus an `Ok` House result, then
-//!    re-query and observe the bid maximum or ownership state delta.
+//!    re-query and observe the exact submitted maximum.
 //! 3. Exercise the refusal path by bidding for a guildhall as a character without
 //!    guild-leader authority; expect a guildhall-specific refusal disposition and
 //!    no ownership delta.
 //! 4. Replace the owned House guest ACL with the other provisioned character;
-//!    expect `Ok`, a positive revision, and a subsequent ACL-revision delta. Send
+//!    expect `Ok`, a positive revision, and the submitted guest on readback. Send
 //!    the old revision again and expect `Conflict` without another delta.
 //! 5. From the entrance send House entry, then exit, through HOUSE-TRANSFER-1;
 //!    expect accepted acknowledgements, new sessions/scope snapshots, and position
@@ -31,6 +31,7 @@ const REQUIRED: &[&str] = &[
     "catalogue-rent",
     "walk-entrance",
     "auction-bid",
+    "auction-bid-relog",
     "guildhall-refusal",
     "acl-update",
     "acl-conflict",
@@ -122,10 +123,7 @@ async fn command(
     client: &mut DevClientSession,
     command: raw_feature::FeatureCommand,
 ) -> TestResult<oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse> {
-    Ok(client
-        .session_mut()
-        .gated_command(command.capability, command.kind, &command.payload)
-        .await?)
+    character_prep::command_unless_busy(client, command.capability, command.kind, &command.payload).await
 }
 
 async fn query(client: &mut DevClientSession, world: [u8; 16]) -> TestResult<Vec<house::Row>> {
@@ -146,6 +144,27 @@ async fn query(client: &mut DevClientSession, world: [u8; 16]) -> TestResult<Vec
         }
         cursor = page.cursor;
     }
+}
+
+async fn read_guests(
+    client: &mut DevClientSession,
+    world: [u8; 16],
+    key: &str,
+) -> TestResult<oteryn_protocol_oteryn::house::HouseAclSnapshot> {
+    use oteryn_protocol_oteryn::house as wire;
+
+    let payload = wire::encode_house_acl_read_query(world, TOWN_KEY, &wire::HouseAclRead {
+        house: key.to_owned(),
+        selector: wire::HouseAclSelector::Guest,
+    }).map_err(|error| format!("encode guest read: {error:?}"))?;
+    let reply = character_prep::command_unless_busy(
+        client, wire::CAPABILITY_HOUSE_V1, wire::COMMAND_TYPE_HOUSE_QUERY, &payload,
+    ).await?;
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!("guest read: {reply:?}").into());
+    }
+    wire::decode_house_acl_snapshot(&reply.payload)
+        .map_err(|error| format!("decode guest read: {error:?}").into())
 }
 
 async fn mutate(
@@ -173,7 +192,7 @@ fn guildhall_refused(disposition: u64) -> bool {
 
 fn select(rows: &[house::Row], kind: u64) -> Option<house::Row> {
     rows.iter()
-        .filter(|row| row.kind == kind)
+        .filter(|row| row.kind == kind && (kind != 1 || row.state == 1))
         .min_by_key(|row| (&row.house, row.price))
         .cloned()
 }
@@ -212,14 +231,10 @@ async fn attempt_transfer(
     };
     let payload = house_transfer::encode_house_transfer_intent(&intent)
         .map_err(|error| format!("House transfer encode: {error:?}"))?;
-    let reply = client
-        .session_mut()
-        .gated_command(
-            house_transfer::CAPABILITY_HOUSE_TRANSFER_V1,
-            house_transfer::COMMAND_TYPE_HOUSE_TRANSFER,
-            &payload,
-        )
-        .await?;
+    let reply = character_prep::command_unless_busy(
+        client, house_transfer::CAPABILITY_HOUSE_TRANSFER_V1,
+        house_transfer::COMMAND_TYPE_HOUSE_TRANSFER, &payload,
+    ).await?;
     let observed = format!("status={:?},payload={:?}", reply.status, reply.payload);
     let accepted = matches!(
         reply.status,
@@ -239,7 +254,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let world_bytes = *world_id.as_bytes();
-    let mut client = connect_character(clients, 0xb5, 1).await?;
+    let fixture = character_prep::dedicated_character(clients, "NODE_BOOT_S05_BIDDER_ACCOUNT").await?;
+    let bidders = fixture.clients(clients);
+    character_prep::declare_seeded("S05.full", "level 100 knight, Premium and opening bank gold", "make the private bid eligible");
+    character_prep::prepare_build(&bidders, 0, 100, "knight").await?;
+    let mut client = connect_character(&bidders, 0xb5, 0).await?;
+    character_prep::grant_premium(&client).await?;
 
     let initial = query(&mut client, world_bytes).await?;
     let Some(private) = select(&initial, 1) else {
@@ -267,12 +287,13 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
 
     let maximum = private.price.max(private.rent).max(1);
+    full_row_e06::deposit_bank_gold(&bidders, 0, "S05.full", i64::try_from(maximum + private.rent)?).await?;
     let (bid_d, _, bid_reply) =
         mutate(&mut client, world_bytes, &private.house, private.revision, &house::Action::Bid(maximum)).await?;
     let after_bid = query(&mut client, world_bytes).await?;
     let bid_state = after_bid.iter().find(|candidate| candidate.house == private.house);
     if bid_d == 1
-        && bid_state.is_some_and(|state| state.owned || state.maximum == Some(maximum))
+        && bid_state.is_some_and(|state| state.maximum == Some(maximum))
     {
         row.pass("auction-bid", (bid_d, bid_state));
     } else {
@@ -303,16 +324,58 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         row.fail("guildhall-refusal", "accepted-query-missing-guildhall");
     }
 
+    // Ownership and a live bid are mutually exclusive on the same property. Read the
+    // bidder's maximum after a fresh admission, then use the settled owner for ACLs.
+    let (logout, detail, _, _) = logout_once(&mut client).await?;
+    if logout != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("bidder logout: {detail}").into());
+    }
+    drop(client);
+    let mut bidder = connect_character(&bidders, 0xb7, 0).await?;
+    let persisted_bid = query(&mut bidder, world_bytes).await?
+        .into_iter().find(|candidate| candidate.house == private.house);
+    if persisted_bid
+        .as_ref()
+        .is_some_and(|candidate| candidate.maximum == Some(maximum) && candidate.state == 2)
+    {
+        row.pass("auction-bid-relog", persisted_bid);
+    } else {
+        row.fail("auction-bid-relog", format!("maximum={maximum}, readback={persisted_bid:?}"));
+    }
+    let (logout, detail, _, _) = logout_once(&mut bidder).await?;
+    if logout != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("fresh bidder logout: {detail}").into());
+    }
+
+    let fixture = character_prep::dedicated_character(clients, "NODE_BOOT_G01_ACCOUNT").await?;
+    let owners = fixture.clients(clients);
+    character_prep::declare_seeded("S05.full", "settled G01 house", "exercise owner actions separately from the live bidder");
+    full_row_g01::prepare_owned_house(&owners).await?;
+    full_row_g07::assign_fixture_scope(&owners).await?;
+    let owned_house = full_row_g01::HOUSE;
+    let at = entrance(owned_house)?;
+    let mut client = connect_character(&owners, 0xb8, 0).await?;
+    if client.session_mut().gated_snapshot(oteryn_protocol_oteryn::house_transfer::STATE_DOMAIN_HOUSE_SCOPE).is_some() {
+        let (exited, observed) = attempt_transfer(&mut client, owned_house, true).await?;
+        if !exited {
+            return Err(format!("owner starts in house and could not reach channel: {observed}").into());
+        }
+    }
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = town_action_route(world, from, |candidate| candidate == at, false)
+        .ok_or("no authored route to the settled house entrance")?;
+    walk_town_actions(&mut client, world, &path).await?;
+
     let current = query(&mut client, world_bytes)
         .await?
         .into_iter()
-        .find(|candidate| candidate.house == private.house)
+        .find(|candidate| candidate.house == owned_house)
         .ok_or("selected House disappeared")?;
     let acl_action = house::Action::Guests(vec![clients.characters[0]]);
     let (acl_d, acl_revision, acl_reply) = mutate(
         &mut client,
         world_bytes,
-        &private.house,
+        owned_house,
         current.acl_revision,
         &acl_action,
     )
@@ -320,34 +383,39 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let after_acl = query(&mut client, world_bytes).await?;
     let durable_acl = after_acl
         .iter()
-        .find(|candidate| candidate.house == private.house)
+        .find(|candidate| candidate.house == owned_house)
         .map(|candidate| candidate.acl_revision);
-    if acl_d == 1 && acl_revision > current.acl_revision && durable_acl == Some(acl_revision) {
+    let guest_readback = read_guests(&mut client, world_bytes, owned_house).await;
+    if acl_d == 1 && acl_revision > current.acl_revision && durable_acl == Some(acl_revision)
+        && guest_readback.as_ref().is_ok_and(|snapshot| {
+            snapshot.revision == acl_revision && snapshot.members == [clients.characters[0]]
+        })
+    {
         row.pass("acl-update", acl_revision);
     } else {
-        row.fail("acl-update", format!("{acl_reply},disposition={acl_d},revision={acl_revision},query={durable_acl:?}"));
+        row.fail("acl-update", format!("{acl_reply},disposition={acl_d},revision={acl_revision},query={durable_acl:?},guests={guest_readback:?}"));
     }
     let (stale_d, _, stale_reply) = mutate(
         &mut client,
         world_bytes,
-        &private.house,
+        owned_house,
         current.acl_revision,
         &acl_action,
     )
     .await?;
-    if stale_d == 3 && query(&mut client, world_bytes).await?.iter().find(|v| v.house == private.house).map(|v| v.acl_revision) == durable_acl {
+    if stale_d == 3 && query(&mut client, world_bytes).await?.iter().find(|v| v.house == owned_house).map(|v| v.acl_revision) == durable_acl {
         row.pass("acl-conflict", stale_d);
     } else {
         row.fail("acl-conflict", format!("{stale_reply},disposition={stale_d}"));
     }
 
-    let (entered, enter_reply) = attempt_transfer(&mut client, &private.house, false).await?;
+    let (entered, enter_reply) = attempt_transfer(&mut client, owned_house, false).await?;
     if entered {
         row.pass("entry", client.world_spatial().actor_position);
     } else {
         row.fail("entry", enter_reply);
     }
-    let (exited, exit_reply) = attempt_transfer(&mut client, &private.house, true).await?;
+    let (exited, exit_reply) = attempt_transfer(&mut client, owned_house, true).await?;
     if entered && exited && tile(client.world_spatial().actor_position)? == at {
         row.pass("exit", at);
     } else {
@@ -362,19 +430,19 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     .saturating_add(86_400_000);
     let base_revision = after_acl
         .iter()
-        .find(|candidate| candidate.house == private.house)
+        .find(|candidate| candidate.house == owned_house)
         .map(|candidate| candidate.revision)
         .unwrap_or(current.revision);
     let (move_d, _, move_reply) = mutate(
         &mut client,
         world_bytes,
-        &private.house,
+        owned_house,
         base_revision,
         &house::Action::Notice(due),
     )
     .await?;
     let moved = query(&mut client, world_bytes).await?;
-    let moved_row = moved.iter().find(|candidate| candidate.house == private.house);
+    let moved_row = moved.iter().find(|candidate| candidate.house == owned_house);
     if move_d == 1 && moved_row.is_some_and(|candidate| candidate.notice == Some(due)) {
         row.pass("move-out", due);
     } else {
@@ -384,13 +452,13 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let (cancel_d, _, cancel_reply) = mutate(
         &mut client,
         world_bytes,
-        &private.house,
+        owned_house,
         cancel_revision,
         &house::Action::Cancel,
     )
     .await?;
     let cancelled = query(&mut client, world_bytes).await?;
-    let cancelled_row = cancelled.iter().find(|candidate| candidate.house == private.house);
+    let cancelled_row = cancelled.iter().find(|candidate| candidate.house == owned_house);
     if cancel_d == 1 && cancelled_row.is_some_and(|candidate| candidate.notice.is_none()) {
         row.pass("cancel-move-out", cancel_d);
     } else {
@@ -403,19 +471,21 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Ok(());
     }
     drop(client);
-    let mut fresh = connect_character(clients, 0xb6, 1).await?;
+    let mut fresh = connect_character(&owners, 0xb6, 0).await?;
     let persisted = query(&mut fresh, world_bytes).await?;
-    let persisted = persisted.iter().find(|candidate| candidate.house == private.house);
+    let fresh_guests = read_guests(&mut fresh, world_bytes, owned_house).await;
+    let persisted = persisted.iter().find(|candidate| candidate.house == owned_house);
     if let (Some(before), Some(after)) = (cancelled_row, persisted)
         && before.owned == after.owned
         && before.maximum == after.maximum
         && before.acl_revision == after.acl_revision
         && before.notice == after.notice
         && before.rent == after.rent
+        && fresh_guests.as_ref().is_ok_and(|snapshot| snapshot.members == [clients.characters[0]])
     {
         row.pass("fresh-admission-state", after);
     } else {
-        row.fail("fresh-admission-state", format!("before={cancelled_row:?},after={persisted:?}"));
+        row.fail("fresh-admission-state", format!("before={cancelled_row:?},after={persisted:?},guests={fresh_guests:?}"));
     }
     let _ = fresh.session_mut().logout().await;
     Ok(())

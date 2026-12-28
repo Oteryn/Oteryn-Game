@@ -712,6 +712,17 @@
       "note": "S7-1 port: a daily reward command could not read its reward view or run its returner reward. Phase is reward_view or returner; error is the typed claim error debug form; command_id correlates the refusal. No player identity."
     },
     {
+      "event": "depot_command_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "step",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A depot command ended without an answer of the depot. Step is the closed set session, replay, spell_lane, page, commit or final_session; reason is the typed durability error, or no_permit. No player identity."
+    },
+    {
       "event": "dispenser_cask_collision_failed",
       "level": "warn",
       "span": false,
@@ -1484,6 +1495,16 @@
       ],
       "codes": [],
       "note": "Disposable qualification trace of a refused target walk step, its origin cell and disposition."
+    },
+    {
+      "event": "quest_creature_ejection_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A quest object that closes could not move a creature off its tiles; the creature stays. Reason is the refusal of the move."
     },
     {
       "event": "quest_callback_resume_refused",
@@ -2417,6 +2438,17 @@
       ],
       "codes": [],
       "note": "A quest script did not start because its table of waiting steps or triggers is full."
+    },
+    {
+      "event": "house_disposition_deferred",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason",
+        "error"
+      ],
+      "codes": [],
+      "note": "Items of a lost or left house were not delivered in this turn and stay stored; error is the closed error kind. The next turn tries again."
     }
   ]
 }
