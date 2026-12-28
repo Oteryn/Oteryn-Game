@@ -19,6 +19,7 @@
 //!    creature, bonus, remaining time, reroll deadline, and selection epoch to
 //!    equal the last acknowledged checkpoint.
 use super::*;
+use crate::node::serve::{W11_BOSS_LEVEL, W11_BOSS_PROFILE};
 use oteryn_dev_client::client_runtime::prey::{self, CommandStatus};
 use prey::prey as wire;
 
@@ -95,6 +96,13 @@ async fn hunt(
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_P02_ACCOUNT")]).await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(

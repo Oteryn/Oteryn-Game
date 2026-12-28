@@ -232,6 +232,13 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
 }
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_P17_CASTER_ACCOUNT")]).await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     character_prep::declare_seeded(
         "P17.full",
         "level 8 Sorcerer who knows Find Person",
