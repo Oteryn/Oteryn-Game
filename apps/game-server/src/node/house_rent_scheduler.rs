@@ -11,6 +11,10 @@ use crate::foundation::RuntimeScopeRefV1;
 use oteryn_foundation::CancellationToken;
 use std::time::Duration;
 
+const PASS_EVERY: Duration = Duration::from_secs(60);
+/// A pass refused by a busy database is due again soon, not a whole period later.
+const RETRY_AFTER: Duration = Duration::from_secs(5);
+
 pub(super) async fn run(
     root: &DurabilityRoot,
     authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -21,11 +25,7 @@ pub(super) async fn run(
 ) {
     workers::started(Worker::HouseRent);
     loop {
-        let mut pass = pass(
-            Worker::HouseRent,
-            "house_rent_world_pass",
-            Some(Duration::from_secs(60)),
-        );
+        let mut pass = pass(Worker::HouseRent, "house_rent_world_pass", Some(PASS_EVERY));
         let mut advanced = 0_u64;
         let mut failed = false;
         for _ in 0..100 {
@@ -40,20 +40,19 @@ pub(super) async fn run(
             match result {
                 Ok(true) => advanced += 1,
                 Ok(false) => break,
-                Err(_) => {
+                Err(error) => {
+                    pass.span.field("error", error.to_string());
                     failed = true;
                     break;
                 }
             }
         }
         pass.span.field("advanced", advanced);
-        pass.finish(!failed);
-        if super::cancellation::first(
-            tokio::time::sleep(Duration::from_secs(60)),
-            stop.cancelled(),
-        )
-        .await
-        .is_none()
+        let delay = if failed { RETRY_AFTER } else { PASS_EVERY };
+        pass.finish_after(!failed, delay);
+        if super::cancellation::first(tokio::time::sleep(delay), stop.cancelled())
+            .await
+            .is_none()
         {
             return;
         }

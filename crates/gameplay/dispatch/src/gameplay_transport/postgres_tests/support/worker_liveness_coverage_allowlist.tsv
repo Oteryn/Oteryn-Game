@@ -9,7 +9,7 @@ departed activity ground	crates/gameplay/dispatch-activities/src/gameplay_transp
 departed activity participants	crates/gameplay/dispatch-activities/src/gameplay_transport/activity_departed.rs:62	Needs two departed Instances with retained participant return proofs.
 drain due	crates/gameplay/durability/src/durability/item_loop_move/floor_transform/expiry.rs:8	Needs two due floor transforms with distinct custody and retirement evidence.
 drain elemental altar boss unit	crates/gameplay/dispatch-movement/src/gameplay_transport/loop_move/elemental_arrival.rs:19	Needs two authorized altar realizations and visible boss spawn results.
-drain native activity attempts	crates/gameplay/dispatch-activities/src/gameplay_transport/native_activity.rs:222	Needs two native attempts with independently controlled admission receipts.
+drain native activity attempts	crates/gameplay/dispatch-activities/src/gameplay_transport/native_activity.rs:224	Needs two native attempts with independently controlled admission receipts.
 drain source house dispositions	crates/gameplay/dispatch-house/src/gameplay_transport/house_move_out.rs:120	Needs two House disposition records and separate custody receipts.
 drain source party deadlines bounded	crates/gameplay/dispatch/src/gameplay_transport/source_item_cycle.rs:372	Needs two due parties and observable expiry under refusal.
 due	crates/admin/agent/src/store/reconcile.rs:77	Needs an admin journal fixture with two operations and an observable retry clock.

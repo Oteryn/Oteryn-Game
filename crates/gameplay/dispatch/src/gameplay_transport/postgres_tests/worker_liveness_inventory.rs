@@ -402,7 +402,7 @@ const INVENTORY: &[Worker] = &[
         name: "drain native activity attempts",
         owner: "drain_native_activity_attempts",
         source: "crates/gameplay/dispatch-activities/src/gameplay_transport/native_activity.rs",
-        line: 222,
+        line: 224,
         case: None,
         finding: "",
     },
