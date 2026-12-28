@@ -519,8 +519,14 @@ async fn journey(h: &Harness) -> TestResult {
     hunt(o, a, h, counter("sprout-defense")?, 30000).await?;
     hunt(o, a, h, counter("cocoons")?, 40000).await?;
     clear_guards(o, a, action("coin-toss-entry")?, 50000).await?;
-    activate(o, a, action("weakened-barrier")?).await?;
-    activate(o, a, action("coin-toss")?).await?;
+    activate(
+        o,
+        a,
+        action("weakened-barrier")?,
+        Some(action("coin-toss-entry")?),
+    )
+    .await?;
+    activate(o, a, action("coin-toss")?, Some(action("coin-toss-entry")?)).await?;
     assert_eq!(
         quantity(h, &coins.item).await?,
         i64::from(final_coins.count)
@@ -529,10 +535,10 @@ async fn journey(h: &Harness) -> TestResult {
         progress(h).await?,
         Some(action("coin-toss")?.storage[0].set)
     );
-    activate(o, a, action("descent")?).await?;
+    activate(o, a, action("descent")?, None).await?;
     clear_guards(o, a, action("rootkraken-entry")?, 60000).await?;
     for name in ["vortex", "barrier-west", "barrier-east", "final-generator"] {
-        activate(o, a, action(name)?).await?;
+        activate(o, a, action(name)?, Some(action("rootkraken-entry")?)).await?;
     }
     assert_eq!(quantity(h, &coins.item).await?, 0);
     assert_eq!(
@@ -552,7 +558,7 @@ async fn journey(h: &Harness) -> TestResult {
     .await?;
     assert_eq!(track(h, &boss.track).await?, boss.maximum);
     assert_eq!(progress(h).await?, boss.advance_gate_to);
-    activate(o, a, action("return-to-two-lips")?).await?;
+    activate(o, a, action("return-to-two-lips")?, None).await?;
     talk(o, a, two_lips, 901, "hi").await?;
     assert_eq!(talk(o, a, two_lips, 902, "leader").await?, leader.reply);
     let outfit = leader.outfit.as_ref().ok_or("Rootwalker")?;
@@ -578,9 +584,56 @@ async fn activate(
     o: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
     callback: &Callback,
+    entry: Option<&Callback>,
 ) -> TestResult {
     let obj = callback.selector.native.as_ref().ok_or("native action")?;
-    approach(o, a, obj.position).await?;
+    let pos = obj.position;
+    if let Some(entry) = entry {
+        let room = entry.effects.encounter.as_ref().ok_or("encounter")?;
+        let near = [
+            Position {
+                y: pos.y + 1,
+                ..pos
+            },
+            Position {
+                x: pos.x + 1,
+                ..pos
+            },
+            Position {
+                x: pos.x - 1,
+                ..pos
+            },
+            Position {
+                y: pos.y - 1,
+                ..pos
+            },
+        ]
+        .into_iter()
+        .find(|&p| {
+            native::walkable(o, p)
+                && (room.room_min.x..=room.room_max.x).contains(&p.x)
+                && (room.room_min.y..=room.room_max.y).contains(&p.y)
+                && !room.monsters.iter().any(|m| {
+                    m.position == p
+                        && [podzilla::MARROW, podzilla::ROOTKRAKEN_ACTOR]
+                            .contains(&m.creature.as_str())
+                })
+        })
+        .ok_or_else(|| format!("no in-room approach to {pos:?}"))?;
+        relocate(o, a, near).await?;
+    } else {
+        approach(o, a, pos).await?;
+    }
+    assert!(
+        crate::gameplay_transport::quest_callbacks::matches(
+            o.bundle_map().ok_or("map")?,
+            callback,
+            crate::map::view::placement_key(tile(pos), obj.ordinal).ok_or("action placement")?
+        ),
+        "{}",
+        callback.key
+    );
+    eprintln!("{} from {:?}", callback.key, at(o, a).await?);
     let result = if let Some(input) = &callback.item_on_target {
         let id = input
             .item
