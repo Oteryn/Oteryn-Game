@@ -36,6 +36,30 @@ pub struct AppearancePredecessor {
     pub state: AppearancePredecessorState,
 }
 
+/// An Instance fence names an activity (a boss room) or a named House. The activity's own
+/// assignment proves the first; only a House has the custody rows of the second.
+async fn observe_instance_root(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: &CurrentCharacterGameplayFence,
+    node: &NodeIncarnationProof,
+    origin_channel: [u8; 16],
+) -> Result<
+    Result<super::super::character_progression::FencedCharacterRoot, AppearanceWriteError>,
+    DurabilityError,
+> {
+    if let Ok(root) = super::super::character_progression::observe_fenced_root(
+        tx,
+        &fence.item_fence(),
+        None,
+        node,
+    )
+    .await?
+    {
+        return Ok(Ok(root));
+    }
+    observe_house_root(tx, fence, node, origin_channel).await
+}
+
 impl DurabilityRoot {
     /// Read stored selection DATA under the current native DB gameplay fence.
     /// This proves neither active content/sex compatibility nor current runtime actor/condition
@@ -75,8 +99,8 @@ impl DurabilityRoot {
             .await
     }
 
-    /// Read-only House projection. The native named-House proof replaces only the Channel
-    /// admission check; root revision, interpretation, selected appearance and earned grants
+    /// Read-only Instance projection. The activity or the native named-House proof replaces
+    /// only the Channel admission check; root revision, interpretation, selected appearance and earned grants
     /// are still read by the same existing owner in this transaction.
     pub async fn read_current_house_character_appearance_state(
         &self,
@@ -138,7 +162,7 @@ impl DurabilityRoot {
                     continue;
                 }
                 if let Some(origin) = house_origin
-                    && let Err(error) = observe_house_root(&mut tx, &fence, &node, origin).await?
+                    && let Err(error) = observe_instance_root(&mut tx, &fence, &node, origin).await?
                 {
                     return Ok(Err(match error {
                         AppearanceWriteError::HouseAccessChanged => error,
@@ -169,10 +193,9 @@ impl DurabilityRoot {
         scope: ReadScope,
     ) -> Result<CurrentCharacterAppearance, AppearanceWriteError> {
         if fence.character_lease_generation == 0
-            || !matches!(
+            || matches!(
                 (scope, fence.runtime_scope),
-                (ReadScope::Channel { .. }, RuntimeScopeRefV1::Channel { .. })
-                    | (ReadScope::House { .. }, RuntimeScopeRefV1::Instance { .. })
+                (ReadScope::House { .. }, RuntimeScopeRefV1::Channel { .. })
             )
         {
             return Err(AppearanceWriteError::InvalidInput);
@@ -195,7 +218,7 @@ impl DurabilityRoot {
                             &mut tx, &fence.item_fence(), None, &node,
                         ).await?.map_err(AppearanceWriteError::from),
                         ReadScope::House { origin_channel } => {
-                            observe_house_root(&mut tx, &fence, &node, origin_channel).await?
+                            observe_instance_root(&mut tx, &fence, &node, origin_channel).await?
                         }
                     };
                     let root = match root {

@@ -18,6 +18,41 @@ pub struct Wave {
     pub earth_damage: Option<[u16; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hit_effect: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cries: Option<Cries>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lure: Option<Lure>,
+}
+
+/// What the room's owner shouts when the callback commits. One line is drawn.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Cries {
+    pub at: Position,
+    pub lines: Vec<String>,
+    /// The sound of the blow, heard at the used object.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blow: Option<String>,
+}
+
+/// What the room calls to the players around it while no player stands in it.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Lure {
+    pub at: Position,
+    pub lines: Vec<String>,
+    pub every_ms: u32,
+}
+
+const MAX_CRIES: usize = 16;
+const MAX_CRY_BYTES: usize = 255;
+
+fn spoken(line: &str) -> bool {
+    !line.trim().is_empty() && line.len() <= MAX_CRY_BYTES && !line.chars().any(char::is_control)
+}
+
+fn spoken_lines(lines: &[String]) -> bool {
+    (1..=MAX_CRIES).contains(&lines.len()) && lines.iter().all(|line| spoken(line))
 }
 
 impl Wave {
@@ -86,6 +121,20 @@ impl Wave {
             && self
                 .hit_effect
                 .is_none_or(|effect| effect > 0 && self.earth_damage.is_some())
+            && self.cries.as_ref().is_none_or(|cries| {
+                self.contains(cries.at)
+                    && spoken_lines(&cries.lines)
+                    && cries
+                        .blow
+                        .as_ref()
+                        .is_none_or(|blow| !self.entrance && spoken(blow))
+            })
+            && self.lure.as_ref().is_none_or(|lure| {
+                self.entrance
+                    && self.contains(lure.at)
+                    && spoken_lines(&lure.lines)
+                    && (1_000..=3_600_000).contains(&lure.every_ms)
+            })
     }
 }
 
@@ -139,6 +188,59 @@ mod tests {
             .ok_or("wave")?;
         invalid.positions.clear();
         assert!(!invalid.valid(cuts[0]));
+        Ok(())
+    }
+
+    /// Crystal data-global/scripts/quests/demon_oak/actions_demon_oak.lua:122-125,
+    /// movements_entrance.lua:37 and globalevents_demon_oak_voices.lua:17-33.
+    #[test]
+    fn a_room_may_shout_at_a_blow_and_call_from_its_entrance() -> Result<(), String> {
+        let rows = super::super::parse(include_str!(
+            "../../../../../../content/quests/world-callbacks/demon-oak.json"
+        ))?;
+        let find = |entrance: bool| {
+            rows.iter()
+                .filter_map(|row| Some((row, row.effects.wave.clone()?)))
+                .find(|(_, wave)| wave.entrance == entrance && wave.chance_percent.is_none())
+                .ok_or("wave row")
+        };
+        let at = Position {
+            x: 32716,
+            y: 32349,
+            floor: -7,
+        };
+        let cries = |blow: Option<&str>| Cries {
+            at,
+            lines: vec!["CURSE YOU!".into()],
+            blow: blow.map(Into::into),
+        };
+        let lure = Lure {
+            at,
+            lines: vec!["I'm trapped, come here and free me fast!!".into()],
+            every_ms: 15_000,
+        };
+        let (cut, mut wave) = find(false)?;
+        wave.cries = Some(cries(Some("-krrrrak-")));
+        assert!(wave.valid(cut));
+        wave.lure = Some(lure.clone());
+        assert!(!wave.valid(cut), "only the entrance calls");
+        let (enter, mut wave) = find(true)?;
+        wave.cries = Some(cries(None));
+        wave.lure = Some(lure.clone());
+        assert!(wave.valid(enter));
+        wave.cries = Some(cries(Some("-krrrrak-")));
+        assert!(!wave.valid(enter), "an entrance strikes nothing");
+        wave.cries = None;
+        wave.lure = Some(Lure {
+            every_ms: 0,
+            ..lure.clone()
+        });
+        assert!(!wave.valid(enter));
+        wave.lure = Some(Lure {
+            lines: Vec::new(),
+            ..lure
+        });
+        assert!(!wave.valid(enter));
         Ok(())
     }
 }

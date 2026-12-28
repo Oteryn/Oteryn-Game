@@ -1,6 +1,6 @@
 //! STORE_V1 catalogue page 183 and purchase 185; connection dispatch enforces capability 154.
 use super::super::{AdmittedSession, FreshAdmissionAuthority};
-use super::Dispatch;
+use super::{DecidedRoute as _, Dispatch};
 use oteryn_protocol_oteryn::{ClientCommandView, CommandStatus, store as wire};
 
 pub(in super::super) fn handles_command(command_type: u32) -> bool {
