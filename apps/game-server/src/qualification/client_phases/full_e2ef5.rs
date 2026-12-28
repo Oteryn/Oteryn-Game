@@ -4765,7 +4765,12 @@ async fn walk_away_from_companion(
         }
         let occupied = tile(creature(client, owned)?.position)?;
         let owner = tile(client.world_spatial().actor_position)?;
-        if occupied.x.abs_diff(owner.x).max(occupied.y.abs_diff(owner.y)) > 1 {
+        if occupied
+            .x
+            .abs_diff(owner.x)
+            .max(occupied.y.abs_diff(owner.y))
+            > 1
+        {
             break;
         }
         client.service_liveness(Duration::from_secs(1)).await?;
