@@ -9720,7 +9720,11 @@
       "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
       "trigger": "use",
       "selector": {
-        "position": null,
+        "position": {
+          "x": 32993,
+          "y": 32401,
+          "floor": -11
+        },
         "unique": null,
         "action": 4638,
         "appearance": null
@@ -9734,6 +9738,20 @@
           "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission28",
           "minimum": 1,
           "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-south",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-north",
+          "minimum": 0,
+          "maximum": 0,
           "set": 1
         },
         {
@@ -9748,13 +9766,482 @@
         "item": "oteryn:item.tibia.i19129",
         "count": 1,
         "replacement": null,
-        "target_replacement": null
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false
       },
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_ashes.lua:1-16"
-      ]
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_ashes.lua:1-16",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.4:_Ashes_To_Ashes_/_Cinder_Sparks_/_A_Taste_Of_Ashes",
+        "content/world/placements/region-z11-x128-y126.b3:action 4638"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/gravedigger-ashes-north-1-start",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32993,
+          "y": 32401,
+          "floor": -11
+        },
+        "unique": null,
+        "action": 4638,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission28",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-south",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-north",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19129",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_ashes.lua:1-16",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.4:_Ashes_To_Ashes_/_Cinder_Sparks_/_A_Taste_Of_Ashes",
+        "content/world/placements/region-z11-x128-y126.b3:action 4638"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i19129",
+          "count": 1
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/gravedigger-ashes-north-2-finish",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32994,
+          "y": 32401,
+          "floor": -11
+        },
+        "unique": null,
+        "action": 4638,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission28",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-south",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-north",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission29",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19129",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_ashes.lua:1-16",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.4:_Ashes_To_Ashes_/_Cinder_Sparks_/_A_Taste_Of_Ashes",
+        "content/world/placements/region-z11-x128-y126.b3:action 4638"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/gravedigger-ashes-north-2-start",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32994,
+          "y": 32401,
+          "floor": -11
+        },
+        "unique": null,
+        "action": 4638,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission28",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-south",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-north",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19129",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_ashes.lua:1-16",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.4:_Ashes_To_Ashes_/_Cinder_Sparks_/_A_Taste_Of_Ashes",
+        "content/world/placements/region-z11-x128-y126.b3:action 4638"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i19129",
+          "count": 1
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/gravedigger-ashes-south-1-finish",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32993,
+          "y": 32406,
+          "floor": -11
+        },
+        "unique": null,
+        "action": 4638,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission28",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-north",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-south",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission29",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19129",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_ashes.lua:1-16",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.4:_Ashes_To_Ashes_/_Cinder_Sparks_/_A_Taste_Of_Ashes",
+        "content/world/placements/region-z11-x128-y126.b3:action 4638"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/gravedigger-ashes-south-1-start",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32993,
+          "y": 32406,
+          "floor": -11
+        },
+        "unique": null,
+        "action": 4638,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission28",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-north",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-south",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19129",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_ashes.lua:1-16",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.4:_Ashes_To_Ashes_/_Cinder_Sparks_/_A_Taste_Of_Ashes",
+        "content/world/placements/region-z11-x128-y126.b3:action 4638"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i19129",
+          "count": 1
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/gravedigger-ashes-south-2-finish",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32994,
+          "y": 32406,
+          "floor": -11
+        },
+        "unique": null,
+        "action": 4638,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission28",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-north",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-south",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission29",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19129",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_ashes.lua:1-16",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.4:_Ashes_To_Ashes_/_Cinder_Sparks_/_A_Taste_Of_Ashes",
+        "content/world/placements/region-z11-x128-y126.b3:action 4638"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/gravedigger-ashes-south-2-start",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32994,
+          "y": 32406,
+          "floor": -11
+        },
+        "unique": null,
+        "action": 4638,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission28",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-north",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/ashes-south",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19129",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_ashes.lua:1-16",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.4:_Ashes_To_Ashes_/_Cinder_Sparks_/_A_Taste_Of_Ashes",
+        "content/world/placements/region-z11-x128-y126.b3:action 4638"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i19129",
+          "count": 1
+        }
+      }
     },
     {
       "key": "oteryn:quest-callback/gravedigger-dormitory-exit",
@@ -9816,13 +10303,20 @@
         "item": "oteryn:item.tibia.i19089",
         "count": 1,
         "replacement": null,
-        "target_replacement": null
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false,
+        "alternatives": [
+          "oteryn:item.tibia.i19088"
+        ]
       },
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_hallowed.lua:1-16"
-      ]
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_hallowed.lua:1-16",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.2:_Grilled_To_The_Marrow_/_Holy_Smokes"
+      ],
+      "requires_world_admission": true
     },
     {
       "key": "oteryn:quest-callback/gravedigger-monk-4641",
@@ -10083,6 +10577,27 @@
           "set": 1
         },
         {
+          "track": "oteryn:quest-progress/gravedigger/blood-north-east",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/blood-south-west",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/blood-south-east",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission25",
           "minimum": -1,
           "maximum": 0,
@@ -10094,7 +10609,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_statue.lua:1-20"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_statue.lua:1-20",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.3:_Blood_And_Toll_/_There_Will_Be_Blood_/_Let_There_Be_Blood!"
       ]
     },
     {

@@ -2,6 +2,105 @@
   "schema": 1,
   "tracks": [
     {
+      "key": "oteryn:quest-progress/gravedigger/ashes-north",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.4:_Ashes_To_Ashes_/_Cinder_Sparks_/_A_Taste_Of_Ashes"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/gravedigger/ashes-south",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.4:_Ashes_To_Ashes_/_Cinder_Sparks_/_A_Taste_Of_Ashes"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/gravedigger/blood-north-east",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.3:_Blood_And_Toll_/_There_Will_Be_Blood_/_Let_There_Be_Blood!"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/gravedigger/blood-south-east",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.3:_Blood_And_Toll_/_There_Will_Be_Blood_/_Let_There_Be_Blood!"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/gravedigger/blood-south-west",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.3:_Blood_And_Toll_/_There_Will_Be_Blood_/_Let_There_Be_Blood!"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/gravedigger/candle-attempt",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2147483647,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.5:_Candle_in_the_Dark_Wind_/_Lighten_Up_/_The_Darkness_Awaits"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/gravedigger/joined-fragment",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.3,_Ch.5:_Friendship_Is_Magic_/_Diggin'_Deeper_/_Covered_Up_Real_Nice_/_A_Hazy_Shade_of_White"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/gravedigger/replacement-bone",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2147483647,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.5:_Candle_in_the_Dark_Wind_/_Lighten_Up_/_The_Darkness_Awaits"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/gravedigger/replacement-parchment",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2147483647,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.5:_Candle_in_the_Dark_Wind_/_Lighten_Up_/_The_Darkness_Awaits"
+      ]
+    },
+    {
       "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission01",
       "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
       "initial": -1,
@@ -608,6 +707,64 @@
     }
   ],
   "callbacks": [
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/join-fragment",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "join fragment"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission72",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/bookcase",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/joined-fragment",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19146",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i19158",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i18933",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You piece the incantation fragment back together."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.3,_Ch.5:_Friendship_Is_Magic_/_Diggin'_Deeper_/_Covered_Up_Real_Nice_/_A_Hazy_Shade_of_White"
+      ],
+      "carried_item": "oteryn:item.tibia.i19146",
+      "carried_target": "oteryn:item.tibia.i19158",
+      "per_occurrence_mint": true
+    },
     {
       "key": "oteryn:quest-reward/gravedigger-of-drefia/mission01",
       "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
@@ -1884,12 +2041,7 @@
           "set": 1
         }
       ],
-      "take": [
-        {
-          "item": "oteryn:item.tibia.i18933",
-          "count": 1
-        }
-      ],
+      "take": [],
       "give": null,
       "outfit": null,
       "achievement": null,
@@ -1900,10 +2052,17 @@
         "There must be. Go look there. Next to the fiveserrated room, a small library. Go go go!"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:391"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:391",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.3,_Ch.5:_Friendship_Is_Magic_/_Diggin'_Deeper_/_Covered_Up_Real_Nice_/_A_Hazy_Shade_of_White"
       ],
       "failure_reply": [
         "You don't have my scroll."
+      ],
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i19146",
+          "count": 1
+        }
       ]
     },
     {
@@ -1924,6 +2083,13 @@
           "preserve": true
         },
         {
+          "track": "oteryn:quest-progress/gravedigger/joined-fragment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission73",
           "minimum": -1,
           "maximum": 0,
@@ -1932,7 +2098,7 @@
       ],
       "take": [
         {
-          "item": "oteryn:item.tibia.i19158",
+          "item": "oteryn:item.tibia.i18933",
           "count": 1
         }
       ],
@@ -1945,7 +2111,8 @@
         "You have done well. Only one thing remains, and you shall be rich beyond your dreams. Ready for the really final task?"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:528"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:528",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.3,_Ch.5:_Friendship_Is_Magic_/_Diggin'_Deeper_/_Covered_Up_Real_Nice_/_A_Hazy_Shade_of_White"
       ],
       "failure_reply": [
         "You don't have my scroll."
@@ -2480,6 +2647,168 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/zarifan.lua:75"
       ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/recover-bone",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "bone"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission31",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission32",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i19166",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You lost my bone key. Well, that's just like you. Take the spare key. AND DON'T LOSE IT this time."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.5:_Candle_in_the_Dark_Wind_/_Lighten_Up_/_The_Darkness_Awaits"
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i19166",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/gravedigger/replacement-bone",
+        "maximum": 2147483647
+      },
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/recover-candles",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "candles"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission31",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission32",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission32a",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission32b",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission33",
+          "minimum": -1,
+          "maximum": 0,
+          "set": -1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You... what? How can you so careless and still be alive?! Okay - let's start ALL OVER again. Go back to my candle cache and identify candles!"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.5:_Candle_in_the_Dark_Wind_/_Lighten_Up_/_The_Darkness_Awaits"
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/gravedigger/candle-attempt",
+        "maximum": 2147483647
+      }
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/recover-parchment",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "parchment"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission31",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission32",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i19132",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "LOST the parchment? What did you do, use it as a handkerchief? <grumble> ...Here. Now go!"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.5:_Candle_in_the_Dark_Wind_/_Lighten_Up_/_The_Darkness_Awaits"
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i19132",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/gravedigger/replacement-parchment",
+        "maximum": 2147483647
+      },
+      "per_occurrence_mint": true
     },
     {
       "key": "oteryn:quest-reward/gravedigger-of-drefia/wear-cape",

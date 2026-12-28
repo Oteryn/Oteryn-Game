@@ -1,0 +1,136 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "title": "The Gravedigger of Drefia Quest",
+      "kind": "storyline",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission01",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Omrabas",
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission01",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You agreed to help Omrabas rebuild his body."
+        },
+        {
+          "name": "Vol.1, Ch.1: Spare Parts / Sharpen Elbows",
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission02",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You brought Omrabas two ghoul snacks."
+        },
+        {
+          "name": "Vol.1, Ch.2: Idle Hands / Coming In Handy",
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission04",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You supplied the missing skeletal hands."
+        },
+        {
+          "name": "Vol.1, Ch.3: Take Heart / Heartfelt",
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission07",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You returned Omrabas’ heart."
+        },
+        {
+          "name": "Vol.1, Ch.4: A No-Brainer / Brained Up / Brained Up And Ready",
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission10",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You brought Omrabas a stimulated brain."
+        },
+        {
+          "name": "Vol.1, Ch.5: An Innard Job / Snaky Intestines",
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission13",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You caught a snake to serve as intestines."
+        },
+        {
+          "name": "Vol.2, Ch.1: Dragonic Appetites / Dragon Hallowtosis",
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission16",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You hallowed the Dragonsoul Altar with three dragon tears."
+        },
+        {
+          "name": "Vol.2, Ch.2: Grilled To The Marrow / Holy Smokes",
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission21",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You fed a hallowed bone to the Bonemarrow Altar."
+        },
+        {
+          "name": "Vol.2, Ch.3: Blood And Toll / There Will Be Blood / Let There Be Blood!",
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission26",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You anointed four stones and sounded the Bloodgong."
+        },
+        {
+          "name": "Vol.2, Ch.4: Ashes To Ashes / Cinder Sparks / A Taste Of Ashes",
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission30",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You scattered shadow ashes on both stones of the Fireglass Altar."
+        },
+        {
+          "name": "Vol.2, Ch.5: Candle in the Dark Wind / Lighten Up / The Darkness Awaits",
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission34",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You lit the three candles at the Shadowthrone Altar."
+        },
+        {
+          "name": "Vol.3, Ch.1: Lust for Life / By Rite of Blood",
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission43",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You recovered the first incantation fragment with help from Tomruk the Ruddy."
+        },
+        {
+          "name": "Vol.3, Ch.2: Out of the Shadows",
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission51",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You followed Oblivion’s clues and dug up another fragment."
+        },
+        {
+          "name": "Vol.3, Ch.3: All Good Things Are Three / Finders Keepers, Again",
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission58",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You tracked the missing fragment to the Necromancer Servant."
+        },
+        {
+          "name": "Vol.3, Ch.4: The Dark Piper of Drefia / Four Down, One To Go",
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission69",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You recovered the fourth fragment with Elyen Ravenlock’s help."
+        },
+        {
+          "name": "Vol.3, Ch.5: Friendship Is Magic / Diggin' Deeper / Covered Up Real Nice / A Hazy Shade of White",
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission73",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You pieced the torn fragment together and Omrabas restored the scroll."
+        },
+        {
+          "name": "Vol.3, Ch.6: The Right Rite",
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission76",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "The ritual failed. Omrabas gave you a nail case."
+        }
+      ]
+    }
+  ]
+}
