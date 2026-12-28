@@ -720,6 +720,7 @@ def build_ancient_aucar(root=ROOT):
             },
         }
     ]
+    finishes = []
     for addon, creature, area, equipped in (
         (1, bosses[0][1], ahau, body),
         (2, "oteryn:creature.mitmah_vanguard", mitmah, ()),
@@ -728,7 +729,7 @@ def build_ancient_aucar(root=ROOT):
             "key": transition + f"addon{addon}",
             "creature": creature,
             "track": prefix + f"addon{addon}",
-            "gate": prefix + "addons",
+            "gate": prefix + ("addon2" if addon == 1 else "addons"),
             "gate_value": 0,
             "minimum": 0,
             "maximum": 1,
@@ -751,6 +752,27 @@ def build_ancient_aucar(root=ROOT):
                 "trigger": {"kind": "kill", "counter": counter},
             }
         )
+        # Either addon can be last. Ahau must check and consume the set in
+        # the completing transaction. Vanguard already grants its addon on
+        # every eligible first kill, so its second counter only records s6.
+        key = "s6-ahau" if addon == 1 else "s6-mitmah"
+        finish = {
+            **counter,
+            "key": transition + key,
+            "gate": prefix + ("addon2" if addon == 1 else "addon1"),
+            "gate_value": 1,
+            "track": prefix + "addons",
+        }
+        if addon == 2:
+            del finish["outfit_reward"]
+        finishes.append(
+            {
+                "key": key,
+                "completes": True,
+                "trigger": {"kind": "kill", "counter": finish},
+            }
+        )
+    stages.extend(finishes)
     return {
         "schema": 1,
         "quests": [
@@ -766,11 +788,14 @@ def build_ancient_aucar(root=ROOT):
                 "stages": stages,
                 "sources": [
                     path + ":s1",
+                    path + ":s6",
                     bosses[0][0] + ":Ahau",
                     parents[0] + ":City of Gold",
                     "docs/reference/content-prep/M25-boss2-sources.md:Crystal arena bounds",
                     "https://www.tibiawiki.com.br/index.php?curid=58011&oldid=409735",
                     "https://tibia.fandom.com/index.php?curid=101462&oldid=1045730",
+                    "https://tibia.fandom.com/index.php?curid=101463&oldid=1045728",
+                    "https://tibia.fandom.com/wiki/Warrior_of_the_Iks",
                 ],
             }
         ],
