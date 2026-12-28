@@ -5040,8 +5040,8 @@ async fn walk_rat_site(
     Ok(true)
 }
 
-/// Walk to a tile whose four neighbours are free: a second summon needs a free tile beside its
-/// owner, and Rats live in narrow passages.
+/// Walk to the roomiest tile in reach: a second summon needs a free tile beside its owner, and
+/// Rats live in narrow passages. Two free neighbours leave one for each of the two companions.
 async fn open_ground(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -5058,7 +5058,7 @@ async fn open_ground(
             .filter_map(|entry| tile(entry.position).ok())
             .collect();
         let free = |at: TilePos| at.floor == here.floor && !occupied.contains(&at);
-        let roomy = |at: TilePos| {
+        let roomy = |at: TilePos, needed: usize| {
             world
                 .base()
                 .tile(at.x, at.y, at.floor)
@@ -5070,9 +5070,13 @@ async fn open_ground(
                     StepDirection::West,
                 ]
                 .into_iter()
-                .all(|direction| destination(world, at, direction).is_some_and(free))
+                .filter(|&direction| destination(world, at, direction).is_some_and(free))
+                .count()
+                    >= needed
         };
-        let path = route_avoiding(world, here, roomy, free)
+        let path = [4, 3, 2]
+            .into_iter()
+            .find_map(|needed| route_avoiding(world, here, |at| roomy(at, needed), free))
             .ok_or_else(|| format!("companion: no open ground on this floor from {here:?}"))?;
         if walk_rat_site(client, world, &path, companions).await? {
             return Ok(());

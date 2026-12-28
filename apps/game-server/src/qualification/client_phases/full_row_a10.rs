@@ -42,7 +42,8 @@ struct Results {
 impl Results {
     async fn step(&mut self, name: &'static str, run: impl Future<Output = TestResult>) {
         self.observed.insert(name.to_owned());
-        match verdict::indexed_timeout(Duration::from_secs(20), verdict::observe(run)).await {
+        // A step may hold a logout, a new login and the walk into the house.
+        match verdict::indexed_timeout(Duration::from_secs(60), verdict::observe(run)).await {
             Ok(Ok(())) => evidence(&format!("A10_CHECK step={name} status=PASS")),
             Ok(Err(error)) => self.fail(name, &error.to_string()),
             Err(_) => self.fail(name, "timed-out"),

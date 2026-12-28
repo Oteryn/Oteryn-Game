@@ -250,8 +250,13 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     drop(client);
     wait_character_released(clients, 1).await?;
     client = connect_world(clients, 0xb5).await?;
-    let refill =
-        part("I14", "keg-refill", 60, refill_keg(&mut client, items.flask, items.potion)).await;
+    let refill = part(
+        "I14",
+        "keg-refill",
+        60,
+        refill_keg(&mut client, world, items.flask, items.potion),
+    )
+    .await;
     if refill.is_some() {
         row.pass("cask-keg-refill", "accepted-flask-debit-and-potion-credit");
     }
@@ -398,8 +403,49 @@ async fn special_food(row: &mut Row, client: &mut DevClientSession) -> TestResul
 
 const HEALTH_KEG: u32 = 25903;
 
+/// The full keg weighs 675 oz, more than this character can carry: the refilled potion would fall
+/// at its feet. The player puts the keg down first and refills beside it.
+async fn put_down(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    keg: std::num::NonZeroU32,
+) -> TestResult<oteryn_protocol_oteryn::item_view::ItemHandle> {
+    use oteryn_protocol_oteryn::item_view::{
+        ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome, WorldTilePosition,
+    };
+    use oteryn_protocol_oteryn::world_map::MapDefinition;
+    let source = full_row_e09::item(client, keg)?.handle;
+    let here = client.world_spatial().actor_position;
+    let at = town_actions::CARDINAL_STEPS
+        .into_iter()
+        .find_map(|step| destination(world, tile(here).ok()?, step))
+        .ok_or("no free tile beside the character for the keg")?;
+    let ground = ActorPosition {
+        x: i32::from(at.x),
+        y: i32::from(at.y),
+        floor: here.floor,
+    };
+    let intent = ItemMoveIntent {
+        source,
+        destination: ItemMoveDestination::Ground(WorldTilePosition {
+            x: ground.x,
+            y: ground.y,
+            floor: ground.floor,
+        }),
+    };
+    let (moved, _, _) = character_prep::move_item_unless_busy(client, &intent).await?;
+    if moved.outcome != ItemMoveOutcome::Moved {
+        return Err(format!("putting the keg down was refused: {moved:?}").into());
+    }
+    character_prep::await_state(client, "keg on the ground", |client, _| {
+        full_row_a10::furniture_at(client, ground, MapDefinition::Item(keg))
+    })
+    .await
+}
+
 async fn refill_keg(
     client: &mut DevClientSession,
+    world: &BundleWorld,
     flask: std::num::NonZeroU32,
     potion: std::num::NonZeroU32,
 ) -> TestResult {
@@ -408,6 +454,7 @@ async fn refill_keg(
     };
 
     let keg = provisioning::item_reference(&provisioning::item_index()?, HEALTH_KEG)?;
+    let keg_handle = put_down(client, world, keg).await?;
     let inventory = client.inventory().ok_or("keg-use inventory missing")?;
     let handle = |definition| inventory.entries.iter()
         .find(|item| item.item_definition_ref == definition).map(|item| item.handle);
@@ -415,7 +462,7 @@ async fn refill_keg(
         target: UseTarget::Item(handle(flask).ok_or("keg-use flask handle missing")?),
         use_with: None,
         use_with_position: None,
-        use_with_map_item: Some(MapUseTarget::Item(handle(keg).ok_or("keg-use keg handle missing")?)),
+        use_with_map_item: Some(MapUseTarget::Item(keg_handle)),
     };
     let flask_before = quantity(client, flask)?;
     let potion_before = quantity(client, potion)?;

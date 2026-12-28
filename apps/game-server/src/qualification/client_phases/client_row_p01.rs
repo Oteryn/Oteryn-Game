@@ -553,8 +553,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .into());
     }
     evidence("P01_CHECK client-second-rat-delta PASS one-to-two exact-views");
-    if full_row_p01::refusal_wallet(&client, clients).await? != wallet {
-        return Err("P01.client wallet changed before logout after the refusal".into());
+    let held = full_row_p01::refusal_wallet(&client, clients).await?;
+    if held != wallet {
+        return Err(format!(
+            "P01.client wallet changed before logout after the refusal: before={wallet:?} now={held:?}"
+        )
+        .into());
     }
     let old_session = client.join_snapshot().game_session_id;
     logout_from_protected_ground(&mut client, clients, world, &metadata.spawns).await?;
