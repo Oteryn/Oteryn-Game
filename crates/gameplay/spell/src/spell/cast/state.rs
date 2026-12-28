@@ -180,6 +180,15 @@ impl PlayerSpellState {
                 .premium_valid_until_micros
                 .is_some_and(|until| now_micros < until)
     }
+    /// The vocation whose benefits apply now: the stored one keeps its base key, and the
+    /// promotion counts only while Premium is current.
+    pub const fn effective_vocation(&self) -> Vocation {
+        if self.premium_current && self.stored_promotion {
+            self.facts.vocation.promoted()
+        } else {
+            crate::spell::food_regeneration::effective(self.facts.vocation, self.premium_current)
+        }
+    }
     pub const fn source_party_vocation(&self) -> Vocation {
         self.facts.vocation
     }
@@ -574,7 +583,10 @@ impl PlayerSpellState {
             vocation: self.facts.vocation,
             level: self.facts.level,
             magic_level: self.facts.magic_level,
-            premium: crate::spell::CasterPremium::from_current(self.premium_current),
+            premium: crate::spell::CasterPremium::from_projection(
+                self.premium_current,
+                self.stored_promotion,
+            ),
             mana: self.mana,
             max_mana: self.facts.max_mana,
             soul: self.soul,

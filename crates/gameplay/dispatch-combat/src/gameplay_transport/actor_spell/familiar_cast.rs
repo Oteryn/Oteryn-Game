@@ -960,9 +960,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 use crate::durability::character_authority::CharacterAuthorityError;
                 match self
                     .root
-                    .read_gameplay_fence_matching(self.character, session, |current| {
-                        current.session_state() == GameSessionState::Active
-                    })
+                    .read_active_gameplay_fence(self.character, session)
                     .await
                 {
                     Ok(fence) => Ok(fence),

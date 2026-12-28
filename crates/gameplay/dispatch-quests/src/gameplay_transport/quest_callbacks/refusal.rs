@@ -1,5 +1,7 @@
 //! Names the check that refused one quest USE.
 
+use crate::durability::character_progression::CharacterProgressionError;
+use crate::durability::quest_state::QuestTransitionOutcome;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use std::cell::Cell;
 use std::panic::Location;
@@ -8,6 +10,22 @@ pub type Site = &'static Location<'static>;
 
 tokio::task_local! {
     static REFUSED_AT: Cell<Option<Site>>;
+    static REFUSED_FOR: std::cell::RefCell<Option<String>>;
+}
+
+/// Keeps why the durable transition did not commit: the refusal, or only the name of the error.
+pub fn note_unpaid(outcome: &Result<QuestTransitionOutcome, CharacterProgressionError>) {
+    let cause = match outcome {
+        Ok(QuestTransitionOutcome::Refused(refusal)) => format!("{refusal:?}"),
+        Ok(QuestTransitionOutcome::ObligationClosed) => "ObligationClosed".to_owned(),
+        Ok(_) => return,
+        Err(error) => format!("{error:?}")
+            .split(|letter: char| !letter.is_ascii_alphanumeric())
+            .next()
+            .unwrap_or_default()
+            .to_owned(),
+    };
+    let _ = REFUSED_FOR.try_with(|last| last.replace(Some(cause)));
 }
 
 /// The refusal of the calling check. A STEP goes through the same checks and is not noted.
@@ -26,14 +44,21 @@ pub async fn finish_quest_use(
     key: &str,
     operation: impl Future<Output = UseDisposition>,
 ) -> UseDisposition {
-    let mut operation = Box::pin(REFUSED_AT.scope(Cell::new(None), async {
-        let result = operation.await;
-        (result, REFUSED_AT.with(Cell::get))
-    }));
-    let (result, site) = match tokio::time::timeout_at(deadline, operation.as_mut()).await {
+    let mut operation = Box::pin(REFUSED_AT.scope(
+        Cell::new(None),
+        REFUSED_FOR.scope(std::cell::RefCell::new(None), async {
+            let result = operation.await;
+            (
+                result,
+                REFUSED_AT.with(Cell::get),
+                REFUSED_FOR.with(std::cell::RefCell::take),
+            )
+        }),
+    ));
+    let (result, site, cause) = match tokio::time::timeout_at(deadline, operation.as_mut()).await {
         Ok(ended) => ended,
         Err(_) if publication.load(std::sync::atomic::Ordering::Relaxed) => operation.await,
-        Err(_) => (UseDisposition::Rejected, None),
+        Err(_) => (UseDisposition::Rejected, None, None),
     };
     if result == UseDisposition::Rejected {
         let at = site.map_or_else(
@@ -41,7 +66,8 @@ pub async fn finish_quest_use(
             |site| format!("{}:{}", site.file(), site.line()),
         );
         oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(&format!(
-            "event=quest_use_refused key={key} at={at}"
+            "event=quest_use_refused key={key} at={at} cause={}",
+            cause.as_deref().unwrap_or("none")
         ));
     }
     result

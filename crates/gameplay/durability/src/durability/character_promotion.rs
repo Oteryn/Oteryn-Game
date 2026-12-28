@@ -1,10 +1,11 @@
 //! Permanent promotion read by fenced owners; absence means never purchased.
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use super::character_progression::{CharacterProgressionError, assert_item_only_fence};
+use super::character_progression::{
+    CharacterProgressionError, assert_item_only_fence, observe_item_only_fence,
+};
 use super::db::pass_locks::PassKeys;
 use super::db::{
-    begin_background_sensitive_transaction, begin_semantic_transaction, commit_semantic_read,
-    lock_admission_relations,
+    begin_background_sensitive_transaction, commit_semantic_read, lock_admission_relations,
 };
 use super::item_transfer::CurrentCharacterItemFence;
 use super::npc_purchase::PurchaseReceipt;
@@ -33,18 +34,11 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    let promoted = read_durable_promotion(&mut tx, character).await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(promoted))
-                })
-            })
-            .await?
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move { read_durable_promotion(tx, character).await })
+        })
+        .await
+        .map_err(CharacterProgressionError::from)
     }
 
     pub async fn read_promotion_for_session(
@@ -81,6 +75,19 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
+        if command.is_none() && self.has_read_connections() {
+            return self
+                .run_look_in_turn(recovery, move |tx| {
+                    Box::pin(async move {
+                        if let Err(error) = observe_item_only_fence(tx, &fence, &node).await? {
+                            return Ok(Err(error));
+                        }
+                        let promoted = read_durable_promotion(tx, fence.character_id).await?;
+                        Ok(Ok((promoted, None)))
+                    })
+                })
+                .await?;
+        }
         self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
             .await?
             .run(move |holder, deadline| {

@@ -119,7 +119,7 @@ pub fn apply_world_regeneration(
     .filter(|remaining| *remaining > 0)?;
     // Crystal world_bonus.lua:26-48 adds a separate COMBAT/sub0 regeneration
     // condition. Nonzero vocation gains yield at least one additional point.
-    let vocation = state.source_party_vocation();
+    let vocation = state.effective_vocation();
     let rate = crate::spell::food_regeneration::rate(vocation);
     // Crystal data/XML/vocations.xml:139,151 supplies the Cake condition's Monk intervals.
     let health_interval_ms = match (seasonal_percent, vocation) {
