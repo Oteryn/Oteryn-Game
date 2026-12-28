@@ -16,7 +16,10 @@ use crate::gameplay_transport::{
 };
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_quests::quest::{reward_callbacks, world_callbacks::Position};
-use oteryn_protocol_oteryn::world_object::UseDisposition;
+use oteryn_protocol_oteryn::{
+    tutorial_notices::CAPABILITY_TUTORIAL_NOTICES_V1,
+    world_object::{CAPABILITY_WORLD_INTERACTION_V1, UseDisposition},
+};
 use std::time::Instant;
 
 #[test]
@@ -180,10 +183,31 @@ async fn play(h: &Harness) -> TestResult {
     let mut admitted = deps.admitted;
     admitted.runtime_actor = Some(deps.actor);
     admitted.first_entry = FirstEntryOutcome::Positioned;
-    let caps = &[4, 6, 13, 15, 16];
+    // The Annihilator achievement text is delivered on the tutorial notice channel.
+    let offered = owner.offered_capabilities();
+    let mut pending = vec![
+        CAPABILITY_WORLD_INTERACTION_V1,
+        CAPABILITY_TUTORIAL_NOTICES_V1,
+    ];
+    let mut supported = std::collections::BTreeSet::new();
+    while let Some(id) = pending.pop() {
+        if supported.insert(id) {
+            let capability = offered
+                .iter()
+                .find(|cap| cap.id == id)
+                .ok_or("missing journey capability")?;
+            pending.extend_from_slice(capability.requires);
+        }
+    }
+    let caps: Vec<_> = supported.into_iter().collect();
     admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(owner.offered_capabilities(), caps)
-            .ok_or("journey capabilities")?;
+        SelectedCapabilities::select(offered, &caps).ok_or("journey capabilities")?;
+    assert!(
+        admitted
+            .continuity
+            .selected_capabilities
+            .contains(CAPABILITY_TUTORIAL_NOTICES_V1)
+    );
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await
