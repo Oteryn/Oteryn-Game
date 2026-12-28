@@ -27,7 +27,7 @@ def storage(track, before, after):
     return {"track": track, "minimum": before, "maximum": before, "set": after}
 
 
-def callback(key, changes, reply, evidence, **fields):
+def callback(key, changes, reply, evidence, *, experience=None, **fields):
     return {
         "key": f"oteryn:quest-reward/isle-of-evil/{key}",
         "quest": QUEST,
@@ -40,8 +40,9 @@ def callback(key, changes, reply, evidence, **fields):
         "give": None,
         "outfit": None,
         "achievement": None,
+        **({"experience": experience} if experience is not None else {}),
         "reply": reply,
-        "sources": [evidence],
+        "sources": evidence if isinstance(evidence, list) else [evidence],
     } | fields
 
 
@@ -153,11 +154,15 @@ def generate(corpse_script, king_script):
                 storage(PREFIX + "mission07", 3, 4),
             ],
             re.findall(r'"([^"]+)"', message),
-            source("npc/king_tibianus.lua", "219-231"),
+            [
+                source("npc/king_tibianus.lua", "219-231"),
+                "tibiawiki-fandom:The Isle of Evil Quest/Spoiler:2021-06-13:Mission 7",
+            ],
             npc="oteryn:npc.king_tibianus",
             keywords=["fan club membership card"],
             give=reward(doll),
             achievement="oteryn:achievement/king_tibianus_fan",
+            experience=6666,
             completes=True,
         )
     )
@@ -494,7 +499,7 @@ def world_program():
             "offerings": [],
             "return_on_failure": False,
             "failure_message": None,
-            "sources": [source(*cite)],
+            "sources": [source(*cite)] if isinstance(cite, tuple) else cite,
         } | fields
 
     def tool(item, *, replacement=None, reusable=False):
@@ -585,6 +590,43 @@ def world_program():
         )
         exit_ship["selector"]["position_aliases"] = [position(32671, 31455, -6)]
         result.append(exit_ship)
+    # The west room has one box. Crystal's written form of old paper is 8748.
+    book_track = KV + "isle-of-evil-book"
+    book = world(
+        "book-box",
+        position(32674, 31989, -14),
+        2469,
+        [
+            "tibiawiki-fandom:The Isle of Evil Quest/Spoiler:2021-06-13:Method",
+            "tibiawiki-fandom:Isle of Evil (Book):2023-07-28",
+            "tibiawiki-fandom:Old Piece of Paper:2023-07-16",
+            f"crystal:{PIN}:data/items/items.xml:5015-5019,23377-23382",
+            "content/world/placements/region-z14-x127-y124.b3:32674,31989,14:1",
+        ],
+        requires_world_admission=True,
+        storage=[
+            preserve(PREFIX + "questline", 1) | {"maximum": 16},
+            storage(book_track, 0, 1),
+        ],
+        track_initials={book_track: 0},
+        item_reward=reward(8748) | {
+            "text": (
+                "Eventually we reached an island that was thoroughly evil. It took all our courage and "
+                "bravery to make our way through the dangerous territory to the dominating structure of "
+                "the evil tower that loomed over the whole isle. We were well aware that the master of "
+                "that tower had to be the epitome of evil and we had to enter his tower, regardless of "
+                "the dangers involved. Only few had ever reached the isle and none of them had ever "
+                "returned to tell the tale. But we were there and knew that it was our destiny to face "
+                "the master of the isle. Retreat was not an option. We braved all the dangers that the "
+                "isle seemed to throw against us and finally stood in front of the tower. Who would carry "
+                "on our work if we failed? We knew if we did not stop the master of this isle, it might "
+                "take decades until somebody else would find this isle and then it might be too late to "
+                "stop the fiendish plot that threatened the whole world."
+            )
+        },
+    )
+    book["selector"]["ordinal"] = 1
+    result.append(book)
     # Crystal chest.lua:3158-3165 gives z=110. The retained chest with its
     # exact x, y and appearance is on floor 10.
     chest_track = KV + "nautical-map"
