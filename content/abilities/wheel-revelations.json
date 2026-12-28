@@ -1,0 +1,11 @@
+{
+  "revelations": [
+    [["knight", "elite_knight"], [["Executioner's Throw", "red"], ["Avatar of Steel", "purple"], ["Combat Mastery", "blue"]]],
+    [["paladin", "royal_paladin"], [["Divine Grenade", "red"], ["Avatar of Light", "purple"], ["Divine Empowerment", "blue"]]],
+    [["druid", "elder_druid"], [["Blessing of the Grove", "red"], ["Avatar of Nature", "purple"], ["Twin Burst", "blue"]]],
+    [["sorcerer", "master_sorcerer"], [["Beam Mastery", "red"], ["Avatar of Storm", "purple"], ["Lord of Destruction", "blue"]]],
+    [["monk", "exalted_monk"], [["Spiritual Outburst", "red"], ["Avatar of Balance", "purple"], ["Ascetic", "blue"]]]
+  ],
+  "burst_revelation": "Twin Burst",
+  "burst_spells": ["Ice Burst", "Terra Burst"]
+}
