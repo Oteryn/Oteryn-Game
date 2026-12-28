@@ -156,7 +156,12 @@ async fn visit(h: &Harness) -> TestResult {
         (614, "yes", None),
     ] {
         let reply = talk_outcome(&mut owner, &mut admitted, npc, id, word).await?;
-        assert_eq!(reply.disposition, NpcIntentDisposition::Ok, "{id} {word}");
+        let disposition = if id == 613 {
+            NpcIntentDisposition::Rejected
+        } else {
+            NpcIntentDisposition::Ok
+        };
+        assert_eq!(reply.disposition, disposition, "{id} {word}");
         if let Some(text) = expected {
             let lines = reply.conversation.ok_or("missing Rosemarie reply")?.lines;
             assert!(

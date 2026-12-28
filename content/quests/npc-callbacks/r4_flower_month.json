@@ -38,6 +38,7 @@
         "You don't have enough seeds."
       ],
       "msg_contains": true,
+      "failure_topic": 0,
       "clear_topic_on_refusal": true,
       "repeatable": true
     }

@@ -511,6 +511,10 @@
           "locator": "oteryn:loot.creature.dryad, 1-3 seeds (https://tibia.fandom.com/wiki/Dryad, 2026-06-25)"
         },
         {
+          "path": "content/quests/npc-offers/r4_flower_month.json",
+          "locator": "Crystal 201189f8 data-global/npc/rosemarie.lua:55 (blessing/job/offer), 56-64 (plant), 97-102 (seed/seeds), 112-114 (no)"
+        },
+        {
           "path": "docs/reference/WPKG-CONTRACT-NOTES.md",
           "locator": "Flower Month follows Crystal, four areas until reset"
         },
