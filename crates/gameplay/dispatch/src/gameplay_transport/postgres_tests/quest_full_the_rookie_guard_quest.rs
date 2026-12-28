@@ -2,7 +2,7 @@
 use super::fixture::debug;
 use super::{
     TestResult,
-    classic_quests_fixtures::{install, talk},
+    classic_quests_fixtures::{install, talk, talk_expecting},
     m39_bone_journey_fixtures::carried,
     quest_world_callbacks_fixtures::callback,
     source_map_walk_fixtures::{Place, Walk, tile, walk},
@@ -10,6 +10,7 @@ use super::{
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::{reward_callbacks, world_callbacks::Callback};
+use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use std::time::Instant;
 
@@ -109,7 +110,15 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     assert_eq!(w.track(mission).await?, Some(5));
     assert_eq!(carried(w.h, 3426).await?, 1);
     // The report is no longer eligible, even under a fresh command ID.
-    talk(w.owner, w.admitted, npc, 107, "yes").await?;
+    talk_expecting(
+        w.owner,
+        w.admitted,
+        npc,
+        107,
+        "yes",
+        NpcIntentDisposition::Rejected,
+    )
+    .await?;
     assert_eq!(carried(w.h, 3426).await?, 1);
     assert_eq!(w.track(mission).await?, Some(5));
     let rats = reward("/rookie-rats")?;
