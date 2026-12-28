@@ -1456,13 +1456,13 @@ mod tests {
 
     #[test]
     fn a_fall_onto_a_blocked_tile_ends_there_only_for_its_callback() {
-        // Crystal's waterfall: the hole 32966,32626,4 drops onto the blocked cliff tile below it.
-        let origin = (32965, 32626, 4);
-        let cliff = (32966, 32626, 5);
-        let table = table(&[((32966, 32626, 4), DOWN)]);
+        // Like Crystal's waterfall: a hole drops onto the blocked cliff tile below it.
+        let origin = (3, 3, 4);
+        let cliff = (4, 3, 5);
+        let table = table(&[((4, 3, 4), DOWN)]);
         for (owned, expected) in [
             (Some(cliff), Ok((cliff, true))),
-            (Some((32966, 32627, 5)), Err(Refusal::Blocked)),
+            (Some((4, 4, 5)), Err(Refusal::Blocked)),
             (None, Err(Refusal::Blocked)),
         ] {
             assert_eq!(
