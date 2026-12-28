@@ -316,7 +316,6 @@ pub(super) async fn authored_target(
     required_spawn: Option<TilePos>,
 ) -> TestResult<(TilePos, oteryn_dev_client::WorldSpatialEntity)> {
     use oteryn_dev_client::EntityKind;
-    let from = tile(client.world_spatial().actor_position)?;
     let mut reserved = BTreeSet::new();
     let mut points = std::collections::BTreeSet::new();
     for source in &spawns.sources {
@@ -336,28 +335,41 @@ pub(super) async fn authored_target(
             }
         }
     }
-    let occupied = client_row_p01::occupied_rat_route_tiles(client);
     let adjacent = |a: TilePos, b: TilePos| {
         a.floor == b.floor && a.x.abs_diff(b.x).max(a.y.abs_diff(b.y)) == 1
     };
-    let path = route_avoiding(
-        world,
-        from,
-        |at| {
-            points.iter().any(|&point| {
-                required_spawn.is_none_or(|required| point == required) && adjacent(at, point)
-            }) && world
-                .base()
-                .tile(at.x, at.y, at.floor)
-                .is_some_and(|tile| !tile.protection_zone())
-        },
-        |at| !occupied.contains(&at) && !reserved.contains(&at),
-    )
-    .ok_or_else(|| format!("no first-attempt route to an authored {key} spawn"))?;
-    let goal = path
-        .iter()
-        .try_fold(from, |at, &direction| destination(world, at, direction))
-        .ok_or("authored spawn route has no landing")?;
+    let mut detours = 0;
+    let goal = loop {
+        let from = tile(client.world_spatial().actor_position)?;
+        let occupied = client_row_p01::occupied_rat_route_tiles(client);
+        let path = route_avoiding(
+            world,
+            from,
+            |at| {
+                points.iter().any(|&point| {
+                    required_spawn.is_none_or(|required| point == required) && adjacent(at, point)
+                }) && world
+                    .base()
+                    .tile(at.x, at.y, at.floor)
+                    .is_some_and(|tile| !tile.protection_zone())
+            },
+            |at| !occupied.contains(&at) && !reserved.contains(&at),
+        )
+        .ok_or_else(|| format!("no first-attempt route to an authored {key} spawn"))?;
+        let goal = path
+            .iter()
+            .try_fold(from, |at, &direction| destination(world, at, direction))
+            .ok_or("authored spawn route has no landing")?;
+        match client_row_p01::walk_rat_route(client, world, &path, &reserved, |_| {}).await {
+            Ok(()) => break goal,
+            // Somebody stands still on the way: go around them.
+            Err(error) if error.is::<client_row_p01::LandingOccupied>() && detours < 3 => {
+                detours += 1;
+                evidence(&format!("P01_ROUTE detour={detours} reason={error}"));
+            }
+            Err(error) => return Err(error),
+        }
+    };
     let point = points
         .iter()
         .find(|&&point| {
@@ -365,7 +377,6 @@ pub(super) async fn authored_target(
         })
         .copied()
         .ok_or("route does not end adjacent to its authored spawn")?;
-    client_row_p01::walk_rat_route(client, world, &path, &reserved, |_| {}).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     verdict::Harness::global().bounded_wait(deadline, "authored-creature-visibility");
     loop {

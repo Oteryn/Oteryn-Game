@@ -90,13 +90,67 @@ struct Rotation {
     kind: String,
 }
 
+/// Walk beside the nearest visible rotatable house item: the catalogue lists only adjacent ones.
+async fn approach_rotatable(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    rotation: impl Fn(u32) -> Option<u32>,
+) -> TestResult {
+    let world = full_e2ef7::qualification_world(clients)?;
+    let house = full_row_g01::authored_house()?;
+    let tiles: Vec<(u16, u16, u8)> = serde_json::from_value(house["tiles"].clone())?;
+    let mut own = std::collections::BTreeSet::new();
+    for (x, y, z) in tiles {
+        own.insert(TilePos {
+            x,
+            y,
+            floor: -i8::try_from(z)?,
+        });
+    }
+    let map = client
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("missing house map")?;
+    let index = provisioning::item_index()?;
+    let mut items = Vec::new();
+    let mut seen = Vec::new();
+    for cell in &map.tiles {
+        let at = tile(cell.position)?;
+        if !own.contains(&at) {
+            continue;
+        }
+        for item in &cell.items {
+            let MapDefinition::Item(reference) = item.definition else {
+                continue;
+            };
+            let Some(source) = index
+                .definition_at(reference)
+                .and_then(|(key, _)| key.strip_prefix("oteryn:item.tibia.i"))
+                .and_then(|id| id.parse::<u32>().ok())
+            else {
+                continue;
+            };
+            seen.push(source);
+            if rotation(source).is_some_and(|target| target != source) {
+                items.push(at);
+            }
+        }
+    }
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = route(world, from, |at| {
+        own.contains(&at)
+            && items.iter().any(|item| {
+                item.floor == at.floor && item.x.abs_diff(at.x).max(item.y.abs_diff(at.y)) == 1
+            })
+    })
+    .ok_or_else(|| format!("no way beside rotatable house furniture: from={from:?} rotatable={items:?} house_items={seen:?}"))?;
+    walk(client, world, &path).await
+}
+
 async fn rotation_plan(
     client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
 ) -> TestResult<(wire::Target, MapDefinition)> {
-    let wire::Reply::Catalogue(catalogue) = exchange(client, &wire::Request::Query(0)).await? else {
-        return Err("rotation catalogue refused".into());
-    };
-    let map = client.session_mut().world_map_snapshot().ok_or("missing house map")?;
     let index = provisioning::item_index()?;
     let fixed: std::collections::BTreeMap<String, [u32; 2]> = serde_json::from_str(include_str!(
         "../../../../../content/houses/static-rotations.json"
@@ -105,6 +159,15 @@ async fn rotation_plan(
         "../../../../../tools/content-schema/native-gameplay/house-decoration-actions.json"
     ))?;
     let rules: Vec<Rotation> = serde_json::from_value(actions["native_transforms"].clone())?;
+    let rotation = |source: u32| {
+        fixed.values().find(|pair| pair[0] == source).map(|pair| pair[1])
+            .or_else(|| rules.iter().find(|r| r.kind == "ROTATE" && r.item_id == source).map(|r| r.target))
+    };
+    approach_rotatable(client, clients, rotation).await?;
+    let wire::Reply::Catalogue(catalogue) = exchange(client, &wire::Request::Query(0)).await? else {
+        return Err("rotation catalogue refused".into());
+    };
+    let map = client.session_mut().world_map_snapshot().ok_or("missing house map")?;
     let offered = catalogue.entries.len();
     let mut seen = Vec::new();
     for entry in catalogue.entries {
@@ -116,9 +179,7 @@ async fn rotation_plan(
             .and_then(|(key, _)| key.strip_prefix("oteryn:item.tibia.i"))
             .and_then(|id| id.parse::<u32>().ok()) else { continue };
         seen.push(source);
-        let destination = fixed.values().find(|pair| pair[0] == source).map(|pair| pair[1])
-            .or_else(|| rules.iter().find(|r| r.kind == "ROTATE" && r.item_id == source).map(|r| r.target));
-        if let Some(destination) = destination.filter(|id| *id != source) {
+        if let Some(destination) = rotation(source).filter(|id| *id != source) {
             return Ok((entry.target, MapDefinition::Item(provisioning::item_reference(&index, destination)?)));
         }
     }
@@ -276,7 +337,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     enter_house(&mut client, clients).await?;
-    let (target, expected) = match rotation_plan(&mut client).await {
+    let (target, expected) = match rotation_plan(&mut client, clients).await {
         Ok(plan) => plan,
         Err(error) => {
             logout(&mut client).await?;

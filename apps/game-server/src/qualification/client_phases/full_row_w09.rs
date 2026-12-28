@@ -212,7 +212,7 @@ async fn toggle_castle_door(
 // https://www.tibiawiki.com.br/wiki/Capacidade
 const W09_CAPACITY: u64 = (600 + (300 - 1) * 10) * 100;
 // Global centi-oz weights of the fixed Sorcerer starter kit and W09 grants.
-// The Gold Coin correction is recorded in docs/reference/content-prep/item-cyclopedia-capture-1/weight-change-audit.md.
+// Tibia Global 15.12 reduced the Gold Coin to 0.01 oz.
 // https://www.tibiawiki.com.br/wiki/Drome_Cube
 // https://www.tibiawiki.com.br/wiki/Kooldown-Aid
 // https://www.tibiawiki.com.br/wiki/Crystal_Coin
@@ -220,7 +220,7 @@ const FUNDED_WEIGHT: u64 = 1800 + 2200 + 500           // Rope, Leather Helmet, 
     + 4 * 4500 + 2 * 210 + 2 * 10 // Drome Cubes, Kooldown Aids, Crystal Coins
     + 3500 + 2400 + 10 * 270    // Shovel, Jacket, Mana Potions
     + 1800 + 2 * 270 + 900      // Leather Legs, Health Potions, Leather Boots
-    + 1500 + 50 * 10 + 1400     // Scorcher, Gold Coins, Spellbook of the Novice
+    + 1500 + 50 + 1400          // Scorcher, Gold Coins, Spellbook of the Novice
     + 520 + 210 + 1800; // Fish, Light Stone Shower Rune, Backpack
 
 fn admission_route_capacity(
@@ -1732,9 +1732,9 @@ mod tests {
                 },
             })
         };
-        assert!(admission_route_capacity(&[], vec![frame(1, 318_290)]).is_ok());
-        assert!(admission_route_capacity(&[], vec![frame(2, 318_290)]).is_err());
-        assert!(admission_route_capacity(&[], vec![frame(1, 318_291)]).is_err());
+        assert!(admission_route_capacity(&[], vec![frame(1, 318_740)]).is_ok());
+        assert!(admission_route_capacity(&[], vec![frame(2, 318_740)]).is_err());
+        assert!(admission_route_capacity(&[], vec![frame(1, 318_741)]).is_err());
         assert!(admission_route_capacity(&[], Vec::new()).is_err());
     }
 

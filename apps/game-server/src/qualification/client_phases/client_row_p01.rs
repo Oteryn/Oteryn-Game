@@ -207,6 +207,18 @@ pub(super) fn occupied_rat_route_tiles(client: &DevClientSession) -> BTreeSet<Ti
     route_occupants(client).map(|(at, _)| at).collect()
 }
 
+/// The landing of the next step stayed occupied; the caller may take another way.
+#[derive(Debug)]
+pub(super) struct LandingOccupied(String);
+
+impl std::fmt::Display for LandingOccupied {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for LandingOccupied {}
+
 pub(super) const VISIBILITY_TICK: Duration = Duration::from_millis(250);
 
 pub(super) async fn walk_rat_route(
@@ -229,9 +241,11 @@ pub(super) async fn walk_rat_route(
                 break;
             };
             if tokio::time::Instant::now() >= deadline {
-                return Err(
-                    format!("P01 landing {landing:?} occupied by {:?}", occupant.entity).into(),
-                );
+                return Err(LandingOccupied(format!(
+                    "P01 landing {landing:?} occupied by {:?} {:?}",
+                    occupant.kind, occupant.entity
+                ))
+                .into());
             }
             client.service_liveness(VISIBILITY_TICK).await?;
             client.take_events().iter().for_each(&mut observe);
