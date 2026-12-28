@@ -70,7 +70,7 @@ impl Endurance {
                 .effect
                 .into_iter()
                 .chain(self.messages.iter().filter_map(|message| message.effect))
-                .all(|effect| (1..=255).contains(&effect))
+                .all(|effect| (1..=super::MAX_MAGIC_EFFECT).contains(&effect))
             && (1..=MAX_AREAS).contains(&self.areas.len())
             && self.areas.iter().all(|area| {
                 area.minimum.floor == area.maximum.floor

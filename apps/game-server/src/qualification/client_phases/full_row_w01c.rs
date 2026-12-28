@@ -16,6 +16,9 @@
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::logout::LogoutResult;
+use oteryn_protocol_oteryn::presentation::{
+    PresentationColor, PresentationEventKind, PresentationValueKind,
+};
 use std::collections::BTreeSet;
 
 const LETHAL_ACTION: &str = "lethal-attack-and-respawn";
@@ -173,20 +176,59 @@ async fn wait_for_damage(
     client: &mut DevClientSession,
     before: u32,
 ) -> TestResult<oteryn_protocol_oteryn::actor_spell::ActorVitals> {
+    let entities = client.world_entities().ok_or("missing combat entity view")?;
+    let own = entities
+        .iter()
+        .find(|entry| &entry.entity.identity == entities.own_identity())
+        .map(|entry| entry.entity)
+        .ok_or("missing own combat entity")?;
+    let mut spiders = BTreeSet::new();
+    let mut damage = None;
+    let mut melee = false;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(45);
     loop {
+        if let Some(entities) = client.world_entities() {
+            spiders.extend(entities.iter()
+                .filter(|entry| creature_sweep::creature_named(entry, "Poison Spider"))
+                .map(|entry| entry.entity));
+        }
         client.service_liveness(Duration::from_millis(50)).await?;
         for event in client.take_events() {
-            if let SessionEvent::ActorVitals(delta) = event
-                && delta.value.health > 0
-                && delta.value.health < before
-            {
-                return Ok(delta.value);
+            match event {
+                SessionEvent::ActorVitals(delta) if delta.value.health > 0
+                    && delta.value.health < before =>
+                {
+                    damage = Some(delta.value);
+                }
+                SessionEvent::WorldSpatialEntities(delta) => {
+                    spiders.extend(delta.value.enter.iter().chain(&delta.value.update)
+                        .filter(|entry| creature_sweep::creature_named(entry, "Poison Spider"))
+                        .map(|entry| entry.entity));
+                }
+                SessionEvent::Presentation(delta) => {
+                    // Red is physical damage. The Poison Spider's poison cannot
+                    // substitute for a hit from its physical melee slot.
+                    melee |= delta.value.iter().any(|event| matches!(
+                        event.kind,
+                        PresentationEventKind::ValueText {
+                            kind: PresentationValueKind::DamageReceived,
+                            target,
+                            attacker: Some(source),
+                            primary,
+                            ..
+                        } if target == own && spiders.contains(&source)
+                            && primary.color == PresentationColor::Red && primary.value > 0
+                    ));
+                }
+                _ => {}
             }
+        }
+        if let Some(damage) = damage && melee {
+            return Ok(damage);
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
-                "step 2: timeout waiting for poison-spider ActorVitals damage delta; initial_health={before} current={:?}; server needs an admitted poison-spider attack source wired through the monster melee owner",
+                "step 2: timeout waiting for poison-spider attributed physical hit and ActorVitals damage delta (melee={melee}); initial_health={before} current={:?}; server needs an admitted poison-spider attack source wired through the monster melee owner",
                 client.actor_vitals()
             )
             .into());
