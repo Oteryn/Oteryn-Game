@@ -48,7 +48,7 @@ fn timed_steps() -> Result<[TimedStep; 3], Failure> {
 
 impl Client {
     /// The own actor as the server last sent it.
-    fn own_entry(&self) -> Result<WorldSpatialEntity, Failure> {
+    pub(super) fn own_entry(&self) -> Result<WorldSpatialEntity, Failure> {
         let entry = self
             .view
             .appearances

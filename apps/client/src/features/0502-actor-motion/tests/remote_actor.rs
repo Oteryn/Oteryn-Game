@@ -33,6 +33,10 @@ mod anomalies;
 mod arrivals;
 #[path = "departures.rs"]
 mod departures;
+#[path = "map_stack.rs"]
+mod map_stack;
+#[path = "map_walk.rs"]
+mod map_walk;
 #[path = "marks_follow.rs"]
 mod marks_follow;
 #[path = "outfit_colours.rs"]
