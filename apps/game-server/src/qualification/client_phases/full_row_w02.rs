@@ -132,10 +132,22 @@ async fn cooldowns(client: &mut DevClientSession) -> TestResult<Vec<u8>> {
 /// The boss-room knight with the potions that any player brings to a boss.
 pub(super) async fn supplied_knight(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
     let mut seed = client_row_w10::provision_boss_knight(clients, 1).await?;
-    character_prep::grant_items(&seed, &HEALTH_POTIONS.map(|potion| (potion, 100))).await?;
+    let armour = ARMOUR.map(|(id, _)| (id, 1));
+    character_prep::grant_items(&seed, &armour).await?;
     harness_support::seed_logout(&mut seed).await?;
     drop(seed);
-    connect_world(clients, 0xb2).await
+    for tag in [0xb3, 0xb4] {
+        let mut seed = connect_world(clients, tag).await?;
+        character_prep::grant_items(&seed, &HEALTH_POTIONS.map(|potion| (potion, 100))).await?;
+        harness_support::seed_logout(&mut seed).await?;
+    }
+    let mut client = connect_world(clients, 0xb2).await?;
+    let index = provisioning::item_index()?;
+    for (id, slot) in ARMOUR {
+        let key = provisioning::item_reference(&index, id)?;
+        full_row_c02::equip(&mut client, key, slot).await?;
+    }
+    Ok(client)
 }
 
 async fn journey(
@@ -298,6 +310,18 @@ const TILES: [(u16, u16); 13] = [
 /// Great, ultimate and supreme health potions; the strongest is drunk first. The boss closes
 /// and heals itself twice, so one stack does not last for the fight.
 const HEALTH_POTIONS: [u32; 3] = [239, 7643, 23375];
+/// Strong armour: the first kit has four points in all.
+const ARMOUR: [(u32, oteryn_protocol_oteryn::item_view::EquipmentSlot); 4] = [
+    (3364, oteryn_protocol_oteryn::item_view::EquipmentSlot::Legs),
+    (3365, oteryn_protocol_oteryn::item_view::EquipmentSlot::Head),
+    (
+        3366,
+        oteryn_protocol_oteryn::item_view::EquipmentSlot::Armor,
+    ),
+    (4033, oteryn_protocol_oteryn::item_view::EquipmentSlot::Feet),
+];
+/// The attack spells leave this much mana for the healing words.
+const HEALING_MANA: u32 = 1_500;
 /// Attack spells of a Knight with their own cooldown.
 const ATTACK_SPELLS: [(&str, Duration); 3] = [
     ("exori gran ico", Duration::from_secs(30)),
@@ -496,7 +520,7 @@ impl Fight {
             ));
         }
         if let Some(vitals) = vitals
-            && u64::from(vitals.health) * 10 < u64::from(vitals.max_health) * 7
+            && u64::from(vitals.health) * 10 < u64::from(vitals.max_health) * 8
             && tokio::time::Instant::now() >= self.next_heal
         {
             self.next_heal = tokio::time::Instant::now() + Duration::from_millis(1_200);
@@ -530,7 +554,10 @@ impl Fight {
     /// Speak the first attack spell whose cooldown is over.
     async fn speak_attack(&mut self, client: &mut DevClientSession) -> TestResult {
         let now = tokio::time::Instant::now();
-        if now < self.next_spell {
+        let spent = client
+            .actor_vitals()
+            .is_some_and(|vitals| vitals.mana < HEALING_MANA);
+        if spent || now < self.next_spell {
             return Ok(());
         }
         if let Some(index) = self.spells.iter().position(|ready| now >= *ready) {

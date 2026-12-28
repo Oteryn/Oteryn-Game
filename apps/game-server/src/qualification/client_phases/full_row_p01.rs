@@ -844,7 +844,7 @@ pub(super) async fn hunt_exact_creature(
                 .take(8)
                 .collect();
             evidence(&format!(
-                "P01_HUNT missing_corpse target={:?} last_position={last_position:?} expected_ref={corpse_ref} target_present={} sequence={} new_corpses={corpses:?}",
+                "P01_HUNT missing_corpse target={:?} last_position={last_position:?} expected_ref={corpse_ref} target_present={} sequence={} log-lines={enflame_log_count} impacts={fire_impacts} new_corpses={corpses:?}",
                 target.entity,
                 visible.is_some_and(|entities| entities.get(&target.entity).is_some()),
                 client.last_server_sequence()
