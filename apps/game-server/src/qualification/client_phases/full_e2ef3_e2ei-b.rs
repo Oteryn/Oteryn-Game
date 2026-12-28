@@ -240,7 +240,18 @@ async fn furniture(
     })
     .map_err(|error| format!("chair USE encoding {error:?}"))?;
     client.take_events();
-    let reply = client.session_mut().world_context_use(&payload).await?;
+    // A door used on the way still holds the world action interval; only that answer is awaited.
+    let settle = tokio::time::Instant::now() + Duration::from_secs(3);
+    let reply = loop {
+        let reply = client.session_mut().world_context_use(&payload).await?;
+        let exhausted = reply.status == CommandStatus::Accepted
+            && crate::qualification::decode_use_reply(&reply.payload)
+                == Ok(UseDisposition::Exhausted);
+        if !exhausted || tokio::time::Instant::now() >= settle {
+            break reply;
+        }
+        client.service_liveness(Duration::from_millis(200)).await?;
+    };
     if reply.status != CommandStatus::Accepted
         || crate::qualification::decode_use_reply(&reply.payload) != Ok(UseDisposition::Committed)
     {

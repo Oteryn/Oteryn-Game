@@ -10,8 +10,11 @@
 //! 4. The player requests Game's purchase history and checks that the accepted purchase is
 //!    present with the same order, offer, revision, price, and currency.
 //! 5. After ordinary logout and a fresh admission, the player requests history again and
-//!    checks that the same durable purchase remains present, then logs out normally.
+//!    checks that the same durable purchase remains present.
+//! 6. The bought weapon waits in the Store Inbox, also after that relog. The player claims it
+//!    into the backpack, logs out, and still carries it at the next login.
 use super::*;
+use full_row_a12::{STORE_ITEMS, claim, store_inbox, store_offer};
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::store as wire;
 
@@ -40,7 +43,7 @@ impl Row {
         let (status, detail) = match result {
             Ok(()) => (
                 "PASS",
-                "catalogue-purchase-refusal-history-relog".to_owned(),
+                "catalogue-purchase-refusal-history-delivery-relog".to_owned(),
             ),
             Err(error) => (
                 "FAIL",
@@ -180,6 +183,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .min_by_key(|offer| offer.price)
         .ok_or_else(|| format!("no-affordable-offer-balance-{}", page.total_coins))?;
 
+    // The pinned catalogue names the item that this offer delivers.
+    let pinned = serde_json::from_slice(STORE_ITEMS)?;
+    let (_, _, item, _) = store_offer(&pinned, &offer.offer_key)?;
+    let weapon = provisioning::item_reference(&provisioning::item_index()?, item)?;
+    let waiting = store_inbox(&mut client).await?;
+
     row.at("purchase");
     let accepted_request = request(0xe1, offer, &page.catalog_revision, offer.price);
     let accepted = purchase(&mut client, &accepted_request).await?;
@@ -222,6 +231,19 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         accepted.order_id.ok_or("accepted-order-absent")?,
     )?;
 
+    row.at("store-inbox-delivery");
+    let delivered: Vec<_> = store_inbox(&mut client)
+        .await?
+        .into_iter()
+        .filter(|entry| !waiting.contains(entry))
+        .collect();
+    let [entry] = delivered.as_slice() else {
+        return Err(format!("one-delivered-weapon-expected-{delivered:?}").into());
+    };
+    if u32::from(entry.item_id) != item {
+        return Err(format!("offer-item-{item}-delivered-{entry:?}").into());
+    }
+
     row.at("logout");
     logout(&mut client).await?;
     drop(client);
@@ -238,10 +260,35 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         &accepted_request,
         accepted.order_id.ok_or("accepted-order-absent")?,
     )?;
+    row.at("store-inbox-after-relog");
+    let kept = store_inbox(&mut fresh).await?;
+    if !kept.contains(entry) {
+        return Err(format!("delivered-weapon-missing-after-relog-{kept:?}").into());
+    }
+    row.at("claim-weapon");
+    let carried = full_row_e08::carried_count(&fresh, weapon);
+    claim(&mut fresh, entry).await?;
+    character_prep::await_state(&mut fresh, "claimed weapon in the backpack", |client, _| {
+        (full_row_e08::carried_count(client, weapon) == carried + 1).then_some(())
+    })
+    .await?;
+    if store_inbox(&mut fresh).await?.contains(entry) {
+        return Err("claimed-weapon-still-in-store-inbox".into());
+    }
     row.at("final-logout");
     logout(&mut fresh).await?;
-    row.at("entitlement-delivery");
-    Err("accepted-order-and-history-do-not-prove-delivered-entitlement; need-authorized-positive-store-delivery; source:apps/game-server/src/qualification/GAME_PLATFORM_E2E_PLAN.md:841".into())
+    drop(fresh);
+
+    row.at("weapon-after-relog");
+    let mut owner = connect_world(clients, 0xe4).await?;
+    character_prep::await_state(&mut owner, "claimed weapon after relog", |client, _| {
+        (full_row_e08::carried_count(client, weapon) == carried + 1).then_some(())
+    })
+    .await?;
+    if store_inbox(&mut owner).await?.contains(entry) {
+        return Err("claimed-weapon-returned-to-store-inbox".into());
+    }
+    logout(&mut owner).await
 }
 
 fn request(

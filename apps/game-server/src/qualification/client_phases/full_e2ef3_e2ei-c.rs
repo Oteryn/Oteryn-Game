@@ -1265,6 +1265,23 @@ async fn loot_policy(
     Ok(())
 }
 
+async fn assign_gold_to_backpack(client: &mut Option<DevClientSession>) -> TestResult {
+    let live = client.as_mut().ok_or("connection closed")?;
+    let (status, reply) = quick(
+        live,
+        loot::QuickLootRequest {
+            category: Some(loot::QuickLootCategory::Gold),
+            recipient: Some(loot::QuickLootRecipient::MainContainer),
+            ..request(Action::Assign)
+        },
+    )
+    .await?;
+    if status != CommandStatus::Accepted || !reply.items.is_empty() {
+        return Err(format!("Gold/MainContainer assignment refused: {status:?} {reply:?}").into());
+    }
+    Ok(())
+}
+
 async fn shop_quiver(
     client: &mut DevClientSession,
     world: &'static BundleWorld,
@@ -1649,56 +1666,40 @@ pub(super) async fn run(
         Ok(()) => loot_policy(&mut client, clients, &hunt, &mut step, town).await,
         Err(error) => Err(error),
     };
-    let (phase, cause, policy) = match policy {
-        Err(error) => (
-            step,
-            verdict::classify(error.as_ref()),
-            format!("{step}={error}"),
-        ),
-        Ok(()) => (
-            "gold-pouch",
-            verdict::Cause::Precondition {
-                name: "quick-loot-gold-pouch-recipient".into(),
-            },
-            "manual-click,loot-all,accept-skip-filters,relogin-policy-custody=verified".into(),
-        ),
+    let mut observed = match policy {
+        Err(error) => Err((step, verdict::classify(error.as_ref()), error.to_string())),
+        Ok(()) => Ok(()),
     };
-
-    let category = async {
-        let live = client.as_mut().ok_or("connection closed")?;
-        let (status, reply) = quick(
-            live,
-            loot::QuickLootRequest {
-                category: Some(loot::QuickLootCategory::Gold),
-                recipient: Some(loot::QuickLootRecipient::MainContainer),
-                ..request(Action::Assign)
-            },
-        )
-        .await?;
-        if status != CommandStatus::Accepted || !reply.items.is_empty() {
-            return Err(
-                format!("Gold/MainContainer assignment refused: {status:?} {reply:?}").into(),
-            );
-        }
-        Ok::<_, Box<dyn std::error::Error>>(
-            "Gold/MainContainer assignment accepted; distinct container assignment unobserved",
-        )
+    if observed.is_ok() {
+        observed = assign_gold_to_backpack(&mut client).await.map_err(|error| {
+            (
+                "gold-to-backpack",
+                verdict::classify(error.as_ref()),
+                error.to_string(),
+            )
+        });
     }
-    .await;
-    let category = category.map_or_else(|error| error.to_string(), str::to_owned);
-    let ammunition = quiver(&mut client, clients, &hunt, &metadata.npcs, town)
-        .await
-        .map_or_else(
-            |error| error.to_string(),
-            |()| "NPC buy, ammunition credit, and fresh custody verified".into(),
-        );
-
-    let observed = format!(
-        "{policy}; category-routing={category} (item_quick_loot.rs:170); \
-        gold-pouch=23721 requires Inbox custody (item_quick_loot.rs:88); \
-        no served NPC buy offer or starter Inbox acquisition; quiver-ammunition={ammunition}"
+    if observed.is_ok() {
+        observed = quiver(&mut client, clients, &hunt, &metadata.npcs, town)
+            .await
+            .map_err(|error| {
+                (
+                    "quiver-ammunition",
+                    verdict::classify(error.as_ref()),
+                    error.to_string(),
+                )
+            });
+    }
+    // A12 owns the Gold Pouch: it buys one in the Store and assigns the Gold category to it.
+    result(
+        I07,
+        started,
+        "manual-click,loot-all,accept-skip-filters,relogin-policy-custody,gold-to-backpack,quiver-ammunition",
+        observed
+            .as_ref()
+            .err()
+            .map(|(step, cause, observed)| (*step, observed.as_str(), cause)),
     );
-    result(I07, started, "", Some((phase, &observed, &cause)));
 
     let mut client = client.ok_or("E2EF3 connection closed during fresh admission")?;
     travel(&mut client, world, |at| at == TOWN)

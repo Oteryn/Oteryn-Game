@@ -8,9 +8,9 @@ use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::hireling::management;
 
 #[path = "hireling_food_readback.rs"]
-mod hireling_food_readback;
+pub(super) mod hireling_food_readback;
 #[path = "hireling_lifecycle_checks.rs"]
-mod hireling_lifecycle_checks;
+pub(super) mod hireling_lifecycle_checks;
 
 use hireling_lifecycle_checks as lifecycle;
 
@@ -74,7 +74,7 @@ async fn management_command(
     Ok((response.command_id, response.status, reply))
 }
 
-async fn talk(
+pub(super) async fn talk(
     client: &mut DevClientSession,
     npc: oteryn_dev_client::EntityRef,
     text: &str,

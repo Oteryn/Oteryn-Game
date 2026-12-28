@@ -204,7 +204,7 @@ fn map_object_key(
         })
 }
 
-fn sewer_descent(world: &BundleWorld, sewer: TilePos) -> Option<(TilePos, TownAction)> {
+pub(super) fn sewer_descent(world: &BundleWorld, sewer: TilePos) -> Option<(TilePos, TownAction)> {
     // The server's sewer USE handler (objects/dropdown.rs) owns this descent.
     let key = map_object_key(world, sewer, |entry| entry.appearance_id == 435)?;
     let landing = TilePos {
@@ -235,7 +235,7 @@ pub(super) fn ladder_ascent(world: &BundleWorld, ladder: TilePos) -> Option<(Til
     Some((landing, TownAction::ChangeFloor { key, landing }))
 }
 
-fn observed_object(
+pub(super) fn observed_object(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
     pos: TilePos,

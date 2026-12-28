@@ -474,7 +474,11 @@ async fn top_up(client: &mut DevClientSession) -> TestResult {
     .await
 }
 
-async fn torch_transition(client: &mut DevClientSession, from: u32, to: u32) -> TestResult {
+pub(super) async fn torch_transition(
+    client: &mut DevClientSession,
+    from: u32,
+    to: u32,
+) -> TestResult {
     let (from, to) = (reference(from)?, reference(to)?);
     let handle = carried(client, from)?.handle;
     let before = quantity(client, from).ok_or("source torch quantity absent")?;

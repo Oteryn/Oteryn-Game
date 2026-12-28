@@ -456,7 +456,7 @@ pub(super) struct KillSample {
     pub fire_damage: bool,
 }
 
-fn corpse_handle(detail: oteryn_dev_client::EntityDetail) -> Option<oteryn_dev_client::ItemHandle> {
+pub(super) fn corpse_handle(detail: oteryn_dev_client::EntityDetail) -> Option<oteryn_dev_client::ItemHandle> {
     use oteryn_dev_client::EntityDetail;
     match detail {
         EntityDetail::Object { item_handle, .. }
@@ -555,6 +555,27 @@ pub(super) async fn hunt_target(
     key: &str,
     target: oteryn_dev_client::WorldSpatialEntity,
 ) -> TestResult<KillSample> {
+    hunt_target_reported(client, key, target, &mut Vec::new()).await
+}
+
+/// Keep the status texts of the pending events; the kill's loot line is one of them.
+fn note_status_texts(events: Vec<oteryn_dev_client::SessionEvent>, texts: &mut Vec<String>) {
+    texts.extend(events.into_iter().filter_map(|event| match event {
+        oteryn_dev_client::SessionEvent::ServerMessage(delta) => match delta.value {
+            oteryn_protocol_oteryn::zones_nologout::ServerMessage::StatusText(text) => Some(text),
+            _ => None,
+        },
+        _ => None,
+    }));
+}
+
+/// As `hunt_target`; `texts` receives every status text served during the hunt.
+pub(super) async fn hunt_target_reported(
+    client: &mut DevClientSession,
+    key: &str,
+    target: oteryn_dev_client::WorldSpatialEntity,
+    texts: &mut Vec<String>,
+) -> TestResult<KillSample> {
     use oteryn_dev_client::{EntityDetail, EntityKind, SessionEvent};
     use oteryn_protocol_oteryn::analyser::AnalyserFact;
     let race = race_reference(key)?;
@@ -600,6 +621,10 @@ pub(super) async fn hunt_target(
                 SessionEvent::AnalyserFacts(delta) => delta.value,
                 SessionEvent::AnalyserAttributedFacts(delta) => {
                     delta.value.into_iter().map(|fact| fact.fact).collect()
+                }
+                event @ SessionEvent::ServerMessage(_) => {
+                    note_status_texts(vec![event], texts);
+                    continue;
                 }
                 _ => continue,
             };
@@ -669,7 +694,7 @@ pub(super) async fn hunt_target(
         .is_none_or(|view| view.container_handle != Some(handle))
     {
         client.service_liveness(Duration::from_millis(50)).await?;
-        client.take_events();
+        note_status_texts(client.take_events(), texts);
         if tokio::time::Instant::now() >= deadline {
             return Err("hunt corpse container delta missing".into());
         }
@@ -731,7 +756,7 @@ pub(super) async fn hunt_target(
                 return Err("hunt loot inventory conservation failed".into());
             }
             client.service_liveness(Duration::from_millis(50)).await?;
-            client.take_events();
+            note_status_texts(client.take_events(), texts);
         }
     }
     Ok(KillSample {
