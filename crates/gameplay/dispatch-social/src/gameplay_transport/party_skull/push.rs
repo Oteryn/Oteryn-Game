@@ -57,7 +57,7 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
                         false,
                     )?
                     .await;
-                match read {
+                let facts = match read {
                     Ok(read) => turn.finish(read),
                     Err(error)
                         if error.is_holder_unavailable()
@@ -69,7 +69,12 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
                         turn.refuse();
                         return Err(error);
                     }
-                }
+                };
+                // The session may have ended or moved on during the read.
+                let runtime = self.runtime.try_lock().map_err(busy)?;
+                let states = self.host.spell_states().try_lock().map_err(busy)?;
+                assert_observer(&runtime, &states, &admitted, actor, &fence)?;
+                facts
             }
         };
         let scene = match updates.icon_scene(&facts) {

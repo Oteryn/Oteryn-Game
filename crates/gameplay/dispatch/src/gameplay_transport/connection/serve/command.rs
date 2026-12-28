@@ -846,15 +846,13 @@ fn park_refused_route(
         Ok(Dispatch::ContainerView(wire::container_tree::ContainerViewOutcome::Stale, None)) => {
             true
         }
-        // A USE owner reports a refused lane or read as a receipt it could not read, and the
-        // legacy owners report every failure as a write that may have been issued. The checks
-        // below decide that from the passes this attempt really made.
-        Ok(Dispatch::Interrupted(
-            WriteState::ReceiptReadFailed(
-                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
-            )
-            | WriteState::IssuedUnknown(_),
-        )) => item_use,
+        // An owner reports a refused lane or read as a receipt it could not read, and the legacy
+        // USE owners report every failure as a write that may have been issued. The checks below
+        // decide that from the passes this attempt really made.
+        Ok(Dispatch::Interrupted(WriteState::ReceiptReadFailed(
+            crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+        ))) => true,
+        Ok(Dispatch::Interrupted(WriteState::IssuedUnknown(_))) => item_use,
         Ok(dispatch) if rejected_without_reason(dispatch) => true,
         // The serve loop would replace this answer of an owner that could not read.
         Ok(Dispatch::Use(_)) => item_use && read_failed_here,

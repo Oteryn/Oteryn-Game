@@ -36,11 +36,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("postgres_tests/support", "postgres_test_support_mounts.rs"),
         ("postgres_tests", "postgres_tests_mounts.rs"),
     ] {
-        build_mounts::mount_directory(
-            &format!("{DISPATCH}/src/gameplay_transport/{directory}"),
-            mounts,
-            "",
-        )?;
+        // The resolved path keeps `Location`s as short as in the original package.
+        let directory = dispatch.join("src/gameplay_transport").join(directory);
+        let directory = directory.to_str().ok_or("mount path is not UTF-8")?;
+        build_mounts::mount_directory(directory, mounts, "")?;
     }
     build_pg_shards::configure(&dispatch, &out)?;
 

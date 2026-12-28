@@ -101,17 +101,18 @@ where
             // A busy or slow name read, or a peer that left while it was named. The move's
             // committed position still publishes with the names previously observed.
             Ok(Err(_)) | Err(_) => {
-                let without_names = admitted
-                    .continuity
-                    .selected_capabilities
-                    .without_projection(
-                        oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2,
-                    );
+                let selected = admitted.continuity.selected_capabilities;
+                let without_names = selected.without_projection(
+                    oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2,
+                );
                 let mut channel = authority
                     .observe_projected_entities(actor, without_names)
                     .await
                     .map_err(|_| "entities")?;
-                view.defer_unnamed_actors(&mut channel);
+                // A client without the names capability never sees names, its own included.
+                if selected != without_names {
+                    view.defer_unnamed_actors(&mut channel);
+                }
                 channel
             }
         };

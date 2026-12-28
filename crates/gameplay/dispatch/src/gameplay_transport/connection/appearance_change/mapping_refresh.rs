@@ -7,6 +7,14 @@ use crate::gameplay_transport::appearance_change::observation::ObservationError:
 use crate::gameplay_transport::tcp_tls::queue_frame as write_frame;
 use oteryn_protocol_oteryn::world_spatial_entities::WorldSpatialEntitiesDelta;
 
+/// How far one refresh came; only a refresh in [`Stage::Write`] sent anything.
+#[derive(Clone, Copy, Debug)]
+enum Stage {
+    Compose,
+    Read,
+    Write,
+}
+
 impl SessionAppearance {
     #[allow(clippy::too_many_arguments)]
     pub(in crate::gameplay_transport::connection) async fn refresh_result<
@@ -21,8 +29,50 @@ impl SessionAppearance {
         view: &mut SessionVisibility,
         channel: &ChannelEntities,
         items: Option<&mut SessionItemView>,
+        cursor: (u64, u64),
+        (moved, periodic): (bool, bool),
+    ) -> Result<(u64, u64), ObservationError> {
+        let mut stage = Stage::Compose;
+        let result = Box::pin(self.refresh_staged(
+            stream,
+            authority,
+            actor,
+            admitted,
+            view,
+            channel,
+            items,
+            cursor,
+            (moved, periodic),
+            &mut stage,
+        ))
+        .await;
+        if !matches!(result, Err(Unavailable)) {
+            return result;
+        }
+        crate::gameplay_transport::operator_event(&format!(
+            "event=appearance_refresh_refused stage={stage:?}"
+        ));
+        if periodic && !moved && matches!(stage, Stage::Compose) {
+            // Nothing was sent, and the last sent view stays. The entities and the looks were
+            // read one after the other, so the next refresh can compose them; up to a bound.
+            return Err(self.defer_slow_refresh());
+        }
+        result
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn refresh_staged<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
+        &mut self,
+        stream: &mut S,
+        authority: &A,
+        actor: ExactActorRef,
+        admitted: &mut AdmittedSession,
+        view: &mut SessionVisibility,
+        channel: &ChannelEntities,
+        items: Option<&mut SessionItemView>,
         (sequence, revision): (u64, u64),
         (moved, periodic): (bool, bool),
+        stage: &mut Stage,
     ) -> Result<(u64, u64), ObservationError> {
         let mut staged_view = view.clone();
         let mut staged_items = items.as_deref().cloned();
@@ -52,6 +102,7 @@ impl SessionAppearance {
                 *items = staged_items;
             }
             admitted.continuity.server_sequence = to_sequence;
+            *stage = Stage::Write;
             for frame in frames {
                 write_frame(stream, &frame).await.map_err(|_| Unavailable)?;
             }
@@ -76,6 +127,7 @@ impl SessionAppearance {
             .iter()
             .copied()
             .partition(|entity| pending.contains(entity) && self.bindings.contains_key(entity));
+        *stage = Stage::Read;
         let observation = authority.appearance_observation_projected_result(
             actor,
             admitted.game_session_id,
@@ -100,7 +152,8 @@ impl SessionAppearance {
         let observation = match observation {
             Err(ObservationError::SlowReads) if !own_step => Err(self.defer_slow_refresh()),
             Ok(observation) => {
-                self.slow_refreshes = 0;
+                *stage = Stage::Compose;
+                // It counts from zero again once this refresh is composed.
                 candidate.slow_refreshes = 0;
                 Ok(observation)
             }
@@ -288,6 +341,7 @@ impl SessionAppearance {
         }
         *self = candidate;
         admitted.continuity.server_sequence = to_sequence;
+        *stage = Stage::Write;
         for frame in frames {
             write_frame(stream, &frame).await.map_err(|_| Unavailable)?;
         }

@@ -274,6 +274,20 @@ fn note_undone_pass() {
     update_holder_use(|used| used.acquired = used.acquired.saturating_sub(1));
 }
 
+/// The latest pass ended before it sent any commit: the database refused a statement (a lock or
+/// statement limit) or the pass ran out of time. PostgreSQL rolls its transaction back, so the
+/// pass changed nothing and the attempt ends like a refused request.
+fn note_refused_statement() {
+    note_undone_pass();
+    update_holder_use(|used| used.refused_last = true);
+}
+
+fn holder_commits() -> u32 {
+    HOLDER_USE
+        .try_with(|used| used.get().commits)
+        .unwrap_or_default()
+}
+
 fn update_holder_use(update: impl FnOnce(&mut HolderUse)) {
     let _ = HOLDER_USE.try_with(|used| {
         let mut next = used.get();
@@ -3542,6 +3556,7 @@ impl IssuedSemanticPass {
             holder_recovery::UnsettledWrites::lane,
         );
         let keys = self.keys.clone();
+        let commits = holder_commits();
         let future = tokio::time::timeout_at(
             self.deadline,
             pass_locks::owned(keys, operation(&mut self.holder, self.deadline, context)),
@@ -3561,6 +3576,14 @@ impl IssuedSemanticPass {
             Err(DurabilityError::CommitOutcomeUnknown | DurabilityError::RootPassDeadlineExceeded)
         ) {
             unsettled.settled();
+        }
+        if matches!(
+            result,
+            Err(DurabilityError::RootPassDeadlineExceeded
+                | DurabilityError::Database(super::SqlxFailureClass::RetryableStatement))
+        ) && holder_commits() == commits
+        {
+            note_refused_statement();
         }
         self.owner.finished = true;
         SemanticPassReturn { pass: self, result }
@@ -3963,6 +3986,15 @@ pub(super) async fn commit_semantic_read(
     commit_holder_transaction(transaction, deadline).await?;
     update_holder_use(|used| used.read_commits = used.read_commits.saturating_add(1));
     Ok(())
+}
+
+/// Finish a pass that recorded only an observation which every repetition of the caller records
+/// again. No command result depends on it, so it does not stop a refused command from repeating.
+pub(super) async fn commit_semantic_observation(
+    transaction: Transaction<'_, Postgres>,
+    deadline: TokioInstant,
+) -> Result<(), DurabilityError> {
+    commit_semantic_read(transaction, deadline).await
 }
 
 #[cfg(any(test, feature = "test-support"))]
