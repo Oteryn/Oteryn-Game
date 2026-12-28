@@ -21,7 +21,8 @@ const WITH_CORPSES: &[u32] = &[
     CAPABILITY_NATIVE_OBJECT_APPEARANCE_V1,
     wire::actor_motion::CAPABILITY_ACTOR_MOTION_V1,
 ];
-const WITH_COMBAT: &[u32] = &[
+/// The server sends the player's attack target.
+pub(super) const WITH_COMBAT: &[u32] = &[
     entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
     world_spatial::CAPABILITY_PACED_MOVEMENT_V1,
     attack::CAPABILITY_ATTACK_V1,
