@@ -197,7 +197,13 @@ async fn journey(row: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
             return Err(format!("energy-ring-equip-refused:reply={moved:?}").into());
         }
         let active = reference(ACTIVE_ENERGY_RING)?;
-        let handle = equipped_ring(&client, active)?;
+        let worn = character_prep::await_state(&mut client, "active energy ring worn", |client, _| {
+            equipped_ring(client, active).ok()
+        }).await;
+        let handle = worn.map_err(|error| format!(
+            "active-energy-ring-equipment-delta-missing:{error}:active={active}:reply={moved:?}:equipment={:?}",
+            client.inventory().map(|view| &view.equipment)
+        ))?;
         row.passed(3, "item-move-moved+3051-to-3088-equipment-delta");
 
         let inspected = timed_command(&mut client, timed::TimedAction::Inspect, handle, 0).await?;

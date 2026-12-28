@@ -4795,6 +4795,8 @@ async fn companion_behavior(
     excluded: &[oteryn_dev_client::EntityRef],
 ) -> TestResult<u64> {
     select_monster(client, None).await?;
+    // The owner's own wand kills a rat in one hit, before the companion reaches it.
+    full_row_p01::prepare_unarmed(client).await?;
     let start = creature(client, owned)?.position;
     client.take_events();
     walk_away_from_companion(client, world, owned).await?;
@@ -4866,10 +4868,19 @@ async fn companion_attack(
     excluded: &[oteryn_dev_client::EntityRef],
 ) -> TestResult<Result<u64, (oteryn_dev_client::EntityRef, String)>> {
     // A summon walks slower than its owner and does not take stairs, so the enemy is one it can
-    // reach: a rat already in sight on this floor, and only without one the nearest live spawn.
+    // reach: a rat already in sight on this floor, and only without one a rat put beside the owner.
+    // On the long way to the next live spawn other creatures kill a companion of 20 hitpoints.
     let victim = match rat_in_sight(client, world, excluded)? {
         Some(victim) => victim,
-        None => rat_hunt(client, world, excluded, &[owned]).await?,
+        None => {
+            character_prep::declare_seeded(
+                "E2EF5.companion",
+                "one rat beside the owner",
+                "a rat companion does not survive the way to the next rat spawn",
+            );
+            full_row_p05::spawn_beside(client, world, "oteryn:creature.rat", "E2EF5.companion")
+                .await?
+        }
     };
     // Stand beyond fist range where the way is open; the damage counted is the companion's alone.
     let target = tile(victim.position)?;

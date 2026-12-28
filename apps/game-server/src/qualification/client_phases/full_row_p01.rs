@@ -497,6 +497,7 @@ const RAT_FRESH_DECAY_MS: i64 = 10_000;
 async fn verify_server_rat_decay(
     clients: &SeamClients<'_>,
     actor: crate::foundation::ExactActorRef,
+    shown: Duration,
 ) -> TestResult {
     let channel = actor
         .channel_id()
@@ -555,9 +556,21 @@ async fn verify_server_rat_decay(
             actor.scope_generation().get(),
             actor.actor_local_generation()
         ));
+        // A corpse that nobody opened lies in the server's memory alone and stores no row. Its
+        // decay is then the time that the player saw between the two stages.
+        let authored = Duration::from_millis(RAT_FRESH_DECAY_MS.unsigned_abs());
+        if stored.is_empty() && (authored - Duration::from_secs(1)..=authored * 2).contains(&shown)
+        {
+            evidence(&format!(
+                "P01_RAT_DECAY memory-only shown_ms={} authored_ms={RAT_FRESH_DECAY_MS}",
+                shown.as_millis()
+            ));
+            return Ok(());
+        }
         return Err(format!(
-            "expected one fresh Rat transform receipt, got {}",
-            receipts.len()
+            "expected one fresh Rat transform receipt, got {}; the fresh corpse was shown for {} ms",
+            receipts.len(),
+            shown.as_millis()
         )
         .into());
     };
@@ -649,7 +662,7 @@ pub(super) async fn hunt_exact_creature(
     let mut target_health_fell = false;
     let mut enflame_log_count = 0;
     let mut experience = Vec::new();
-    let (corpse, raw_xp, gained_xp) = loop {
+    let (corpse, raw_xp, gained_xp, corpse_seen) = loop {
         client.service_liveness(Duration::from_millis(100)).await?;
         require_empty_hands(client)?;
         for event in client.take_events() {
@@ -805,7 +818,7 @@ pub(super) async fn hunt_exact_creature(
                     .copied()
             })
         {
-            break (corpse, *raw, *gained);
+            break (corpse, *raw, *gained, tokio::time::Instant::now());
         }
         if tokio::time::Instant::now() >= deadline {
             client.session_mut().attack_target(None).await?;
@@ -877,7 +890,7 @@ pub(super) async fn hunt_exact_creature(
     };
     let corpse = if let Some(stage) = stage {
         let matured = client_hunt::wait_for_corpse_stage(client, corpse, stage).await?;
-        verify_server_rat_decay(clients, death_actor).await?;
+        verify_server_rat_decay(clients, death_actor, corpse_seen.elapsed()).await?;
         matured
     } else {
         corpse
