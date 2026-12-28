@@ -18,7 +18,7 @@
           "stages": [
             {
               "value": 1,
-              "text": "Report your victory over Megasylvan Yselda to Kesar the Younger."
+              "text": "Tell Kesar the Younger about 'Yselda' during the day to receive your advisor outfit."
             },
             {
               "value": 2,
@@ -26,11 +26,11 @@
             },
             {
               "value": 3,
-              "text": "Tell John the Carpenter about Yselda at night to claim the first addon."
+              "text": "Visit John in his house in Bounac at night and say 'Yselda' to claim the first addon."
             },
             {
               "value": 4,
-              "text": "Finish the Order of the Stag and ask Kesar about your role as advisor."
+              "text": "Finish The Order of the Stag. During the day, ask Kesar for 'help' to receive the second addon, then say 'advisor' to confirm your place on his council."
             },
             {
               "value": 5,
