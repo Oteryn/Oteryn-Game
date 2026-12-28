@@ -23,9 +23,23 @@ crate::content_constants! {
     voice_goal: u64,
     hive_goal: u64,
     voice_waves: u64,
+    hive_first_tasks: u8,
+    hive_later_task_weight: u64,
+    hive_second_stage_days: u64,
+    hive_third_stage_days: u64,
 }
 
 use serde::{Deserialize, Serialize};
+
+/// Whether a finished Hive Outpost task counts in this stage: the first tasks in stage 1,
+/// the later ones in stage 2, all of them in stage 3.
+pub const fn hive_task_counts(stage: u8, task: u8) -> bool {
+    match stage {
+        1 => task < FACTS.hive_first_tasks,
+        2 => task >= FACTS.hive_first_tasks,
+        _ => true,
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -405,13 +419,14 @@ impl CounterState {
             }
             (CounterKind::MagesTower, Credit::Kill(1..=2)) => {}
             (CounterKind::HiveBorn, Credit::Task(task @ 0..=5)) => {
-                let eligible = match next.stage {
-                    1 => task < 4,
-                    2 => task >= 4,
-                    _ => true,
-                };
-                if eligible {
-                    add(&mut next.counts[0], if task < 4 { 1 } else { 2 })?;
+                if hive_task_counts(next.stage, task) {
+                    let first = task < FACTS.hive_first_tasks;
+                    let weight = if first {
+                        1
+                    } else {
+                        FACTS.hive_later_task_weight
+                    };
+                    add(&mut next.counts[0], weight)?;
                     add(&mut next.counts[1], 1)?;
                 }
             }
@@ -566,8 +581,8 @@ impl CounterState {
                 next.stage = match next.stage {
                     1 if next.counts[0] >= FACTS.hive_goal => 2,
                     2 if next.counts[1] >= FACTS.hive_goal => 3,
-                    2 if age >= 3 => 1,
-                    3 if age >= 5 => {
+                    2 if age >= FACTS.hive_second_stage_days => 1,
+                    3 if age >= FACTS.hive_third_stage_days => {
                         if next.counts[1] >= FACTS.hive_goal {
                             2
                         } else {
