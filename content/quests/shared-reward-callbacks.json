@@ -3430,7 +3430,8 @@
         "Very good! You gained the second addon to the festive outfit."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/muriel.lua:sha256:7bd9180ba903509cb3a4a6fe01a7b73d9038eff99d15c68bf95fed5ec697d4cc"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/muriel.lua:sha256:7bd9180ba903509cb3a4a6fe01a7b73d9038eff99d15c68bf95fed5ec697d4cc",
+        "https://tibia.fandom.com/wiki/Festive_Outfits_Quest"
       ],
       "requires": [
         {
@@ -3447,7 +3448,9 @@
           "key": "oteryn:achievement/reason_to_celebrate",
           "target": 2
         }
-      ]
+      ],
+      "minimum_level": 40,
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l2-festive-feather-start",
@@ -3524,7 +3527,8 @@
         "Very good! You gained the first addon to the festive outfit."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/muriel.lua:sha256:7bd9180ba903509cb3a4a6fe01a7b73d9038eff99d15c68bf95fed5ec697d4cc"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/muriel.lua:sha256:7bd9180ba903509cb3a4a6fe01a7b73d9038eff99d15c68bf95fed5ec697d4cc",
+        "https://tibia.fandom.com/wiki/Festive_Outfits_Quest"
       ],
       "requires": [
         {
@@ -3541,7 +3545,9 @@
           "key": "oteryn:achievement/reason_to_celebrate",
           "target": 2
         }
-      ]
+      ],
+      "minimum_level": 40,
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l2-festive-mask-start",
