@@ -282,6 +282,13 @@ async fn journey(verdict: &mut Verdict, clients: &SeamClients<'_>) -> TestResult
     if refused != wire::TrainingResult::REFUSED {
         return Err(format!("invalid START reply={refused:?}; need=REFUSED without delta").into());
     }
+    let unchanged = command(&mut client, wire::ExerciseIntent::Status).await?;
+    if unchanged != initial {
+        return Err(format!(
+            "invalid START changed state={initial:?}->{unchanged:?}; need=no charge or revision delta"
+        )
+        .into());
+    }
     verdict.pass(2, refused);
 
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
@@ -316,7 +323,7 @@ async fn journey(verdict: &mut Verdict, clients: &SeamClients<'_>) -> TestResult
     let nearby = tile(client.world_spatial().actor_position)?;
     let (_, target) = visible_dummy(&mut client, |at| dummy_distance(nearby, at) == Some(1))?;
     let outside = route(world, nearby, |at| dummy_distance(at, target) == Some(range + 1))
-        .ok_or("step=exercise-dummy-range need=reachable-tile-just-outside-weapon-range; source:crates/gameplay/dispatch/src/gameplay_transport/loop_training/exercise.rs:454")?;
+        .ok_or("step=exercise-dummy-range need=reachable-tile-just-outside-weapon-range; source:crates/gameplay/dispatch/src/gameplay_transport/loop_training/exercise.rs:332")?;
     walk(&mut client, world, &outside).await?;
     let (dummy, _) = visible_dummy(&mut client, |at| at == target)?;
     let stopped_before_range_probe = command(&mut client, wire::ExerciseIntent::Status).await?;

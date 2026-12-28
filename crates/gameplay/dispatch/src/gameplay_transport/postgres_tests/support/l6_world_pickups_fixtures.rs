@@ -1,5 +1,5 @@
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use super::fixture::{Harness, debug};
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 
@@ -15,7 +15,7 @@ mod world;
 
 pub(super) use world::{
     ExpectedTeleport, ExpectedTile, NativeCrop, native_crop, native_scene,
-    native_scene_with_appearances, native_scene_with_tile_edit, small_ruby,
+    native_scene_with_appearances, native_scene_with_tile_edit, native_scene_without, small_ruby,
 };
 
 #[path = "l6_world_pickups/reset.rs"]

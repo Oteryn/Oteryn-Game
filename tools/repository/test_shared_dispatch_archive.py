@@ -688,6 +688,13 @@ class SharedDispatchArchiveTests(unittest.TestCase):
         target = dispatch / "src/ci_unit_archive.rs"
         target.write_text('#![cfg(all(test, oteryn_dispatch_test_archive = "dedicated"))]\n' + body)
         shared.entrypoints(self.root)
+        limit = '#![recursion_limit = "256"]\n'
+        library = dispatch / "src/lib.rs"
+        library.write_text(limit + library.read_text())
+        with self.assertRaises(shared.Unavailable):
+            shared.entrypoints(self.root)
+        target.write_text(limit + target.read_text())
+        shared.entrypoints(self.root)
         target.write_text(target.read_text() + 'mod another_module;\n')
         with self.assertRaises(shared.Unavailable):
             shared.entrypoints(self.root)

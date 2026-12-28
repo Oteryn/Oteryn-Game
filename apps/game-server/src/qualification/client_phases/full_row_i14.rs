@@ -5,7 +5,7 @@
 //! 2. USE one server-issued meat handle; assert `Committed` and an exact one-unit inventory
 //!    debit (the server-owned 180-second food condition is not exposed as a client state frame).
 //! 3. USE one server-issued health-potion handle; assert `Committed`, one potion debit, one
-//!    empty-flask (285) credit, and a vitals frame whose health does not decrease.
+//!    empty-flask (285) credit, and a health increase after taking damage.
 //! 4. Immediately USE the remaining potion as the refusal path; assert `Exhausted` and no
 //!    inventory or vitals mutation.
 //! 5. Logout, obtain a fresh admission, and assert a new game-session id plus the durable
@@ -180,10 +180,23 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let (food_reply, _) = use_one(&mut client, meat).await?;
     if food_reply != UseDisposition::Committed { return Err(format!("food USE reply={food_reply:?}").into()); }
     row.pass("food-consume", format!("reply={food_reply:?} remaining={}", quantity(&client, meat)?));
+    full_row_c09::damage_and_spend_mana(&mut client, world).await?;
+    // The protection zone stops food regeneration and prevents a monster hit from
+    // obscuring the potion effect. The character must still be injured on arrival.
+    full_row_s15b::retreat_to_protection_zone(&mut client, world).await?;
     let flask_before = quantity(&client, flask)?;
-    let health_before = client.actor_vitals().copied().ok_or("pre-potion vitals absent")?.health;
+    let vitals = *client.actor_vitals().ok_or("pre-potion vitals absent")?;
+    let health_before = vitals.health;
+    if health_before == 0 || health_before >= vitals.max_health {
+        return Err(format!("potion healing needs missing HP: {vitals:?}").into());
+    }
     let (potion_reply, _) = use_one(&mut client, potion).await?;
     if potion_reply != UseDisposition::Committed || quantity(&client, flask)? != flask_before + 1 || client.actor_vitals().is_none_or(|v| v.health < health_before) { return Err(format!("potion USE reply={potion_reply:?} flask_before={flask_before} flask_after={}", quantity(&client, flask)?).into()); }
+    // USE publishes inventory before vitals. Wait for the health effect itself,
+    // then immediately send the existing exhaustion probe.
+    character_prep::await_state(&mut client, "potion health gain", |client, _| {
+        client.actor_vitals().filter(|vitals| vitals.health > health_before).map(|_| ())
+    }).await?;
     row.pass("potion-consume-flask", format!("reply={potion_reply:?} flask_delta=1"));
     let before_refusal = quantities(&client)?;
     let vitals_before_refusal = client.actor_vitals().copied();
@@ -227,7 +240,7 @@ async fn refill_keg(
     let keg_id = 25903;
     acquire(client, world, keg_id, 1).await.map_err(|error| {
         verdict::context(format!(
-            "missing=ordinary-health-potion-keg-{keg_id}-acquisition observed={error} owner=crates/gameplay/dispatch/src/gameplay_transport/item_craft/dispenser.rs:6"
+            "missing=ordinary-health-potion-keg-{keg_id}-acquisition observed={error} owner=crates/gameplay/dispatch/src/gameplay_transport/item_craft/dispenser.rs:8"
         ), error)
     })?;
     let keg = provisioning::item_reference(&provisioning::item_index()?, keg_id)?;

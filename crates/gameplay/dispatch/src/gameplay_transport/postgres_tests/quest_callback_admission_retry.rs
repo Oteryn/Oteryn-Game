@@ -11,9 +11,14 @@ use tokio::time::Instant;
 
 #[test]
 fn grizzly_callback_lookup_keeps_the_spell_lane_outside_the_holder_wait() {
-    let source = include_str!("../grizzly_boss/cleanup.rs");
-    let (retry, _) = source
-        .split_once("impl ComposedFreshAdmission")
+    let source = include_str!(
+        "../../../../dispatch-quests/src/gameplay_transport/grizzly_boss/cleanup.rs"
+    );
+    let (_, retry) = source
+        .split_once("pub async fn retry_grizzly_lookup(")
+        .unwrap_or_default();
+    let (retry, _) = retry
+        .split_once("impl<H: QuestHost> QuestOwner")
         .unwrap_or_default();
     let (_, retry_step) = retry.split_once(".retry_unavailable(").unwrap_or_default();
     assert!(retry_step.contains("let Some(_lookup_permit) = acquire().await"));
@@ -26,7 +31,7 @@ fn grizzly_callback_lookup_keeps_the_spell_lane_outside_the_holder_wait() {
         .unwrap_or_default();
     let (before_retry, retry_call) = before_lookup.split_once("retry_grizzly_lookup(").unwrap_or_default();
     assert!(!before_retry.contains(".optional_spell_lane_permit()"));
-    assert!(retry_call.contains("async || self.optional_spell_lane_permit().await"));
+    assert!(retry_call.contains("async || self.host.optional_spell_lane_permit().await"));
 }
 
 #[test]
