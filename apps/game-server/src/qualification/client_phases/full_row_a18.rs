@@ -159,18 +159,18 @@ async fn fighters(
     Ok((shooter, knight, gear))
 }
 
-fn protected(world: &BundleWorld, at: TilePos) -> bool {
+pub(super) fn protected(world: &BundleWorld, at: TilePos) -> bool {
     world
         .base()
         .tile(at.x, at.y, at.floor)
         .is_some_and(|tile| tile.protection_zone())
 }
 
-fn in_view(from: TilePos, to: TilePos) -> bool {
+pub(super) fn in_view(from: TilePos, to: TilePos) -> bool {
     from.floor == to.floor && from.x.abs_diff(to.x) <= 7 && from.y.abs_diff(to.y) <= 5
 }
 
-fn position_of(client: &DevClientSession, entity: EntityRef) -> Option<TilePos> {
+pub(super) fn position_of(client: &DevClientSession, entity: EntityRef) -> Option<TilePos> {
     tile(client.world_entities()?.get(&entity)?.position).ok()
 }
 
@@ -240,7 +240,11 @@ async fn expect_held(client: &mut DevClientSession, target: Option<EntityRef>) -
     .await
 }
 
-async fn walk_to(client: &mut DevClientSession, world: &BundleWorld, goal: TilePos) -> TestResult {
+pub(super) async fn walk_to(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    goal: TilePos,
+) -> TestResult {
     let blocked = visible_blocking_tiles(client);
     let path = route_avoiding(
         world,
@@ -375,7 +379,11 @@ async fn stays_out(
 }
 
 /// Hunt one placed monster down.
-async fn slay(client: &mut DevClientSession, world: &BundleWorld, target: EntityRef) -> TestResult {
+pub(super) async fn slay(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    target: EntityRef,
+) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(40);
     while let Some(at) = position_of(client, target) {
         if tokio::time::Instant::now() >= deadline {
@@ -453,7 +461,7 @@ async fn children(client: &mut DevClientSession, world: &BundleWorld) -> TestRes
 }
 
 /// Every tile of this floor within a town walk, the nearest first.
-fn reachable(world: &BundleWorld, from: TilePos) -> Vec<TilePos> {
+pub(super) fn reachable(world: &BundleWorld, from: TilePos) -> Vec<TilePos> {
     let mut seen = BTreeSet::from([from]);
     let mut open = VecDeque::from([from]);
     let mut order = Vec::new();
@@ -541,7 +549,11 @@ fn site(
 }
 
 /// Place `key` on the exact tile, as the stands around it were chosen for that tile.
-async fn place(client: &mut DevClientSession, key: &str, at: TilePos) -> TestResult<EntityRef> {
+pub(super) async fn place(
+    client: &mut DevClientSession,
+    key: &str,
+    at: TilePos,
+) -> TestResult<EntityRef> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     let answer = loop {
         let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());

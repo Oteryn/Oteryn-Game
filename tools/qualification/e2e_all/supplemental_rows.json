@@ -85,7 +85,8 @@
     ["A13", "Clock, rain, personal light and damage number in the desktop scene"],
     ["A01", "Level door and earned quest door"],
     ["A17", "Party loot window, Task Board shop and a boss reward item"],
-    ["A18", "Refused attacks and shots, protection zones and summoned children"]
+    ["A18", "Refused attacks and shots, protection zones and summoned children"],
+    ["A19", "Refused pushes, floor changes seen by others and a new walk order"]
   ],
   "client": [
     ["N01", "House guest list capture"],
