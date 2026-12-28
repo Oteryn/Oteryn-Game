@@ -4,26 +4,18 @@ use crate::input::StepDir;
 use oteryn_session::read_frame;
 
 const CITIZEN: u32 = 128;
-const STEP_MS: u32 = 400;
+pub(super) const STEP_MS: u32 = 400;
 
 /// The own outfit's frames, and how many of them are the standing ones that come first.
-fn citizen() -> Result<(Vec<Art>, usize), Failure> {
+pub(super) fn citizen() -> Result<(Vec<Art>, usize), Failure> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| -> Result<_, Failure> {
-            let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-            let store = AssetStore::open_pinned(
-                &root.join("content/assets/files"),
-                &root.join(MANIFEST_PATH),
-                MANIFEST_SHA256,
-            )?;
-            let catalog = Catalog::load(&store)?;
-            let index = AppearanceIndex::load(&store, &catalog)?;
+            let (index, mut sheets) = assets()?;
             let standing = index
                 .outfit_preview(CITIZEN, false)
                 .ok_or("own outfit")?
                 .phases;
-            let mut sheets = SpriteSheets::new(store, catalog);
             let art = artwork(&index, &mut sheets, CITIZEN)?;
             Ok((art, usize::try_from(standing * 4)?))
         })?
@@ -33,7 +25,7 @@ fn citizen() -> Result<(Vec<Art>, usize), Failure> {
 
 impl Client {
     /// Which of `art` the own character shows, whole, on its tile at the screen centre.
-    fn own_frames(&self, art: &[Art]) -> Vec<usize> {
+    pub(super) fn own_frames(&self, art: &[Art]) -> Vec<usize> {
         let scene = self.view.scene();
         let side = scene.view().tile_px() as f32;
         let scale = side / 32.;
@@ -62,7 +54,7 @@ impl Client {
 
     /// Where the own character is on the map: its tile seen from a standing landmark, both as
     /// they appear on the screen at `now`.
-    fn own_on_map(&self, landmark: &Remote, now: Instant) -> Result<[f32; 2], Failure> {
+    pub(super) fn own_on_map(&self, landmark: &Remote, now: Instant) -> Result<[f32; 2], Failure> {
         let own = self.view.scene().view().tile_to_screen(self.view.own());
         let camera = self.view.camera_offset(now).unwrap_or([0.; 2]);
         let (_, mark) = landmark.drawn(&self.view)?;
@@ -70,40 +62,11 @@ impl Client {
     }
 
     /// The server moves the own actor in one visibility delta.
-    async fn push_own(&mut self, own: WorldSpatialEntity) -> TestResult {
-        let payload = entities::encode_world_spatial_entities_delta_with_fields(
-            &WorldSpatialEntitiesDelta {
-                content_generation: [1; 32],
-                actor_position: own.position,
-                enter: Vec::new(),
-                update: vec![own],
-                leave: Vec::new(),
-            },
-            entities::EntityFields::selected(CAPS),
-            &entities::EntityLights::new(),
-        )
-        .map_err(|error| format!("visibility: {error:?}"))?;
-        let moved = wire::encode_state_delta(
-            1,
-            self.revision,
-            world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
-            self.revision,
-            self.revision + 1,
-            entities::DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2,
-            &payload,
-        )?;
-        self.revision += 1;
-        write_frame(&mut self.peer, &moved).await?;
-        while !self
-            .view
-            .appearances
-            .iter()
-            .any(|entry| entry.entity == own)
-        {
-            tokio::task::yield_now().await;
-            self.poll()?;
-        }
-        Ok(())
+    pub(super) async fn push_own(&mut self, own: WorldSpatialEntity) -> TestResult {
+        self.send_visibility(own.position, Vec::new(), vec![own], Vec::new())
+            .await?;
+        self.until(|view| view.appearances.iter().any(|entry| entry.entity == own))
+            .await
     }
 
     /// Sends an arrow step west; the server accepts it, then publishes the new own position.
@@ -116,24 +79,13 @@ impl Client {
         self.view.arrow(StepDir::West);
         assert_eq!(self.view.send_step()?, Some(StepDir::West));
         assert!(self.link.try_ordered_step(StepDir::West));
-        let sent = read_frame(&mut self.peer).await?;
-        let command = wire::decode_wire_envelope(&sent)?.client_command(1)?;
-        assert_eq!(
-            command.command_type,
-            world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
-        );
-        let accepted = wire::encode_command_result(
-            1,
-            self.revision,
-            command.command_id,
+        let command = self.sent_step().await?;
+        self.answer_step(
+            command,
             wire::CommandStatus::Accepted,
-            &world_spatial::encode_step_outcome(
-                CAPS,
-                world_spatial::StepDisposition::Moved,
-                STEP_MS,
-            ),
-        )?;
-        write_frame(&mut self.peer, &accepted).await?;
+            world_spatial::StepDisposition::Moved,
+        )
+        .await?;
         let own = WorldSpatialEntity {
             motion: Some(ActorMotion {
                 translation_revision: ActorMotion::default().translation_revision + 1,
@@ -153,45 +105,47 @@ impl Client {
                 health_percent: 100,
             },
         };
-        let payload = entities::encode_world_spatial_entities_delta_with_fields(
-            &WorldSpatialEntitiesDelta {
-                content_generation: [1; 32],
-                actor_position: to,
-                enter: Vec::new(),
-                update: vec![own],
-                leave: Vec::new(),
-            },
-            entities::EntityFields::selected(CAPS),
-            &entities::EntityLights::new(),
-        )
-        .map_err(|error| format!("visibility: {error:?}"))?;
-        let moved = wire::encode_state_delta(
+        self.send_visibility(to, Vec::new(), vec![own], Vec::new())
+            .await?;
+        self.until(|view| {
+            view.own() == TileCoord::new(to.x, to.y)
+                && view.appearances.iter().any(|entry| entry.entity == own)
+        })
+        .await
+    }
+
+    /// The step the client sends next, by its command id.
+    pub(super) async fn sent_step(&mut self) -> Result<u64, Failure> {
+        let sent = read_frame(&mut self.peer).await?;
+        let command = wire::decode_wire_envelope(&sent)?.client_command(1)?;
+        assert_eq!(
+            command.command_type,
+            world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+        );
+        Ok(command.command_id)
+    }
+
+    /// The server answers the step `command_id`; only a step that moved has a duration.
+    pub(super) async fn answer_step(
+        &mut self,
+        command_id: u64,
+        status: wire::CommandStatus,
+        disposition: world_spatial::StepDisposition,
+    ) -> TestResult {
+        let duration = if disposition == world_spatial::StepDisposition::Moved {
+            STEP_MS
+        } else {
+            0
+        };
+        self.sequence += 1;
+        let reply = wire::encode_command_result(
             1,
-            self.revision + 1,
-            world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
-            self.revision,
-            self.revision + 1,
-            entities::DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2,
-            &payload,
+            self.sequence,
+            command_id,
+            status,
+            &world_spatial::encode_step_outcome(self.caps, disposition, duration),
         )?;
-        write_frame(&mut self.peer, &moved).await?;
-        while self.view.own() != TileCoord::new(to.x, to.y)
-            || !self
-                .view
-                .appearances
-                .iter()
-                .any(|entry| entry.entity == own)
-        {
-            tokio::task::yield_now().await;
-            while let Some(event) = self.link.poll() {
-                match event {
-                    PlayEvent::Pushed(pushed) => self.view.apply_pushed(&pushed)?,
-                    PlayEvent::Stepped(outcome) => self.view.apply(&outcome)?,
-                    PlayEvent::ActionFeedback(_) => {}
-                    other => return Err(format!("unexpected session event {other:?}").into()),
-                }
-            }
-        }
+        write_frame(&mut self.peer, &reply).await?;
         Ok(())
     }
 }
