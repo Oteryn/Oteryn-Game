@@ -124,6 +124,7 @@ async fn exercise_picker() -> Result<(), Error> {
     let (link, commands, outbox) = play_channel();
     let target = id(5);
     let channels = [CURRENT, TARGET].map(|id| ChannelChoice {
+        ping: Default::default(),
         id: id.into(),
         name: id.into(),
         region: "Test".into(),

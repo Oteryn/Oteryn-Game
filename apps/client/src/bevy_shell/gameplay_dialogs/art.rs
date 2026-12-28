@@ -76,18 +76,33 @@ pub(in crate::bevy_shell) fn icon(
 
 /// Shows each icon's file once it has loaded, and its caption while the file is absent.
 pub(in crate::bevy_shell) fn project(
+    local: Option<Res<crate::bevy_shell::game_ui::art::LocalIcons>>,
     assets: Option<Res<AssetServer>>,
+    catalog: Option<Res<crate::bevy_shell::ui::OptionalArt>>,
     mut handles: Local<std::collections::HashMap<ArtSlot, Handle<Image>>>,
     mut icons: Query<(&ArtIcon, &mut ImageNode, &Children)>,
     mut captions: Query<(&mut Text, &mut Visibility), With<ArtFallback>>,
 ) {
     for (icon, mut image, children) in &mut icons {
-        let loaded = assets.as_ref().and_then(|assets| {
-            let handle = handles
-                .entry(icon.0)
-                .or_insert_with(|| assets.load(icon.0.path()));
-            assets.is_loaded(handle.id()).then(|| handle.clone())
-        });
+        let key = match icon.0 {
+            ArtSlot::ActionBarLocked => Some("bar-locked"),
+            ArtSlot::ActionBarUnlocked => Some("bar-unlocked"),
+            _ => None,
+        };
+        let loaded = key
+            .and_then(|key| local.as_deref()?.get(key))
+            .map(|(h, _)| h.clone())
+            .or_else(|| {
+                assets.as_ref().and_then(|assets| {
+                    if catalog.as_ref().is_some_and(|c| !c.contains(icon.0.path())) {
+                        return None;
+                    }
+                    let handle = handles
+                        .entry(icon.0)
+                        .or_insert_with(|| assets.load(icon.0.path()));
+                    assets.is_loaded(handle.id()).then(|| handle.clone())
+                })
+            });
         let shown = loaded.is_some();
         if let Some(handle) = loaded {
             if image.image != handle {
@@ -115,4 +130,43 @@ pub(in crate::bevy_shell) fn project(
             }
         }
     }
+}
+
+#[test]
+fn local_action_locks_replace_letters_without_asset_server() {
+    use crate::bevy_shell::game_ui::art::LocalIcons;
+    let mut app = App::new();
+    app.insert_resource(LocalIcons::fixture(&["bar-locked", "bar-unlocked"]))
+        .add_systems(Update, project);
+    let caption = app
+        .world_mut()
+        .spawn((Text::new("L"), Visibility::Inherited, ArtFallback))
+        .id();
+    let image = app
+        .world_mut()
+        .spawn((ArtIcon(ArtSlot::ActionBarLocked), ImageNode::default()))
+        .add_child(caption)
+        .id();
+    for slot in [ArtSlot::ActionBarLocked, ArtSlot::ActionBarUnlocked] {
+        app.world_mut().entity_mut(image).insert(ArtIcon(slot));
+        app.update();
+        assert_eq!(
+            app.world().get::<Visibility>(caption),
+            Some(&Visibility::Hidden)
+        );
+        assert_eq!(
+            app.world().get::<ImageNode>(image).map(|image| image.color),
+            Some(Color::WHITE)
+        );
+    }
+    app.world_mut().remove_resource::<LocalIcons>();
+    app.update();
+    assert_eq!(
+        app.world().get::<Visibility>(caption),
+        Some(&Visibility::Inherited)
+    );
+    assert_eq!(
+        app.world().get::<Text>(caption).map(|text| text.0.as_str()),
+        Some("U")
+    );
 }

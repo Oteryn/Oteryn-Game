@@ -132,6 +132,7 @@ fn bosstiary_reconnect_recovers_committed_slot_swap_and_exact_next_fee()
     install(&mut app);
     assert!(window_text(&mut app).contains("Selected boss: Confirmed boss"));
 
+    tab(&mut app, BossTab::Encounter)?;
     click(&mut app, Kind::Request(Intent::Enter))?;
     let PlayCommand::Feature(lever) = commands.try_recv()? else {
         return Err("boss lever command".into());
@@ -182,7 +183,8 @@ fn bosstiary_reconnect_recovers_committed_slot_swap_and_exact_next_fee()
         ready_at_ms: 0,
         bosses: bosses.map(str::to_owned),
     };
-    click(&mut app, Kind::Request(Intent::SlotsDetailed))?;
+    tab(&mut app, BossTab::Slots)?;
+    // The first visit to the slots tab requests the server snapshot.
     assert!(
         matches!(commands.try_recv()?, PlayCommand::Feature(c) if c.kind == 491 && Some(c.payload.clone()) == BossSlotRequest::Detailed(Box::new(BossSlotRequest::Query)).encode())
     );
@@ -194,10 +196,12 @@ fn bosstiary_reconnect_recovers_committed_slot_swap_and_exact_next_fee()
         .single_mut(app.world_mut())?
         .editor_mut()
         .set_text("Confirmed");
+    tab(&mut app, BossTab::Catalogue)?;
     click(&mut app, Kind::Search)?;
     assert!(matches!(commands.try_recv()?, PlayCommand::Feature(c) if c.kind == 133));
     outbox.bevy_bosstiary_result(&accepted(page.encode().ok_or("matched boss")?));
     app.update();
+    tab(&mut app, BossTab::Slots)?;
     click(&mut app, Kind::SlotBoss(false))?;
     click(&mut app, Kind::Request(Intent::SlotEquipSelected))?;
     let PlayCommand::Feature(equip) = commands.try_recv()? else {

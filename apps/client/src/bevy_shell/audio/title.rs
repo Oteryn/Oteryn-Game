@@ -24,12 +24,7 @@ impl Title {
 
     pub(super) fn poll(&mut self, phase: Phase, focused: bool, prefs: &ReferencePreferences) {
         self.poll_with(phase, focused, prefs, |device, errors| {
-            if std::env::var_os("OTERYN_SOUND_MANIFEST").is_none() {
-                return Ok(None);
-            }
-            let mut output = AudioOutput::open_reporting(device, errors)?;
-            output.start_title()?;
-            Ok(Some(move |settings| output.update(settings, Vec::new())))
+            AudioOutput::title_player(device, errors).map(Some)
         });
     }
 
@@ -128,7 +123,7 @@ mod tests {
             (Phase::Offline, true, false, false),
         ] {
             prefs.audio.anthem = enabled;
-            title.poll(phase, focused, &prefs);
+            title.poll_with(phase, focused, &prefs, |_, _| Ok(Some(|_| {})));
             assert_eq!(title.worker.is_some(), active);
         }
     }

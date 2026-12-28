@@ -116,7 +116,18 @@ fn native_button_projects_checked_pressed_release_and_disabled_without_hover_tin
                     up.clone()
                 }
             );
-            assert_eq!(piece.color, Color::WHITE);
+            // Only the state decides the brightness of the button image.
+            let brightness = if disabled {
+                172
+            } else if pressed || checked {
+                255
+            } else {
+                230
+            };
+            assert_eq!(
+                piece.color,
+                Color::srgb_u8(brightness, brightness, brightness)
+            );
             assert!(matches!(
                 piece.image_mode,
                 bevy::ui::widget::NodeImageMode::Tiled { .. }

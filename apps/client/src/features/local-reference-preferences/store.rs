@@ -68,9 +68,11 @@ impl PreferenceStore {
     fn transfer_bytes(path: &Path) -> io::Result<Vec<u8>> {
         use std::io::Read;
         let mut bytes = Vec::new();
-        std::fs::File::open(path)?
-            .take((1 << 20) + 1)
-            .read_to_end(&mut bytes)?;
+        let read = || std::fs::File::open(path)?.take((1 << 20) + 1).read_to_end(&mut bytes);
+        #[cfg(bevy_shell)]
+        crate::bevy_shell::diagnostics::timed("settings_read",read)?;
+        #[cfg(not(bevy_shell))]
+        {let mut read=read;read()?;}
         if bytes.len() > 1 << 20 {
             return Err(io::Error::other(tr!("Settings file exceeds 1 MiB")));
         }
@@ -141,7 +143,12 @@ impl PreferenceStore {
             .write(true)
             .create_new(true)
             .open(path)?;
-        if let Err(error) = file.write_all(&bytes).and_then(|()| file.sync_all()) {
+        let write=|| file.write_all(&bytes).and_then(|()| file.sync_all()).map(|()|bytes.len());
+        #[cfg(bevy_shell)]
+        let result=crate::bevy_shell::diagnostics::timed("settings_write_sync",write);
+        #[cfg(not(bevy_shell))]
+        let result={let mut write=write;write()};
+        if let Err(error) = result {
             let _ = std::fs::remove_file(path);
             return Err(error);
         }

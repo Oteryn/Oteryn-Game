@@ -1,0 +1,85 @@
+//! Where a received speech line is shown, and until when.
+use super::*;
+use bevy::{prelude::*, text::TextLayoutInfo};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn bubbles(app: &mut App) -> Vec<(Entity, String)> {
+    app.world_mut()
+        .query::<(Entity, &Text2d)>()
+        .iter(app.world())
+        .map(|(entity, text)| (entity, text.0.clone()))
+        .collect()
+}
+
+#[test]
+fn received_speech_is_shown_over_its_tile_and_expires() -> TestResult {
+    let (mut app, outbox) = bubble_app()?;
+    assert!(bubbles(&mut app).is_empty());
+    receive(&mut app, &outbox, vec![local("Ann", "hello", 12)], 1);
+    let shown = bubbles(&mut app);
+    let [(entity, text)] = shown.as_slice() else {
+        return Err(format!("one speech bubble expected, not {shown:?}").into());
+    };
+    let entity = *entity;
+    assert_eq!(text, "Ann says:\nhello");
+
+    // A measured layout, without loading the font asset.
+    let size = Vec2::new(80., 20.);
+    app.world_mut()
+        .entity_mut(entity)
+        .insert(TextLayoutInfo { size, ..default() });
+    app.update();
+    assert_eq!(
+        app.world().get::<TextColor>(entity).map(|paint| paint.0),
+        Some(Color::srgb_u8(239, 239, 0))
+    );
+    let (tile, scene) = {
+        let host = app
+            .world()
+            .non_send::<super::super::super::owner::HostOwner>();
+        let view = host.play.as_ref().ok_or("play")?.view.scene().view();
+        let (width, height) = view.viewport_px();
+        (
+            Vec2::from(view.tile_to_screen(oteryn_renderer::TileCoord::new(12, 2))),
+            Vec2::new(width as f32, height as f32),
+        )
+    };
+    let (screen, scale) = {
+        let mut windows = app.world_mut().query::<&Window>();
+        let window = windows.single(app.world())?;
+        (
+            Vec2::new(
+                window.physical_width() as f32,
+                window.physical_height() as f32,
+            ),
+            window.scale_factor(),
+        )
+    };
+    let at = app
+        .world()
+        .get::<Transform>(entity)
+        .ok_or("transform")?
+        .translation;
+    // The text's top left corner, from the scene's: the scene is centred in the window and the
+    // world camera looks at the window's centre, with y up.
+    let corner = Vec2::new(at.x * scale + screen.x / 2., screen.y / 2. - at.y * scale)
+        - ((screen - scene) / 2.).floor();
+    let middle = corner.x + size.x * scale / 2.;
+    let bottom = corner.y + size.y * scale;
+    assert!(
+        (middle - (tile.x + 20. * scale)).abs() < 0.01
+            && (bottom - (tile.y + 5. * scale)).abs() < 0.01,
+        "the text ends at {middle}, {bottom} over the tile at {tile:?}"
+    );
+
+    // A short line is shown for three seconds.
+    for (elapsed, count) in [(2_999, 1), (1, 0)] {
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(elapsed));
+        app.update();
+        assert_eq!(bubbles(&mut app).len(), count);
+    }
+    Ok(())
+}

@@ -72,7 +72,7 @@ pub fn task_rows(board: &crate::task_board::TaskBoardPanel) -> Option<Vec<TaskPr
                         reply.period,
                         task.item,
                         if task.delivered {
-                            "delivered"
+                            analyser_local!("delivered", "dostarczono")
                         } else {
                             tr!("available for delivery")
                         }
@@ -136,7 +136,11 @@ pub fn text(panel: &Panel) -> String {
         let _ = write!(text, "{name}: {count}");
         if let Some(goal) = panel.kill_goals.get(&race) {
             let remaining = goal.saturating_sub(count);
-            let _ = write!(text, " / {goal} · {remaining} remaining");
+            let _ = analyser_write!(
+                text,
+                " / {goal} · {remaining} remaining",
+                " / {goal} · pozostało: {remaining}"
+            );
             if remaining == 0 {
                 text.push_str(tr!(" · target reached"));
             }
@@ -149,9 +153,10 @@ pub fn text(panel: &Panel) -> String {
         Some(rows) if rows.is_empty() => text.push_str(tr!("No active hunting tasks\r\n")),
         Some(rows) => {
             for row in rows {
-                let _ = write!(
+                let _ = analyser_write!(
                     text,
                     "{}: {}/{} · {} · {} remaining\r\n",
+                    "{}: {}/{} · {} · pozostało: {}\r\n",
                     row.label,
                     row.current,
                     row.required,

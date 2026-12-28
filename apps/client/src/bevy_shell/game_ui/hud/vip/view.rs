@@ -14,11 +14,15 @@ pub(super) fn setup(
     let menu = commands
         .spawn((
             ListMenu,
+            ScrollArea,
             Name::new("vip.list_menu"),
             Node {
                 width: percent(100.),
                 flex_direction: FlexDirection::Column,
                 row_gap: px(1.),
+                max_height: px(124.),
+                overflow: Overflow::scroll_y(),
+                flex_shrink: 0.,
                 display: Display::None,
                 ..default()
             },
@@ -48,15 +52,19 @@ pub(super) fn setup(
     let list = commands
         .spawn((
             List,
+            crate::bevy_shell::ui::window_layout::ContentMenu,
             ScrollArea,
             Node {
                 width: percent(100.),
-                min_height: px(0.),
+                min_height: px(124.),
                 max_height: px(200.),
                 overflow: Overflow::scroll_y(),
                 flex_direction: FlexDirection::Column,
                 row_gap: px(3.),
-                padding: UiRect::all(px(2.)),
+                padding: UiRect {
+                    bottom: px(7.),
+                    ..UiRect::all(px(2.))
+                },
                 ..default()
             },
         ))
@@ -102,9 +110,14 @@ fn open_list_menu(
     owner: NonSend<HostOwner>,
     mut commands: Commands,
     menus: Query<(Entity, &Node), With<ListMenu>>,
+    parents: Query<&ChildOf>,
+    controls: Query<(), With<Control>>,
 ) {
     if button_role(&owner, event.button) != PointerButton::Secondary
-        || event.original_event_target() != event.entity
+        || std::iter::once(event.original_event_target())
+            .chain(parents.iter_ancestors(event.original_event_target()))
+            .take_while(|id| *id != event.entity)
+            .any(|id| controls.contains(id))
         || !guard.allows(event.entity)
         || !available(&owner)
     {
@@ -146,11 +159,19 @@ pub(super) fn project(
     rows: Query<(Entity, &Row, &Hovered, &ComputedNode, &UiGlobalTransform)>,
     mut names: Query<(&VipNameLabel, &mut Text, &mut TextColor), Without<Message>>,
     mut messages: Query<&mut Text, With<Message>>,
-    mut controls: Query<(Entity, &mut Control)>,
+    mut controls: Query<(
+        Entity,
+        &mut Control,
+        Has<InteractionDisabled>,
+        Option<&Visibility>,
+    )>,
     mut entered: Local<Option<u64>>,
     time: Res<Time<Real>>,
     mut hover: Local<Option<(Entity, std::time::Duration)>>,
-    metadata: Query<(Entity, &VipMetadata, &Text), (Without<VipNameLabel>, Without<Message>)>,
+    metadata: Query<
+        (Entity, &VipMetadata, &Text, &Node),
+        (Without<VipNameLabel>, Without<Message>),
+    >,
     guard: ModalGuard,
     presentation: Res<presentation::Preferences>,
 ) {
@@ -167,9 +188,11 @@ pub(super) fn project(
             commands.entity(entity).despawn();
         }
         for mut message in &mut messages {
-            message.0 = "VIP unavailable in this session".into();
+            if message.0 != "VIP unavailable in this session" {
+                message.0 = "VIP unavailable in this session".into();
+            }
         }
-        for (entity, role, _) in &metadata {
+        for (entity, role, _, _) in &metadata {
             if role.description {
                 commands.entity(entity).despawn();
             }
@@ -245,13 +268,22 @@ pub(super) fn project(
             projected.push((entry, None));
         }
     }
+    // Build indices from this frame's snapshot so presence changes and regrouping
+    // are reflected immediately, without rescanning the entire list per row.
+    let contacts: std::collections::HashMap<_, _> = entries.iter().map(|e| (e.entry, e)).collect();
+    let live_rows: std::collections::HashMap<_, _> = presence
+        .presence
+        .entries
+        .iter()
+        .map(|e| (e.entry, e))
+        .collect();
+    let expected: std::collections::HashSet<_> = projected
+        .iter()
+        .map(|(entry, group)| (entry.entry, *group))
+        .collect();
     let mut retained = std::collections::HashSet::new();
     for (entity, row, _, _, _) in &rows {
-        if row.generation != generation
-            || !projected
-                .iter()
-                .any(|(entry, group)| entry.entry == row.entry && *group == row.group)
-        {
+        if row.generation != generation || !expected.contains(&(row.entry, row.group)) {
             commands.entity(entity).despawn();
         } else {
             retained.insert((row.entry, row.group));
@@ -260,8 +292,8 @@ pub(super) fn project(
     if let Ok(list) = lists.single() {
         let mut descriptions: std::collections::HashSet<_> = metadata
             .iter()
-            .filter(|(_, role, _)| role.description && role.generation == generation)
-            .map(|(_, role, _)| role.entry)
+            .filter(|(_, role, _, _)| role.description && role.generation == generation)
+            .map(|(_, role, _, _)| role.entry)
             .collect();
         for (entry, group) in projected
             .into_iter()
@@ -278,12 +310,10 @@ pub(super) fn project(
             );
         }
     }
-    let target = rows.iter().find(|(entity, _, over, _, _)| {
-        over.get()
-            && owner.settings.preferences.tooltips_enabled
-            && !owner.modal_active()
-            && guard.allows(*entity)
+    let highlighted = rows.iter().find(|(entity, _, over, _, _)| {
+        over.get() && !owner.modal_active() && guard.allows(*entity)
     });
+    let target = highlighted.filter(|_| owner.settings.preferences.tooltips_enabled);
     let now = time.elapsed();
     if hover.map(|(entity, _)| entity) != target.map(|(entity, ..)| entity) {
         *hover = target.map(|(entity, ..)| (entity, now));
@@ -292,10 +322,10 @@ pub(super) fn project(
         now.saturating_sub(since)
             >= std::time::Duration::from_millis(owner.settings.preferences.tooltip_delay_ms.into())
     });
-    for (entity, role, text) in &metadata {
-        let entry = entries
-            .iter()
-            .find(|entry| entry.entry == role.entry && role.generation == generation);
+    for (entity, role, text, node) in &metadata {
+        let entry = contacts
+            .get(&role.entry)
+            .filter(|_| role.generation == generation);
         let Some(entry) = entry else {
             if role.description {
                 commands.entity(entity).despawn();
@@ -318,15 +348,23 @@ pub(super) fn project(
                     (transform.translation + node.size() * Vec2::new(-0.5, 0.5))
                         * node.inverse_scale_factor
                 });
+            let display = if at.is_some() && !value.is_empty() {
+                Display::Flex
+            } else {
+                Display::None
+            };
+            let left = px(at.unwrap_or_default().x);
+            let top = px(at.unwrap_or_default().y + 3.);
+            if node.display == display
+                && (display == Display::None || (node.left == left && node.top == top))
+            {
+                continue;
+            }
             commands.entity(entity).try_insert(Node {
-                display: if at.is_some() && !value.is_empty() {
-                    Display::Flex
-                } else {
-                    Display::None
-                },
+                display,
                 position_type: PositionType::Absolute,
-                left: px(at.unwrap_or_default().x),
-                top: px(at.unwrap_or_default().y + 3.),
+                left,
+                top,
                 max_width: px(240.),
                 padding: UiRect::all(px(5.)),
                 ..default()
@@ -337,14 +375,10 @@ pub(super) fn project(
         if label.generation != generation {
             continue;
         }
-        let Some(entry) = entries.iter().find(|entry| entry.entry == label.entry) else {
+        let Some(entry) = contacts.get(&label.entry) else {
             continue;
         };
-        let live = presence
-            .presence
-            .entries
-            .iter()
-            .find(|value| value.entry == entry.entry);
+        let live = live_rows.get(&entry.entry).copied();
         // chsw (capability 513): an Online row names the Channel ("Online — Aurelia-3").
         let shown = live.filter(|value| value.channel.is_some()).map_or_else(
             || entry.name.clone(),
@@ -371,14 +405,24 @@ pub(super) fn project(
         }
         let status = live.map(|value| value.status);
         // TibiaStyle VipOnline/VipOffline/VipPending; no inferred online status.
-        color.0 = match status {
+        let next = match status {
+            _ if highlighted.is_some_and(|(_, row, ..)| {
+                row.entry == label.entry && row.group == label.group
+            }) =>
+            {
+                Color::srgb_u8(247, 247, 247)
+            }
             Some(VipPresenceStatus::Online) => Color::srgb_u8(96, 248, 96),
             Some(VipPresenceStatus::Offline) => Color::srgb_u8(248, 96, 96),
             _ => Color::srgb_u8(255, 165, 0),
         };
+        if color.0 != next {
+            color.0 = next;
+        }
     }
-    for (entity, mut control) in &mut controls {
-        if matches!(control.command,Action::Edit(entry) | Action::Context(entry) if control.generation!=generation || !entries.iter().any(|row| row.entry==entry))
+    let available = available(&owner);
+    for (entity, mut control, disabled, visibility) in &mut controls {
+        if matches!(control.command,Action::Edit(entry) | Action::Context(entry) if control.generation!=generation || !contacts.contains_key(&entry))
         {
             continue;
         }
@@ -416,21 +460,24 @@ pub(super) fn project(
                     .and_then(|snapshot| snapshot.next_entry)
                     .filter(|cursor| *cursor != 0);
                 control.command = Action::Next(cursor.unwrap_or(0));
-                commands.entity(entity).try_insert(if cursor.is_some() {
+                let next = if cursor.is_some() {
                     Visibility::Inherited
                 } else {
                     Visibility::Hidden
-                });
+                };
+                if visibility != Some(&next) {
+                    commands.entity(entity).try_insert(next);
+                }
             }
-            let blocked = !available(&owner)
+            let blocked = !available
                 || (!matches!(control.command, Action::Close)
                     && (!panel.selected
                         || panel.pending
                         || (!matches!(control.command, Action::Refresh) && snapshot.is_err())));
             // Regrouping can retire a row and its controls while the contact remains present.
-            if blocked {
+            if blocked && !disabled {
                 commands.entity(entity).try_insert(InteractionDisabled);
-            } else {
+            } else if !blocked && disabled {
                 commands.entity(entity).try_remove::<InteractionDisabled>();
             }
         }

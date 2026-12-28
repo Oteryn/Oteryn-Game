@@ -13,6 +13,7 @@ use bevy::{
 };
 
 mod assign;
+mod capture;
 mod catalog;
 mod objects;
 #[cfg(test)]
@@ -29,6 +30,7 @@ mod tests;
 pub(super) struct EditorState {
     selected: Option<(usize, u64)>,
     rendered: Option<(usize, u64)>,
+    capture_key: bool,
     message: String,
     page: usize,
     catalog_key: Option<catalog::Key>,
@@ -37,12 +39,25 @@ pub(super) struct EditorState {
     multi: Option<Vec<BarAction>>,
 }
 impl EditorState {
+    pub(super) fn open_hotkey(&mut self, slot: usize, generation: u64) {
+        self.open(slot, generation);
+        self.capture_key = true;
+        self.rendered = None;
+        self.message = if super::cooldown::polish() {
+            "Naci\u{15b}nij skr\u{f3}t i zatwierd\u{17a} go przyciskiem Bind key."
+        } else {
+            "Press a shortcut, then choose Bind key to save."
+        }
+        .into();
+    }
+
     pub(super) fn active(&self) -> bool {
         self.selected.is_some()
     }
     pub(super) fn open(&mut self, slot: usize, generation: u64) {
         self.pending = None;
         self.selected = Some((slot, generation));
+        self.capture_key = false;
         self.message.clear();
         self.page = 0;
         self.catalog_key = None;
@@ -120,7 +135,7 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
         .id();
     let panel = commands
         .spawn((
-            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
             TabGroup {
                 order: 5,
                 modal: true,
@@ -430,7 +445,7 @@ fn activate(
 pub(super) fn project(
     owner: NonSend<HostOwner>,
     mut state: ResMut<EditorState>,
-    mut root: Query<&mut Node, With<EditorRoot>>,
+    mut root: Query<(Entity, &mut Node), With<EditorRoot>>,
     mut fields: Query<(Entity, &Field, &mut EditableText)>,
     mut descriptions: Query<&mut Text, (With<Description>, Without<Feedback>)>,
     mut feedback: Query<&mut Text, (With<Feedback>, Without<Description>)>,
@@ -446,7 +461,11 @@ pub(super) fn project(
         state.pending = None;
         focus.clear();
     }
-    for mut node in &mut root {
+    for (entity, mut node) in &mut root {
+        if state.active() && state.capture_key && state.rendered != state.selected {
+            // Keep printable chords out of the spell search and text editors.
+            focus.set(entity, FocusCause::Navigated);
+        }
         let next = if state.active() {
             Display::Flex
         } else {
@@ -498,7 +517,7 @@ pub(super) fn project(
                 text.pending_edits.clear();
                 text.pending_paste = None;
                 text.editor_mut().set_text(&values[field.0]);
-                if field.0 == 0 {
+                if field.0 == 0 && !state.capture_key {
                     focus.set(entity, FocusCause::Navigated);
                 }
             }
@@ -597,7 +616,7 @@ fn finish(
     state.message = message;
 }
 pub(super) fn install(app: &mut App) {
-    app.add_systems(Update, keyboard.before(project));
+    app.add_systems(Update, (keyboard, capture::capture).chain().before(project));
     app.add_systems(PostUpdate, finish.after(bevy::text::EditableTextSystems));
     app.add_systems(Update, catalog::project.after(project));
     app.add_systems(Update, objects::project.after(project));

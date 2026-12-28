@@ -154,13 +154,22 @@ pub(super) fn present(
         window.physical_height() as f32,
     );
     for (mut node, computed) in &mut roots {
-        node.display = if state.label.is_some() {
+        let display = if state.label.is_some() {
             Display::Flex
         } else {
             Display::None
         };
-        node.max_width = px((window_size.x / total - 8.).clamp(1., 400.));
-        node.max_height = px((window_size.y / total - 8.).clamp(1., 100.));
+        if node.display != display {
+            node.display = display;
+        }
+        let max_width = px((window_size.x / total - 8.).clamp(1., 400.));
+        if node.max_width != max_width {
+            node.max_width = max_width;
+        }
+        let max_height = px((window_size.y / total - 8.).clamp(1., 100.));
+        if node.max_height != max_height {
+            node.max_height = max_height;
+        }
         if let Some(point) = state.pointer {
             // A fresh label may grow. Its explicit maximum is a safe first-layout bound.
             let bound = if state.fresh || computed.size().min_element() <= 0. {
@@ -181,12 +190,18 @@ pub(super) fn present(
         }
     }
 }
-fn place(node: &mut Node, pointer: Vec2, window: Vec2, size: Vec2, scale: f32) {
+fn place(node: &mut Mut<Node>, pointer: Vec2, window: Vec2, size: Vec2, scale: f32) {
     let point = (pointer + Vec2::new(16., 24.) * scale)
         .max(Vec2::ZERO)
         .min((window - size).max(Vec2::ZERO));
-    node.left = px(point.x / scale);
-    node.top = px(point.y / scale);
+    let left = px(point.x / scale);
+    if node.left != left {
+        node.left = left;
+    }
+    let top = px(point.y / scale);
+    if node.top != top {
+        node.top = top;
+    }
 }
 pub(super) fn clamp(
     state: Res<HintState>,

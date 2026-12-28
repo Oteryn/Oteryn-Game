@@ -63,9 +63,9 @@ pub(super) fn replace(
 ) -> io::Result<()> {
     let path = std::path::absolute(path)?;
     let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
-    let parents = guard_parents(&path)?;
-    let guarded_parent = parents.last().ok_or(io::ErrorKind::InvalidInput)?;
+    let mut parents = guard_parents(&path)?;
     with_user_sid(|sid| {
+        let guarded_parent = parents.last().ok_or(io::ErrorKind::InvalidInput)?;
         let descriptor = private_descriptor(sid)?;
         let mut temporary = tempfile::Builder::new().make_in(parent, |path| {
             open_guarded(path, guarded_parent, &descriptor, Destination::Temporary)
@@ -81,6 +81,18 @@ pub(super) fn replace(
             Err(error) if error.kind() == io::ErrorKind::NotFound => false,
             Err(error) => return Err(error),
         };
+        // MoveFileExW needs FILE_ADD_FILE on the destination directory.
+        // Overlap the two guards so the directory is never renameable, and
+        // keep its ancestors pinned. The staged file keeps it nonempty.
+        let commit_guard = File::options()
+            .access_mode(FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(parent)?;
+        if directory_id(&commit_guard)? != directory_id(guarded_parent)? {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        drop(parents.pop());
         if exists {
             temporary.persist(&path)
         } else {
@@ -462,5 +474,25 @@ fn windows_export_accepts_short_parent_name() -> io::Result<()> {
     assert!(parent.join("chat.log").is_file());
     open(&parent.join("chat.log"), true)?.write_all(b" parent")?;
     assert_eq!(std::fs::read(short.join("chat.log"))?, b"short parent");
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn windows_export_commits_new_and_existing_logs_without_clobbering_on_error() -> io::Result<()> {
+    use std::io::Write;
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("export.log");
+    replace(&path, |file| file.write_all(b"first"))?;
+    replace(&path, |file| file.write_all(b"second"))?;
+    assert!(
+        replace(&path, |file| {
+            file.write_all(b"partial")?;
+            Err(io::Error::other("stop"))
+        })
+        .is_err()
+    );
+    assert_eq!(std::fs::read(path)?, b"second");
+    assert_eq!(folder.path().read_dir()?.count(), 1);
     Ok(())
 }

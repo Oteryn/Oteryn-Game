@@ -7,7 +7,9 @@ pub(super) struct Display {
     receipt: u64,
     last_query: Option<Duration>,
     dismissals: u64,
+    fallback_after: Duration,
     expires: Duration,
+    report: String,
     rendered: Vec<(String, u64)>,
 }
 
@@ -27,10 +29,12 @@ pub(super) fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
     clock: Res<Time<Real>>,
+    messages: Res<ScreenMessages>,
     mut state: Local<Display>,
     mut areas: Query<(Entity, &ScreenArea, &mut Text, &TextFont)>,
 ) {
     let mut values = Vec::new();
+    let mut report = "";
     if let Some(play) = &owner.play {
         let (_, _, dismissals, namespace) = play.view.screen_message_controls();
         let scope = Some((owner.generation(), namespace));
@@ -51,6 +55,9 @@ pub(super) fn project(
         if receipt != state.receipt {
             state.receipt = receipt;
             state.last_query = None;
+            // Inventory facts and the named report may arrive on separate ticks.
+            // Start the lookup now, but give the report priority before painting.
+            state.fallback_after = clock.elapsed().saturating_add(Duration::from_millis(350));
             let message = play.link.loot_values();
             let length = message
                 .iter()
@@ -64,9 +71,17 @@ pub(super) fn project(
             state.dismissals = dismissals;
             state.expires = Duration::ZERO;
         }
-        let show_loot = owner.settings.preferences.game_window.messages
-            && owner.settings.preferences.game_window.loot_messages
-            && clock.elapsed() < state.expires;
+        let enabled = owner.settings.preferences.game_window.messages
+            && owner.settings.preferences.game_window.loot_messages;
+        if let Some(message) = messages.visible(Area::Loot, clock.elapsed()) {
+            // The catalogue can resolve later than the report. Never let a delayed
+            // value query replace the confirmed line or resurrect it after expiry.
+            state.expires = Duration::ZERO;
+            if enabled {
+                report = &message.text;
+            }
+        }
+        let show_loot = enabled && clock.elapsed() < state.expires;
         if state
             .last_query
             .is_none_or(|last| clock.elapsed().saturating_sub(last) >= Duration::from_millis(500))
@@ -79,14 +94,14 @@ pub(super) fn project(
             }
             state.last_query = Some(clock.elapsed());
         }
-        if show_loot {
+        if show_loot && clock.elapsed() >= state.fallback_after {
             values = play.link.loot_values();
         }
     } else {
         state.scope = None;
         state.expires = Duration::ZERO;
     }
-    if values == state.rendered {
+    if report == state.report && values == state.rendered {
         return;
     }
     for (entity, area, mut text, font) in &mut areas {
@@ -95,9 +110,9 @@ pub(super) fn project(
         }
         commands.entity(entity).despawn_children();
         text.0 = if values.is_empty() {
-            String::new()
+            report.to_owned()
         } else {
-            "Loot: ".into()
+            format!("{}: ", oteryn_client_ui::localization::tr("Loot"))
         };
         for (index, (name, price)) in values.iter().enumerate() {
             let prefix = if index == 0 { "" } else { ", " };
@@ -111,5 +126,6 @@ pub(super) fn project(
             commands.entity(entity).add_child(span);
         }
     }
+    report.clone_into(&mut state.report);
     state.rendered = values;
 }

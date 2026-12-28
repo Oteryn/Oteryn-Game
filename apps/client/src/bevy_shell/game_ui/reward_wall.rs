@@ -48,7 +48,13 @@ fn update_clock(
             .and_then(|(_, deadline)| deadline.checked_duration_since(now))
             .map(|duration| {
                 let minutes = duration.as_millis().div_ceil(60_000);
-                format!("Reward resets in about {minutes} min")
+                if oteryn_client_ui::localization::current()
+                    == oteryn_client_ui::localization::Language::Pl
+                {
+                    format!("Kolejna nagroda za ok. {minutes} min")
+                } else {
+                    format!("Reward resets in about {minutes} min")
+                }
             })
             .unwrap_or_default();
         if clock.0 != label {
@@ -66,6 +72,7 @@ enum Kind {
     Offers(&'static str),
     Refresh,
     Wall,
+    Preview(u8),
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Help {
@@ -89,11 +96,21 @@ struct State {
     rendered_history: bool,
     help: Option<Help>,
     rendered_help: Option<Help>,
+    preview: Option<u8>,
+    rendered_preview: Option<u8>,
+    rendered_polish: bool,
 }
 pub(super) fn install(app: &mut App) {
     app.init_resource::<State>()
         .add_message::<bevy::input::keyboard::KeyboardInput>()
         .add_systems(Update, (keyboard, project, update_clock).chain());
+}
+fn preview_only(panel: &DailyRewardPanel, preview: Option<u8>) -> bool {
+    preview.is_some_and(|day| {
+        panel
+            .wall
+            .is_none_or(|wall| oteryn_client_ui::daily_reward::cycle_day(wall.lane_day) != day)
+    })
 }
 fn collectable(panel: &DailyRewardPanel) -> bool {
     panel.selected
@@ -133,10 +150,14 @@ fn project(
             }
         })
         .filter(|panel| panel.open);
+    let polish =
+        oteryn_client_ui::localization::current() == oteryn_client_ui::localization::Language::Pl;
     if state.generation == owner.generation()
         && state.snapshot == panel
         && state.history == state.rendered_history
         && state.help == state.rendered_help
+        && state.preview == state.rendered_preview
+        && state.rendered_polish == polish
     {
         return;
     }
@@ -150,6 +171,18 @@ fn project(
         state.history = false;
         state.help = None;
     }
+    if state.generation != owner.generation()
+        || state
+            .snapshot
+            .as_ref()
+            .and_then(|p| p.wall)
+            .map(|w| w.lane_day)
+            != panel.as_ref().and_then(|p| p.wall).map(|w| w.lane_day)
+    {
+        state.preview = None;
+    }
+    state.rendered_polish = polish;
+    state.rendered_preview = state.preview;
     state.generation = owner.generation();
     let Some(revision) = state.revision.checked_add(1) else {
         return;
@@ -165,6 +198,7 @@ fn project(
             panel,
             state.history,
             state.help,
+            state.preview,
             Control {
                 generation: state.generation,
                 revision,
@@ -189,11 +223,22 @@ fn perform(owner: &HostOwner, state: &mut State, control: Control) {
     }
     match control.kind {
         Kind::Close => play.link.daily_reward_close(),
+        Kind::Preview(day) => {
+            if !state.history
+                && state.help.is_none()
+                && expected.details.is_some()
+                && (1..=oteryn_client_ui::daily_reward::CYCLE_DAYS).contains(&day)
+            {
+                state.preview = Some(day);
+            }
+        }
         Kind::History | Kind::Wall => {
+            state.preview = None;
             state.history = control.kind == Kind::History;
             state.help = None;
         }
         Kind::Help(help) => {
+            state.preview = None;
             state.history = false;
             state.help = (state.help != Some(help)).then_some(help);
         }
@@ -203,7 +248,9 @@ fn perform(owner: &HostOwner, state: &mut State, control: Control) {
             }
         }
         Kind::Refresh | Kind::Collect | Kind::CollectRemotely => {
-            if play.view.gameplay_input_blocked(&play.link) {
+            if (control.kind != Kind::Refresh && preview_only(expected, state.preview))
+                || play.view.gameplay_input_blocked(&play.link)
+            {
                 return;
             }
             let intent = match control.kind {

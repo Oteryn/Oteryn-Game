@@ -80,6 +80,8 @@ impl ExchangeRegistry {
         mailbox.exchanges.entries.insert(
             id,
             Exchange {
+                #[cfg(bevy_shell)]
+                trace: request.command.diagnostic_trace(),
                 request,
                 progress: mailbox.exchanges.gate.new_exchange(),
                 held: None,
@@ -190,6 +192,8 @@ impl ExchangeRegistry {
         }
         let entry = mailbox.exchanges.entries.get_mut(&id)?;
         entry.order.as_mut()?.marker = MarkerState::Dequeued;
+        #[cfg(bevy_shell)]
+        entry.trace.dispatched();
         entry.request.projection.ordered_dispatch_started();
         Some(WireExchange {
             id,

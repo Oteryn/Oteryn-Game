@@ -141,9 +141,11 @@ fn chat_transcript_preserves_retained_speech_colours() -> TestResult {
     ] {
         assert!(
             app.world_mut()
-                .query::<(&Text, &TextColor)>()
+                .query_filtered::<(&EditableText, &TextColor), With<Transcript>>()
                 .iter(app.world())
-                .any(|(text, color)| text.0.contains(message) && color.0 == colour),
+                .any(
+                    |(text, color)| text.value().to_string().contains(message) && color.0 == colour
+                ),
             "{message} needs its retained speech colour"
         );
     }
@@ -188,7 +190,7 @@ fn sent_history_shift_arrows_restore_the_unsent_draft() -> TestResult {
 }
 
 #[test]
-fn chat_console_uses_tibia_tab_and_input_geometry() -> TestResult {
+fn chat_console_uses_otclient_42_tab_and_input_geometry() -> TestResult {
     use bevy::ecs::system::RunSystemOnce;
     let (mut app, _, _) = app()?;
     app.world_mut()
@@ -221,11 +223,14 @@ fn chat_console_uses_tibia_tab_and_input_geometry() -> TestResult {
         .collect();
     assert_eq!(tab_buttons, [(px(18.), px(18.)); 2]);
     let mut chat_mode = world.query_filtered::<&Node, With<ChatModeButton>>();
-    assert_eq!(chat_mode.single(world).map(size)?, (px(64.), px(16.)));
+    assert_eq!(chat_mode.single(world).map(size)?, (px(64.), px(18.)));
     let mut rows = world.query_filtered::<(&Node, &Children), With<ComposeRow>>();
     let (row, children) = rows.single(world)?;
-    assert_eq!(row.height, px(16.));
-    assert_eq!(row.column_gap, px(2.));
+    assert_eq!(row.height, px(18.));
+    assert_eq!(row.column_gap, px(5.));
+    assert_eq!(row.padding.left, px(5.));
+    assert_eq!(row.padding.right, px(3.));
+    assert_eq!(row.margin.bottom, px(3.));
     // Chat On/Off is the last control of the input row; Enter sends, so no Send button.
     let last = children.last().copied().ok_or("compose row")?;
     assert!(world.get::<ChatModeButton>(last).is_some());
@@ -234,16 +239,56 @@ fn chat_console_uses_tibia_tab_and_input_geometry() -> TestResult {
     Ok(())
 }
 #[test]
-fn say_mode_button_cycles_say_whisper_yell_with_art() {
+fn say_mode_button_follows_otclient_click_order_with_art() {
     use oteryn_client_ui::chat::Mode;
-    assert_eq!(widgets::next_mode(Mode::Say), Mode::Whisper);
-    assert_eq!(widgets::next_mode(Mode::Whisper), Mode::Yell);
-    assert_eq!(widgets::next_mode(Mode::Yell), Mode::Say);
+    assert_eq!(widgets::next_mode(Mode::Say), Mode::Yell);
+    assert_eq!(widgets::next_mode(Mode::Yell), Mode::Whisper);
+    assert_eq!(widgets::next_mode(Mode::Whisper), Mode::Say);
     assert_eq!(
         widgets::mode_art(Mode::Yell),
         crate::bevy_shell::gameplay_dialogs::art::ArtSlot::ChatYell
     );
 }
+
+#[test]
+fn otclient_local_send_preserves_private_and_explicit_say_modes() {
+    use oteryn_client_ui::chat::Mode;
+    for mode in [Mode::Whisper, Mode::Yell, Mode::Say] {
+        for text in ["hello", "#W quiet", "#y loud"] {
+            assert_eq!(widgets::after_local_send(mode, text), Mode::Say);
+        }
+        for text in ["#s normal", "@Alice@ hi", "*Alice* hello"] {
+            assert_eq!(widgets::after_local_send(mode, text), mode);
+        }
+    }
+}
+
+#[test]
+fn queued_yell_uses_the_selected_voice_once() -> TestResult {
+    let (mut app, editor, mut commands) = app()?;
+    app.world_mut().resource_mut::<ChatState>().mode = Mode::Yell;
+    super::super::set_text(
+        app.world_mut()
+            .get_mut::<EditableText>(editor)
+            .as_deref_mut()
+            .ok_or("editor")?,
+        "hello",
+    );
+    app.update();
+    key(&mut app, KeyCode::Enter, Key::Enter, None);
+    app.update();
+    let sent = composer_sent(&mut commands).ok_or("composer send")?;
+    assert!(matches!(
+        sent.0,
+        ChatIntent::Say {
+            mode: oteryn_session::ChatSpeechMode::Yell,
+            ..
+        }
+    ));
+    assert_eq!(app.world().resource::<ChatState>().mode, Mode::Say);
+    Ok(())
+}
+
 #[test]
 fn tab_in_the_focused_input_cycles_channels_and_keeps_the_text() -> TestResult {
     use oteryn_client_ui::chat::ChannelTab;
@@ -360,12 +405,23 @@ fn selected_tab_caption_is_white_and_the_others_grey() -> TestResult {
     };
     let active = caption(true, &mut app);
     let inactive = caption(false, &mut app);
+    let unread = caption(false, &mut app);
+    let parent = app
+        .world()
+        .get::<ChildOf>(unread)
+        .ok_or("unread tab")?
+        .parent();
+    app.world_mut().entity_mut(parent).insert(UnreadTab);
     app.world_mut()
         .run_system_once(widgets::tab_colors)
         .map_err(|error| format!("{error:?}"))?;
     let color = |entity| app.world().get::<TextColor>(entity).map(|color| color.0);
-    assert_eq!(color(active), Some(widgets::ACTIVE_TAB));
+    // Imported OTUI uses sRGB. Bevy's WHITE constant is linear.
+    let rgb = color(active).ok_or("active caption")?.to_srgba();
+    let bytes = [rgb.red, rgb.green, rgb.blue, rgb.alpha].map(|v| (v * 255.).round() as u8);
+    assert_eq!(bytes, [255; 4]);
     assert_eq!(color(inactive), Some(widgets::INACTIVE_TAB));
+    assert_eq!(color(unread), Some(Color::srgb_u8(255, 70, 70)));
     Ok(())
 }
 #[test]

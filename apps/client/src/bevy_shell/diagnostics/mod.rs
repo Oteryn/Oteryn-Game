@@ -1,7 +1,17 @@
 //! Client diagnostics: redacted log files, the crash-last-time flag, the ECS error context and
 //! the diagnostics text and overlay (Options > Diagnostics, or a utility hotkey the player assigns).
+pub(crate) mod actions;
+mod capture;
+pub(crate) mod gpu;
+mod health;
+pub(crate) use capture::exchange;
+mod io_stats;
+mod machine;
+pub(crate) use io_stats::timed;
 mod logging;
+mod network;
 mod overlay;
+mod panel;
 #[cfg(test)]
 mod tests;
 
@@ -61,6 +71,12 @@ impl Plugin for DiagnosticsPlugin {
         );
         app.insert_resource(detect_last_crash());
         install(app);
+        capture::install(app);
+        actions::install(app);
+        if !cfg!(test) {
+            app.insert_resource(health::Watch::start());
+        }
+        panel::install(app);
         if std::env::var(TEST_PANIC).is_ok_and(|value| value == "1") {
             warn!("{TEST_PANIC} is set: the client will panic on purpose");
             app.add_systems(Update, test_panic.after(overlay::refresh));

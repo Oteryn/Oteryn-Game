@@ -384,6 +384,19 @@ pub(in crate::play) enum ExchangeCommand {
 }
 
 impl ExchangeCommand {
+    #[cfg(bevy_shell)]
+    fn diagnostic_trace(&self) -> crate::bevy_shell::diagnostics::actions::Trace {
+        use crate::bevy_shell::diagnostics::actions::Trace;
+        match self {
+            Self::Step { .. } => Trace::queued("step", 0, 0),
+            Self::Chat(_) => Trace::queued("chat", 0, 0),
+            Self::ItemMove(_) => Trace::queued("item_move", 0, 0),
+            Self::AccountAchievements { .. } => Trace::queued("achievements", 0, 0),
+            Self::Feature(c) | Self::FeatureRequiring { command: c, .. } => {
+                Trace::queued("registered_feature", c.capability as u64, c.kind as u64)
+            }
+        }
+    }
     fn is_ready(&self) -> bool {
         match self {
             Self::Step {
@@ -444,6 +457,8 @@ impl From<ExchangeRequest> for ExchangeRequest<ExchangeCommand> {
 
 #[derive(Debug)]
 struct Exchange {
+    #[cfg(bevy_shell)]
+    trace: crate::bevy_shell::diagnostics::actions::Trace,
     request: ExchangeRequest<ExchangeCommand>,
     progress: ExchangeProgress,
     held: Option<ExchangeReply>,

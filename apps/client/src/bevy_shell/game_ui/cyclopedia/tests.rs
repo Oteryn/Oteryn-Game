@@ -776,18 +776,24 @@ fn magical_archive_subject_opens_the_spellbook_and_returns_to_character() -> Tes
     response(&outbox, vec![]);
     outbox.bevy_journal_spellbook_select();
     app.update();
-    for (caption, open) in [("Magical Archive", true), ("Back", false)] {
+    use super::cyclopedia_navigation::{Destination, Subject, SubjectButton};
+    for (target, open) in [
+        (Destination::Open(Subject::MagicalArchive), true),
+        (Destination::Back, false),
+    ] {
         let button = app
             .world_mut()
-            .query::<(&Text, &ChildOf)>()
+            .query::<(Entity, &SubjectButton, &bevy::ui_widgets::Button)>()
             .iter(app.world())
-            .find_map(|(label, parent)| {
-                (label.0 == caption
-                    && app
-                        .world()
-                        .get::<super::cyclopedia_navigation::SubjectButton>(parent.parent())
-                        .is_some())
-                .then_some(parent.parent())
+            .find_map(|(id, button, _)| {
+                (button.to == target
+                    && button.from
+                        == if open {
+                            Subject::Character
+                        } else {
+                            Subject::MagicalArchive
+                        })
+                .then_some(id)
             })
             .ok_or("missing archive subject navigation")?;
         app.world_mut().trigger(Activate { entity: button });

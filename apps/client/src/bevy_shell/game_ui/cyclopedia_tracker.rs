@@ -10,6 +10,7 @@ use super::{
     GameRegions,
     modal::ModalGuard,
 };
+use crate::bevy_shell::gameplay_dialogs::popup::context_caption as loc;
 use bevy::{
     input_focus::InputFocus,
     prelude::*,
@@ -28,6 +29,7 @@ const MAX_BESTIARY_TRACKED: usize = 50;
 
 #[derive(Clone, PartialEq, Eq)]
 enum Action {
+    Menu,
     Track,
     Stop(String),
     Open(String),
@@ -62,6 +64,7 @@ struct Shown {
     root: Entity,
     rows: Entity,
     footer: Entity,
+    menu: Entity,
 }
 #[derive(Resource, Default)]
 struct State {
@@ -128,11 +131,16 @@ fn view(panel: &CyclopediaTrackerPanel, boss: bool) -> View {
             (
                 entry.creature_key.clone(),
                 format!(
-                    "{}: {}/{} kills{}",
+                    "{}: {}/{} {}{}",
                     creature_name(&entry.creature_key),
                     entry.kill_count,
                     entry.thresholds[2],
-                    if entry.completed { " (complete)" } else { "" }
+                    loc("kills", "zab."),
+                    if entry.completed {
+                        loc(" (complete)", " (ukończono)")
+                    } else {
+                        ""
+                    }
                 ),
             )
         })
@@ -141,9 +149,12 @@ fn view(panel: &CyclopediaTrackerPanel, boss: bool) -> View {
     View {
         rows,
         status: if !panel.selected {
-            Some("Feature unavailable in this session")
+            Some(loc(
+                "Feature unavailable in this session",
+                "Funkcja niedostępna",
+            ))
         } else if busy {
-            Some("Waiting for the server")
+            Some(loc("Waiting for the server", "Oczekiwanie na serwer"))
         } else {
             panel.widget_feedback[usize::from(boss)]
         },
@@ -232,7 +243,7 @@ fn project(
                 window.view = shown;
             }
             None => {
-                let window = build(&mut commands, &skins, boss, shown);
+                let window = build(&mut commands, &skins, boss, shown, generation);
                 fill(
                     &mut commands,
                     &skins,
@@ -255,7 +266,7 @@ fn clear_focus(focus: &mut InputFocus, fields: &Query<(Entity, &KeyField)>, boss
     }
 }
 /// The window frame, its rows and footer containers, and (Bestiary only) the creature key editor.
-fn build(commands: &mut Commands, skins: &Skins, boss: bool, view: View) -> Shown {
+fn build(commands: &mut Commands, skins: &Skins, boss: bool, view: View, generation: u64) -> Shown {
     let root = commands
         .spawn((
             Name::new(if boss {
@@ -263,15 +274,15 @@ fn build(commands: &mut Commands, skins: &Skins, boss: bool, view: View) -> Show
             } else {
                 "bestiary_tracker.window"
             }),
-            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
+            source::frame(skins.frame.clone(), [3.; 4]),
             Node {
                 width: percent(100.),
                 flex_shrink: 0.,
                 padding: UiRect {
-                    top: px(24.),
-                    bottom: px(6.),
-                    left: px(6.),
-                    right: px(6.),
+                    top: px(3.),
+                    bottom: px(3.),
+                    left: px(3.),
+                    right: px(3.),
                 },
                 flex_direction: FlexDirection::Column,
                 row_gap: px(4.),
@@ -279,28 +290,77 @@ fn build(commands: &mut Commands, skins: &Skins, boss: bool, view: View) -> Show
             },
         ))
         .id();
-    source::dialog_caption(
-        commands,
-        root,
-        if boss {
-            "Bosstiary Tracker"
-        } else {
-            "Bestiary Tracker"
-        },
-        skins.font.clone(),
-    );
-    let rows = commands
-        .spawn(Node {
-            width: percent(100.),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(4.),
-            ..default()
-        })
+
+    let header = commands
+        .spawn((
+            ChildOf(root),
+            BackgroundColor(Color::srgb_u8(36, 36, 36)),
+            Node {
+                align_items: AlignItems::Center,
+                column_gap: px(2.),
+                padding: UiRect::left(px(4.)),
+                ..default()
+            },
+        ))
         .id();
-    commands.entity(root).add_child(rows);
+    text(
+        commands,
+        skins,
+        header,
+        if boss {
+            loc("Bosstiary Tracker", "Śledzenie bossów")
+        } else {
+            loc("Bestiary Tracker", "Śledzenie stworzeń")
+        },
+    );
+    for (action, label) in [(Action::Menu, "..."), (Action::Close, "×")] {
+        button(
+            commands,
+            skins,
+            header,
+            Control {
+                generation,
+                boss,
+                action,
+            },
+            label,
+            false,
+        );
+    }
+    let rows = commands
+        .spawn((
+            ChildOf(root),
+            bevy::ui_widgets::ScrollArea,
+            Node {
+                width: percent(100.),
+                max_height: px(144.),
+                overflow: Overflow::scroll_y(),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(2.),
+                ..default()
+            },
+        ))
+        .id();
+    let menu = commands
+        .spawn((
+            ChildOf(root),
+            Node {
+                display: Display::None,
+                width: percent(100.),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(2.),
+                ..default()
+            },
+        ))
+        .id();
     // Bestiary entries also expose the Track Kills control in their detail view.
     if !boss {
-        text(commands, skins, root, "Creature key");
+        text(
+            commands,
+            skins,
+            menu,
+            loc("Creature key", "Identyfikator stworzenia"),
+        );
         let mut editable = EditableText::new("");
         editable.max_characters = Some(128);
         editable.visible_lines = Some(1.);
@@ -308,6 +368,7 @@ fn build(commands: &mut Commands, skins: &Skins, boss: bool, view: View) -> Show
             .spawn((
                 KeyField(boss),
                 TextInput,
+                BackgroundColor(Color::srgb_u8(26, 26, 26)),
                 bevy::input_focus::tab_navigation::TabIndex(0),
                 editable,
                 source::font(skins.font.clone(), false),
@@ -322,7 +383,7 @@ fn build(commands: &mut Commands, skins: &Skins, boss: bool, view: View) -> Show
                 },
             ))
             .id();
-        commands.entity(root).add_child(field);
+        commands.entity(menu).add_child(field);
     }
     let footer = commands
         .spawn(Node {
@@ -332,12 +393,13 @@ fn build(commands: &mut Commands, skins: &Skins, boss: bool, view: View) -> Show
             ..default()
         })
         .id();
-    commands.entity(root).add_child(footer);
+    commands.entity(menu).add_child(footer);
     Shown {
         view,
         root,
         rows,
         footer,
+        menu,
     }
 }
 /// The tracked rows, the status line and the footer buttons of one window.
@@ -355,13 +417,23 @@ fn fill(
         action,
     };
     if view.rows.is_empty() {
-        text(commands, skins, window.rows, "No tracked creatures");
+        text(
+            commands,
+            skins,
+            window.rows,
+            if boss {
+                loc("No tracked creatures", "Nie śledzisz bossów")
+            } else {
+                loc("No tracked creatures", "Nie śledzisz stworzeń")
+            },
+        );
     }
     for (key, label) in &view.rows {
         let row = commands
             .spawn(Node {
                 width: percent(100.),
-                column_gap: px(4.),
+                flex_shrink: 0.,
+                column_gap: px(2.),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::SpaceBetween,
                 ..default()
@@ -375,7 +447,7 @@ fn fill(
                 skins,
                 row,
                 control(Action::Open(key.clone())),
-                "Open boss",
+                loc("Open boss", "Otwórz"),
                 view.busy,
             );
         }
@@ -385,7 +457,7 @@ fn fill(
             skins,
             row,
             control(Action::Stop(key.clone())),
-            "Stop tracking",
+            "−",
             view.busy,
         );
     }
@@ -397,7 +469,11 @@ fn fill(
             commands,
             skins,
             window.rows,
-            &format!("Bestiary Tracker is full ({MAX_BESTIARY_TRACKED} creatures)"),
+            &format!(
+                "{} ({MAX_BESTIARY_TRACKED} {})",
+                loc("Bestiary Tracker is full", "Lista jest pełna"),
+                loc("creatures", "stworzeń")
+            ),
         );
     }
     let next_sort = match view.sort {
@@ -406,42 +482,41 @@ fn fill(
         TrackerSort::Remaining | TrackerSort::Completion => TrackerSort::Name,
     };
     let sort_label = match view.sort {
-        TrackerSort::Completion => tr!("Sort: completion"),
-        TrackerSort::Name => tr!("Sort: name"),
-        TrackerSort::Kills => tr!("Sort: kills"),
-        TrackerSort::Remaining => tr!("Sort: remaining"),
+        TrackerSort::Completion => loc("Sort: completion", "Sortuj: postęp"),
+        TrackerSort::Name => loc("Sort: name", "Sortuj: nazwa"),
+        TrackerSort::Kills => loc("Sort: kills", "Sortuj: zabicia"),
+        TrackerSort::Remaining => loc("Sort: remaining", "Sortuj: pozostało"),
     };
     let mut actions = Vec::new();
     if !boss {
-        actions.push((Action::Track, "Track", view.busy || view.full));
+        actions.push((Action::Track, loc("Track", "Śledź"), view.busy || view.full));
     }
     actions.extend([
-        (Action::Refresh, "Refresh", view.busy),
+        (Action::Refresh, loc("Refresh", "Odśwież"), view.busy),
         (Action::Sort(next_sort), sort_label, false),
         (
             Action::HideCompleted(!view.hide_completed),
             if view.hide_completed {
-                tr!("Show completed")
+                loc("Show completed", "Pokaż ukończone")
             } else {
-                tr!("Hide completed")
+                loc("Hide completed", "Ukryj ukończone")
             },
             false,
         ),
         (
             Action::Sort(TrackerSort::Completion),
-            tr!("Sort by completion"),
+            loc("Sort by completion", "Według postępu"),
             false,
         ),
         (
             Action::Reverse,
             if view.reversed {
-                tr!("Restore sort direction")
+                loc("Restore sort direction", "Przywróć kolejność")
             } else {
-                tr!("Reverse sort direction")
+                loc("Reverse sort direction", "Odwróć kolejność")
             },
             false,
         ),
-        (Action::Close, "Close", false),
     ]);
     for (action, label, disabled) in actions {
         button(
@@ -457,9 +532,17 @@ fn fill(
 fn text(commands: &mut Commands, skins: &Skins, parent: Entity, value: &str) {
     let row = commands
         .spawn((
-            source::text(value, source::font(skins.font.clone(), false)),
+            Text::new(value),
+            TextFont {
+                font: skins.font.clone().into(),
+                font_size: 10.0.into(),
+                ..default()
+            },
+            TextColor(source::TEXT_COLOR),
             Node {
                 min_width: px(0.),
+                flex_grow: 1.,
+                flex_shrink: 1.,
                 ..default()
             },
         ))
@@ -474,15 +557,36 @@ fn button(
     label: &str,
     disabled: bool,
 ) {
+    let width = match &control.action {
+        Action::Menu | Action::Close | Action::Stop(_) => px(18.),
+        Action::Open(_) => px(49.),
+        _ => percent(100.),
+    };
     let button = commands
         .spawn((source::button(skins.buttons.clone(), 100.), control))
         .observe(activate)
         .id();
+    commands.entity(button).try_insert(Node {
+        width,
+        min_height: px(18.),
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::Center,
+        flex_shrink: 0.,
+        ..default()
+    });
     if disabled {
         commands.entity(button).try_insert(InteractionDisabled);
     }
     let caption = commands
-        .spawn(source::button_caption(label, skins.font.clone()))
+        .spawn((
+            Text::new(label),
+            TextFont {
+                font: skins.font.clone().into(),
+                font_size: 10.0.into(),
+                ..default()
+            },
+            Pickable::IGNORE,
+        ))
         .id();
     commands.entity(button).add_child(caption);
     commands.entity(parent).add_child(button);
@@ -506,6 +610,9 @@ fn activate(
     state.request = Some((control.boss, control.action.clone()));
 }
 fn finish(
+    mut commands: Commands,
+    mut focus: ResMut<InputFocus>,
+    editors: Query<(Entity, &KeyField)>,
     guard: ModalGuard,
     mut owner: NonSendMut<HostOwner>,
     mut state: ResMut<State>,
@@ -538,6 +645,23 @@ fn finish(
     {
         return;
     }
+    if action == Action::Menu {
+        if let Some(window) = state.shown[usize::from(boss)].as_ref() {
+            let menu = window.menu;
+            clear_focus(&mut focus, &editors, boss);
+            commands
+                .entity(menu)
+                .entry::<Node>()
+                .and_modify(|mut node| {
+                    node.display = if node.display == Display::None {
+                        Display::Flex
+                    } else {
+                        Display::None
+                    };
+                });
+        }
+        return;
+    }
     if action == Action::Close {
         toggle(&mut owner, boss);
         return;
@@ -550,7 +674,7 @@ fn finish(
     }
     let panel = || play.link.cyclopedia_tracker_panel();
     match action {
-        Action::Close => {}
+        Action::Close | Action::Menu => {}
         Action::Open(key) => {
             if !boss
                 || !view(&panel(), true).rows.iter().any(|(id, _)| id == &key)

@@ -317,6 +317,26 @@ impl crate::play::Outbox {
         mailbox.chat.selected = true;
     }
 
+    /// Admits capability 87 with the server's confirmed modes and combat state.
+    pub(crate) fn bevy_pvp_expert_confirmed(
+        &self,
+        modes: oteryn_client_runtime::pvp_expert::ExpertFightModes,
+    ) {
+        let mut mailbox = lock(&self.0);
+        mailbox.properties.pvp_expert.selected = true;
+        mailbox.properties.pvp_expert.confirmed = Some(modes);
+        mailbox.battle.combat = Some(oteryn_session::ActorCombatState {
+            target: None,
+            modes: modes.modes,
+            in_fight: false,
+        });
+    }
+
+    /// Admits capability 54, the training window.
+    pub(crate) fn bevy_training_selected(&self) {
+        lock(&self.0).properties.training.selected = true;
+    }
+
     /// Answers the public-channel, boss-difficulty and store requests in flight.
     pub(crate) fn bevy_feature_forms_answered(&self) {
         let mut mailbox = lock(&self.0);

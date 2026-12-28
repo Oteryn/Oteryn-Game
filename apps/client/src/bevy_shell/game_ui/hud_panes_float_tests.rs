@@ -115,7 +115,7 @@ fn the_minimap_floats_as_a_window_resizable_from_every_edge_with_its_own_zoom() 
     settle(&mut app);
     assert_eq!(
         app.world().get::<Node>(viewport).ok_or("viewport")?.width,
-        px(108. * 1.5)
+        px(115. * 1.5)
     );
     let mut layouts = app.world_mut().resource_mut::<WindowLayouts>();
     let layout = layouts.0.get_mut("minimap").ok_or("layout")?;
@@ -135,7 +135,7 @@ fn the_minimap_floats_as_a_window_resizable_from_every_edge_with_its_own_zoom() 
     );
     assert_eq!(
         app.world().get::<Node>(viewport).ok_or("viewport")?.width,
-        px(108.),
+        px(115.),
         "the docked minimap is not zoomed"
     );
     Ok(())

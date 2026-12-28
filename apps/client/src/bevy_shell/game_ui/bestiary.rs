@@ -66,6 +66,9 @@ struct State {
     charm_cursor: Option<u16>,
     confirm: Option<Pending>,
     shown: Option<Pending>,
+    /// Standalone bestiary hosts without Cyclopedia navigation show both sections.
+    charm_page: Option<bool>,
+    search_draft: Option<String>,
 }
 /// The gold the server charges for a Remove or ResetAll: removal is the level times 100 gold
 /// (75 with the Charm Expansion, `charm_state::removal_fee_gold`); a reset is 100,000 gold plus
@@ -137,8 +140,10 @@ pub(super) fn install(app: &mut App) {
         .add_message::<bevy::input::keyboard::KeyboardInput>()
         .add_systems(Update, (keyboard, project).chain());
 }
+#[allow(clippy::too_many_arguments)] // Projection owns the retained page, its search editor and input focus together.
 fn project(
     mut commands: Commands,
+    page: Option<Res<super::cyclopedia_navigation::CharmPage>>,
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,
     mut state: ResMut<State>,
@@ -167,6 +172,8 @@ fn project(
         state.charm_cursor = None;
         state.confirm = None;
         state.shown = None;
+        state.search_draft = None;
+        state.charm_page = None;
         state.generation = owner.generation();
     }
     let Some(mut panel) = panel else {
@@ -228,7 +235,9 @@ fn project(
     }
     let action_changed = state.snapshot.as_ref() != Some(&panel);
     panel.capture_feedback = capture_feedback;
-    if action_changed {
+    let charm_page = page.as_ref().map(|value| value.0);
+    let page_changed = state.charm_page != charm_page;
+    if action_changed || page_changed {
         state.confirm = None;
     } else if let Some((intent, shown)) = state.confirm {
         let fee = current_fee(play, &panel, intent);
@@ -241,6 +250,7 @@ fn project(
     if state.snapshot.as_ref() == Some(&panel)
         && state.loot_snapshot == loot
         && state.shown == state.confirm
+        && !page_changed
         && state.tracking == tracking
     {
         return;
@@ -251,9 +261,10 @@ fn project(
         .map_or("", |search| search.name.as_str());
     let editor = state.root.and_then(|_| editors.single().ok());
     let focused = editor.is_some_and(|(entity, _)| focus.get() == Some(entity));
-    let draft = editor
-        .map(|(_, editor)| editor.value().to_string())
-        .filter(|value| value.trim().to_lowercase() != searched);
+    if let Some((_, editor)) = editor {
+        state.search_draft = Some(editor.value().to_string())
+            .filter(|value| value.trim().to_lowercase() != searched);
+    }
     if let Some(root) = state.root.take() {
         clear_focus(&mut focus, root, &parents);
         commands.entity(root).despawn();
@@ -268,14 +279,15 @@ fn project(
         &mut commands,
         &skins,
         control,
-        (&panel, draft.as_deref()),
+        (&panel, state.search_draft.as_deref(), charm_page),
         loot.as_ref(),
         state.confirm,
         tracking,
     );
-    if focused {
+    if focused && let Some(editor) = editor {
         focus.set(editor, bevy::input_focus::FocusCause::Navigated);
     }
+    state.charm_page = charm_page;
     state.root = Some(root);
     state.tracking = tracking;
     state.snapshot = Some(panel);
@@ -447,11 +459,29 @@ fn toggle_tracking(
 
 fn keyboard(
     mut events: MessageReader<bevy::input::keyboard::KeyboardInput>,
+    focus: Res<InputFocus>,
+    editors: Query<&bevy::text::EditableText, With<CreatureSearch>>,
     guard: ModalGuard,
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
 ) {
     for event in events.read() {
+        if matches!(event.key_code, KeyCode::Enter | KeyCode::NumpadEnter)
+            && event.state == bevy::input::ButtonState::Pressed
+            && !event.repeat
+            && state.root.is_some_and(|root| guard.allows(root))
+            && let Some(field) = focus.get().and_then(|id| editors.get(id).ok())
+            && let query = field.value().to_string()
+            && !query.trim().is_empty()
+        {
+            let control = Control {
+                generation: state.generation,
+                serial: state.serial,
+                kind: Kind::Search(false),
+            };
+            perform(&owner, &mut state, control, Some(query));
+            break;
+        }
         if event.key_code == KeyCode::Escape
             && event.state == bevy::input::ButtonState::Pressed
             && !event.repeat

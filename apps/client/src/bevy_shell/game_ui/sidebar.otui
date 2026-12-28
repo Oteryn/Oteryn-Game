@@ -1,0 +1,324 @@
+// Oteryn bindings adapted from OTClient 4.2 (MIT, see OTCLIENT-LICENSE.txt).
+// game_minimap / minimap.otui
+MapControl < Button
+  size: 20 20
+
+PhantomMiniWindow
+  id: mainmappanel
+  height: 116
+  UIWidget
+    id: minimapBorder
+    anchors.left: parent.left
+    anchors.top: parent.top
+    margin-top: 5
+    margin-left: 8
+    size: 115 111
+    Minimap
+      id: minimap
+      anchors.fill: parent
+      margin: 1
+  UIWidget
+    id: layersPanel
+    anchors.right: parent.right
+    anchors.bottom: parent.bottom
+    margin-right: 7
+    size: 20 68
+  UIWidget
+    id: rosePanel
+    anchors.top: minimapBorder.top
+    anchors.right: layersPanel.right
+    size: 43 43
+  MapControl
+    id: fullMap
+    anchors.right: layersPanel.left
+    anchors.bottom: minimapBorder.bottom
+    margin-right: 4
+    @onClick: openCyclopediaMap()
+  MapControl
+    id: zoomIn
+    margin-bottom: 2
+    anchors.bottom: fullMap.top
+    @onClick: zoomIn()
+  MapControl
+    id: zoomOut
+    margin-bottom: 2
+    anchors.bottom: zoomIn.top
+    @onClick: zoomOut()
+
+// game_healthinfo / healthinfo.otui
+PhantomMiniWindow
+  id: mainhealthmanapanel
+  height: 32
+  UIWidget
+    id: mana
+    anchors.top: parent.verticalCenter
+    anchors.bottom: parent.bottom
+    margin-top: 4
+  UIWidget
+    id: health
+    anchors.top: parent.top
+    anchors.bottom: parent.verticalCenter
+    margin-top: 8
+    anchors.left: parent.left
+    anchors.right: parent.right
+    margin-left: 8
+    margin-right: 8
+    UIWidget
+      id: icon
+      size: 12 11
+      anchors.left: parent.left
+    Label
+      id: text
+      width: 44
+      anchors.right: parent.right
+    UIWidget
+      id: total
+      anchors.left: icon.right
+      anchors.right: text.left
+      margin-left: 4
+      margin-right: 10
+      height: 11
+
+// game_inventory / inventory.otui
+PhantomMiniWindow
+  id: maininventorypanel
+  height: 162
+  $!on:
+    height: 62
+  UIWidget
+    id: onPanel
+    TopToggleButton
+      id: standPosture
+      size: 20 20
+    TopToggleButton
+      id: followPosture
+      anchors.top: standPosture.bottom
+      margin-top: 4
+      size: 20 20
+
+// game_mainpanel / mainoptionspanel.otui
+PhantomMiniWindow
+  id: mainoptionspanel
+  height: 28
+  UIWidget
+    id: onPanel
+    UIWidget
+      id: store
+      anchors.top: parent.top
+      size: 108 20
+      anchors.left: parent.left
+      margin-left: 8
+    Button
+      id: resizer
+      size: 44 20
+      anchors.right: parent.right
+      margin-right: 8
+    UIWidget
+      id: options
+      anchors.top: store.bottom
+      anchors.bottom: parent.bottom
+      margin-top: 6
+      anchors.left: store.left
+      anchors.right: store.right
+      layout:
+        type: grid
+        cell-size: 20 20
+        cell-spacing: 2
+
+// Native OTClient 4.2 window extents, before player overrides.
+NewMainWindow
+  id: quickLoot
+  size: 700 425
+NewMainWindow
+  id: rewardWall
+  size: 538 522
+  Panel
+    id: dailyRewardsPanel
+    size: 506 133
+    Panel
+      id: reward1
+      size: 72 96
+      Button
+        id: rewardButton1
+        size: 66 66
+NewMainWindow
+  id: ruleViolation
+  size: 400 445
+NewMainWindow
+  id: stash
+  size: 789 544
+NewMainWindow
+  id: channels
+  size: 250 285
+NewMainWindow
+  id: communication
+  size: 515 410
+NewMainWindow
+  id: wheel
+  size: 1000 645
+NewMainWindow
+  id: store
+  size: 780 537
+NewMainWindow
+  id: cyclopedia
+  size: 700 560
+NewMainWindow
+  id: market
+  size: 1000 645
+NewMainWindow
+  id: highscores
+  size: 698 590
+NewMainWindow
+  id: proficiency
+  size: 1000 572
+NewMainWindow
+  id: imbuing
+  size: 740 640
+
+// game_battle/battle.otui and the common miniwindow vertical scrollbar.
+VerticalScrollBar < UIScrollBar
+  width: 12
+
+MiniWindow
+  id: battleWindow
+  height: 166
+  Panel
+    id: filterPanel
+    margin-top: 20
+    anchors.top: parent.top
+    anchors.horizontalCenter: parent.horizontalCenter
+    height: 46
+    width: 130
+    layout:
+      type: grid
+      cell-spacing: 2
+      num-columns: 6
+      cell-size: 20 20
+  Panel
+    id: filterSpacer
+    height: 18
+  HorizontalSeparator
+    id: HorizontalSeparator
+    height: 2
+  MiniWindowContents
+    id: contentsPanel
+    margin-top: 6
+    Panel
+      id: battlePanel
+      margin-top: 5
+  VerticalScrollBar
+    id: miniwindowScrollBar
+    step: 14
+    anchors.top: parent.top
+    anchors.right: parent.right
+    anchors.bottom: parent.bottom
+    margin-top: 16
+    margin-right: 3
+    margin-bottom: 3
+
+MiniWindow
+  id: skillsWindow
+  height: 150
+MiniWindow
+  id: vipWindow
+  height: 150
+NewMainWindow
+  id: outfit
+  size: 735 575
+NewMainWindow
+  id: prey
+  size: 688 520
+
+MiniWindow
+  id: analyserSelector
+  height: 237
+  MiniWindowContents
+    id: contentsPanel
+    margin: 20 9 5 9
+    Button
+      id: huntingButton
+      size: 148 20
+MiniWindow
+  id: unjustifiedPoints
+  size: 192 80
+UIWidget
+  id: cyclopediaNavigation
+  height: 36
+  Button
+    id: subjectButton
+    size: 34 34
+    UIWidget
+      id: subjectGlyph
+      size: 28 28
+      anchors.centerIn: parent
+MainWindow
+  id: bossWindow
+  size: 700 560
+  UIWidget
+    id: bossCard
+    size: 163 151
+MiniWindow
+  id: analyserWindow
+  height: 225
+  UIWidget
+    id: titleBar
+    height: 15
+    Button
+      id: menuButton
+      size: 12 12
+  UIWidget
+    id: graph
+    size: 129 83
+  UIWidget
+    id: gauge
+    height: 11
+
+// game_analyser target dialogs, logical sizes after loading the OTUI definitions.
+NewMainWindow
+  id: impactTarget
+  size: 360 134
+NewMainWindow
+  id: lootTarget
+  size: 360 147
+NewMainWindow
+  id: supplyTarget
+  size: 360 147
+NewMainWindow
+  id: xpTarget
+  size: 360 147
+NewMainWindow
+  id: dropTarget
+  size: 360 199
+
+// game_console / console.otui. Minimum sizes, longer translated captions may expand.
+Panel
+  id: cooldownWindow
+  size: 220 28
+  Panel
+    id: contentsPanel2
+    margin-left: 5
+    SpellGroupIcon
+      id: groupIconAttack
+      margin-left: 2
+    SpellGroupIcon
+      id: groupIconHealing
+      margin-left: 3
+UIWidget
+  id: SpellGroupIcon
+  size: 22 22
+  margin-top: 3
+Panel
+  id: consolePanel
+  ConsoleTabBarButton
+    id: channelTab
+    size: 96 18
+  TabButton
+    id: channelArrow
+    size: 18 18
+  Button
+    id: channelTool
+    size: 16 16
+  TextEdit
+    id: consoleTextEdit
+    height: 18
+    margin-bottom: 3

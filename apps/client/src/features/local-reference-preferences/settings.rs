@@ -132,6 +132,15 @@ pub struct StashFilterPreferences {
     pub trader: String,
     pub reverse: bool,
 }
+/// Visual style of the entry screens and in-game interface.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InterfaceTheme {
+    #[default]
+    Oteryn,
+    Soft,
+    Classic,
+}
 
 /// Preferences owned entirely by the native client.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -217,6 +226,8 @@ pub struct ReferencePreferences {
     pub conditions_hud_enabled: bool,
     #[serde(default = "enabled")]
     pub status_panel_visible: bool,
+    #[serde(default)]
+    pub classic_status_bars: bool,
     #[serde(default = "enabled")]
     pub status_bar_visible: bool,
     #[serde(default = "enabled")]
@@ -417,6 +428,7 @@ impl Default for ReferencePreferences {
             conditions_bar_enabled: true,
             conditions_hud_enabled: true,
             status_panel_visible: true,
+            classic_status_bars: false,
             status_bar_visible: true,
             top_menu_visible: true,
             status_bar_bottom: false,

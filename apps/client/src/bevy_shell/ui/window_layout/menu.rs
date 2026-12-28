@@ -34,7 +34,20 @@ pub(super) enum Entry {
 struct MenuTarget(&'static str);
 
 /// A press on one of these acts on the control, not on the window behind it.
-type Controls<'w, 's> = Query<'w, 's, (), Or<(With<Button>, With<TextInput>, With<Checkbox>)>>;
+// Battle rows own secondary clicks through their custom pointer observer.
+// They have keyboard focus (TabIndex) but intentionally are not Bevy Buttons.
+type Controls<'w, 's> = Query<
+    'w,
+    's,
+    (),
+    Or<(
+        With<Button>,
+        With<TextInput>,
+        With<Checkbox>,
+        With<super::ContentMenu>,
+        With<bevy::input_focus::tab_navigation::TabIndex>,
+    )>,
+>;
 
 const BUTTON_WIDTH: f32 = 120.;
 const PADDING: f32 = 4.;
@@ -134,7 +147,16 @@ pub(in crate::bevy_shell) fn open(
         .chain([Entry::Reset(RESET)]);
     for entry in entries {
         let label = match entry {
-            Entry::Zoom(label, _) | Entry::Reset(label) => label,
+            Entry::Zoom(label, _) => label.replacen(
+                "Zoom",
+                crate::bevy_shell::gameplay_dialogs::popup::context_caption("Zoom", "Skala"),
+                1,
+            ),
+            Entry::Reset(label) => crate::bevy_shell::gameplay_dialogs::popup::context_caption(
+                label,
+                "Resetuj układ okien",
+            )
+            .to_owned(),
         };
         let button = commands
             .spawn((

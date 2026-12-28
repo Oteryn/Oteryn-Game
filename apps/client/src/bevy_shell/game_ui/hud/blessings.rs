@@ -248,12 +248,16 @@ fn project_details(
 ) {
     for (mut text, mut node) in &mut details {
         let Some(play) = &owner.play else {
-            text.0.clear();
-            node.display = Display::None;
+            if !text.0.is_empty() {
+                text.0.clear();
+            }
+            if node.display != Display::None {
+                node.display = Display::None;
+            }
             continue;
         };
         let panel = play.link.blessings_panel();
-        text.0 = match (panel.holdings(), panel.current_details()) {
+        let next = match (panel.holdings(), panel.current_details()) {
             (Some(keys), Some(details)) => format!(
                 "{}\n{}\n{}",
                 ownership_text(keys),
@@ -266,6 +270,9 @@ fn project_details(
             (Some(keys), None) => details_text(keys),
             (None, _) => panel.text(),
         };
+        if text.0 != next {
+            text.0 = next;
+        }
     }
 }
 fn hover(
@@ -300,22 +307,34 @@ fn project(
     let Ok((mut tooltip, mut text)) = tooltips.single_mut() else {
         return;
     };
-    tooltip.display = Display::None;
-    let Some((play, character)) = owner.play.as_ref().and_then(|play| {
-        let character = play.link.cyclopedia_character_panel();
-        // The panel opens from the inventory's Blessings button.
-        (character.selected && widget.as_ref().is_some_and(|widget| widget.blessings))
-            .then_some((play, character))
-    }) else {
-        root.display = Display::None;
+    let Some((play, character)) = owner
+        .play
+        .as_ref()
+        .filter(|_| widget.as_ref().is_some_and(|widget| widget.blessings))
+        .and_then(|play| {
+            let character = play.link.cyclopedia_character_panel();
+            // The panel opens from the inventory's Blessings button.
+            character.selected.then_some((play, character))
+        })
+    else {
+        if root.display != Display::None {
+            root.display = Display::None;
+        }
         if state.generation.is_some() {
             commands.entity(panel.0).despawn_children();
         }
-        text.0.clear();
+        if !text.0.is_empty() {
+            text.0.clear();
+        }
         *state = State::default();
+        if tooltip.display != Display::None {
+            tooltip.display = Display::None;
+        }
         return;
     };
-    root.display = Display::Flex;
+    if root.display != Display::Flex {
+        root.display = Display::Flex;
+    }
     let now = time.elapsed();
     let new_session = state.generation != Some(owner.generation());
     if new_session {
@@ -389,12 +408,18 @@ fn project(
     }
     if !hover.0 || !owner.settings.preferences.tooltips_enabled {
         state.hover_since = None;
+        if tooltip.display != Display::None {
+            tooltip.display = Display::None;
+        }
         return;
     }
     let since = *state.hover_since.get_or_insert(now);
     if now.saturating_sub(since)
         < Duration::from_millis(u64::from(owner.settings.preferences.tooltip_delay_ms))
     {
+        if tooltip.display != Display::None {
+            tooltip.display = Display::None;
+        }
         return;
     }
     if let Ok(window) = windows.single()
@@ -406,12 +431,22 @@ fn project(
         let height = (text.0.lines().count() as f32 * 13. + 12.).min(size.y);
         let position = (pointer / scale.0 + Vec2::new(12., 20.))
             .min((size - Vec2::new(width, height)).max(Vec2::ZERO));
-        tooltip.left = px(position.x);
-        tooltip.top = px(position.y);
-        tooltip.width = px(width);
-        tooltip.max_height = px(size.y);
-        tooltip.overflow = Overflow::clip();
-        tooltip.display = Display::Flex;
+        if tooltip.left != px(position.x)
+            || tooltip.top != px(position.y)
+            || tooltip.width != px(width)
+            || tooltip.max_height != px(size.y)
+            || tooltip.display != Display::Flex
+            || tooltip.overflow != Overflow::clip()
+        {
+            tooltip.left = px(position.x);
+            tooltip.top = px(position.y);
+            tooltip.width = px(width);
+            tooltip.max_height = px(size.y);
+            tooltip.overflow = Overflow::clip();
+            tooltip.display = Display::Flex;
+        }
+    } else if tooltip.display != Display::None {
+        tooltip.display = Display::None;
     }
 }
 fn icon(

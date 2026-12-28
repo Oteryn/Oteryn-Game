@@ -10,6 +10,7 @@ fn destination_guild_initialization_keeps_rendered_roster_channel()
         "character",
         CHANNEL,
         &[crate::character_selection::ChannelChoice {
+            ping: Default::default(),
             id: CHANNEL.into(),
             name: "Harbor".into(),
             region: "Test".into(),

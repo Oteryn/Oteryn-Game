@@ -11,9 +11,7 @@ impl CaptureSource for Source {
     }
 }
 
-fn audit_skill_capture(
-    levels: &[(u32, u16)],
-) -> Result<Vec<usize>, Box<dyn std::error::Error>> {
+fn audit_skill_capture(levels: &[(u32, u16)]) -> Result<Vec<usize>, Box<dyn std::error::Error>> {
     use oteryn_client_runtime::skill_display::SkillDisplay;
     let fixture = crate::play::screenshot::TestDir::new()?;
     let mut state = SettingsState::new(Some(fixture.path().join("settings.json")));
@@ -28,7 +26,10 @@ fn audit_skill_capture(
     let now = std::time::Instant::now();
     let mut counts = Vec::new();
     for (index, (level, skill)) in levels.iter().copied().enumerate() {
-        let mut display = SkillDisplay { level, ..Default::default() };
+        let mut display = SkillDisplay {
+            level,
+            ..Default::default()
+        };
         display.trained.skills[0].level = skill;
         display.loyalty_levels[0] = skill;
         outbox.skill_progress_result(&oteryn_session::GatedCommandResult {
@@ -37,11 +38,15 @@ fn audit_skill_capture(
             status: oteryn_session::CommandStatus::Accepted,
             payload: display.encode().ok_or("skill display encoding")?,
         });
-        counts.push(state.process_screenshots(
-            now + std::time::Duration::from_secs(u64::try_from(index)?),
-            Some(&link),
-            &mut source,
-        )?.len());
+        counts.push(
+            state
+                .process_screenshots(
+                    now + std::time::Duration::from_secs(u64::try_from(index)?),
+                    Some(&link),
+                    &mut source,
+                )?
+                .len(),
+        );
     }
     Ok(counts)
 }
@@ -273,9 +278,15 @@ fn paired_rescue_vitals_trigger_and_rearm_low_health_capture()
     let mut captures = Vec::new();
 
     // The ordinary 4% event distinguishes a missed initial trigger from a missed rearm.
-    for (step, (health, paired)) in [(100, false), (30, true), (40, false), (200, true), (40, false)]
-        .into_iter()
-        .enumerate()
+    for (step, (health, paired)) in [
+        (100, false),
+        (30, true),
+        (40, false),
+        (200, true),
+        (40, false),
+    ]
+    .into_iter()
+    .enumerate()
     {
         let revision = step as u64;
         let vitals = AppliedDelta {
@@ -312,7 +323,11 @@ fn paired_rescue_vitals_trigger_and_rearm_low_health_capture()
         outbox.push(vec![event]);
         captures.push(
             state
-                .process_screenshots(now + Duration::from_secs(revision), Some(&link), &mut source)?
+                .process_screenshots(
+                    now + Duration::from_secs(revision),
+                    Some(&link),
+                    &mut source,
+                )?
                 .len(),
         );
     }
@@ -338,7 +353,9 @@ fn paired_gift_of_life_rearms_low_health_screenshot() -> Result<(), Box<dyn std:
     let mut source = Source(Vec::new());
     let now = Instant::now();
     let mut capture_count = || -> std::io::Result<usize> {
-        Ok(state.process_screenshots(now, Some(&link), &mut source)?.len())
+        Ok(state
+            .process_screenshots(now, Some(&link), &mut source)?
+            .len())
     };
     let vitals = |server_sequence, revision, health| AppliedDelta {
         server_sequence,
@@ -907,5 +924,63 @@ fn each_personal_defeat_before_the_first_frame_requests_one_capture()
             expected
         );
     }
+    Ok(())
+}
+
+#[test]
+fn gift_of_life_captures_independently_of_low_health() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_session::{
+        ActorCooldownUpdate, ActorCooldowns, ActorVitals, AppliedDelta, SessionEvent,
+    };
+    use std::time::Instant;
+
+    let fixture = crate::play::screenshot::TestDir::new()?;
+    let mut state = SettingsState::new(None);
+    let mut preferences = state.preferences.clone();
+    preferences.screenshots.folder = fixture.path().to_string_lossy().into_owned();
+    preferences.screenshots.on_gift_of_life = true;
+    state.apply(preferences);
+    let (link, _, outbox) = crate::play::play_channel();
+    let mut source = Source(Vec::new());
+    let now = Instant::now();
+    let mut capture_count = || -> std::io::Result<usize> {
+        Ok(state
+            .process_screenshots(now, Some(&link), &mut source)?
+            .len())
+    };
+    let vitals = |server_sequence, revision, health| AppliedDelta {
+        server_sequence,
+        base_revision: revision - 1,
+        new_revision: revision,
+        value: ActorVitals {
+            health,
+            max_health: 100,
+            ..Default::default()
+        },
+    };
+    outbox.push(vec![SessionEvent::ActorVitals(vitals(1, 1, 30))]);
+    assert_eq!(capture_count()?, 0);
+    outbox.push(vec![SessionEvent::ActorVitals(vitals(2, 2, 3))]);
+    assert_eq!(capture_count()?, 0);
+    outbox.push(vec![SessionEvent::GiftOfLife {
+        cooldowns: AppliedDelta {
+            server_sequence: 3,
+            base_revision: 0,
+            new_revision: 1,
+            value: ActorCooldownUpdate {
+                value: ActorCooldowns {
+                    server_now_ms: 0,
+                    rtt_ms: None,
+                    entries: vec![],
+                },
+                received_at: now,
+                snapshot: false,
+            },
+        },
+        vitals: vitals(4, 3, 20),
+    }]);
+    assert_eq!(capture_count()?, 1);
+    outbox.push(vec![SessionEvent::ActorVitals(vitals(5, 4, 3))]);
+    assert_eq!(capture_count()?, 0);
     Ok(())
 }

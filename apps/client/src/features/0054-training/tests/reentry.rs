@@ -21,6 +21,8 @@ fn training_batch_reentry_advances_only_after_confirmation_and_cancel_clears_the
         .into_iter()
         .map(|id| CharacterRow {
             character: OwnerCharacter {
+                level: None,
+                vocation: None,
                 character_id: id.into(),
                 world_id: "world".into(),
                 name: id.into(),

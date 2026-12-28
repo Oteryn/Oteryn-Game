@@ -36,6 +36,7 @@ pub fn error_text(error: GameplayEntryError) -> String {
         GameplayEntryError::TopologyUnavailable => tr!("The selected World or Channel is unavailable. Choose again when signing in."),
         GameplayEntryError::CharacterWorldMismatch => tr!("This account has no available character in the selected World. Choose a different World when signing in."),
         GameplayEntryError::ChannelFull => tr!("This channel is full."),
+        GameplayEntryError::AccountCharacterConflict => tr!("Account or character conflict (E1113). Check the selected account and character. If another session is open, log out or wait for it to end, then try again."),
         GameplayEntryError::PremiumRequired { .. } => return error.to_string(),
         GameplayEntryError::WorldUnavailable => {
             tr!(

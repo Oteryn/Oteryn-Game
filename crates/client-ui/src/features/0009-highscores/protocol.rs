@@ -10,6 +10,7 @@ pub fn request(p: &mut HighscoresPanel, action: Action) -> Option<ServerMechanic
     if !p.selected || p.pending {
         return None;
     }
+    p.busy_retry = None;
     p.refresh_expired_snapshot = false;
     if matches!(action, Action::Catalogue)
         || (matches!(action, Action::Refresh) && p.catalogue_selected && !p.catalogue_loaded)
@@ -166,17 +167,22 @@ pub fn apply_result(p: &mut HighscoresPanel, r: &ServerMechanicResponse) {
     use oteryn_client_runtime::cui3::refusal_detail::{
         MAX_REFUSAL_DETAIL_BYTES, split_command_refusal_detail,
     };
-    let refusal = match r.status {
+    let detail = match r.status {
         CommandStatus::Rejected | CommandStatus::DuplicateReplay
             if r.payload.len() == MAX_REFUSAL_DETAIL_BYTES =>
         {
             split_command_refusal_detail(&r.payload)
                 .ok()
                 .and_then(|(base, detail)| if base.is_empty() { detail } else { None })
-                .map(|detail| crate::localization::tr(detail.reference_message()))
         }
         _ => None,
     };
+    p.busy_retry = detail
+        .filter(|reason| {
+            *reason == oteryn_client_runtime::cui3::refusal_detail::RefusalDetail::Busy
+        })
+        .and_then(|_| p.retry_action());
+    let refusal = detail.map(|detail| crate::localization::tr(detail.reference_message()));
     if p.catalogue_pending {
         p.catalogue_pending = false;
         p.pending = false;

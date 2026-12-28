@@ -1,0 +1,172 @@
+//! Original small relief glyphs for controls absent from the optional art pack.
+use bevy::{
+    asset::RenderAssetUsages,
+    image::ImageSampler,
+    prelude::*,
+    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
+};
+
+pub(super) fn symbol(key: &str) -> Option<[u8; 7]> {
+    Some(match key {
+        "control-skills" => [127, 65, 125, 65, 119, 65, 127],
+        "control-battle" => [65, 99, 54, 8, 42, 20, 34],
+        "control-vip" => [8, 28, 8, 0, 62, 107, 107],
+        "control-quest-log" => [62, 69, 92, 68, 92, 70, 62],
+        "control-cyclopedia" => [62, 65, 93, 85, 93, 65, 62],
+        "control-highscores" => [62, 127, 107, 54, 8, 8, 62],
+        "control-manage-shortcuts" => [0, 127, 85, 107, 65, 127, 0],
+        "control-party" => [8, 8, 62, 62, 62, 8, 8],
+        "control-unjustified-points" => [62, 65, 107, 65, 62, 42, 42],
+        "control-kill-tracker" => [28, 34, 73, 93, 73, 34, 28],
+        "control-daily-rewards" => [34, 20, 127, 73, 127, 42, 62],
+        "control-bosstiary" => [65, 99, 127, 85, 62, 42, 20],
+        "control-boss-slots" => [119, 85, 119, 0, 119, 85, 119],
+        "control-forge" => [60, 28, 42, 8, 127, 54, 62],
+        "control-social" => [8, 42, 93, 8, 62, 119, 85],
+        "control-options" => [42, 127, 99, 107, 99, 127, 42],
+        "control-logout" => [60, 36, 34, 47, 34, 36, 60],
+        "control-spellbook" | "control-spell-list" | "control-spells" => {
+            [4, 38, 20, 127, 20, 42, 64]
+        }
+        "control-imbuements" => [8, 20, 42, 85, 42, 20, 8],
+        "control-analysers" | "control-analytics-selector" => [1, 3, 11, 27, 91, 91, 127],
+        "control-quest-tracker" => [62, 34, 42, 46, 36, 40, 48],
+        "control-compendium" => [54, 73, 127, 73, 119, 73, 54],
+        "control-manage" => [0, 119, 0, 119, 0, 119, 0],
+        "battle-fold" => [0, 0, 127, 62, 28, 8, 0],
+        "battle-filter-players" => [8, 28, 8, 62, 8, 20, 34],
+        "battle-filter-knight" => [62, 99, 127, 8, 107, 107, 54],
+        "battle-filter-paladin" => [24, 20, 18, 127, 18, 20, 24],
+        "battle-filter-druid" => [3, 15, 31, 59, 52, 40, 64],
+        "battle-filter-sorcerer" => [8, 42, 28, 127, 28, 42, 8],
+        "battle-filter-monk" => [28, 62, 42, 34, 20, 54, 107],
+        "battle-filter-summons" => [8, 28, 8, 34, 119, 34, 119],
+        "battle-filter-npcs" => [127, 65, 93, 65, 127, 16, 32],
+        "battle-filter-monsters" => [65, 119, 62, 42, 62, 20, 34],
+        "battle-filter-non-skull" => [29, 34, 73, 85, 34, 84, 40],
+        "battle-filter-party" => [34, 119, 34, 85, 34, 119, 85],
+        "battle-filter-guild" => [126, 67, 93, 73, 126, 64, 64],
+        "control-action-bars" => [0, 127, 85, 127, 85, 127, 0],
+        "control-wheel" => [28, 42, 73, 127, 73, 42, 28],
+        "control-task-board" => [28, 127, 65, 93, 65, 93, 127],
+        "control-prey" => [8, 42, 73, 0, 28, 62, 54],
+        "control-prey-widget" => [8, 28, 42, 119, 42, 28, 8],
+        "control-bestiary-tracker" => [0, 54, 127, 73, 127, 42, 0],
+        "control-bosstiary-tracker" => [65, 99, 62, 85, 62, 42, 28],
+        "control-imbuement-tracker" => [8, 20, 34, 73, 34, 20, 8],
+        "control-weapon-proficiency" => [3, 7, 14, 92, 56, 56, 68],
+        "control-friends" => [34, 119, 34, 0, 54, 127, 119],
+        "control-lens-help" => [28, 34, 4, 8, 8, 0, 8],
+        "control-player-guide" => [0, 54, 73, 73, 73, 127, 8],
+        "combat-offensive" => [1, 3, 6, 44, 24, 20, 32],
+        "combat-balanced" => [8, 127, 42, 42, 107, 8, 62],
+        "combat-defensive" => [62, 127, 73, 73, 42, 28, 8],
+        "combat-secure" => [28, 34, 34, 127, 119, 119, 62],
+        "chat-ignore-list" => [28, 34, 69, 73, 81, 34, 28],
+        "chat-server-messages" => [127, 65, 93, 65, 127, 16, 32],
+        "chat-split" => [127, 73, 73, 73, 73, 73, 127],
+        "widget-float" | "chat-float" | "minimap-float" => [31, 3, 5, 73, 81, 65, 127],
+        "minimap-floor-up" => [8, 28, 62, 127, 8, 8, 8],
+        "minimap-floor-down" => [8, 8, 8, 127, 62, 28, 8],
+        "minimap-centre" => [8, 28, 34, 107, 34, 28, 8],
+        _ => return None,
+    })
+}
+
+pub(in crate::bevy_shell::game_ui) fn icon(rows: [u8; 7]) -> Image {
+    let mut pixels = vec![0u8; 20 * 20 * 4];
+    let mut pixel = |x: usize, y: usize, value: u8| {
+        let start = 4 * (20 * y + x);
+        pixels[start..start + 4].copy_from_slice(&[value, value, value.saturating_sub(3), 255]);
+    };
+    for n in 0..20 {
+        pixel(n, 0, 115);
+        pixel(0, n, 115);
+        pixel(n, 19, 34);
+        pixel(19, n, 34);
+    }
+    for (offset, shade) in [(1, 28), (0, 201)] {
+        for (y, bits) in rows.iter().enumerate() {
+            for x in 0..7 {
+                if bits & (64 >> x) != 0 {
+                    for dy in 0..2 {
+                        for dx in 0..2 {
+                            let tone = if offset == 0 {
+                                shade - (y as u8 * 4 + dy as u8 * 10) + 16
+                            } else {
+                                shade
+                            };
+                            pixel(3 + x * 2 + dx + offset, 3 + y * 2 + dy + offset, tone);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut image = Image::new(
+        Extent3d {
+            width: 20,
+            height: 20,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        pixels,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    );
+    image.sampler = ImageSampler::nearest();
+    image
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn starter_toolbar_has_distinct_fallback_icons() {
+        use crate::bevy_shell::ui::toolbar::grid;
+        let icons: std::collections::HashSet<_> = grid::entries()
+            .filter(|(_, id, _)| grid::DEFAULT.contains(id))
+            .filter_map(|(label, _, _)| symbol(&grid::key(label)))
+            .collect();
+        assert_eq!(icons.len(), grid::DEFAULT.len());
+    }
+    #[test]
+    fn battle_quick_filters_have_unique_glyphs() {
+        let keys = [
+            "players",
+            "knight",
+            "paladin",
+            "druid",
+            "sorcerer",
+            "monk",
+            "summons",
+            "npcs",
+            "monsters",
+            "non-skull",
+            "party",
+            "guild",
+        ];
+        let icons: std::collections::HashSet<_> = keys
+            .iter()
+            .filter_map(|k| symbol(&format!("battle-filter-{k}")))
+            .collect();
+        assert_eq!(icons.len(), keys.len());
+    }
+    #[test]
+    fn relief_controls_are_distinct_and_leave_other_labels_intact() {
+        let set = [
+            "control-wheel",
+            "control-action-bars",
+            "control-task-board",
+            "combat-balanced",
+            "combat-defensive",
+            "combat-offensive",
+        ];
+        let bitmaps: std::collections::HashSet<_> = set.iter().filter_map(|k| symbol(k)).collect();
+        assert_eq!(bitmaps.len(), set.len());
+        assert_eq!(symbol("control-store"), None);
+        for rows in bitmaps {
+            assert_eq!(icon(rows).size(), UVec2::splat(20));
+        }
+    }
+}

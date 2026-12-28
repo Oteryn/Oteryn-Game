@@ -436,3 +436,69 @@ fn skills_menu_follows_swapped_mouse_buttons() -> Result<(), Box<dyn std::error:
     }
     Ok(())
 }
+
+#[test]
+fn skills_resources_use_authoritative_units() {
+    assert_eq!(resource_text(0, 19792), "197.92%");
+    assert_eq!(resource_text(1, 50), "50%");
+    assert_eq!(resource_text(7, -1), "Unlimited");
+    assert_eq!(resource_text(7, 60001), "1:01");
+    assert_eq!(resource_text(8, 2510), "41:50");
+}
+
+#[cfg(feature = "live-ui")]
+#[test]
+fn offline_skills_use_the_regular_projection_and_resource_units() {
+    use crate::play::feature_0274_loyalty_skills::view::SkillsLayout;
+    let panel = preview_panel();
+    let widget = SkillsLayout::default().project(&panel, &default());
+    assert_eq!(widget.rows.len(), 8);
+    assert_eq!(widget.level_progress, Some(0));
+    for row in &widget.rows {
+        let i = usize::from(row.family);
+        assert_eq!(
+            row.progress,
+            Some([2500, 7500, 3300, 9000, 1000, 6000, 4500, 8000][i])
+        );
+        assert_eq!(
+            skill_color(row.family),
+            if i == 0 {
+                Color::srgb_u8(255, 0, 0)
+            } else {
+                Color::srgb_u8(0, 255, 0)
+            }
+        );
+    }
+    assert_eq!(panel.complete.map(|complete| complete.level), Some(1));
+    let values = preview_resources();
+    for (index, caption) in [
+        (0, "200.00%"),
+        (1, "0%"),
+        (2, "155"),
+        (3, "60"),
+        (8, "42:00"),
+    ] {
+        assert_eq!(
+            values[index]
+                .map(|value| resource_text(index, value))
+                .as_deref(),
+            Some(caption)
+        );
+    }
+}
+
+#[test]
+fn narrow_skill_columns_fit_without_growing_or_losing_their_left_edge() {
+    for zoom in [1., 1.22, 1.5, 2.] {
+        let fit = super::fit_width(80. * zoom, 100. * zoom);
+        assert!((fit.scale.x - 0.8).abs() < 0.0001);
+        assert_eq!(fit.scale.y, 1.);
+        assert!(matches!(fit.translation.x, Val::Percent(offset) if (offset + 10.).abs() < 0.001));
+        assert_eq!(
+            super::fit_width(100. * zoom, 80. * zoom),
+            UiTransform::IDENTITY
+        );
+    }
+    assert_eq!(super::fit_width(0., 100.), UiTransform::IDENTITY);
+    assert_eq!(super::fit_width(60., f32::NAN), UiTransform::IDENTITY);
+}

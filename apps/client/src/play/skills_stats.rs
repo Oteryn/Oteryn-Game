@@ -122,20 +122,13 @@ impl PlayLink {
                     .map(|p| u32::from(p.percent))
                     .sum::<u32>()
             });
-        let stamina = m
-            .hud_resource
-            .stamina
-            .or_else(|| m.cyclopedia_character.general.map(|g| g.stamina_minutes));
-        let multiplier = stamina.and_then(|minutes| match minutes {
-            0 => Some(0),
-            1..=840 => Some(50),
-            841..=2340 => Some(100),
-            _ => m
-                .premium_game
-                .view
-                .current_premium()
-                .map(|p| if p { 150 } else { 100 }),
+        let stamina = m.hud_resource.stamina.or_else(|| {
+            m.cyclopedia_character
+                .general
+                .filter(|_| m.cyclopedia_character.target.is_none())
+                .map(|g| g.stamina_minutes)
         });
+        let multiplier = stamina_rate(&m, stamina);
         if let Some(rate) = multiplier {
             text.push_str(&format!("\nStamina rate: {rate}%"));
             if let Some(boost) = boosts {
@@ -154,4 +147,120 @@ impl PlayLink {
         }
         text
     }
+}
+
+#[cfg(bevy_shell)]
+fn stamina_rate(m: &Mailbox, stamina: Option<u16>) -> Option<u32> {
+    stamina.and_then(|minutes| match minutes {
+        0 => Some(0),
+        1..=840 => Some(50),
+        841..=2340 => Some(100),
+        _ => m
+            .premium_game
+            .view
+            .current_premium()
+            .map(|p| if p { 150 } else { 100 }),
+    })
+}
+
+#[cfg(bevy_shell)]
+impl PlayLink {
+    /// A single mailbox observation for the nine supplementary skill rows.
+    /// The XP rate is in hundredths of a percent, food in ms and stamina in minutes.
+    pub(crate) fn skill_resource_values(&self) -> [Option<i64>; 9] {
+        let m = lock(&self.mailbox);
+        let stamina = m.hud_resource.stamina.or_else(|| {
+            m.cyclopedia_character
+                .general
+                .filter(|_| m.cyclopedia_character.target.is_none())
+                .map(|g| g.stamina_minutes)
+        });
+        let vitals = m.vitals;
+        let level = m
+            .skill_progress
+            .complete
+            .as_ref()
+            .map(|full| full.level)
+            .or(m.hud_resource.level);
+        let potions = &m.potion_durations;
+        let boost = potions
+            .snapshot
+            .as_ref()
+            .zip(potions.received_at)
+            .filter(|_| potions.error.is_none())
+            .map(|(snapshot, at)| {
+                let elapsed = u64::try_from(at.elapsed().as_millis()).unwrap_or(u64::MAX);
+                snapshot
+                    .active
+                    .iter()
+                    .filter(|p| matches!(p.source, 3 | 4) && p.remaining_ms > elapsed)
+                    .map(|p| u32::from(p.percent))
+                    .sum::<u32>()
+            });
+        let xp = level
+            .zip(boost)
+            .zip(stamina_rate(&m, stamina))
+            .map(|((level, bonus), rate)| {
+                let low = 1200 - 25 * (level.clamp(2, 50) - 2);
+                ((100. + f64::from(low) / 12. + f64::from(bonus)) * f64::from(rate)).round() as i64
+            });
+        [
+            xp,
+            boost.map(i64::from),
+            vitals.map(|v| i64::from(v.health)),
+            vitals.map(|v| i64::from(v.mana)),
+            vitals.map(|v| i64::from(v.soul)),
+            m.inventory.capacity.map(|cap| i64::from(cap.free_oz())),
+            m.hud_resource.skills_speed.map(i64::from),
+            m.rest_status
+                .snapshot
+                .as_ref()
+                .filter(|_| m.rest_status.error.is_none())
+                .map(|r| i64::from(r.food_remaining_ms)),
+            stamina.map(i64::from),
+        ]
+    }
+}
+
+/// Only called for an accepted, decoded self-statistics reply. The optional
+/// vocation byte precedes speed. Never use the currently inspected character.
+pub(super) fn confirmed_speed(
+    payload: &[u8],
+    stats: oteryn_client_runtime::cyclopedia_character::GeneralStats,
+    vocation: bool,
+) -> Option<u16> {
+    use oteryn_client_runtime::cyclopedia_character::{MovementSpeed, TabView};
+    let prefix = TabView::GeneralStats(stats).encode().ok()?.len() + usize::from(vocation);
+    MovementSpeed::decode_suffix(payload.get(prefix..)?)
+        .ok()
+        .flatten()
+        .map(|speed| speed.current)
+}
+
+#[test]
+fn skills_speed_requires_the_confirmed_current_value() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::cyclopedia_character::{GeneralStats, MovementSpeed, TabView};
+    let stats = GeneralStats::default();
+    for vocation in [true, false] {
+        let mut bytes = TabView::GeneralStats(stats)
+            .encode()
+            .map_err(|_| "encoded statistics")?;
+        if vocation {
+            bytes.push(4);
+        }
+        let mut missing = bytes.clone();
+        MovementSpeed::encode_suffix(None, &mut missing);
+        assert_eq!(confirmed_speed(&missing, stats, vocation), None);
+        MovementSpeed::encode_suffix(
+            Some(MovementSpeed {
+                current: 266,
+                base: 110,
+            }),
+            &mut bytes,
+        );
+        assert_eq!(confirmed_speed(&bytes, stats, vocation), Some(266));
+        bytes.pop();
+        assert_eq!(confirmed_speed(&bytes, stats, vocation), None);
+    }
+    Ok(())
 }

@@ -1,5 +1,42 @@
 use super::*;
 
+fn viewport(commands: &mut Commands, panel: Entity, actions: bool) -> Entity {
+    use crate::bevy_shell::game_ui::{hud_panes, otui};
+    let frame = commands
+        .spawn((
+            ChildOf(panel),
+            Node {
+                width: percent(100.),
+                min_height: px(0.),
+                flex_basis: px(0.),
+                flex_grow: if actions { 2. } else { 3. },
+                flex_direction: FlexDirection::Column,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ))
+        .id();
+    let area = commands
+        .spawn((
+            ChildOf(frame),
+            ScrollArea,
+            ScrollPosition::default(),
+            Node {
+                width: percent(100.),
+                height: percent(100.),
+                min_height: px(0.),
+                padding: UiRect::right(px(otui::SCROLL_W + otui::SCROLL_RIGHT + 3.)),
+                flex_direction: FlexDirection::Column,
+                overflow: Overflow::scroll_y(),
+                row_gap: px(5.),
+                ..default()
+            },
+        ))
+        .id();
+    hud_panes::scroll::spawn(commands, frame, None, area);
+    area
+}
+
 pub(in crate::bevy_shell::game_ui::feature_dialogs) fn build<const N: usize>(
     commands: &mut Commands,
     skin: &Skins,
@@ -31,16 +68,18 @@ pub(in crate::bevy_shell::game_ui::feature_dialogs) fn build<const N: usize>(
     let panel = commands
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
-            source::frame(skin.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
             Node {
-                width: px(540.),
+                width: px(crate::bevy_shell::game_ui::otui::BOSS_W),
                 max_width: percent(96.),
+                height: px(crate::bevy_shell::game_ui::otui::BOSS_H),
                 max_height: percent(94.),
+                overflow: Overflow::clip(),
                 padding: UiRect {
-                    top: px(24.),
+                    top: px(34.),
                     bottom: px(10.),
-                    left: px(12.),
-                    right: px(12.),
+                    left: px(14.),
+                    right: px(14.),
                 },
                 flex_direction: FlexDirection::Column,
                 row_gap: px(5.),
@@ -52,32 +91,32 @@ pub(in crate::bevy_shell::game_ui::feature_dialogs) fn build<const N: usize>(
     use crate::bevy_shell::game_ui::cyclopedia_navigation::{Subject, bar};
     bar(commands, skin, panel, generation, Subject::Houses);
     let title = model.page.rows.get(model.index).map_or_else(
-        || "Houses — Browser, Auctions and Transfers".to_owned(),
+        || {
+            if polish() {
+                "Domy — katalog, aukcje i przekazania".to_owned()
+            } else {
+                "Houses — Browser, Auctions and Transfers".to_owned()
+            }
+        },
         |row| {
             let name = if row.name.is_empty() {
                 &row.house
             } else {
                 &row.name
             };
-            format!("Edit House List — {name}")
+            if polish() {
+                format!("Domy — {name}")
+            } else {
+                format!("Edit House List — {name}")
+            }
         },
     );
-    source::dialog_caption(commands, panel, &title, skin.font.clone());
-    let content = commands
-        .spawn((
-            ScrollArea,
-            Node {
-                width: percent(100.),
-                min_height: px(0.),
-                flex_shrink: 1.,
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                ..default()
-            },
-        ))
-        .id();
-    commands.entity(panel).add_child(content);
+    let header = source::dialog_caption(commands, panel, &title, skin.font.clone());
+    commands
+        .entity(header)
+        .entry::<Node>()
+        .and_modify(|mut n| n.overflow = Overflow::clip());
+    let content = viewport(commands, panel, false);
     label(commands, skin, content, message);
     for (index, prompt) in [
         (0, "World UUID"),
@@ -98,13 +137,17 @@ pub(in crate::bevy_shell::game_ui::feature_dialogs) fn build<const N: usize>(
         let Some(value) = fields.get(index) else {
             continue;
         };
-        label(commands, skin, content, prompt);
+        label(commands, skin, content, label_for(prompt));
         if index == 4 {
             label(
                 commands,
                 skin,
                 content,
-                "Names cannot be resolved by this server for access lists; an empty list removes all members. For transfers, enter the recipient character name here.",
+                if polish() {
+                    "Serwer wymaga UUID graczy. Pusta lista usuwa wszystkich. Przy przekazaniu domu wpisz tu nazwę postaci odbiorcy."
+                } else {
+                    "Names cannot be resolved by this server for access lists; an empty list removes all members. For transfers, enter the recipient character name here."
+                },
             );
         }
         if index == 7 {
@@ -112,7 +155,11 @@ pub(in crate::bevy_shell::game_ui::feature_dialogs) fn build<const N: usize>(
                 commands,
                 skin,
                 content,
-                "Enter one @Guild or Rank@Guild selector per line. Save door guilds replaces both the door members and the guild selectors. An empty guild list clears its selectors.",
+                if polish() {
+                    "Wpisz po jednej regule @Gildia lub Ranga@Gildia w każdym wierszu. Zapis dostępu gildii zastępuje listy graczy i gildii dla drzwi. Pusta lista usuwa reguły gildii."
+                } else {
+                    "Enter one @Guild or Rank@Guild selector per line. Save door guilds replaces both the door members and the guild selectors. An empty guild list clears its selectors."
+                },
             );
         }
         if let Some(field) = retained[index] {
@@ -131,11 +178,18 @@ pub(in crate::bevy_shell::game_ui::feature_dialogs) fn build<const N: usize>(
                 TabIndex(index as i32),
                 source::font(skin.font.clone(), false),
                 TextColor(source::TEXT_COLOR),
-                TextLayout::default(),
+                if matches!(index, 4 | 7) {
+                    TextLayout::linebreak(bevy::text::LineBreak::WordOrCharacter)
+                } else {
+                    TextLayout::no_wrap()
+                },
                 TextCursorStyle::default(),
                 Node {
                     width: percent(100.),
-                    min_height: px(26.),
+                    min_width: px(0.),
+                    height: px(if matches!(index, 4 | 7) { 64. } else { 26. }),
+                    flex_shrink: 0.,
+                    overflow: Overflow::clip(),
                     padding: px(4.).all(),
                     ..default()
                 },
@@ -144,15 +198,18 @@ pub(in crate::bevy_shell::game_ui::feature_dialogs) fn build<const N: usize>(
             .id();
         commands.entity(content).add_child(field);
     }
+    let actions = viewport(commands, panel, true);
     let footer = commands
         .spawn(Node {
+            width: percent(100.),
+            flex_shrink: 0.,
             flex_wrap: FlexWrap::Wrap,
             column_gap: px(5.),
             row_gap: px(5.),
             ..default()
         })
         .id();
-    commands.entity(panel).add_child(footer);
+    commands.entity(actions).add_child(footer);
     for (selection, caption) in [
         (Some(0), "Query"),
         (Some(1), "Next"),
@@ -197,20 +254,45 @@ pub(in crate::bevy_shell::game_ui::feature_dialogs) fn build<const N: usize>(
         }
         let button = commands
             .spawn((
-                source::button(skin.buttons.clone(), 120.),
+                source::button(skin.buttons.clone(), 160.),
                 Control {
                     generation,
                     root,
                     selection,
                 },
             ))
-            .observe(activate)
             .id();
+        commands
+            .entity(button)
+            .entry::<Node>()
+            .and_modify(|mut node| {
+                node.height = px(26.);
+                node.max_width = percent(100.);
+                node.overflow = Overflow::clip();
+            });
+        commands.entity(button).observe(activate);
         let text = commands
-            .spawn(source::button_caption(caption, skin.font.clone()))
+            .spawn(source::button_caption(
+                label_for(caption),
+                skin.font.clone(),
+            ))
+            .try_insert((
+                Node {
+                    min_width: px(0.),
+                    width: px(150.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+                TextLayout {
+                    linebreak: bevy::text::LineBreak::WordOrCharacter,
+                    ..TextLayout::justify(Justify::Center)
+                },
+            ))
             .id();
         commands.entity(button).add_child(text);
-        commands.entity(footer).add_child(button);
+        commands
+            .entity(if selection.is_some() { footer } else { panel })
+            .add_child(button);
     }
     root
 }

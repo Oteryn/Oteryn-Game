@@ -34,6 +34,7 @@ impl BossEncounterPanel {
                 }
             });
         self.fields[0] = rows[i].key.clone();
+        self.filtered_selection = None;
     }
 }
 pub(super) fn request(
@@ -85,6 +86,9 @@ pub(super) fn request(
 pub fn slot_text(panel: &BossEncounterPanel) -> String {
     use std::fmt::Write;
     let Some(slots) = &panel.slots else {
+        if crate::localization::current() == crate::localization::Language::Pl {
+            return "\nOdśwież, aby zobaczyć odblokowane miejsca na bossów, premie do łupów i opłaty za usunięcie.\n".into();
+        }
         return "\nBoss slots: refresh to load unlocked slots, equipment bonuses and removal fees.\n".into();
     };
     let mut text = String::from("\nBoss slots — equipment loot\n");

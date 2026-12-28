@@ -7,11 +7,29 @@ pub fn missile_direction([x, y]: [i32; 2]) -> [i32; 2] {
 }
 
 impl Appearance {
-    /// Effects play once. Missing timing uses the reference client's 100 ms default.
+    /// Modern area effects tile around the map centre. The X axis starts at
+    /// column 1 and runs backwards. Match the unsigned coordinate conversion
+    /// used by the modern renderer, then wrap wide grids to valid columns.
+    #[must_use]
+    pub fn effect_pattern(&self, [dx, dy]: [i32; 2]) -> [i32; 2] {
+        let width = self.pattern_width.max(1);
+        let height = self.pattern_height.max(1);
+        if width == 1 && height == 1 {
+            return [0, 0];
+        }
+        let column = dx as u32 % width;
+        let x = (1 - i64::from(column)).rem_euclid(i64::from(width));
+        [x as i32, (dy as u32 % height) as i32]
+    }
+
+    /// Effects play once. Explicit animation timing overrides the legacy
+    /// 75 ms tick, including for effect 33 which otherwise lasts four ticks per phase.
     #[must_use]
     pub fn phase_at(&self, mut elapsed_ms: u64) -> Option<u32> {
+        let fallback = if self.id == 33 { 300 } else { 75 };
         for phase in 0..self.phases {
-            let duration = u64::from(self.phase_ms.get(phase as usize).copied().unwrap_or(100));
+            let duration = self.phase_ms.get(phase as usize).copied().unwrap_or(fallback);
+            let duration = u64::from(duration);
             if elapsed_ms < duration {
                 return Some(phase);
             }
@@ -30,6 +48,7 @@ impl AppearanceIndex {
         })
         .get(&id)
     }
+    /// The vector is a flight delta for missiles or an offset from the map centre for effects.
     /// Exact catalog frame; missiles use the 3 × 3 direction pattern, effects use phase timing.
     pub fn resolve_visual(
         &self,
@@ -37,7 +56,7 @@ impl AppearanceIndex {
         id: u32,
         missile: bool,
         phase: u32,
-        direction: [i32; 2],
+        vector: [i32; 2],
     ) -> Result<ResolvedEntry, AssetError> {
         let appearance = self
             .visual(id, missile)
@@ -46,14 +65,15 @@ impl AppearanceIndex {
             return Err(AssetError::UnknownSprite { sprite_id: 0 });
         }
         let pattern = if missile {
-            let direction = missile_direction(direction);
+            let direction = missile_direction(vector);
             (
                 (direction[0].signum() + 1) as u32 % appearance.pattern_width,
                 (direction[1].signum() + 1) as u32 % appearance.pattern_height,
                 0,
             )
         } else {
-            (0, 0, 0)
+            let [x, y] = appearance.effect_pattern(vector);
+            (x as u32, y as u32, 0)
         };
         entry(appearance, sheets, pattern, 0..appearance.layers, phase)
     }

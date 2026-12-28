@@ -333,6 +333,9 @@ fn accepted_redundant_mount_allows_dismount_without_another_delta() -> TestResul
 #[path = "tests/mount_refusal.rs"]
 mod mount_refusal;
 
+#[path = "tests/remote_actor.rs"]
+mod remote_actor;
+
 #[test]
 fn ctrl_r_without_usable_mount_shows_refusal() -> TestResult {
     run_mount_refusal(None)

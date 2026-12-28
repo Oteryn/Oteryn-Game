@@ -42,6 +42,7 @@ pub struct SettingsState {
     base_path: Option<PathBuf>,
     character: Option<[u8; 16]>,
     skills_edit: u64,
+    local_projection: std::sync::Mutex<Option<std::sync::Arc<settings_actions::LocalProjection>>>,
     pub(crate) item_hotkeys_edit: u64,
     pub(crate) bar_actions_edit: u64,
     minimap_edit: u64,

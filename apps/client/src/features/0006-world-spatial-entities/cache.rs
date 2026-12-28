@@ -28,6 +28,7 @@ pub(super) struct PresentationCache {
     outfits: BTreeMap<OutfitKey, OutfitFrame>,
     outfit_free: Vec<u16>,
     palette: Vec<[u8; 3]>,
+    pub(super) starter_colours: bool,
     world_items: ItemDrawCache,
     image: Option<Arc<AtlasImage>>,
     visuals: BTreeMap<(u32, bool, u32, [i32; 2]), Vec<Draw>>,

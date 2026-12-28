@@ -302,6 +302,8 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::zones_nologout::CAPABILITY_PARTY_LOOT_NOTICE_V1,
     // Guild invitation and chat guest actions by character name (801, requires 36, 40 and 656).
     guild::CAPABILITY_GUILD_BY_NAME_V1,
+    // Creatures without a shown name or health bar, and The Monster's shields (803, requires 6).
+    oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_CREATURE_HEALTH_HIDDEN_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in

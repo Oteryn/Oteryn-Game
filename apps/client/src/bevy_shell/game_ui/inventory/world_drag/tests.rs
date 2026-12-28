@@ -600,6 +600,9 @@ mod item_use_tests;
 #[path = "tests/modes.rs"]
 mod mode_tests;
 
+#[path = "tests/walking_drop.rs"]
+mod walking_drop_tests;
+
 #[test]
 fn world_drag_accepts_configured_left_handed_button() -> TestResult {
     let (mut owner, mut ui, mut gesture, viewport, point, _rx) = fixture(false, false)?;
