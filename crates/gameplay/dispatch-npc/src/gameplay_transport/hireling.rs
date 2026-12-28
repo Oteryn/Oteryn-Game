@@ -374,6 +374,7 @@ pub async fn use_lamp<H: NpcHost>(
         .root
         .hireling_lamp_identity(owner.character, fence, lamp)
         .await
+        .inspect_err(pending::log_unplaced)
         .ok()?
     else {
         record_refusal(owner, command, input.binding(), Refusal::NotOwner).await?;
@@ -440,6 +441,7 @@ pub async fn use_lamp<H: NpcHost>(
             *owner.channel_id.as_bytes(),
         )
         .await
+        .inspect_err(pending::log_unplaced)
         .ok()?;
     let reference = reference(command)?;
     let occurred_at_unix_ms = std::time::SystemTime::now()

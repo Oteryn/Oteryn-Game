@@ -28,6 +28,13 @@ fn scenario() -> TestResult {
 async fn case(h: &Harness) -> TestResult {
     let entered = super::activity_runtime_fixtures::enter_fixture(h).await?;
     let character = *entered.fence.character_id.as_bytes();
+    // Opening proves the creation receipts, which know nothing of the rows prepared below.
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
     // The activity fixture has no progression row and no creation sex.
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
@@ -49,12 +56,6 @@ async fn case(h: &Harness) -> TestResult {
         .await?;
     tx.commit().await?;
 
-    let seal = h.recovery.seal_current().map_err(debug)?;
-    let authority = h
-        .root
-        .open_character_authority(&seal)
-        .await
-        .map_err(debug)?;
     let fence = h
         .root
         .read_current_gameplay_fence(&authority, entered.fence.game_session_id)

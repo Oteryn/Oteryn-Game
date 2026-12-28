@@ -30,7 +30,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 );
                 Dispatch::Reply(CommandStatus::Rejected, payload)
             }
-            AtelierWireReply::Unavailable => return None,
+            AtelierWireReply::Unavailable | AtelierWireReply::StoredUnread => return None,
         },
     )
 }

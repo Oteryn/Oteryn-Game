@@ -177,7 +177,7 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
         }
         assert!(
             expected.is_none() || status_seen,
-            "achievement status was not delivered"
+            "achievement status was not delivered, result {result:?}"
         );
         Ok(result)
     };

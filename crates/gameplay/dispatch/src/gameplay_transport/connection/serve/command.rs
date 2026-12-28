@@ -2922,7 +2922,9 @@ mod refused_route_tests {
                 .await
                 .0
         );
-        assert!(!parks(COMMAND_TYPE_ITEM_MOVE_INTENT, unread).await);
+        // A receipt that could not be read behind the busy holder issued nothing, so every command
+        // repeats it; `park_refused_route` proves that from the passes of the attempt.
+        assert!(parks(COMMAND_TYPE_ITEM_MOVE_INTENT, unread).await);
         // A USE or a move refused without a rule may only have met the busy holder.
         let refused = || Ok(Dispatch::Use(UseOutcome::rejected()));
         assert!(parks(item_use, refused).await);

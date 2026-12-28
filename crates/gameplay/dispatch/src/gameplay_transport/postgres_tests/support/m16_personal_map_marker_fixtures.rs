@@ -1,5 +1,5 @@
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use super::fixture::{Harness, debug, id};
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 
@@ -15,7 +15,8 @@ use oteryn_protocol_oteryn::quest_log::{QuestLog, QuestMapMark, decode_quest_log
 
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
-pub(super) const PREFIX: &str = "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/";
+pub(super) const PREFIX: &str =
+    "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/";
 
 const QUEST: &str = "oteryn:quest.targuna_quest";
 
@@ -44,7 +45,8 @@ pub(super) async fn exercise(
             .selected_capabilities
             .contains(CAPABILITY_PERSONAL_MAP_MARKS_V1)
     );
-    let [npc] = super::classic_quests_fixtures::install(owner, admitted, ["oteryn:npc.sterling"]).await?;
+    let [npc] =
+        super::classic_quests_fixtures::install(owner, admitted, ["oteryn:npc.sterling"]).await?;
     // No predecessor progress: confirmation cannot create a personal marker.
     let (snapshot, _) =
         conversation(owner, admitted, npc, 1, &["hi", "mission", "yes"], false).await?;
@@ -166,7 +168,9 @@ async fn counts(h: &Harness) -> TestResult<(i64, i64)> {
 }
 
 /// The quest log of a delta that carries a map marker.
-fn marked_log(envelope: &oteryn_protocol_oteryn::WireEnvelopeView<'_>) -> TestResult<Option<QuestLog>> {
+fn marked_log(
+    envelope: &oteryn_protocol_oteryn::WireEnvelopeView<'_>,
+) -> TestResult<Option<QuestLog>> {
     if envelope.message_type() != oteryn_protocol_oteryn::MessageType::StateDelta {
         return Ok(None);
     }
@@ -199,6 +203,7 @@ async fn conversation(
         .checked_sub(std::time::Duration::from_secs(2))
         .ok_or("clock")?;
     let before = *admitted;
+    let owner = &*owner;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
         let end = serve_admitted(&mut server, before, owner, IDLE_LIVENESS).await;
@@ -278,11 +283,20 @@ async fn conversation(
         client.shutdown().await?;
         Ok((snapshot.ok_or("quest snapshot")?, marker_delta))
     };
-    let (ended, result): (_, TestResult<_>) = tokio::time::timeout(
-        std::time::Duration::from_secs(30),
-        super::fixture::join_two(serving, driving),
-    )
-    .await?;
+    // The node's cadence repeats a quest refresh whose read of the marks was not answered.
+    let cadence = crate::durability::DurabilityRoot::with_holder_owner(Box::pin(async {
+        loop {
+            owner.refresh_due_quest_sessions().await;
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    }));
+    let (ended, result): (_, TestResult<_>) = tokio::select! {
+        ended = tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            super::fixture::join_two(serving, driving),
+        ) => ended?,
+        () = cadence => return Err("the quest cadence ended".into()),
+    };
     if let ConnectionEnd::AdmittedThenDisconnected(current)
     | ConnectionEnd::AdmittedThenClosed(current, _) = ended
     {

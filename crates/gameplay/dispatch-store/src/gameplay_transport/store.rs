@@ -839,7 +839,11 @@ fn purchase_answer(answer: Result<PurchaseResult, ProtocolError>) -> Option<Purc
     match answer {
         Ok(answer) => Some(answer),
         Err(ProtocolError::InvalidInput) => Some(PurchaseResult::PurchaseDisabled),
-        Err(_) => None,
+        Err(error) => {
+            // The player's purchase stays open: the log names what the Platform answered.
+            host::operator_event(&format!("event=store_platform_unanswered error={error:?}"));
+            None
+        }
     }
 }
 

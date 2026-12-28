@@ -8,7 +8,6 @@ use oteryn_gameplay_foundation::scheduled_events::{
 };
 use oteryn_protocol_oteryn::loop_training::{COMMAND_TYPE_EXERCISE_TRAINING, ExerciseIntent};
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::flag_checkout;
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_training::exercise::Checkpoint;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::loop_training::exercise::Run;
 #[cfg(test)]
@@ -17,6 +16,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::loop_training::exercise::
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_training::exercise::Advance;
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_training::exercise::defer_exercise_commit;
+use oteryn_gameplay_dispatch_core::gameplay_transport::loop_training::exercise::flag_exercise_read;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::loop_training::exercise::{EXERCISE_COMMIT_BARRIER, EXERCISE_READBACK_BARRIER, EXERCISE_SESSION_READ_BARRIER, ExerciseCommitBarrier};
@@ -182,7 +182,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.release_house_dummy(run).await;
         }
         if matches!(result, Some(Advance::Running | Advance::Stopped)) {
+            let saved_revision = run.latest_revision();
             state.last_weapon = Some(run.latest_weapon().clone());
+            state.saved_revision = saved_revision.or(state.saved_revision);
         }
         if result == Some(Advance::Stopped) {
             state.run = None;
@@ -478,7 +480,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(None) => return Some(TrainingResult::REFUSED),
             Err(error) => {
                 // A busy holder says nothing about the training: the command is repeated.
-                flag_checkout(error);
+                flag_exercise_read(error);
                 return Some(TrainingResult::REFUSED);
             }
         };
@@ -553,7 +555,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Err(crate::durability::item_use::ItemUseError::Unavailable(error))
                     if defer_exercise_commit(&error) =>
                 {
-                    flag_checkout(error);
+                    flag_exercise_read(error);
                     return Some(TrainingResult::REFUSED);
                 }
                 Err(_) => return None,
@@ -624,7 +626,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 Ok(durable) => durable,
                 Err(error) if defer_exercise_commit(&error) => {
-                    flag_checkout(error);
+                    flag_exercise_read(error);
                     return Some(TrainingResult::REFUSED);
                 }
                 Err(_) => return None,
@@ -667,6 +669,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 start_command_id: command.command_id,
                 checkpoint_due: now.checked_add(EXERCISE_CHECKPOINT_US)?,
                 pending: None,
+                saved_revision: None,
             });
             log_exercise_timing(
                 trace,
@@ -691,22 +694,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         // Only the revision is reported, so a busy holder must not end the session.
-        // The revision this command was admitted at stands in for one that cannot be read now.
-        let revision = match self
+        let read = match self
             .root
             .observe_current_character(self.character, item.character_id)
             .await
         {
-            Ok(root) => root.revision.get(),
+            Ok(root) => Some(root.revision.get()),
             Err(crate::durability::character_authority::CharacterAuthorityError::Unavailable(
                 error,
-            )) if defer_exercise_commit(&error) => admitted_fence.expected_character_revision.get(),
+            )) if defer_exercise_commit(&error) => None,
             Err(_) => return None,
         };
         let state = match exercise {
             Some(exercise) => Some(exercise.lock_owned().await),
             None => None,
         };
+        // Without that read the answer carries the newest revision known here: a checkpoint of
+        // this command moved the Character past the revision the command was admitted at.
+        let revision = read.unwrap_or_else(|| {
+            state
+                .as_ref()
+                .and_then(|state| state.saved_revision)
+                .map_or(0, |saved| saved.get())
+                .max(admitted_fence.expected_character_revision.get())
+        });
         let run = state.as_ref().and_then(|state| state.run.as_ref());
         Some(TrainingResult {
             disposition: if run.is_some() { 1 } else { 2 },

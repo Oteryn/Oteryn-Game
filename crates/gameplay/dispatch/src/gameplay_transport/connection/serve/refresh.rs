@@ -976,6 +976,10 @@ where
     Ok(())
 }
 
+/// One picture that the next refresh reads again anyway. Several of them share the liveness
+/// window of one refresh, and a stalled database must not use it up: that ends the session.
+pub(super) const OPTIONAL_READ: std::time::Duration = std::time::Duration::from_secs(2);
+
 pub(super) async fn visibility<S, A>(
     stream: &mut S,
     authority: &A,

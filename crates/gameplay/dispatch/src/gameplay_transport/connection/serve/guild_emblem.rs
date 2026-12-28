@@ -22,7 +22,12 @@ where
     let Some(view) = session.visibility.as_ref() else {
         return Ok(());
     };
-    let Some(mut emblems) = authority.observe_guild_emblems(session.admitted).await else {
+    let Ok(Some(mut emblems)) = tokio::time::timeout(
+        super::refresh::OPTIONAL_READ,
+        authority.observe_guild_emblems(session.admitted),
+    )
+    .await
+    else {
         return Ok(());
     };
     // Only the players this session currently sees; the session rejects any other.
