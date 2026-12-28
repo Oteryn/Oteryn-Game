@@ -63,11 +63,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let reference = provisioning::item_reference(&index, RUNE_ID)?;
     let field = provisioning::item_reference(&index, FIELD_ID)?;
     let seller = rune_seller(world, &metadata.npcs)?;
+    let own = character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_C19B_SORCERER_ACCOUNT")]);
+    let (accounts, characters) = own.await?;
+    let clients = &SeamClients { accounts: &accounts, characters: &characters, ..*clients };
     character_prep::declare_seeded(
         "C07",
-        "bank gold for the two runes",
-        "the loot of a rat hunt is random and this row checks the fire field",
+        "a level 100 sorcerer and bank gold for the two runes",
+        "the rune needs a magic level, and the loot of a rat hunt is random",
     );
+    character_prep::prepare_build(clients, 1, 100, "sorcerer").await?;
     let budget = i64::try_from(rune_budget(seller.1)?)?;
     full_row_e06::deposit_bank_gold(clients, 1, "C07", budget).await?;
     let mut client = connect_world(clients, 0xc7)
