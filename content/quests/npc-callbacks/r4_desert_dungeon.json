@@ -71,7 +71,11 @@
       "sources": [
         "https://tibia.fandom.com/wiki/Key_4023",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:6502"
-      ]
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/desert-dungeon/adrenius-keys-issued",
+        "maximum": 2147483647
+      }
     },
     {
       "key": "oteryn:quest-reward/desert-dungeon/hagor-key-4022",
