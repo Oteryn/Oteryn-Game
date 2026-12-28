@@ -148,7 +148,8 @@
       "sources": [
         "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Pirat_Raids",
         "https://tibia.fandom.com/wiki/Greenish_Flintstone",
-        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Ship_Attack"
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Ship_Attack",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:66005-66008"
       ]
     },
     {
@@ -218,7 +219,8 @@
       ],
       "sources": [
         "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Pirat_Raids",
-        "https://tibia.fandom.com/wiki/Magical_Water_Orb"
+        "https://tibia.fandom.com/wiki/Magical_Water_Orb",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:66057-66060"
       ]
     },
     {
@@ -324,6 +326,12 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/rascacoon_shortcut",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
         }
       ],
       "requires": [
@@ -341,7 +349,8 @@
         "Help the villagers of Rascacoon to earn our trust. Ask me about {trust points} when you have earned 1200."
       ],
       "sources": [
-        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Isle_Events"
+        "https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler#Isle_Events",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eustacio.lua:79-86"
       ]
     },
     {
