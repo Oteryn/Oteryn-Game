@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "npcs": [
+    {
+      "npc": "oteryn:npc.junkar_thais",
+      "source": "https://tibia.fandom.com/wiki/Steamship_World_Change/Spoiler#Conversation_with_Junkar",
+      "note": "The Crystal 201189f8 greeting at data-global/npc/junkar_thais.lua:68 assumes the service is running. The Fandom greeting also fits the coal collection phase.",
+      "greet_override": "Hi there, |PLAYERNAME|!"
+    }
+  ]
+}
