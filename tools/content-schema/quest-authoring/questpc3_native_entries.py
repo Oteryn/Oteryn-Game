@@ -1,4 +1,4 @@
-"""Generate M01c's source-pinned, noncompleting native entry bindings."""
+"""Generate M01c's source-pinned native entry bindings."""
 
 import argparse
 import hashlib
@@ -604,6 +604,61 @@ def build_nightmare_beast():
     }
 
 
+def bind_falconer(binding, recipe, path, route, root):
+    shop = 'content/quests/task-board-catalogue.json'
+    offers = [row for row in json.loads((root / shop).read_bytes())['shop_offers']
+              if row['name'].startswith('Falconer (')]
+    if [(row['kind'], row['appearance_or_item'], row['addon'], row['points']) for row in offers] != [
+            ('Outfit', 1282, 0, 100000), ('Outfit', 1282, 1, 35000), ('Outfit', 1282, 2, 35000)]:
+        raise ValueError('Falconer shop offers changed')
+    wiki = 'https://tibia.fandom.com/index.php?curid=96700&oldid=1187330'
+    crystal = 'crystalserver@201189f8:data/scripts/lib/task_board_shop.lua:64-90'
+    binding['sources'] = [*binding['sources'], *(path + f':s{i}' for i in range(2, 6)),
+                          wiki, crystal, shop, 'content/creatures/definitions/creatures-00000-00499.json']
+
+    def hunt(number, target):
+        # These two targets and counts are the chosen recipe, not weekly board rolls.
+        stage = recipe['stages'][number - 1]
+        if (stage['key'], stage['kind'], stage['targets']) != (f's{number}', 'kill', [target]):
+            raise ValueError('Falconer hunt changed')
+        slug = target.lower().replace(' ', '-')
+        kills = f'oteryn:quest-progress/m01c-falconer-{slug}s'
+        binding['tracks'].append({'key': kills, 'initial': 0, 'minimum': 0, 'maximum': stage['count']})
+        binding['stages'].append({'key': f's{number}-{slug}', 'completes': False, 'trigger': {
+            'kind': 'kill', 'counter': {
+                'key': f'oteryn:quest-transition/native-kills/m01c-falconer-{slug}',
+                'creature': 'oteryn:creature.' + slug.replace('-', '_'), 'track': kills,
+                'gate': route, 'gate_value': number - 1, 'maximum': stage['count'],
+                'advance_gate_to': number,
+            },
+        }})
+
+    def guard(track, before, after):
+        return {'track': track, 'minimum': before, 'maximum': before, 'set': after}
+
+    def purchase(key, addon, storage, completes=False):
+        binding['stages'].append({'key': key, 'completes': completes, 'trigger': {
+            'kind': 'task_board_use', 'usage': {
+                'key': f'oteryn:quest-task-board-use/m01c-falconer-{key}',
+                'programme': {'purchase': {'offer': offers[addon]['id']}},
+                'storage': storage, 'sources': [path + ':' + key[:2], wiki, crystal, shop],
+            },
+        }})
+
+    hunt(2, 'Dragon')
+    purchase('s3-base', 0, [guard(route, 2, 3)])
+    hunt(4, 'Dragon Lord')
+    # Either addon may come first. An already-owned receipt for the same addon
+    # cannot stand in for the other one.
+    held = 'oteryn:quest-progress/m01c-falconer-addons'
+    binding['tracks'].append({'key': held, 'initial': 0, 'minimum': 0, 'maximum': 3})
+    for addon in (1, 2):
+        purchase(f's5-addon-{addon}', addon, [guard(route, 4, 4), guard(held, 0, addon)])
+        purchase(f's5-addon-{addon}-last', addon,
+                 [guard(route, 4, 5), guard(held, 3 - addon, 3)], completes=True)
+    binding['tracks'].sort(key=lambda row: row['key'])
+
+
 def build_task_board(slug, root=ROOT):
     quest, level = {
         "falconer": ("oteryn:quest.falconer_outfits_quest", 100),
@@ -621,6 +676,8 @@ def build_task_board(slug, root=ROOT):
             'key':f'oteryn:quest-task-board-use/m01c-{slug}', 'programme':'weekly',
             'storage':[{'track':track,'minimum':0,'maximum':0,'set':1}], 'sources':evidence}}}],
         'sources':evidence}]}
+    if slug == 'falconer':
+        bind_falconer(document['quests'][0], recipe, path, track, root)
     if slug == 'feral-trappers':
         stage = next(row for row in recipe['stages'] if row['key'] == 's2')
         if (stage['kind'], stage['count'], stage['targets']) != ('kill', 25, ['Crocodile']):
