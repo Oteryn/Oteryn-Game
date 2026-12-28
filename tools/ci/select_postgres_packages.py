@@ -173,6 +173,9 @@ def select(base, head):
         for dependent in reverse[pending.pop()] - selected:
             selected.add(dependent)
             pending.append(dependent)
+    # The dispatch archives build the tests of dispatch in the scenario package.
+    if f"{DISPATCH_PACKAGE}-scenarios" in selected:
+        selected.add(DISPATCH_PACKAGE)
     return sorted(selected), f"merge base {merge_base}"
 
 
