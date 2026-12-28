@@ -211,6 +211,77 @@
     },
     {
       "kind": "quest_script",
+      "key": "oteryn:quest-script/banshees-first-stair-descent",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 32266,
+              "y": 31860,
+              "floor": -11
+            }
+          ],
+          "appearance": 369
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "do": [
+            {
+              "move": {
+                "to": {
+                  "position": {
+                    "x": 32266,
+                    "y": 31860,
+                    "floor": -12
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 3000,
+          "only_if": [],
+          "do": [
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 32266,
+                    "y": 31860,
+                    "floor": -11
+                  }
+                ],
+                "from": 369,
+                "to": 2129
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 32266,
+                    "y": 31861,
+                    "floor": -11
+                  }
+                ],
+                "from": 2773,
+                "to": 27260
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:744-747",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_queen_of_the_banshees/action-1-first_seal_lever.lua:9-22",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_queen_of_the_banshees/movement-1-first_seal_close_mw.lua:51-73"
+      ]
+    },
+    {
+      "kind": "quest_script",
       "key": "oteryn:quest-script/banshees-first-switch-30010",
       "on": {
         "callback": "oteryn:quest-callback/banshees-first-switch-30010"

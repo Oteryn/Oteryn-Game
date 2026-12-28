@@ -35,6 +35,8 @@ const SWITCHES: [(&str, Position); 2] = [
     ),
 ];
 
+const PEARL_GATES: [&str; 2] = ["banshees-second-pearl-32176", "banshees-second-pearl-32177"];
+
 // Crystal startup/tables/tile.lua:887-893 and the published NPC placement
 // content/world/npc-placements/placements-01000-01201.json.
 const RETURN_TILE: Position = Position {
@@ -58,6 +60,10 @@ fn ghostlands_entry_and_reward_slice() -> TestResult {
     for (name, wall) in SWITCHES {
         let p = callback(name)?.selector.position.ok_or("switch position")?;
         areas.extend([(p.x, p.y), (wall.x, wall.y)]);
+    }
+    for name in PEARL_GATES {
+        let p = callback(name)?.selector.position.ok_or("pearl gate")?;
+        areas.push((p.x, p.y));
     }
     the_way_of_the_monk_journey_fixtures::run("ghostlands_entry", QUEST, areas, entry)?;
     // Isolated USE, refusal and replay probes, not access through the sealed doors.
@@ -147,6 +153,19 @@ async fn entry(j: &mut Journey<'_, '_, '_>) -> TestResult {
     j.step(StepDirection::South).await?;
     assert_eq!(j.position().await?, back.teleport.ok_or("hall return")?);
     assert!(j.journal().await?.is_none());
+
+    // Visit each entrance without placing either pearl on the pedestals.
+    for name in PEARL_GATES {
+        let gate = callback(name)?;
+        assert_eq!(gate.quest, QUEST);
+        let p = gate.selector.position.ok_or("pearl gate")?;
+        let origin = Position { y: p.y + 1, ..p };
+        j.seat(origin).await?;
+        j.advance_clock(2)?;
+        j.step(StepDirection::North).await?;
+        assert_eq!(j.position().await?, origin);
+        assert!(j.journal().await?.is_none());
+    }
 
     j.seat(Position {
         y: QUEEN_SITE.y + 1,
