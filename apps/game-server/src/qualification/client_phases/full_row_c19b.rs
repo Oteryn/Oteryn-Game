@@ -1,8 +1,7 @@
 //! C19b: starting items, per-vocation equipment and backpack contents.
-//! Admits the provisioned character (vocation `none`) and requires the Crystal vocationless kit
-//! in the backpack (rope 3003, shovel 3457) with nothing worn, and the same after a fresh admission.
-//! The sorcerer/druid/paladin/knight/monk kits come from the Dawnport vocation doors; `A03.full`
-//! walks every vocation through its door and checks each kit.
+//! Admits a fresh Knight that no other row played and requires the Newhaven starting kit exactly:
+//! every worn piece in its slot, every backpack item with its count, and the same after a fresh
+//! admission. `A03.full` plays the other vocations.
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use std::collections::BTreeMap;
@@ -46,49 +45,73 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-const NONE_KIT: [u32; 2] = [3003, 3457];
+/// Newhaven knight: helmet, armor, legs, boots, quest log, sword and shield.
+const WORN: [u32; 7] = [3355, 3561, 3559, 3552, 34017, 3272, 3412];
+/// Rope, shovel, gold, fish, mana potions and health potions.
+const CARRIED: [(u32, u64); 6] = [
+    (3003, 1),
+    (3457, 1),
+    (3031, 50),
+    (3578, 1),
+    (268, 2),
+    (266, 10),
+];
 
-fn kit_report(client: &DevClientSession) -> TestResult<(Vec<u32>, usize)> {
-    let inventory = client
+fn worn(client: &DevClientSession) -> TestResult<BTreeMap<u32, String>> {
+    Ok(client
         .inventory()
-        .ok_or("step=inventory observed=snapshot-absent")?;
-    let held = quantities(client)?;
+        .ok_or("step=inventory observed=snapshot-absent")?
+        .equipment
+        .iter()
+        .map(|item| {
+            (
+                item.item.item_definition_ref.get(),
+                format!("{:?}", item.slot),
+            )
+        })
+        .collect())
+}
+
+/// What differs from the authored kit, by native item id.
+fn kit_faults(client: &DevClientSession) -> TestResult<Vec<String>> {
     let index = provisioning::item_index()?;
-    let mut missing = Vec::new();
-    for id in NONE_KIT {
-        // Held quantities are keyed by the generation's definition reference, not the native id.
-        let reference = provisioning::item_reference(&index, id)?;
-        if held.get(&reference.get()).copied().unwrap_or(0) == 0 {
-            missing.push(id);
+    let equipped = worn(client)?;
+    let held = quantities(client)?;
+    let mut faults = Vec::new();
+    for id in WORN {
+        if !equipped.contains_key(&provisioning::item_reference(&index, id)?.get()) {
+            faults.push(format!("{id}:not-worn"));
         }
     }
-    Ok((missing, inventory.equipment.len()))
+    if equipped.len() != WORN.len() {
+        faults.push(format!("worn-pieces:{}", equipped.len()));
+    }
+    for (id, count) in CARRIED {
+        let reference = provisioning::item_reference(&index, id)?.get();
+        let found = held.get(&reference).copied().unwrap_or(0);
+        if found != count {
+            faults.push(format!("{id}:carried-{found}-of-{count}"));
+        }
+    }
+    Ok(faults)
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let mut client = connect_world(clients, 0xc9).await?;
-    let (missing, worn) = kit_report(&client)?;
-    if !missing.is_empty() || worn != 0 {
-        return Err(format!("step=none-kit observed=missing:{missing:?};worn={worn};needed=rope3003-shovel3457-and-no-equipment").into());
+    let character =
+        character_prep::dedicated_character(clients, "NODE_BOOT_C19B_KNIGHT_ACCOUNT").await?;
+    let clients = &character.clients(clients);
+    let mut client = connect_character(clients, 0xc9, 0).await?;
+    let faults = kit_faults(&client)?;
+    if !faults.is_empty() {
+        return Err(format!("step=knight-kit observed={faults:?};needed=newhaven-knight-kit").into());
     }
-    let held = quantities(&client)?;
-    let mut client = {
-        logout(&mut client).await?;
-        connect_world(clients, 0xc9).await?
-    };
-    if quantities(&client)? != held {
+    let before = (worn(&client)?, quantities(&client)?);
+    logout(&mut client).await?;
+    drop(client);
+    let mut client = connect_character(clients, 0xc9, 0).await?;
+    if (worn(&client)?, quantities(&client)?) != before {
         return Err("step=fresh-admission observed=starter-kit-changed".into());
     }
     logout(&mut client).await?;
-    Ok("vocationless-kit-worn-nothing-and-kept-after-fresh-admission".to_owned())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn none_kit_is_rope_and_shovel() {
-        assert_eq!(NONE_KIT, [3003, 3457]);
-    }
+    Ok("knight-kit-worn-and-carried-and-kept-after-fresh-admission".to_owned())
 }

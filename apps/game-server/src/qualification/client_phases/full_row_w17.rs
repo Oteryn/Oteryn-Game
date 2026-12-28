@@ -234,7 +234,12 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         if left.disposition != 1 {
             return Err(format!("step-7 Tibiadrome Leave observed={left:?}").into());
         }
-    } else if drome_enter.disposition != 3 || drome_enter != drome_before {
+    } else if drome_enter.disposition != 3
+        || (DromeResult {
+            disposition: drome_before.disposition,
+            ..drome_enter
+        }) != drome_before
+    {
         return Err(format!(
             "step-7 Tibiadrome eligibility refusal mutated state before={drome_before:?} observed={drome_enter:?}"
         )

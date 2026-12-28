@@ -15,16 +15,16 @@ use oteryn_protocol_oteryn::npc_service::{
 use std::num::NonZeroU32;
 
 const ROW: &str = "A15.full";
-const GNOMALLY: &str = "oteryn:npc.gnomally";
+const JORGE: &str = "oteryn:npc.jorge";
 const SAM: &str = "oteryn:npc.sam";
 const KEVIN: &str = "oteryn:npc.kevin";
 const BENJAMIN: &str = "oteryn:npc.benjamin";
 const NAJI: &str = "oteryn:npc.naji";
 
-const MINOR_TOKEN: u32 = 16128;
-const MUCK_REMOVER: u32 = 16101;
-const TOKEN_PRICE: u32 = 8;
-const NO_TOKENS: &str = "Sorry, you don't have enough minor tokens with you.";
+const RAID_TOKEN: u32 = 19083;
+const ABACUS: u32 = 19151;
+const TOKEN_PRICE: u32 = 20;
+const NO_TOKENS: &str = "You need 20 Silver Raid Tokens for this exchange.";
 
 // A stackable ware: its weight fills the character long before its stacks fill the backpack.
 const THROWING_KNIFE: u32 = 3298;
@@ -90,7 +90,7 @@ async fn customer_journey(steps: &mut Steps, clients: &SeamClients<'_>) {
                     .await?;
             character_prep::declare_seeded(
                 ROW,
-                "one character with bank gold, moved next to each NPC, and eight minor tokens",
+                "one character with bank gold, moved next to each NPC, and twenty silver raid tokens",
                 "the talks, purchases and refusals are what the row plays",
             );
             // A character that has not entered the World yet gets its first save here.
@@ -117,22 +117,22 @@ async fn customer_journey(steps: &mut Steps, clients: &SeamClients<'_>) {
 async fn exchange_steps(steps: &mut Steps, clients: &SeamClients<'_>) {
     let refused = steps
         .check("exchange-without-tokens-refused", 60, async {
-            beside(clients, GNOMALLY, 55, async |client, actor| {
-                let token = reference(MINOR_TOKEN)?;
-                let remover = reference(MUCK_REMOVER)?;
-                let before = carried_count(client, remover);
+            beside(clients, JORGE, 55, async |client, actor| {
+                let token = reference(RAID_TOKEN)?;
+                let replica = reference(ABACUS)?;
+                let before = carried_count(client, replica);
                 require(carried_count(client, token) == 0, "tokens already carried")?;
                 greet(client, actor).await?;
-                ask(client, actor, "muck").await?;
-                let lines = ask(client, actor, "yes").await?;
+                ask(client, actor, "souvenir").await?;
+                let lines = ask(client, actor, "abacus").await?;
                 require(lines == [NO_TOKENS], &lines)?;
                 npc_sweep::balances(client).await?;
                 require(
-                    carried_count(client, remover) == before,
+                    carried_count(client, replica) == before,
                     "a refused exchange handed out the item",
                 )?;
                 // Granted items show up at the next login.
-                character_prep::grant_item(client, MINOR_TOKEN, TOKEN_PRICE).await?;
+                character_prep::grant_item(client, RAID_TOKEN, TOKEN_PRICE).await?;
                 Ok(before)
             })
             .await
@@ -147,20 +147,20 @@ async fn exchange_steps(steps: &mut Steps, clients: &SeamClients<'_>) {
     };
     let exchanged = steps
         .check("exchange-takes-exact-tokens", 60, async {
-            beside(clients, GNOMALLY, 55, async |client, actor| {
-                let token = reference(MINOR_TOKEN)?;
-                let remover = reference(MUCK_REMOVER)?;
+            beside(clients, JORGE, 55, async |client, actor| {
+                let token = reference(RAID_TOKEN)?;
+                let replica = reference(ABACUS)?;
                 let gold = total_gold(client).await?;
                 let held = carried_count(client, token);
                 require(held == u64::from(TOKEN_PRICE), held)?;
                 greet(client, actor).await?;
-                ask(client, actor, "muck").await?;
+                ask(client, actor, "souvenir").await?;
                 require(
                     carried_count(client, token) == held,
                     "the offer alone took tokens",
                 )?;
-                ask(client, actor, "yes").await?;
-                await_count(client, remover, before + 1).await?;
+                ask(client, actor, "abacus").await?;
+                await_count(client, replica, before + 1).await?;
                 await_count(client, token, 0).await?;
                 require(
                     total_gold(client).await? == gold,
@@ -181,8 +181,8 @@ async fn exchange_steps(steps: &mut Steps, clients: &SeamClients<'_>) {
         .check("exchanged-item-after-relog", 30, async {
             let mut client = connect_character(clients, 0xa4, 0).await?;
             let held = (
-                carried_count(&client, reference(MUCK_REMOVER)?),
-                carried_count(&client, reference(MINOR_TOKEN)?),
+                carried_count(&client, reference(ABACUS)?),
+                carried_count(&client, reference(RAID_TOKEN)?),
             );
             logout(&mut client, clients).await?;
             require(held == (before + 1, 0), held)
@@ -361,7 +361,7 @@ async fn full_backpack_steps(steps: &mut Steps, clients: &SeamClients<'_>) {
     }
     steps
         .check("withdrawal-after-making-room", 60, async {
-            beside(clients, NAJI, 55, async |client, actor| {
+            beside(clients, NAJI, 55, async |client, _| {
                 let amount = absent_coin(client)?;
                 let label = reference(LABEL)?;
                 let held = carried_count(client, label);
@@ -382,7 +382,8 @@ async fn full_backpack_steps(steps: &mut Steps, clients: &SeamClients<'_>) {
                 require(moved.outcome == ItemMoveOutcome::Moved, &moved)?;
                 await_count(client, label, held.saturating_sub(1)).await?;
                 let before = npc_sweep::balances(client).await?;
-                greet(client, actor).await?;
+                // The banker may have walked on while the player made room.
+                let actor = engage(clients, client, NAJI).await?;
                 let lines = withdraw(client, actor, amount).await?;
                 require(
                     lines == [format!("You have withdrawn {amount} gold.")],
@@ -479,8 +480,21 @@ async fn ask(
     actor: EntityRef,
     text: &str,
 ) -> TestResult<Vec<String>> {
-    pause(client).await?;
-    let sequence = send_talk(client, actor, text, Disposition::Ok).await?;
+    let mut limited = 0;
+    let sequence = loop {
+        pause(client).await?;
+        match send_talk(client, actor, text, Disposition::Ok).await {
+            Ok(sequence) => break sequence,
+            // The talk limit drops the phrase before the NPC hears it; a player says it again.
+            Err(error) if limited < 5 && error.to_string().contains("RateLimited") => {
+                limited += 1;
+                client
+                    .service_liveness(Duration::from_millis(1_100))
+                    .await?;
+            }
+            Err(error) => return Err(error),
+        }
+    };
     Ok(conversation_after(client, sequence).await?.lines)
 }
 
@@ -834,9 +848,10 @@ fn crowd_spots(
     // Four tiles is the talk range. Three leave the NPC a step of its walk.
     for reach in [3, 4] {
         for (full, prior) in NEIGHBOURS {
-            let homes = home(full)
-                .zip(home(prior))
-                .ok_or("NPC missing from bundle")?;
+            // The qualification world serves a part of the map, so some shops are not in it.
+            let Some(homes) = home(full).zip(home(prior)) else {
+                continue;
+            };
             if let Some(spots) = shared_room(world, homes, reach) {
                 return Ok(((full, prior), spots));
             }

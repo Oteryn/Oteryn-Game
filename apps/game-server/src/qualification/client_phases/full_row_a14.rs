@@ -302,8 +302,13 @@ async fn auction_journey(steps: &mut Steps, clients: &SeamClients<'_>) {
         })
         .await;
     steps
-        .check("loser-is-refunded", 20, async {
+        .check("loser-is-refunded", 60, async {
             require(settled.is_some(), "the auction did not settle")?;
+            // The auction worker refunds the losers in passes after the one that picks the winner.
+            until(&mut rival, 40, "refund of the losing bid", async |rival| {
+                Ok((a10::bank_gold(rival).await? != 0).then_some(()))
+            })
+            .await?;
             let row = lot_row(&mut rival, clients.world, &lot.house).await?;
             let left = a10::bank_gold(&mut rival).await?;
             require(
@@ -847,7 +852,20 @@ async fn hireling_steps(
                 &hireling::Request::Summon { x, y, floor }.encode(),
             )
             .await?;
-            require(hireling::decode_reply(&bytes) == Some(true), bytes)?;
+            if hireling::decode_reply(&bytes) != Some(true) {
+                let stored: Option<Vec<u8>> = sqlx::query_scalar(
+                    "SELECT response FROM game_house_hireling_receipts
+                     WHERE character_id=encode($1,'hex')::uuid ORDER BY command_id DESC LIMIT 1",
+                )
+                .bind(clients.characters[0].as_slice())
+                .fetch_optional(&mut db)
+                .await?;
+                return Err(format!(
+                    "summon at {:?} refused: {bytes:?}, stored refusal {stored:?}",
+                    (x, y, floor)
+                )
+                .into());
+            }
             let listed = hirelings(owner).await?;
             let [active] = listed.as_slice() else {
                 return Err(format!("hireling list after summon: {listed:?}").into());
