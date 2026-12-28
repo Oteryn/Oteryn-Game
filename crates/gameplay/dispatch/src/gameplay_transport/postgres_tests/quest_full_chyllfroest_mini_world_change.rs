@@ -58,8 +58,13 @@ fn tile(Position { x, y, floor }: Position) -> TilePos {
 
 async fn play(h: &Harness, open: bool) -> TestResult {
     // May 1 (inclusive) and June 1, matching the two Berlin save fixtures.
-    h.root
-        .set_test_quest_clock(if open { 1_777_593_600 } else { 1_780_315_200 })?;
+    // The fixture clock installs once, so the closed season holds a scoped one until it moves.
+    let closed_season = if open {
+        h.root.set_test_quest_clock(1_777_593_600)?;
+        None
+    } else {
+        Some(h.root.scoped_test_quest_clock(1_780_315_200)?)
+    };
     let lowered = load_embedded_quest_state("content-1").map_err(debug)?;
     let callbacks = world_callbacks::load_for(lowered.catalogue())?;
     let row = |key: &str| {
@@ -203,6 +208,7 @@ async fn play(h: &Harness, open: bool) -> TestResult {
     } else {
         assert_eq!(position(&owner, actor).await?, local(landing));
         // Isolate the save predicate from the UTC use window for a stranded player.
+        drop(closed_season);
         h.root.set_test_quest_clock(1_777_593_600)?;
     }
     assert_eq!(stage(h, track).await?, None);

@@ -216,6 +216,23 @@ async fn play(
             accept.minimum_level.ok_or("level")?,
         )
         .await?;
+        // Dialogue level guards read the live state; the cast fixture starts at level 8.
+        {
+            let runtime = owner.runtime.lock().await;
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .get_mut(
+                    &runtime,
+                    player.runtime_actor.ok_or("player")?,
+                    player.game_session_id,
+                )
+                .ok_or("live character")?
+                .facts
+                .level = accept.minimum_level.ok_or("level")?;
+        }
         approach(owner, player, npc).await?;
         for word in ["hi", "kill", "yes"] {
             assert_eq!(

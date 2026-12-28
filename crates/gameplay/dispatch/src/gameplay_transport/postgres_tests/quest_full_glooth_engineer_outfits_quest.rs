@@ -37,8 +37,8 @@ fn shargon_to_both_addons() -> TestResult {
         256 << 20,
         move || {
             run(async move |admin| {
-                let h =
-                    Harness::create_with_admission_seed(admin, "quest_routes", true, false).await?;
+                // Ezebeth's addon rows check the owned outfit, which needs a stored character sex.
+                let h = Harness::create_appearance(admin, "quest_routes").await?;
                 let result = scenario(&h).await;
                 h.cleanup().await?;
                 result?;

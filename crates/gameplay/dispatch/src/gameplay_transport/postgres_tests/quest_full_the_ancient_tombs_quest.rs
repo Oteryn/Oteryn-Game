@@ -215,10 +215,6 @@ fn fresh_tarpit_coin_to_right_horn() -> TestResult {
             let approach = south(target(gate)?);
             let boss = gate.teleport.ok_or("boss")?;
             let field = target(portal)?;
-            let north = Position {
-                y: field.y - 1,
-                ..field
-            };
             let shadow = find("mahrdis-room")?;
             let pad = target(shadow)?;
             let landing = shadow.teleport.ok_or("Mahrdis landing")?;
@@ -233,7 +229,7 @@ fn fresh_tarpit_coin_to_right_horn() -> TestResult {
                 crop(arrival, arrival)?,
                 crop(door, arena)?,
                 crop(boss, approach)?,
-                crop(north, field)?,
+                crop(west(field), field)?,
                 crop(pass.missing, pass.missing)?,
                 crop(target(chest)?, pass.success)?,
             ];
@@ -470,8 +466,9 @@ fn fresh_tarpit_coin_to_right_horn() -> TestResult {
             step(
                 &mut owner,
                 &mut admitted,
-                north,
-                StepDirection::South,
+                // Pillars 2190 stand north and south of the Morguthis forcefield.
+                west(field),
+                StepDirection::East,
                 pass.success,
             )
             .await?;
