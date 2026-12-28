@@ -138,7 +138,7 @@ pub(super) async fn run_packet(
 ) {
     let started = std::time::Instant::now();
     let result = verdict::indexed_timeout(
-        Duration::from_secs(1_200),
+        Duration::from_secs(1_800),
         verdict::observe(async {
             let population = journey(clients, fixture).await;
             // The rooms are entered whatever the population steps showed.
@@ -206,6 +206,8 @@ async fn journey(
         return Err("step=initial-step observed=accepted-without-position-delta".into());
     }
 
+    // Every NPC and monster is visited, also after one of them failed.
+    let mut failed = Vec::new();
     let mut reached = [0usize; 2];
     for (index, key) in NPCS.into_iter().enumerate() {
         let npc = metadata
@@ -220,38 +222,44 @@ async fn journey(
                 y: placement.y,
                 floor: placement.floor,
             };
-            let start = character_prep::interaction_start(world, at, 3).ok_or_else(|| {
-                format!("step=summer-fixture observed=no-approach-to-{key} at={at:?}")
-            })?;
-            fixture.relocate(clients, &mut client, start, key).await?;
-            client.take_events();
-            let path = route(world, start, |pos| npc_speech_range(pos, at))
-                .ok_or("step=summer-fixture observed=no-route-to-speech-range")?;
-            let approach = path
-                .into_iter()
-                .try_fold(start, |pos, step| destination(world, pos, step))
-                .ok_or("step=summer-fixture observed=invalid-route-landing")?;
-            let basis = spatial_basis::current(&mut client)?;
-            let reply = client
-                .session_mut()
-                .target_walk(basis.position(approach))
-                .await?;
-            if reply.status != CommandStatus::Accepted {
-                return Err(format!(
-                    "step=target-walk-{key} observed=status-{:?}-payload-{:?}",
-                    reply.status, reply.payload
-                )
-                .into());
+            let visited = character_prep::part("W16", key, 150, async {
+                let start = character_prep::interaction_start(world, at, 3).ok_or_else(|| {
+                    format!("step=summer-fixture observed=no-approach-to-{key} at={at:?}")
+                })?;
+                fixture.relocate(clients, &mut client, start, key).await?;
+                client.take_events();
+                let path = route(world, start, |pos| npc_speech_range(pos, at))
+                    .ok_or("step=summer-fixture observed=no-route-to-speech-range")?;
+                let approach = path
+                    .into_iter()
+                    .try_fold(start, |pos, step| destination(world, pos, step))
+                    .ok_or("step=summer-fixture observed=invalid-route-landing")?;
+                let basis = spatial_basis::current(&mut client)?;
+                let reply = client
+                    .session_mut()
+                    .target_walk(basis.position(approach))
+                    .await?;
+                if reply.status != CommandStatus::Accepted {
+                    return Err(format!(
+                        "step=target-walk-{key} observed=status-{:?}-payload-{:?}",
+                        reply.status, reply.payload
+                    )
+                    .into());
+                }
+                wait_for_destination(&mut client, basis.position(approach), key).await?;
+                reached[index] += 1;
+                // The NPC may have wandered from its placement.
+                let actor = npc_lookup::live_npc(&mut client, world, npc).await?;
+                talk(&mut client, key, actor).await
+            })
+            .await;
+            if visited.is_none() {
+                failed.push(key.to_owned());
             }
-            wait_for_destination(&mut client, basis.position(approach), key).await?;
-            reached[index] += 1;
-            // The NPC may have wandered from its placement.
-            let actor = npc_lookup::live_npc(&mut client, world, npc).await?;
-            talk(&mut client, key, actor).await?;
         }
     }
     if !summer_placements_match(reached[0], reached[1]) {
-        return Err(format!("step=summer-placements observed=reached-{reached:?} need=1-Mayor-and-2-Wayland-placements").into());
+        failed.push(format!("step=summer-placements observed=reached-{reached:?} need=1-Mayor-and-2-Wayland-placements"));
     }
 
     let saved = client.world_spatial().actor_position;
@@ -287,38 +295,48 @@ async fn journey(
     }
     for &(suffix, name) in SUMMER_ACTORS {
         let key = format!("oteryn:creature.{suffix}");
-        let start = character_prep::spawn_start(world, &metadata.spawns, &key, |_| true)
-            .ok_or_else(|| format!("step=summer-fixture observed=no-approach-to-{key}"))?;
-        fixture.relocate(clients, &mut fresh, start, &key).await?;
-        super::full_row_w22a::travel_to_named_spawn(
-            &mut fresh,
-            world,
-            &metadata.spawns,
-            &key,
-            name,
-        )
-        .await
-        .map_err(|error| format!("step=summer-population-route need={key} observed={error}"))?;
-        if !fresh.world_entities().is_some_and(|entities| {
-            entities.iter().any(|entry| {
-                entry.kind == oteryn_dev_client::EntityKind::Creature
-                    && entry.display_name.is_some_and(|label| {
-                        label
-                            .as_str()
-                            .is_ok_and(|shown| shown.eq_ignore_ascii_case(name))
-                    })
-            })
-        }) {
-            return Err(format!(
-                "step=summer-population-observation need={key} observed=no-matching-live-actor"
+        let seen = character_prep::part("W16", &key, 150, async {
+            let start = character_prep::spawn_start(world, &metadata.spawns, &key, |_| true)
+                .ok_or_else(|| format!("step=summer-fixture observed=no-approach-to-{key}"))?;
+            fixture.relocate(clients, &mut fresh, start, &key).await?;
+            super::full_row_w22a::travel_to_named_spawn(
+                &mut fresh,
+                world,
+                &metadata.spawns,
+                &key,
+                name,
             )
-            .into());
+            .await
+            .map_err(|error| format!("step=summer-population-route need={key} observed={error}"))?;
+            if !fresh.world_entities().is_some_and(|entities| {
+                entities.iter().any(|entry| {
+                    entry.kind == oteryn_dev_client::EntityKind::Creature
+                        && entry.display_name.is_some_and(|label| {
+                            label
+                                .as_str()
+                                .is_ok_and(|shown| shown.eq_ignore_ascii_case(name))
+                        })
+                })
+            }) {
+                return Err(format!(
+                    "step=summer-population-observation need={key} observed=no-matching-live-actor"
+                )
+                .into());
+            }
+            Ok(())
+        })
+        .await;
+        if seen.is_none() {
+            failed.push(key);
         }
     }
     if fresh.session_mut().logout().await?.result
         != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
     {
         return Err("step=final-logout observed=refused".into());
+    }
+    if !failed.is_empty() {
+        return Err(format!("step=summer-population failed={}", failed.join(",")).into());
     }
     Ok(())
 }

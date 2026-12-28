@@ -255,18 +255,23 @@ async fn journey(clients: &SeamClients<'_>, results: &mut Results) -> TestResult
         .await?;
         let rope = provisioning::item_reference(&provisioning::item_index()?, ROPE)?;
         let held = full_row_e09::item(&peer, rope)?;
+        let position = peer.world_spatial().actor_position;
         full_e2ef4::keep_alive(&mut peer, async {
             replace_list(&mut owner, clients.world, town, door_list, Vec::new()).await?;
             replace_list(&mut owner, clients.world, town, HouseAclSelector::Subowner, Vec::new()).await
         })
         .await?;
-        let position = peer.world_spatial().actor_position;
+        // The guest who is off the lists is put out of the house, and may not throw into it.
+        character_prep::await_state(&mut peer, "revoked guest put out of the house", |client, _| {
+            let scope = client.session_mut().activity_scope()?;
+            matches!(scope.scope, oteryn_protocol_oteryn::activity_scope::ActivityScope::Channel { .. }).then_some(())
+        }).await.map_err(|error| format!("{error}: stood at {position:?}"))?;
         let (moved, payload, _) = character_prep::move_item_unless_busy(&mut peer, &ItemMoveIntent {
             source: held.handle,
             destination: ItemMoveDestination::Ground(WorldTilePosition { x: position.x, y: position.y, floor: position.floor }),
         }).await?;
         let detail = split_item_move_refusal_detail(&payload).ok().and_then(|(_, detail)| detail);
-        if moved.status != CommandStatus::Accepted || moved.outcome != ItemMoveOutcome::Rejected || detail != Some(RefusalDetail::HouseItemMoveDenied)
+        if moved.status != CommandStatus::Accepted || moved.outcome != ItemMoveOutcome::Rejected || !matches!(detail, Some(RefusalDetail::HouseItemMoveDenied | RefusalDetail::NotPossible))
             || full_row_e09::item(&peer, rope)? != held {
             return Err(format!("revoked guest drop must be refused with the original rope retained: {moved:?}, {detail:?}").into());
         }

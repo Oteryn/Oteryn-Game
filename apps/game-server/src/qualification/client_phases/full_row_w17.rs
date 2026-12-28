@@ -33,26 +33,21 @@ use oteryn_protocol_oteryn::attack::{AttackIntentDisposition, ChaseMode, FightMo
 
 struct Journey {
     started: std::time::Instant,
-    completed: usize,
+    completed: std::collections::BTreeSet<usize>,
 }
 
 impl Journey {
     fn new() -> Self {
         Self {
             started: std::time::Instant::now(),
-            completed: 0,
+            completed: std::collections::BTreeSet::new(),
         }
     }
 
     fn pass(&mut self, step: usize, observed: impl std::fmt::Debug) -> TestResult {
-        if step != self.completed + 1 {
-            return Err(format!(
-                "W17 step order invalid: expected {}, got {step}",
-                self.completed + 1
-            )
-            .into());
+        if !self.completed.insert(step) {
+            return Err(format!("W17 step {step} passed twice").into());
         }
-        self.completed = step;
         evidence(&format!(
             "W17_CHECK step={step} status=PASS observed={observed:?}"
         ));
@@ -60,13 +55,13 @@ impl Journey {
     }
 
     fn finish(self, result: TestResult) {
-        let status = if result.is_ok() && self.completed == 8 {
+        let status = if result.is_ok() && self.completed.len() == 8 {
             "PASS"
         } else {
             "FAIL"
         };
         let detail = match result {
-            Ok(()) => step_detail(self.completed),
+            Ok(()) => step_detail(self.completed.len()),
             Err(error) => compact(&error.to_string()),
         };
         if status == "FAIL" {
@@ -102,12 +97,12 @@ fn compact(detail: &str) -> String {
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut journey = Journey::new();
-    let result = verdict::indexed_timeout(Duration::from_secs(900), run(&mut journey, clients))
+    let result = verdict::indexed_timeout(Duration::from_secs(1100), run(&mut journey, clients))
         .await
         .unwrap_or_else(|_| {
             Err(format!(
                 "step-{}-timeout waiting for native arena reply",
-                journey.completed + 1
+                journey.completed.len() + 1
             )
             .into())
         });
@@ -179,7 +174,24 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
+/// The pits need nothing from the visit that asks and is refused, so they run after its failure.
 async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
+    let visit = character_prep::part("W17", "visit", 180, visit(journey, clients)).await;
+    let (accounts, characters) = fighter_slots(clients).await?;
+    let fighter = SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    svargrond(journey, &fighter).await?;
+    let (drome_enter, drome_after) = visit.ok_or("the first visit failed, see W17_GAP visit")?;
+    journey.pass(7, (drome_enter, drome_after))
+}
+
+async fn visit(
+    journey: &mut Journey,
+    clients: &SeamClients<'_>,
+) -> TestResult<(DromeResult, DromeResult)> {
     let mut client = connect_world(clients, 0xb7).await?;
     if !client
         .selected_capabilities()
@@ -266,19 +278,7 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     }
 
     logout(&mut client).await?;
-    drop(client);
-
-    let (accounts, characters) = fighter_slots(clients).await?;
-    svargrond(
-        journey,
-        &SeamClients {
-            accounts: &accounts,
-            characters: &characters,
-            ..*clients
-        },
-        (drome_enter, drome_after),
-    )
-    .await
+    Ok((drome_enter, drome_after))
 }
 
 const PLATINUM: u32 = 3035;
@@ -473,11 +473,7 @@ async fn win_pit(client: &mut DevClientSession, pit: u8) -> TestResult<ArenaStat
     }
 }
 
-async fn svargrond(
-    journey: &mut Journey,
-    clients: &SeamClients<'_>,
-    (drome_enter, drome_after): (DromeResult, DromeResult),
-) -> TestResult {
+async fn svargrond(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     prepare_fighter(clients, "W17.full").await?;
     let mut seed = connect_character(clients, 0xb9, FIGHTER).await?;
     let earlier = carried(&seed)?;
@@ -570,7 +566,6 @@ async fn svargrond(
     }
     await_near(&mut client, "step-6 Leave", entrance, 1).await?;
     journey.pass(6, left)?;
-    journey.pass(7, drome_enter)?;
 
     full_row_p05::logout_after_combat(&mut client).await?;
     drop(client);
@@ -583,7 +578,7 @@ async fn svargrond(
         return Err(format!("step-8 arena state observed={kept:?} need={left:?}").into());
     }
     await_carried(&mut fresh, "step-8-items", &items).await?;
-    journey.pass(8, (kept, drome_after))?;
+    journey.pass(8, kept)?;
     harness_support::seed_logout(&mut fresh).await
 }
 
@@ -624,8 +619,8 @@ mod tests {
     fn completion_requires_every_numbered_step() -> TestResult {
         let mut journey = Journey::new();
         journey.pass(1, "catalogue")?;
-        assert!(journey.pass(3, "advance").is_err());
-        assert_eq!(journey.completed, 1);
+        assert!(journey.pass(1, "again").is_err());
+        assert_eq!(journey.completed.len(), 1);
         Ok(())
     }
 

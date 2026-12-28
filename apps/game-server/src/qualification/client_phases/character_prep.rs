@@ -9,6 +9,24 @@ pub(super) fn declare_seeded(row: &str, prerequisites: &str, reason: &str) {
     ));
 }
 
+/// One part of a long row. A part that fails is printed and its row fails at the end, but the
+/// parts that do not need it still run, so one round shows every defect and not only the first.
+pub(super) async fn part<T>(
+    row: &str,
+    name: &str,
+    budget_s: u64,
+    action: impl Future<Output = TestResult<T>>,
+) -> Option<T> {
+    let budget = Duration::from_secs(budget_s);
+    let error = match verdict::indexed_timeout(budget, verdict::observe(action)).await {
+        Ok(Ok(value)) => return Some(value),
+        Ok(Err(error)) => error.to_string(),
+        Err(_) => format!("deadline exceeded ({budget_s}s)"),
+    };
+    evidence(&format!("{row}_GAP step={name} observed={error:?}"));
+    None
+}
+
 pub(super) struct Seeded {
     pub(super) profile: &'static str,
     pub(super) reason: &'static str,

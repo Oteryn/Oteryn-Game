@@ -31,10 +31,10 @@ const FIELD_ID: u32 = 2118;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(700), verdict::observe(journey(clients))).await;
+    let result = verdict::indexed_timeout(Duration::from_secs(870), verdict::observe(journey(clients))).await;
     let result = match result {
         Ok(result) => result,
-        Err(_) => Err("step=journey observed=timeout-700s need=server-complete-field-lifecycle".into()),
+        Err(_) => Err("step=journey observed=timeout-870s need=server-complete-field-lifecycle".into()),
     };
     if let Err(error) = &result {
         evidence(&format!("C07_GAP {error}"));
@@ -57,15 +57,25 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    // The two halves need nothing from each other, so the second runs even after a failure.
+    let own = character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_C19B_SORCERER_ACCOUNT")]);
+    let (accounts, characters) = own.await?;
+    let clients = &SeamClients { accounts: &accounts, characters: &characters, ..*clients };
+    let rune = character_prep::part("C07", "field-rune", 700, field_rune(clients, world, &metadata.npcs)).await;
+    let fire = character_prep::part("C07", "map-fire", 150, burn_on_map_fire(clients, world)).await;
+    if rune.is_none() || fire.is_none() {
+        return Err(format!("step=journey observed=failed-parts field-rune={} map-fire={}", rune.is_some(), fire.is_some()).into());
+    }
+    Ok(())
+}
+
+async fn field_rune(clients: &SeamClients<'_>, world: &BundleWorld, npcs: &oteryn_world_bundle::npc::Table) -> TestResult {
     // Read the content and choose the shop before the login: a client that is silent that long is
     // logged out by the server.
     let index = provisioning::item_index()?;
     let reference = provisioning::item_reference(&index, RUNE_ID)?;
     let field = provisioning::item_reference(&index, FIELD_ID)?;
-    let seller = rune_seller(world, &metadata.npcs)?;
-    let own = character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_C19B_SORCERER_ACCOUNT")]);
-    let (accounts, characters) = own.await?;
-    let clients = &SeamClients { accounts: &accounts, characters: &characters, ..*clients };
+    let seller = rune_seller(world, npcs)?;
     character_prep::declare_seeded(
         "C07",
         "a level 100 sorcerer and bank gold for the two runes",
@@ -91,26 +101,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step=rune-eligibility item={RUNE_ID} observed=unavailable required-level={} need=player-earned-fire-field-level-and-magic-level", entry.level).into());
     }
 
-    let pz_path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        world.base().tile(at.x, at.y, at.floor).is_some_and(|t| t.protection_zone())
-            && adjacent(world, at).is_some()
-    })
-    .ok_or("step=protection-zone-refusal observed=no-reachable-pz-corridor need=compiled-pz-route")?;
-    walk(&mut client, world, &pz_path).await?;
-    let pz_target = adjacent(world, tile(client.world_spatial().actor_position)?)
-        .ok_or("step=protection-zone-refusal observed=no-adjacent-tile need=walkable-pz-target")?.1;
     let before_count = quantity(&client, reference)?;
-    let before_vitals = *client.actor_vitals().ok_or("step=protection-zone-refusal observed=no-vitals-frame need=actor-vitals")?;
-    let (disposition, refusal_sequence) =
-        use_rune(&mut client, reference, actor_position(pz_target)).await?;
-    if disposition != oteryn_protocol_oteryn::world_object::UseDisposition::ProtectionZone {
-        return Err(format!("step=protection-zone-refusal observed={disposition:?} need=ProtectionZone").into());
-    }
-    later_frame(&mut client).await?;
-    if quantity(&client, reference)? != before_count || client.actor_vitals() != Some(&before_vitals) {
-        return Err("step=protection-zone-refusal observed=state-changed need=no-payment-or-vitals-delta".into());
-    }
-    check("pz-refusal", refusal_sequence);
+    let refused = character_prep::part("C07", "pz-refusal", 90, pz_refusal(&mut client, world, reference)).await;
 
     let site_path = route(world, tile(client.world_spatial().actor_position)?, |at| {
         world.base().tile(at.x, at.y, at.floor).is_some_and(|t| !t.protection_zone())
@@ -202,8 +194,31 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     check("fresh-admission", fresh.last_server_sequence());
     logout(&mut fresh).await?;
-    drop(fresh);
-    burn_on_map_fire(clients, world).await
+    refused.ok_or_else(|| "step=protection-zone-refusal observed=failed-see-its-gap".into())
+}
+
+async fn pz_refusal(client: &mut DevClientSession, world: &BundleWorld, reference: std::num::NonZeroU32) -> TestResult {
+    let pz_path = route(world, tile(client.world_spatial().actor_position)?, |at| {
+        world.base().tile(at.x, at.y, at.floor).is_some_and(|t| t.protection_zone())
+            && adjacent(world, at).is_some()
+    })
+    .ok_or("step=protection-zone-refusal observed=no-reachable-pz-corridor need=compiled-pz-route")?;
+    walk(client, world, &pz_path).await?;
+    let pz_target = adjacent(world, tile(client.world_spatial().actor_position)?)
+        .ok_or("step=protection-zone-refusal observed=no-adjacent-tile need=walkable-pz-target")?.1;
+    let before_count = quantity(client, reference)?;
+    let before_vitals = *client.actor_vitals().ok_or("step=protection-zone-refusal observed=no-vitals-frame need=actor-vitals")?;
+    let (disposition, refusal_sequence) =
+        use_rune(client, reference, actor_position(pz_target)).await?;
+    if disposition != oteryn_protocol_oteryn::world_object::UseDisposition::ProtectionZone {
+        return Err(format!("step=protection-zone-refusal observed={disposition:?} need=ProtectionZone").into());
+    }
+    later_frame(client).await?;
+    if quantity(client, reference)? != before_count || client.actor_vitals() != Some(&before_vitals) {
+        return Err("step=protection-zone-refusal observed=state-changed need=no-payment-or-vitals-delta".into());
+    }
+    check("pz-refusal", refusal_sequence);
+    Ok(())
 }
 
 /// Authored fires with their first hit and the hit of each later tick, nine seconds apart

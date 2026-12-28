@@ -212,6 +212,8 @@ async fn journey(
     let initial = query(&mut client).await?;
     row.pass("initial-query", &format!("state={initial:?}"));
 
+    // The raid needs nothing from this refusal, so it is watched whatever the refusal showed.
+    let malformed = character_prep::part("W04", "malformed-refusal", 30, async {
     let refused = exchange(&mut client, &[0]).await?;
     if refused.status != CommandStatus::Rejected
         || !matches_malformed_query_refusal(client.selected_capabilities(), &refused.payload)
@@ -229,6 +231,9 @@ async fn journey(
         .into());
     }
     row.pass("malformed-refusal", "status=Rejected state=unchanged");
+    Ok(())
+    })
+    .await;
 
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
@@ -360,5 +365,5 @@ async fn journey(
     if !noticed {
         return Err("step=announcement observed=no-warning-or-advance-delta server-needed=scheduled-raid-with-announcement".into());
     }
-    Ok(())
+    malformed.ok_or_else(|| "step=malformed-refusal observed=failed-see-its-gap".into())
 }
