@@ -55,6 +55,8 @@ def dead_explorer():
     # The book's mapper pin is the approach. The only Dead Explorer on this
     # floor in region-z09-x125-y125.b3 is one tile north, above two entries.
     explorer = callback("dead-explorer", at(32245, 32132, -9), 2, 21412, [
+        f"crystal:{REVISION}:data/items/items.xml:42651-42653",
+        f"crystal:{REVISION}:data/items/items.xml:47920-47923",
         WIKI,
         "https://tibia.fandom.com/wiki/Dead_Explorer",
         "https://tibia.fandom.com/wiki/Blurred_Transcript",

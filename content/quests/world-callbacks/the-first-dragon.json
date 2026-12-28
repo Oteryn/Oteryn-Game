@@ -35,6 +35,8 @@
         }
       },
       "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42651-42653",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:47920-47923",
         "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086",
         "https://tibia.fandom.com/wiki/Dead_Explorer",
         "https://tibia.fandom.com/wiki/Blurred_Transcript",
