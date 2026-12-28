@@ -1423,6 +1423,7 @@ def build():
             46398,
             844411,
         )
+    yalaharian_source = "https://tibia.fandom.com/wiki/Yalaharian_Outfits_Quest"
     for npc, side in [("palimuth", 1), ("yalahari", 2)]:
         states = [
             storage(yalahar + "questline", 52, 53),
@@ -1446,8 +1447,10 @@ def build():
         path = "data-global/npc/" + npc + ".lua"
         lines = "244-259" if npc == "palimuth" else "246-252"
         callbacks[-1]["sources"] = [
-            f"crystal:{PIN}:{path}:{lines}:sha256:{sha(inputs[path])}"
+            f"crystal:{PIN}:{path}:{lines}:sha256:{sha(inputs[path])}",
+            yalaharian_source,
         ]
+        callbacks[-1].update(minimum_level=80, requires_premium=True)
     for name, side, bit in [("sage", 1, 1), ("villain", 2, 2)]:
         add(
             "l1-yalaharian-" + name,
@@ -1472,12 +1475,22 @@ def build():
             "crystal:86818a48fac716203cdbb86d7eb117f6a7af56bc:data-global/npc/palimuth.lua:323-333"
         )
         callbacks[-1]["take"] = [{"item": "oteryn:item.tibia.i9041", "count": 1}]
+        callbacks[-1].update(
+            minimum_level=80,
+            requires_premium=True,
+            requires_completed_quests=["oteryn:quest.blood_brothers_quest"],
+        )
+        callbacks[-1]["sources"].extend(
+            [yalaharian_source, yalaharian_source + "/Spoiler"]
+        )
         offers.append(
             {
                 "npc": "oteryn:npc.palimuth",
                 "keywords": ["job", "addon"],
                 "topic": 0,
                 "next_topic": 6,
+                "minimum_level": 80,
+                "requires_premium": True,
                 "storage": callbacks[-1]["storage"],
                 "reply": ["Did you bring me the vampiric crest?"],
             }

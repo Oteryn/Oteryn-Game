@@ -1908,6 +1908,15 @@
           "track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/questline",
           "op": "eq",
           "value": 52
+        },
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 80
+        },
+        {
+          "kind": "premium",
+          "value": true
         }
       ],
       "reply": [
@@ -2408,6 +2417,21 @@
           "track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/side_decision",
           "op": "eq",
           "value": 1
+        },
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 80
+        },
+        {
+          "kind": "premium",
+          "value": true
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "op": "eq",
+          "value": 2
         }
       ],
       "reply": [
@@ -2449,7 +2473,8 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/palimuth.lua:323",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/palimuth.lua:324"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/palimuth.lua:324",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:500-510"
       ],
       "topics": [
         6
@@ -2486,6 +2511,21 @@
           "track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/side_decision",
           "op": "ne",
           "value": 1
+        },
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 80
+        },
+        {
+          "kind": "premium",
+          "value": true
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "op": "eq",
+          "value": 2
         }
       ],
       "reply": [
@@ -2518,7 +2558,8 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/palimuth.lua:323",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/palimuth.lua:324"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/palimuth.lua:324",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:500-510"
       ],
       "topics": [
         6
@@ -2555,6 +2596,21 @@
           "track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/side_decision",
           "op": "eq",
           "value": 1
+        },
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 80
+        },
+        {
+          "kind": "premium",
+          "value": true
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "op": "eq",
+          "value": 2
         }
       ],
       "reply": [
@@ -2587,7 +2643,8 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/palimuth.lua:323",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/palimuth.lua:324"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/palimuth.lua:324",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:500-510"
       ],
       "topics": [
         6
@@ -2624,6 +2681,21 @@
           "track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/side_decision",
           "op": "ne",
           "value": 1
+        },
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 80
+        },
+        {
+          "kind": "premium",
+          "value": true
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "op": "eq",
+          "value": 2
         }
       ],
       "reply": [
@@ -2665,7 +2737,8 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/palimuth.lua:323",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/palimuth.lua:324"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/palimuth.lua:324",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:500-510"
       ],
       "topics": [
         6
@@ -4240,6 +4313,15 @@
           "track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/side_decision",
           "op": "eq",
           "value": 2
+        },
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 80
+        },
+        {
+          "kind": "premium",
+          "value": true
         }
       ],
       "reply": [
