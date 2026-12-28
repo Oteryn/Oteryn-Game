@@ -22,6 +22,7 @@ pub mod replies;
 pub mod rotem_valos;
 mod s10_nonquest;
 pub mod service;
+pub mod shop_hours;
 pub mod subtype_trades;
 pub mod travel;
 pub mod walk_terrain;

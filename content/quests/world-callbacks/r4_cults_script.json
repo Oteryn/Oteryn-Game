@@ -788,7 +788,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1376-1390"
       ],
       "requires_world_admission": true,
-      "success_message": "With the help off the might of an orc warlod you are able to pass this rift."
+      "success_message": "With the might of an orc warlord you are able to pass this rift."
     },
     {
       "key": "oteryn:quest-callback/cults_of_tibia/orc_rift_33128_earned",
@@ -857,7 +857,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1376-1390"
       ],
       "requires_world_admission": true,
-      "success_message": "With the help off the might of an orc warlod you are able to pass this rift."
+      "success_message": "With the might of an orc warlord you are able to pass this rift."
     },
     {
       "key": "oteryn:quest-callback/cults_of_tibia/orc_rift_33129_earned",

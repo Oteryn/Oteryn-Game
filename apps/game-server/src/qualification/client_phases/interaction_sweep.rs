@@ -3,11 +3,11 @@
 //! Chest placement oracle: the served binding owner in
 //! `crates/gameplay/content/src/content/world_reward_claims.rs:207`. Reward quantities
 //! come from authored claim content. USE and once-per-character custody are owned by
-//! `crates/gameplay/dispatch/src/gameplay_transport/bundle_chest.rs:101`.
+//! `crates/gameplay/dispatch-items/src/gameplay_transport/bundle_chest.rs:108`.
 //! Shrine placement and opening are owned by
-//! `crates/gameplay/dispatch/src/gameplay_transport/daily_reward.rs:184` and :223.
+//! `crates/gameplay/dispatch-progression/src/gameplay_transport/daily_reward.rs:139` and :223.
 //! Document oracle: exact authored paragraphs in order. Map LOOK's reading path is
-//! `crates/gameplay/dispatch/src/gameplay_transport/item_look.rs:610`.
+//! `crates/gameplay/dispatch-items/src/gameplay_transport/item_look.rs:460`.
 
 use super::*;
 use crate::content::daily_reward::DailyRewardContent;

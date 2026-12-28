@@ -200,7 +200,9 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:4",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:11-13,42-75,114-123",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
-        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313."
+        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313.",
+        "https://tibia.fandom.com/wiki/Bigfoot%27s_Burden_Quest",
+        "https://tibia.fandom.com/wiki/Gnomish_Crystal_Teleport_System"
       ],
       "teleport": {
         "x": 32801,
@@ -221,7 +223,8 @@
       },
       "track_initials": {
         "oteryn:quest-progress/bigfoot-burden/crystals-spent": 0
-      }
+      },
+      "minimum_level": 80
     },
     {
       "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-05",
@@ -262,7 +265,9 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:5",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:11-13,42-75,114-123",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
-        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313."
+        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313.",
+        "https://tibia.fandom.com/wiki/Bigfoot%27s_Burden_Quest",
+        "https://tibia.fandom.com/wiki/Gnomish_Crystal_Teleport_System"
       ],
       "teleport": {
         "x": 32801,
@@ -283,7 +288,8 @@
       },
       "track_initials": {
         "oteryn:quest-progress/bigfoot-burden/crystals-spent": 0
-      }
+      },
+      "minimum_level": 80
     },
     {
       "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-06",
@@ -324,7 +330,9 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:6",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:11-13,42-75,114-123",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
-        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313."
+        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313.",
+        "https://tibia.fandom.com/wiki/Bigfoot%27s_Burden_Quest",
+        "https://tibia.fandom.com/wiki/Gnomish_Crystal_Teleport_System"
       ],
       "teleport": {
         "x": 32801,
@@ -345,7 +353,8 @@
       },
       "track_initials": {
         "oteryn:quest-progress/bigfoot-burden/crystals-spent": 0
-      }
+      },
+      "minimum_level": 80
     },
     {
       "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-07",
@@ -386,7 +395,9 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:7",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:11-13,42-75,114-123",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
-        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313."
+        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313.",
+        "https://tibia.fandom.com/wiki/Bigfoot%27s_Burden_Quest",
+        "https://tibia.fandom.com/wiki/Gnomish_Crystal_Teleport_System"
       ],
       "teleport": {
         "x": 32801,
@@ -407,7 +418,8 @@
       },
       "track_initials": {
         "oteryn:quest-progress/bigfoot-burden/crystals-spent": 0
-      }
+      },
+      "minimum_level": 80
     },
     {
       "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-08",
@@ -448,7 +460,9 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:8",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:11-13,42-75,114-123",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
-        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313."
+        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313.",
+        "https://tibia.fandom.com/wiki/Bigfoot%27s_Burden_Quest",
+        "https://tibia.fandom.com/wiki/Gnomish_Crystal_Teleport_System"
       ],
       "teleport": {
         "x": 32801,
@@ -469,7 +483,8 @@
       },
       "track_initials": {
         "oteryn:quest-progress/bigfoot-burden/crystals-spent": 0
-      }
+      },
+      "minimum_level": 80
     },
     {
       "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-09",
@@ -510,7 +525,9 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:9",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:11-13,42-75,114-123",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
-        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313."
+        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313.",
+        "https://tibia.fandom.com/wiki/Bigfoot%27s_Burden_Quest",
+        "https://tibia.fandom.com/wiki/Gnomish_Crystal_Teleport_System"
       ],
       "teleport": {
         "x": 32801,
@@ -531,7 +548,8 @@
       },
       "track_initials": {
         "oteryn:quest-progress/bigfoot-burden/crystals-spent": 0
-      }
+      },
+      "minimum_level": 80
     },
     {
       "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-15",
