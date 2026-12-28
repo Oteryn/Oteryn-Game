@@ -80,7 +80,7 @@ impl ChatRuntime {
     }
 }
 
-fn chat_position(position: MovementLocalPosition) -> Option<ChatPosition> {
+pub(super) fn chat_position(position: MovementLocalPosition) -> Option<ChatPosition> {
     Some(ChatPosition {
         x: position.x,
         y: position.y,

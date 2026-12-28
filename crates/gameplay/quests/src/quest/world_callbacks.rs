@@ -19,7 +19,7 @@ mod vengoth_tests;
 
 mod wave;
 mod witness;
-pub use wave::Wave;
+pub use wave::{Cries, Lure, Wave};
 
 crate::quest::native_facts::objects::facts!("world-callbacks.json",
     braindeath_coffin: &'static str => text,
