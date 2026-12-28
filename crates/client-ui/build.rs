@@ -25,7 +25,11 @@ fn run() -> Result<(), String> {
         "tools/architecture-check/src/client_fragments.rs",
         "tools/architecture-check/src/client_fragments",
     ] {
-        println!("cargo:rerun-if-changed={}", root.join(path).display());
+        let path = root.join(path);
+        // Cargo reruns the script on every build for a watched path that does not exist.
+        if path.exists() {
+            println!("cargo:rerun-if-changed={}", path.display());
+        }
     }
     let (entries, coverage) = client_fragments::scan(&root)?;
     for entry in entries

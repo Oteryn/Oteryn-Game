@@ -334,7 +334,7 @@ impl Scene {
                 }
             };
             let (gait, offset) = self.actor_clocks.sample(entity, is_own);
-            let direction = if entity.kind == oteryn_session::EntityKind::Npc {
+            let direction = if !is_own {
                 self.actor_clocks
                     .entries
                     .get(&entity.entity)

@@ -364,6 +364,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
     property_services::character_info::CAPABILITY_CHARACTER_INFO_V1,
     oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_V1,
+    oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_TARGET_HANDLES,
     oteryn_protocol_oteryn::inspection::CAPABILITY_INSPECTION_V1,
     property_services::party_skull::CAPABILITY_PARTY_SKULL_V1,
     prey::CAPABILITY_PREY_V1,
@@ -697,4 +698,10 @@ fn gmotd_is_negotiated_and_gated_as_guild_text() {
         gated_routes().any(|(id, commands, _)| id == guild::CAPABILITY_GUILD_TEXT_V1
             && commands.contains(&guild::COMMAND_TYPE_GUILD_TEXT_INTENT))
     );
+}
+
+#[cfg(test)]
+#[test]
+fn quick_loot_target_handles_have_a_real_gated_route() {
+    assert!(gated_routes().any(|(id, commands, _)| id == 799 && commands.contains(&6253)));
 }

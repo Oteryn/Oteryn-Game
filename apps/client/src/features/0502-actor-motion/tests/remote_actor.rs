@@ -367,6 +367,18 @@ impl Client {
         start: Instant,
         duration: u32,
     ) -> TestResult {
+        self.assert_slides_then(remote, [facing; 2], from, start, duration)
+    }
+
+    /// The same slide with one facing while it lasts and another once it is over.
+    fn assert_slides_then(
+        &mut self,
+        remote: &Remote,
+        [facing, after]: [StepDirection; 2],
+        from: [f32; 2],
+        start: Instant,
+        duration: u32,
+    ) -> TestResult {
         let to = self.tile(remote);
         for elapsed in [
             0,
@@ -385,7 +397,7 @@ impl Client {
             self.assert_drawn(remote, facing, at, &when)?;
         }
         self.frame(start + Duration::from_millis(u64::from(duration)))?;
-        self.assert_drawn(remote, facing, to, "when the step is over")?;
+        self.assert_drawn(remote, after, to, "when the step is over")?;
         assert_eq!(
             self.view.scene().actor_offset(remote.entity.entity),
             [0.; 2]
@@ -508,13 +520,23 @@ fn a_turn_without_a_step_changes_only_the_facing() -> TestResult {
                 }
             }
 
-            // A turn in the middle of a step leaves the slide as it was.
+            // A turn in the middle of a step shows only when the step is over.
             remote.step(EAST, 400);
             client.receive(&remote).await?;
             client.frame(now + Duration::from_millis(100))?;
             remote.turn(StepDirection::North);
             client.receive(&remote).await?;
-            client.assert_slides(&remote, StepDirection::North, tile, now, 400)?;
+            let facings = [StepDirection::East, StepDirection::North];
+            client.assert_slides_then(&remote, facings, tile, now, 400)?;
+            now += Duration::from_millis(400);
+
+            // One delta may carry a step and the turn that followed it.
+            let tile = client.tile(&remote);
+            remote.step(EAST, 400);
+            remote.turn(StepDirection::West);
+            client.receive(&remote).await?;
+            let facings = [StepDirection::East, StepDirection::West];
+            client.assert_slides_then(&remote, facings, tile, now, 400)?;
             now += Duration::from_millis(400);
         }
         Ok(())
