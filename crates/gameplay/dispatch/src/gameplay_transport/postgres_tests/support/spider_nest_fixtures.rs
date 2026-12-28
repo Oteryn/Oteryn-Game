@@ -30,6 +30,8 @@ pub(super) async fn exercise(
         .ok_or("current day")?;
     let snapshot = h.root.world_change_snapshot(world, epoch).await?;
     assert_eq!(snapshot.encounters, day.encounters);
+    assert_eq!(snapshot.river_flowing, day.river_flowing);
+    assert_eq!(snapshot.down_the_drain, day.down_the_drain);
     assert_eq!(recipe.is_open(day.encounters), active);
     let admit = |epoch, fence| {
         h.root

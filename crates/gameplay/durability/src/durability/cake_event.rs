@@ -492,17 +492,21 @@ impl DurabilityRoot {
                 return Err(DurabilityError::Unavailable);
             }
             let event = [actor.as_slice(), &movement_revision.to_be_bytes(), &epoch.to_be_bytes()].concat();
-            let (outcome, was_armed): (String, bool) = if let Some(year) = latest_year(&mut tx, world).await? {
+            let (outcome, was_armed, over): (String, bool, bool) = if let Some(year) = latest_year(&mut tx, world).await? {
                 let was_armed = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_cake_errands WHERE world_id=encode($1,'hex')::uuid AND event_year=$2 AND character_id=encode($3,'hex')::uuid AND armed)")
                     .bind(world.as_bytes().as_slice()).bind(year).bind(fence.character_id.as_bytes().as_slice())
+                    .fetch_one(&mut *tx).await?;
+                // The reset after the event takes the bridge away and leaves the stage.
+                let over = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_cake_phases WHERE world_id=encode($1,'hex')::uuid AND event_year=$2 AND event_end_cleaned_up)")
+                    .bind(world.as_bytes().as_slice()).bind(year)
                     .fetch_one(&mut *tx).await?;
                 let outcome = sqlx::query_scalar("SELECT game_cake_errand_step(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5::text::numeric,$6::text::numeric,$7,$8)")
                     .bind(world.as_bytes().as_slice()).bind(year).bind(fence.character_id.as_bytes().as_slice())
                     .bind(actor.as_slice()).bind(movement_revision.to_string()).bind(epoch.to_string())
                     .bind(position).bind(i32::from(source)).fetch_one(&mut *tx).await?;
-                (outcome, was_armed)
+                (outcome, was_armed, over)
             } else {
-                ("inactive".into(), false)
+                ("inactive".into(), false, false)
             };
             // Crystal movements_cake_base_isle.lua:11-13 grants before it looks at the stage.
             if isle && let Some(achievement) = CAKE_ACTIONS.isle_achievement {
@@ -528,7 +532,11 @@ impl DurabilityRoot {
                 .await?;
             }
             commit_semantic_transaction(tx, deadline).await?;
-            Ok(CakeErrandStep::of(&outcome, was_armed))
+            Ok(if over {
+                CakeErrandStep::Quiet
+            } else {
+                CakeErrandStep::of(&outcome, was_armed)
+            })
         })).await
     }
 }

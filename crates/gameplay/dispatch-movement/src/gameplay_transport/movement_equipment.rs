@@ -191,12 +191,14 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             });
         }
         if observation {
+            let note = copies.note(session);
             let read = self
                 .root
                 .observe_movement_equipment(self.character, self.holder, session, digest)
                 .await
                 .ok()?;
             let read = copies.worn_read(read);
+            copies.first_glow(note, &read);
             let delta = self.host.equipment_delta(&read, source)?;
             return Some(MovementEquipmentRead {
                 actor,

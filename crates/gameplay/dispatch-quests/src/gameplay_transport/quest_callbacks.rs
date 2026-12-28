@@ -403,6 +403,34 @@ pub fn superseded_chest(callback: &Callback, callbacks: &[Callback]) -> bool {
 }
 
 /// Whether something can fly from here to there: every tile between the two lets it pass.
+/// Whether a player at `from` is close enough to use the object of `callback` at `to`.
+fn in_reach(
+    map: &BundleMap,
+    callback: &Callback,
+    from: MovementLocalPosition,
+    to: TilePos,
+) -> bool {
+    let Some(at) = native(from) else {
+        return false;
+    };
+    let actor = Position {
+        x: at.x,
+        y: at.y,
+        floor: at.floor,
+    };
+    let target = Position {
+        x: to.x,
+        y: to.y,
+        floor: to.floor,
+    };
+    let reaches = if callback.effects.direct_use_area.is_some() {
+        callback.admits_direct_use(actor)
+    } else {
+        callback.reaches(actor, target)
+    };
+    reaches && (!callback.far_use() || free_line(map, from, to))
+}
+
 pub fn free_line(map: &BundleMap, from: MovementLocalPosition, to: TilePos) -> bool {
     use crate::map::view;
     let to = MovementLocalPosition {
@@ -2816,6 +2844,16 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             let command = CommandRef::new(command.game_session_id, id);
             oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::Turn::of_player(actor, command, at)
         });
+        // A script takes its locks when it admits the turn: a use from too far takes none.
+        if !quest_scripts::of_callback(&callback.key).is_empty() {
+            let from = self.runtime.lock().await.read_actor_position(actor);
+            if from.is_ok_and(|from| !in_reach(map, callback, from.position(), resolved.pos)) {
+                return Some(UseOutcome {
+                    disposition: UseDisposition::TooFar,
+                    ..UseOutcome::rejected()
+                });
+            }
+        }
         let admitted = match &script_turn {
             Some(turn) => Box::pin(self.scripts_admit(&callback.key, turn)).await,
             None => quest_scripts::of_callback(&callback.key).is_empty(),
@@ -3068,21 +3106,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 y: at.y,
                 floor: at.floor,
             };
-            let reaches = if callback.effects.direct_use_area.is_some() {
-                callback.admits_direct_use(actor_position)
-            } else {
-                callback.reaches(
-                    actor_position,
-                    Position {
-                        x: resolved.pos.x,
-                        y: resolved.pos.y,
-                        floor: resolved.pos.floor,
-                    },
-                )
-            };
-            if !reaches
-                || (callback.far_use() && !free_line(map, expected.position(), resolved.pos))
-            {
+            if !in_reach(map, callback, expected.position(), resolved.pos) {
                 return UseDisposition::TooFar;
             }
             if !crate::gameplay_transport::quest_callbacks::threatened_dreams::admits_light(self, callback) {
