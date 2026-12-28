@@ -366,7 +366,7 @@ impl Hunt<'_> {
             return Err(format!("hunt chase mode refused: {reply:?}").into());
         }
         let mut position = target.position;
-        let mut removed = false;
+        let mut removed_at: Option<Instant> = None;
         let mut corpses = Vec::new();
         client.take_events();
         // The target can have moved since it was chosen, and the cleared events held that move.
@@ -402,7 +402,9 @@ impl Hunt<'_> {
                     {
                         position = updated.position;
                     }
-                    removed |= delta.value.leave.contains(&target.entity);
+                    if delta.value.leave.contains(&target.entity) {
+                        removed_at.get_or_insert_with(Instant::now);
+                    }
                     corpses.extend(
                         delta
                             .value
@@ -412,10 +414,17 @@ impl Hunt<'_> {
                     );
                 }
             }
-            if removed
+            // The last step of a dying target can arrive with its removal only. When a second
+            // brought no corpse on its known tile, the one corpse of this fight one tile away
+            // is its corpse.
+            let stepped = matches!(corpses.as_slice(), [only]
+                if removed_at.is_some_and(|at| at.elapsed() >= Duration::from_secs(1))
+                    && only.position.floor == position.floor
+                    && only.position.x.abs_diff(position.x).max(only.position.y.abs_diff(position.y)) <= 1);
+            if removed_at.is_some()
                 && let Some((corpse, handle)) = corpses
                     .iter()
-                    .filter(|corpse| corpse.position == position)
+                    .filter(|corpse| corpse.position == position || stepped)
                     .find_map(|entered| {
                         let corpse = *client.world_entities()?.get(&entered.entity)?;
                         match corpse.detail {
@@ -439,7 +448,7 @@ impl Hunt<'_> {
             if Instant::now() >= deadline {
                 let stop = client.session_mut().attack_target(None).await?;
                 let restore = client.session_mut().set_fight_modes(&prior_modes).await?;
-                let missing = if removed {
+                let missing = if removed_at.is_some() {
                     "bound-corpse-item-handle"
                 } else {
                     "target-removal"
@@ -1318,15 +1327,35 @@ async fn shop_quiver(
     let in_reach = |at: TilePos, p: &oteryn_world_bundle::npc::Placement| {
         at.floor == p.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3
     };
-    let (npc, path) = npcs.npcs.iter().filter(|npc| sellers.contains(&npc.key))
+    // The hunt before this step can end below the town, so the way may use ladders and stairs.
+    let (npc, path) = npcs
+        .npcs
+        .iter()
+        .filter(|npc| sellers.contains(&npc.key))
         .filter_map(|npc| {
-            route_avoiding(world, here,
+            town_actions::town_action_route_avoiding(
+                world,
+                here,
                 |at| npc.placements.iter().any(|p| in_reach(at, p)),
-                |at| route_available(at) && at != WOLF_TILE && !npc.placements.iter().any(|p| p.x == at.x && p.y == at.y && p.floor == at.floor),
-            ).map(|path| (npc, path))
-        }).min_by_key(|(_, path)| path.len())
-        .ok_or_else(|| format!("NPC trade route from {here:?} to {sellers:?} unreachable for quiver 35562 / arrow 3447"))?;
-    walk(client, world, &path).await?;
+                true,
+                |at| {
+                    route_available(at)
+                        && at != WOLF_TILE
+                        && !npc
+                            .placements
+                            .iter()
+                            .any(|p| p.x == at.x && p.y == at.y && p.floor == at.floor)
+                },
+            )
+            .map(|path| (npc, path))
+        })
+        .min_by_key(|(_, path)| path.len())
+        .ok_or_else(|| {
+            format!(
+                "NPC trade route from {here:?} to {sellers:?} unreachable for quiver 35562 / arrow 3447"
+            )
+        })?;
+    town_actions::walk_town_actions(client, world, &path).await?;
     let name = npc
         .key
         .strip_prefix("oteryn:npc.")

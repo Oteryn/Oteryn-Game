@@ -387,12 +387,12 @@ pub(super) async fn move_loot(client: &mut DevClientSession, entries: &[oteryn_p
     for entry in entries {
         let definition = entry.item_definition_ref.get();
         let expected = quantity(client, definition)? + u64::from(entry.count.get());
-        let moved = client.move_item(&oteryn_dev_client::ItemMoveIntent {
+        let (moved, payload, _) = character_prep::move_item_unless_busy(client, &oteryn_dev_client::ItemMoveIntent {
             source: entry.handle,
             destination: ItemMoveDestination::MainBackpack,
         }).await?;
         if moved.outcome != ItemMoveOutcome::Moved {
-            return Err(format!("corpse-to-backpack move refused: {moved:?}").into());
+            return Err(format!("corpse-to-backpack move refused: {moved:?}; payload={payload:?}").into());
         }
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         while quantity(client, definition)? != expected {
