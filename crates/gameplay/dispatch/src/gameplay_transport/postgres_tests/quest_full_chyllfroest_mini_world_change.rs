@@ -249,7 +249,18 @@ async fn play(h: &Harness, open: bool) -> TestResult {
         .bind(&grant)
         .fetch_one(&h.pool)
     };
+    let account = id(40);
+    let icy_glare = || {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM game_account_achievements
+             WHERE account_id=encode($1,'hex')::uuid AND achievement_key=$2",
+        )
+        .bind(account.as_slice())
+        .bind("oteryn:achievement/icy_glare")
+        .fetch_one(&h.pool)
+    };
     assert_eq!(unlocks().await?, 0);
+    assert_eq!(icy_glare().await?, 0);
     assert_eq!(quantity(h, tinder).await?, 0);
     claim(&mut owner, &mut admitted, bones, UseDisposition::Committed).await?;
     assert_eq!(stage(h, track).await?, Some(bones.storage[0].set));
@@ -345,6 +356,7 @@ async fn play(h: &Harness, open: bool) -> TestResult {
                 Some(melt.storage[0].set)
             );
             assert_eq!(unlocks().await?, i64::from(final_melt));
+            assert_eq!(icy_glare().await?, i64::from(final_melt));
         }
         if !replay {
             let map = owner.bundle_map().ok_or("map")?;
@@ -353,6 +365,7 @@ async fn play(h: &Harness, open: bool) -> TestResult {
             assert_eq!(map.facts.expire_movement_items(due), 1);
         }
         assert_eq!(unlocks().await?, 1);
+        assert_eq!(icy_glare().await?, 1);
         assert_eq!(stage(h, &ice.storage[0].track).await?, Some(1));
     }
     Ok(())
