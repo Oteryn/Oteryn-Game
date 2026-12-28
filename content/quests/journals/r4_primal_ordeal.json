@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.primal_ordeal_quest",
+      "title": "Primal Ordeal Quest",
+      "kind": "storyline",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/primal-ordeal/stage",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "The Island that time forgot!",
+          "track": "oteryn:quest-progress/primal-ordeal/stage",
+          "start_value": 1,
+          "end_value": 2,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Take the steamboat from Cormaya to Gnomprona and ask Gnominer about challenger."
+            },
+            {
+              "value": 2,
+              "text": "You have joined Operation Challenger."
+            }
+          ]
+        },
+        {
+          "name": "Fairy Trails!",
+          "track": "oteryn:quest-progress/primal-ordeal/stage",
+          "start_value": 2,
+          "end_value": 3,
+          "stages": [
+            {
+              "value": 2,
+              "text": "Buy a Candy Lure from Gnomfurry. Use it on seven different Lazyfairies and report to Gnominer."
+            },
+            {
+              "value": 3,
+              "text": "You have reminded all seven scouts of their duty."
+            }
+          ]
+        },
+        {
+          "name": "Raiders of the Lost Flame!",
+          "track": "oteryn:quest-progress/primal-ordeal/stage",
+          "start_value": 3,
+          "end_value": 4,
+          "stages": [
+            {
+              "value": 3,
+              "text": "At excavation site Moss, bring three flame charges back to the energy extractor."
+            },
+            {
+              "value": 4,
+              "blank": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
