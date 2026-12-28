@@ -29,14 +29,16 @@ pub(super) mod quest_entries {
     use super::host::{ComposedFreshAdmission, UseCommand};
     use crate::foundation::ExactActorRef;
     use oteryn_gameplay_dispatch_progression::gameplay_transport::task_board::quest_entries;
+    use oteryn_gameplay_quests::quest::task_board::full::TaskBoardAction;
     pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_progression::gameplay_transport::task_board::quest_entries::recovery_can_complete;
 
     pub(in crate::gameplay_transport) async fn after_acceptance(
         owner: &ComposedFreshAdmission<'_, '_, '_>,
         actor: ExactActorRef,
         command: UseCommand,
+        action: &TaskBoardAction,
     ) -> bool {
-        quest_entries::after_acceptance(&owner.progression(), actor, command).await
+        quest_entries::after_acceptance(&owner.progression(), actor, command, action).await
     }
 }
 
