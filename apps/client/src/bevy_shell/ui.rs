@@ -21,6 +21,7 @@ impl OptionalArt {
             "images/game/console",
             "images/game/actionbar",
             "images/game/spells",
+            "images/game/states",
             "images/login",
             "images/market",
         ] {
