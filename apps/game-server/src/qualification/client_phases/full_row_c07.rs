@@ -63,6 +63,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let reference = provisioning::item_reference(&index, RUNE_ID)?;
     let field = provisioning::item_reference(&index, FIELD_ID)?;
     let seller = rune_seller(world, &metadata.npcs)?;
+    character_prep::declare_seeded(
+        "C07",
+        "bank gold for the two runes",
+        "the loot of a rat hunt is random and this row checks the fire field",
+    );
+    let budget = i64::try_from(rune_budget(seller.1)?)?;
+    full_row_e06::deposit_bank_gold(clients, 1, "C07", budget).await?;
     let mut client = connect_world(clients, 0xc7)
         .await
         .map_err(|error| admission_error("initial-admission", error))?;

@@ -124,7 +124,10 @@ async fn exchange_steps(steps: &mut Steps, clients: &SeamClients<'_>) {
                 require(carried_count(client, token) == 0, "tokens already carried")?;
                 greet(client, actor).await?;
                 ask(client, actor, "souvenir").await?;
-                let lines = ask(client, actor, "abacus").await?;
+                pause(client).await?;
+                // The refusal is the NPC's own line: the reply is Rejected and Jorge says why.
+                let sequence = send_talk(client, actor, "abacus", Disposition::Rejected).await?;
+                let lines = conversation_after(client, sequence).await?.lines;
                 require(lines == [NO_TOKENS], &lines)?;
                 npc_sweep::balances(client).await?;
                 require(
