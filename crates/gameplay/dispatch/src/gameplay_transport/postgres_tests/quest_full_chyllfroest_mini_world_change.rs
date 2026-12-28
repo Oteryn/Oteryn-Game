@@ -170,7 +170,7 @@ async fn play(h: &Harness, open: bool) -> TestResult {
         .ok_or("current character")?;
     assert!(owner.track_restored(session, actor, &decided, fence));
     owner.admit_premium(id(40), session);
-    owner.admit_progression_session(&admitted).await;
+    owner.admit_progression_session(&mut admitted).await;
     owner.admit_quest_session(&admitted).await;
     assert!(owner.session_premium_gate(session).await.premium_current());
     let track = &ascent.storage[0].track;

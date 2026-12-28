@@ -11,6 +11,94 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1871-1876"
       ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/dal_task",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dal_the_huntress_day.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/onfroi_task",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/onfroi_day.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_0/the_ice_islands/sulphur_lava",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:978-1147"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_0/the_ice_islands/spores_mushroom",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:978-1147"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_0/the_ice_islands/frostbite_herb",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:978-1147"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_0/the_ice_islands/flower_cactus",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:978-1147"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_0/the_ice_islands/flower_bush",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:978-1147"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/ice-islands/geyser-water",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2147483647,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ice_islands_quest/actions_cure.lua:1-16"
+      ]
     }
   ],
   "callbacks": [
@@ -40,7 +128,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Take this Slime Gobbler. It eats slime fungus."
+        "Then. Take. This. Gobbler. Always. Hungry. Eats. Slime. Fungus. Go."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/servant_sentry.lua:56-89"
@@ -1373,6 +1461,1633 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/henricus.lua:225-232:sha256:1b98530e7f7ae4bef44e9d55373254e6590a160c7c8f5d8d9dd41b578bf7977d"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/onfroi-task-day",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.onfroi_day",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/onfroi_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/onfroi_kills",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You mean it, right? Where did you got that from, actually?. ...",
+        "Now, I have indeed a favour to ask. If you can accomplish that, you've earned my trust surely. ...",
+        "There is a crypt down below the town. It is old and seismic activity has stirred up some bad energies down there. ...",
+        "I want you to venture exactly to that crypt and see if there are any powerful creatures down there. ...",
+        "And if there are... please... remove them. Rest assured that I have nothing to do with the rise of any mortally-depleted entities down there ...",
+        "At least not this time. You see, the locals are starting to suspect me. But I'm not much of a fighter or warlock. ...",
+        "So if there is indeed something below us and you can destroy let's say 20 of it, I'd be in your debt."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/onfroi_day.lua:72-78"
+      ],
+      "msg_contains": true
+    },
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/onfroi-task-night",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.onfroi_night",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/onfroi_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/onfroi_kills",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You mean it, right? Where did you got that from, actually?. ...",
+        "Now, I have indeed a favour to ask. If you can accomplish that, you've earned my trust surely. ...",
+        "There is a crypt down below the town. It is old and seismic activity has stirred up some bad energies down there. ...",
+        "I want you to venture exactly to that crypt and see if there are any powerful creatures down there. ...",
+        "And if there are... please... remove them. Rest assured that I have nothing to do with the rise of any mortally-depleted entities down there ...",
+        "At least not this time. You see, the locals are starting to suspect me. But I'm not much of a fighter or warlock. ...",
+        "So if there is indeed something below us and you can destroy let's say 20 of it, I'd be in your debt."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/onfroi_night.lua:72-78"
+      ],
+      "msg_contains": true
+    },
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/onfroi-trust-day",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.onfroi_day",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/onfroi_task",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/onfroi_kills",
+          "minimum": 20,
+          "maximum": 2147483647,
+          "set": 20,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/bounac_trust",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You did it, excellent! Most respectable, you did great! That took a load of my mind. And you've earned my trust!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/onfroi_day.lua:67-67"
+      ],
+      "msg_contains": true
+    },
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/onfroi-trust-night",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.onfroi_night",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/onfroi_task",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/onfroi_kills",
+          "minimum": 20,
+          "maximum": 2147483647,
+          "set": 20,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/bounac_trust",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You did it, excellent! Most respectable, you did great! That took a load of my mind. And you've earned my trust!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/onfroi_night.lua:67-67"
+      ],
+      "msg_contains": true
+    },
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/dal-task-day",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.dal_the_huntress_day",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/dal_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/dal_kills",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "So, you truly want to prove your worth to us... well, I'd like to ask for a favour then. ...",
+        "There are plenty of deer in the woods of Bounac. However, with the siege going on and the strict regulations, I can't hunt. ...",
+        "Hunt 20 deer for me to protect our forest and keep our hunting grounds in good order."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dal_the_huntress_day.lua:75-77"
+      ],
+      "msg_contains": true
+    },
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/dal-task-night",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.dal_the_huntress_night",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/dal_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/dal_kills",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "So, you truly want to prove your worth to us... well, I'd like to ask for a favour then. ...",
+        "There are plenty of deer in the woods of Bounac. However, with the siege going on and the strict regulations, I can't hunt. ...",
+        "Hunt 20 deer for me to protect our forest and keep our hunting grounds in good order."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dal_the_huntress_night.lua:75-77"
+      ],
+      "msg_contains": true
+    },
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/dal-trust-day",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.dal_the_huntress_day",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/dal_task",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/dal_kills",
+          "minimum": 20,
+          "maximum": 2147483647,
+          "set": 20,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/bounac_trust",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Twenty deer! You have done our forest a great service, traveller. ...",
+        "The hunting grounds will be in much better shape now. You have earned my trust and my respect. Well done!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dal_the_huntress_day.lua:68-69"
+      ],
+      "msg_contains": true
+    },
+    {
+      "key": "oteryn:quest-reward/order-of-the-lion/dal-trust-night",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.dal_the_huntress_night",
+      "keywords": [
+        "yselda"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/dal_task",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/dal_kills",
+          "minimum": 20,
+          "maximum": 2147483647,
+          "set": 20,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_southern_side",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/bounac_trust",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Twenty deer! You have done our forest a great service, traveller. ...",
+        "The hunting grounds will be in much better shape now. You have earned my trust and my respect. Well done!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dal_the_huntress_night.lua:68-69"
+      ],
+      "msg_contains": true
+    },
+    {
+      "key": "oteryn:quest-reward/bloody-tusks-mist-business",
+      "quest": "oteryn:quest.bloody_tusks_quest",
+      "npc": "oteryn:npc.anaztassja_moroia",
+      "keywords": [
+        "business"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/through_the_mist",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/the_wrath_of_the_ancestorst",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The fortress is protected by several powerful wards, some are even dating back to a time where the Norcferatu were common orcs. ...",
+        "And that's our inroad to break them. The ancestor spirits of the Norcferatu will not be happy of what has become of their tribe. By gaining their support, we will be able to breach the protective magic. ...",
+        "Find the ancestral cave and find a way to communicate the ancestor spirits! I will put a spell on you that will enable you to see them and interact with them. ...",
+        "Then convince them to assist us in stopping Vladrukh."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/anaztassja_moroia.lua:88",
+        "https://tibia.fandom.com/index.php?curid=108482&oldid=1204827"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/bloody-tusks-next-step-business",
+      "quest": "oteryn:quest.bloody_tusks_quest",
+      "npc": "oteryn:npc.anaztassja_moroia",
+      "keywords": [
+        "business"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/the_next_step",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/bloodbath",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You have indeed appeased the spirits of the orcish ancestors. ...",
+        "The deeper dungeons of blood tusk keep are warded against unwanted intruders. Only those marked as Vladrukhs kin are allowed to enter. To fool the wards you will have to undergo the baptism of blood. ...",
+        "Find Vladruks bloodbath and endure the gruesome bath for long enough, to receive the mark of the vampire. ...",
+        "Be warned though, a blind monstrosity will guard the bath. You will either have to be extremely quick or better trick the monster somehow, to enter the chamber."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/anaztassja_moroia.lua:97",
+        "https://tibia.fandom.com/index.php?curid=108482&oldid=1204827"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/iskan-accept",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.iskan",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/barbarian_test/questline",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission01",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "That's surprising. Take a piece of meat. If you find the boy, feed it to him. That will give him enough strength and incentive to return to his pack ...",
+        "Talk to him by calling his name 'Sniffler' and tell him you got meat for him. After he has eaten the meat, return here to talk to me about your mission."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/iskan.lua:113-114"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/iskan-report",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.iskan",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/barbarian_test/questline",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission01",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You are a friend of mine and the boys now. I tell you something. If you ever need to go to the isle of Nibelor, just ask me for a {passage}."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/iskan.lua:91-91"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/sniffler-meat",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.a_starving_dog",
+      "keywords": [
+        "meat"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission01",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i3577",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "<munch>"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_starving_dog.lua:58-58"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/hjaern-ice-task",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.hjaern",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission02",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "We could indeed need some help. These are very cold times. The ice is growing and becoming thicker everywhere ...",
+        "The problem is that the chakoyas may use the ice for a passage to the west and attack Svargrond ...",
+        "We need you to get a pick and to destroy the ice at certain places to the east. You will quickly recognise those spots by their unstable look ...",
+        "Use the pickaxe on at least three of these places and the chakoyas probably won't be able to pass the ice. Once you are done, return here and report about your mission."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hjaern.lua:65-68"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/hjaern-ice-report",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.hjaern",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission02",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The spirits are at peace now. The threat of the chakoyas is averted for now. I thank you for your help. Perhaps you should ask Silfind if you can help her in some matters. "
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hjaern.lua:74-74"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/hjaern-helheim",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.hjaern",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 29,
+          "maximum": 29,
+          "set": 30
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission07",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "This is good news. As I explained, travel to Helheim, seek the reason for the unrest there and then report to me about your mission. "
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hjaern.lua:175-175"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/hjaern-contact",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.hjaern",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 32
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission08",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Thank you my friend. The local representative of the explorers society has asked for our help ...",
+        "You know their ways better than my people do and are probably best suited to represent us in this matter.",
+        "Search for Lurik and talk to him about aprobable mission he might have for you."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hjaern.lua:181-183"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/hjaern-tylaf",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.hjaern",
+      "keywords": [
+        "tylaf"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 36,
+          "maximum": 36,
+          "set": 37
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission10",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You encountered the restless ghost of my apprentice Tylaf in the old mines? We must find out what has happened to him. I enable you to talk to his spirit ...",
+        "Talk to him and then report to me about your mission."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hjaern.lua:161-162"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/hjaern-charm",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.hjaern",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 38,
+          "maximum": 38,
+          "set": 39
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission11",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission12",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i7289",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "These are alarming news and we have to act immediately. Take this spirit charm of cold. Travel to the mines and find four special obelisks to mark them with the charm ...",
+        "I can feel their resonance in the spirits world but we cant reach them with our magic yet. They have to get into contact with us in a spiritual way first ...",
+        "This will help us to concentrate all our frost magic on this place. I am sure this will prevent to melt any significant number of demons from the ice ...",
+        "Report about your mission when you are done. Then we can begin with the great ritual of summoning the children of Chyll ...",
+        "I will also inform Lurik about the events. Now go, fast!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hjaern.lua:96-100"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/siflind-termites",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.siflind",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission03",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i7243",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I am pleased to hear that. On the isle of Tyrsung foreign hunters have set up camp. They are hunting the animals there with no mercy. We will haveto find something that distracts them from hunting ...",
+        "Take this jug here and travel to the jungle of Tiquanda. There you will find a race of wood eating ants called termites. Use the jug on one of their hills to catch some of them ...",
+        "Then find someone in Svargrond that brings you to Tyrsung. There, release the termites on the bottom of a mast in the hull of the hunters' ship. If you are done, report to me about your mission."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/siflind.lua:122-124"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/siflind-seals",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.siflind",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 10
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You saved the lives of many innocent animals. Thank you very much. If you are looking for another mission, just ask me."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/siflind.lua:69-69"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/siflind-brew",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.siflind",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 11
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission05",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Our warriors need a more potent yet more secure berserker elixir to fight our enemies. To brew it, I need several ingredients. The first things needed are 5 bat wings. Bring them to me and Ill tell you the next ingredients we need."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/siflind.lua:73-73"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/siflind-5894",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.siflind",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 5,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 11,
+          "maximum": 11,
+          "set": 13
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission05",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i5894",
+          "count": 5
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Thats just what I needed. The next items I need are 4 bear paws. Bring them here to learn about the next ingredients."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/siflind.lua:73-110,151-190"
+      ],
+      "failure_reply": [
+        "Come back when you do."
+      ],
+      "failure_topic": 0
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/siflind-5896",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.siflind",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 6,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 15
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission05",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i5896",
+          "count": 4
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "They are in a good condition. The next items I need are 3 bonelord eyes. Bring them here to learn about the next ingredients."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/siflind.lua:73-110,151-190"
+      ],
+      "failure_reply": [
+        "Come back when you do."
+      ],
+      "failure_topic": 0
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/siflind-5898",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.siflind",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 7,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 15,
+          "maximum": 15,
+          "set": 17
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission05",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i5898",
+          "count": 3
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You did a good job. The next items I need are 2 fish fins. Bring them here to learn about the next ingredient."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/siflind.lua:73-110,151-190"
+      ],
+      "failure_reply": [
+        "Come back when you do."
+      ],
+      "failure_topic": 0
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/siflind-5895",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.siflind",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 8,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 17,
+          "maximum": 17,
+          "set": 19
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission05",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i5895",
+          "count": 2
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You did a good job. The last item I need is a green dragon scale. Bring it here so I can finish the elixir."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/siflind.lua:73-110,151-190"
+      ],
+      "failure_reply": [
+        "Come back when you do."
+      ],
+      "failure_topic": 0
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/siflind-5920",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.siflind",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 9,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 19,
+          "maximum": 19,
+          "set": 20
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission05",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i5920",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Thank you very much. This will help us to defend Svargrond. But I heard young Nilsor is in dire need of help. Please contact him immediately."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/siflind.lua:184-184"
+      ],
+      "failure_reply": [
+        "Come back when you do."
+      ],
+      "failure_topic": 0
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/siflind-jug",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.siflind",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 0,
+          "maximum": 44,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i7243",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here you are."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/siflind.lua:133-133"
+      ],
+      "fee": {
+        "gold": 1000,
+        "include_bank": true
+      },
+      "repeatable": true
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/nilsor-accept",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.nilsor",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 20,
+          "maximum": 20,
+          "set": 21
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission06",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "A thousand thanks in advance. I need no less than 7 ingredients for the cure. You can ask me about each specifically ...",
+        "I need a part of the sun adorer cactus, a vial of geyser water, sulphur of a lava hole, a frostbite herb, a blossom of a purple kiss, a hydra tongue and spores of a giant glimmercap mushroom ...",
+        "Turn them in individually by talking about them to me. As soon as I obtained them all, talk to me about the medicine. First time bring a Part of the Sun Adorer {Cactus}."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/nilsor.lua:139-141"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/nilsor-cactus",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.nilsor",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 22
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission06",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i7245",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Thank you for this ingredient. Now bring me Geyser {Water} in a Waterskin. "
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/nilsor.lua:157-157"
+      ],
+      "failure_reply": [
+        "Come back when you have the ingredient."
+      ],
+      "failure_topic": 0
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/nilsor-water",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.nilsor",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 4,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 22,
+          "maximum": 22,
+          "set": 23
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission06",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i7246",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Thank you for this ingredient. Now bring me Fine {Sulphur}."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/nilsor.lua:166-166"
+      ],
+      "failure_reply": [
+        "Come back when you have the ingredient."
+      ],
+      "failure_topic": 0
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/nilsor-sulphur",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.nilsor",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 5,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 23,
+          "maximum": 23,
+          "set": 24
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission06",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i7247",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Thank you for this ingredient. Now bring me the Frostbite {Herb}"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/nilsor.lua:175-175"
+      ],
+      "failure_reply": [
+        "Come back when you have the ingredient."
+      ],
+      "failure_topic": 0
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/nilsor-herb",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.nilsor",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 6,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 24,
+          "maximum": 24,
+          "set": 25
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission06",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i7248",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Thank you for this ingredient Now bring me Purple Kiss {Blossom}."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/nilsor.lua:184-184"
+      ],
+      "failure_reply": [
+        "Come back when you have the ingredient."
+      ],
+      "failure_topic": 0
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/nilsor-blossom",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.nilsor",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 7,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 25,
+          "maximum": 25,
+          "set": 26
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission06",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i7249",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Thank you for this ingredient. Now bring me the {Hydra Tongue}"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/nilsor.lua:193-193"
+      ],
+      "failure_reply": [
+        "Come back when you have the ingredient."
+      ],
+      "failure_topic": 0
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/nilsor-hydra-tongue",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.nilsor",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 8,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 26,
+          "maximum": 26,
+          "set": 27
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission06",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 7
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i7250",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Thank you for this ingredient. Now bring me {Spores} of a Giant Glimmercap Mushroom."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/nilsor.lua:202-202"
+      ],
+      "failure_reply": [
+        "Come back when you have the ingredient."
+      ],
+      "failure_topic": 0
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/nilsor-spores",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.nilsor",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 9,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 27,
+          "maximum": 27,
+          "set": 28
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission06",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 8
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i7251",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Thank you for this ingredient. Now you finish your {mission}"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/nilsor.lua:211-211"
+      ],
+      "failure_reply": [
+        "Come back when you have the ingredient."
+      ],
+      "failure_topic": 0
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/nilsor-sled",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.nilsor",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 28,
+          "maximum": 28,
+          "set": 29
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission07",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Thank you. Now I have all necessary ingredients. As a reward I grant you the use of our dog sled, which is located to the east of here. ...",
+        "The dogs can be a bit moody, but if you always carry some ham with you there shouldnt be any problems. Oh, and Hjaern might have a mission for you. So maybe you go and talk to him."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/nilsor.lua:82-83"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/nilsor-waterskin",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.nilsor",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 0,
+          "maximum": 44,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i7286",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here you are. A waterskin!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/nilsor.lua:149-149"
+      ],
+      "fee": {
+        "gold": 25,
+        "include_bank": true
+      },
+      "repeatable": true,
+      "failure_reply": [
+        "You don't have enough money."
+      ],
+      "failure_topic": 0
+    },
+    {
+      "key": "oteryn:quest-reward/ice-islands/soul-story",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.a_restless_soul",
+      "keywords": [
+        "story"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 37,
+          "maximum": 37,
+          "set": 38
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission10",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission11",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I was captured and tortured to death by the cultists here. They worship a being that they call Ghazbaran ...",
+        "In his name they have claimed the mines and started to melt the ice to free an army of vile demons that have been frozen here for ages ...",
+        "Their plan is to create a new demon army for their master to conquer the world. Hjaern and the other shamans must learn about it! Hurry before its too late."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_restless_soul.lua:73-75"
       ]
     }
   ]
