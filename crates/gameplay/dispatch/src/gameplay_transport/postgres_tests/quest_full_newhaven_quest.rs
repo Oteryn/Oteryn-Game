@@ -340,12 +340,12 @@ async fn play(h: &Harness) -> TestResult {
                 .find(|m| m.name == "Protect the Village")
                 .ok_or("Gustavo mission")?;
             assert_eq!(mission.done, reward_xp.is_some());
-            if mission.done {
-                assert!(mission.text.contains("Guardian Ring"));
-            } else {
-                assert!(mission.text.contains(&format!("{credit} of 20")));
-            }
+            assert_eq!(
+                mission.text,
+                "Defeat 20 Muglex Clan goblins and report to Gustavo the Guard for a Guardian Ring and 800 experience points."
+            );
             for (key, value) in tracks {
+                assert_eq!(source.copy.track_value(key), Some(*value), "journal {key}");
                 let held:i64=sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2").bind(id(41).as_slice()).bind(key).fetch_one(&h.pool).await?;
                 assert_eq!(held, *value, "{key}");
             }
