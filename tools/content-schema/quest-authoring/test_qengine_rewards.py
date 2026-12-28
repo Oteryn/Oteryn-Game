@@ -1727,7 +1727,7 @@ class QuestRewards(unittest.TestCase):
             c["key"].rsplit("/", 1)[-1] for c in callbacks if c["outfit"] is not None
         }
         self.assertLessEqual(completion_variants, outfit_keys)
-        self.assertEqual(sum(c["outfit"] is not None for c in callbacks), 109)
+        self.assertEqual(sum(c["outfit"] is not None for c in callbacks), 111)
         # Gnomadness adds one reconciliation callback without an outfit grant.
         # The Nightmare pledge after the authored report has no outfit grant.
         self.assertEqual(sum(c["outfit"] is None for c in callbacks), 207)

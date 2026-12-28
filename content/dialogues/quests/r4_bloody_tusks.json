@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "npcs": [
+    {
+      "npc": "oteryn:npc.anaztassja_moroia_init",
+      "greet": "Ah, so at last you decided to answer my {call}.",
+      "farewell": "Good bye, |PLAYERNAME|.",
+      "walkaway": "Good bye.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/anaztassja_moroia_init.lua:64",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/npclib/npc_system/npc_handler.lua"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.anaztassja_moroia",
+      "greet": "There you are. Your obvious choice how to infiltrate the fortress is telling! However, there is {business} at hand?",
+      "farewell": "Good bye, |PLAYERNAME|.",
+      "walkaway": "Good bye.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/anaztassja_moroia.lua:64",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/npclib/npc_system/npc_handler.lua"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.an_orchish_ancestor_spirit",
+      "greet": "You will have to {appease} us, to gain our support!",
+      "farewell": "Good bye, |PLAYERNAME|.",
+      "walkaway": "Good bye.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/an_orchish_ancestor_spirit.lua:65",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/npclib/npc_system/npc_handler.lua"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.anaztassja_moroia_vampires_lair",
+      "greet": "Here we are. Our progress is astonishing. Yet the next {step} will be crucial!",
+      "farewell": "Good bye, |PLAYERNAME|.",
+      "walkaway": "Good bye.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/anaztassja_moroia_vampires_lair.lua:64",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/npclib/npc_system/npc_handler.lua"
+      ]
+    }
+  ]
+}
