@@ -161,7 +161,7 @@ impl Gathering {
             && self.carries.as_deref().is_none_or(|item| {
                 item.starts_with("oteryn:item.") && crate::quest::valid_quest_key(item)
             })
-            && (1..=255).contains(&self.effect)
+            && (1..=super::MAX_MAGIC_EFFECT).contains(&self.effect)
             && !callback.return_on_failure
             && credits_only_storage(callback, Trigger::StepIn, false)
             && callback.storage.iter().any(|state| state.at_least)
@@ -195,7 +195,7 @@ impl FuseItem {
             && (1_000..=600_000).contains(&self.burn_ms)
             && (1_000..=10_000).contains(&self.lit_ms)
             && self.radius <= MAX_BLAST_RADIUS
-            && (1..=255).contains(&self.effect)
+            && (1..=super::MAX_MAGIC_EFFECT).contains(&self.effect)
             && text(&self.lit_text)
             && text(&self.blast_text)
             && callback.actor_kind == ActorKind::Player

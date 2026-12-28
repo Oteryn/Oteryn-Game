@@ -35,7 +35,9 @@ impl Harm {
         self.minimum != 0
             && self.minimum <= self.maximum
             && self.maximum <= MAX_DAMAGE
-            && self.effect.is_none_or(|effect| (1..=255).contains(&effect))
+            && self
+                .effect
+                .is_none_or(|effect| (1..=super::MAX_MAGIC_EFFECT).contains(&effect))
     }
 }
 
@@ -54,7 +56,9 @@ impl LifeShare {
     #[must_use]
     pub fn valid(&self) -> bool {
         (1..=99).contains(&self.percent)
-            && self.effect.is_none_or(|effect| (1..=255).contains(&effect))
+            && self
+                .effect
+                .is_none_or(|effect| (1..=super::MAX_MAGIC_EFFECT).contains(&effect))
     }
 
     /// Rounded down, so the last point of life stays.

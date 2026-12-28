@@ -72,7 +72,7 @@ fn a_script_that_cannot_run_as_written_is_refused() {
         ("/on", json!({"tool": {"items": ["oteryn:item.tibia.i7"]}})),
         ("/on", json!({"step": {"positions": []}})),
         ("/require/0/check/track/minimum", Value::Null),
-        ("/require/0/effect", json!(256)),
+        ("/require/0/effect", json!(310)),
         ("/require/2/check/unlocked/lock", json!("Test Lever")),
         // The steps run in the order of their times.
         ("/then/1/after_ms", json!(40_000)),
@@ -793,7 +793,7 @@ fn a_wave_that_cannot_strike_as_written_is_refused() {
         ("widths", json!([])),
         ("widths", json!([2])),
         ("widths", json!(vec![1; 15])),
-        ("effect", json!(256)),
+        ("effect", json!(310)),
         (
             "harm",
             json!({"element": "fire", "minimum": 0, "maximum": 1}),

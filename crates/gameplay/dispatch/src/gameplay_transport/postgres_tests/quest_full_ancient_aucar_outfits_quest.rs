@@ -9,7 +9,7 @@ use crate::durability::reward_claim_mint::boss_reward::{
 };
 use crate::foundation::{CommandId, CommandRef};
 use crate::gameplay_transport::{
-    connection::UseCommand,
+    connection::{FreshAdmissionAuthority as _, UseCommand},
     equipment_move::move_equipment,
     item_move::{EquipmentMove, EquipmentMoveResult},
     item_ref_admission::NativeItemWeights,

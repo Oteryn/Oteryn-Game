@@ -743,7 +743,7 @@ mod tests {
             .ok_or("native binding")?
             .appearance = 0;
         assert!(parse(&wire(&invalid)).is_err());
-        for effect in [0, 256] {
+        for effect in [0, MAX_MAGIC_EFFECT + 1] {
             let mut invalid = callback.clone();
             invalid.effects.teleport_effect = Some(effect);
             assert!(parse(&wire(&invalid)).is_err());
