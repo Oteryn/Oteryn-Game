@@ -65,5 +65,13 @@
     "oteryn:quest-progress/crystalserver/quest/u8_7/rottin_wood_and_the_married_men/mission01",
     "oteryn:quest-progress/crystalserver/quest/u8_7/rottin_wood_and_the_married_men/task01"
   ],
-  "desert_achievement": "oteryn:achievement/desert_fisher"
+  "desert_achievement": "oteryn:achievement/desert_fisher",
+  "shimmer_waters": [12561, 12563],
+  "recipes": {
+    "corpse_deposit": "oteryn:world-contribution.corpses",
+    "energy_soil": "oteryn:elemental_energy_soil.crystal",
+    "elemental_soil": "oteryn:elemental_soil.crystal",
+    "planting": "oteryn:planting.crystal",
+    "gathering": "oteryn:gathering.crystal"
+  }
 }

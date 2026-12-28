@@ -479,8 +479,12 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
             .checked_mul(colours_percent)
             .ok_or(CharacterProgressionError::InvalidInput)?
             / 100;
-        let cake_bonus = (neutral / 2)
-            .checked_mul(i64::from(cake_applied) + i64::from(lullaby_bonus))
+        let lullaby_percent = i64::from(lullaby_bonus)
+            * super::consume_transform::carried_demand::DEMONS_LULLABY.bonus_percent;
+        let cake_bonus = neutral
+            .checked_mul(lullaby_percent)
+            .map(|bonus| bonus / 100)
+            .and_then(|bonus| bonus.checked_add(neutral / 2 * i64::from(cake_applied)))
             .ok_or(CharacterProgressionError::InvalidInput)?;
         let lightbearer = if lightbearer_bonus && member.shared {
             neutral / 10
