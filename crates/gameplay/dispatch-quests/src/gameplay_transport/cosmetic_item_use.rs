@@ -597,7 +597,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         };
         let survey_position = self.carried_survey_position(actor, &bound).await?;
         let refused = crate::gameplay_transport::quest_tool_use::carried_refusal(&bound);
-        let callback = {
+        let selected = {
             let sessions = self.states.quest_sessions.lock().map_err(|_| ())?;
             let tracks = sessions
                 .get(&command.game_session_id)
@@ -614,30 +614,32 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                             .is_some_and(|v| (s.minimum..=s.maximum).contains(&v))
                     })
                 };
-            let mut selected = bound.into_iter().filter(|c| {
-                crate::gameplay_transport::cosmetic_item_use::quest_targets::accepts(c, intent)
-                    && crate::gameplay_transport::quest_tool_use::matches_carried_site(
-                        c,
-                        survey_position,
-                    )
-                    && reward_callbacks::fresh_carried_source(c, catalogue, tracks)
-                    && eligible(&c.storage)
-                    && c.requires.iter().all(|r| r.holds(catalogue, tracks))
-                    && c.state_ops
-                        .iter()
-                        .all(|op| op.advisory_holds(catalogue, tracks))
-                    && c.participants.iter().all(|p| {
-                        eligible(&p.storage)
-                            && p.state_ops
-                                .iter()
-                                .all(|op| op.advisory_holds(catalogue, tracks))
-                    })
-            });
-            let callback = selected.next().cloned();
-            if selected.next().is_some() {
-                return Ok(Some(outcome(UseDisposition::Rejected)));
-            }
-            callback
+            bound
+                .into_iter()
+                .filter(|c| {
+                    crate::gameplay_transport::cosmetic_item_use::quest_targets::accepts(c, intent)
+                        && crate::gameplay_transport::quest_tool_use::matches_carried_site(
+                            c,
+                            survey_position,
+                        )
+                        && reward_callbacks::fresh_carried_source(c, catalogue, tracks)
+                        && eligible(&c.storage)
+                        && c.requires.iter().all(|r| r.holds(catalogue, tracks))
+                        && c.state_ops
+                            .iter()
+                            .all(|op| op.advisory_holds(catalogue, tracks))
+                        && c.participants.iter().all(|p| {
+                            eligible(&p.storage)
+                                && p.state_ops
+                                    .iter()
+                                    .all(|op| op.advisory_holds(catalogue, tracks))
+                        })
+                })
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let Ok(callback) = self.one_carried_callback(actor, intent, selected).await else {
+            return Ok(Some(outcome(UseDisposition::Rejected)));
         };
         let Some(callback) = callback else {
             self.say_use_lines(command, refused);
