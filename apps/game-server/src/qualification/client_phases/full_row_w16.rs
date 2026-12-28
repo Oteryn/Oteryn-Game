@@ -105,6 +105,27 @@ const BOSSES: [SummerBoss; 5] = [
     },
 ];
 
+/// The walk command for a cell that the player's client itself refuses to send.
+fn walk_payload(position: ActorPosition) -> Vec<u8> {
+    let mut cell = Vec::new();
+    for (field, value) in [
+        (1_u8, position.x),
+        (2, position.y),
+        (3, i32::from(position.floor)),
+    ] {
+        cell.push(field << 3);
+        let mut value = ((value as u32) << 1) ^ ((value >> 31) as u32);
+        while value >= 128 {
+            cell.push((value as u8 & 127) | 128);
+            value >>= 7;
+        }
+        cell.push(value as u8);
+    }
+    let mut payload = vec![10, cell.len() as u8];
+    payload.extend(cell);
+    payload
+}
+
 const NPCS: [&str; 2] = ["oteryn:npc.mayor_pocaro", "oteryn:npc.wayland_smythers"];
 
 fn summer_placements_match(mayor: usize, wayland: usize) -> bool {
@@ -237,7 +258,11 @@ async fn journey(
     client.take_events();
     let refused = client
         .session_mut()
-        .target_walk(ActorPosition { floor: 16, ..saved })
+        .settled_reply(
+            oteryn_protocol_oteryn::target_move::CAPABILITY_TARGET_MOVE_V1,
+            oteryn_protocol_oteryn::target_move::COMMAND_TYPE_TARGET_MOVE_INTENT,
+            &walk_payload(ActorPosition { floor: 16, ..saved }),
+        )
         .await?;
     if refused.status != CommandStatus::Rejected {
         return Err(format!("step=invalid-floor-refusal observed={refused:?}").into());
