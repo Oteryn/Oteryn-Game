@@ -18,6 +18,34 @@ fn mount_reward() -> TestResult<&'static RewardCallback> {
         .ok_or_else(|| "Ripptor reward".into())
 }
 
+// Gnominer has a second, adjacent BR contact on the same floor.
+fn verify_fandom_placement(npc: &str) -> TestResult {
+    use serde_json::Value;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let index: Value = serde_json::from_slice(&std::fs::read(
+        root.join("content/world/npc-placements/index.json"),
+    )?)?;
+    let mut matches = 0;
+    for shard in index["shards"].as_array().ok_or("placement shards")? {
+        let path = root.join(shard.as_str().ok_or("placement path")?);
+        let document: Value = serde_json::from_slice(&std::fs::read(path)?)?;
+        for record in document["records"].as_array().ok_or("placement records")? {
+            let row = &record["declaration"];
+            if row["npc"] == npc
+                && row["provenance"]
+                    .as_array()
+                    .ok_or("NPC sources")?
+                    .iter()
+                    .any(|source| source["repository"] == "tibia.fandom.com")
+            {
+                matches += 1;
+            }
+        }
+    }
+    assert_eq!(matches, 1, "{npc} Fandom contact");
+    Ok(())
+}
+
 fn scientist_cell() -> TestResult<Position> {
     let placement = published(&mount_reward()?.npc)?.ok_or("Gnomadness placement")?;
     let part = |key: &str| placement["cell"][key].as_i64().ok_or("NPC cell");
@@ -57,7 +85,7 @@ async fn opening(
     // Place the three published speakers in conversation range for this dialogue slice.
     let miner = "oteryn:npc.gnominer";
     assert!(published(RECRUITER)?.is_some());
-    assert!(published(miner)?.is_some());
+    verify_fandom_placement(miner)?;
     let reward = mount_reward()?;
     let at = scientist_cell()?;
     let [recruiter, foreman, scientist] = install_positions(
@@ -97,8 +125,14 @@ async fn opening(
             "{word}"
         );
         if word == "join" || word == "challenger" {
-            let stage:i64=sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE track_key=$1 AND character_id=encode($2,'hex')::uuid")
-                .bind("oteryn:quest-progress/primal-ordeal/stage").bind(super::fixture::id(41).as_slice()).fetch_one(&h.pool).await?;
+            let stage: i64 = sqlx::query_scalar(
+                "SELECT value FROM game_character_quest_tracks
+                 WHERE track_key=$1 AND character_id=encode($2,'hex')::uuid",
+            )
+            .bind("oteryn:quest-progress/primal-ordeal/stage")
+            .bind(super::fixture::id(41).as_slice())
+            .fetch_one(&h.pool)
+            .await?;
             assert_eq!(stage, if word == "join" { 1 } else { 2 });
         }
     }
