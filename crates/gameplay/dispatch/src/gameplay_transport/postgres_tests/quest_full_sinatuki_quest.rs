@@ -206,7 +206,14 @@ async fn scenario(admin: String) -> TestResult {
     super::qd_world_fixtures::select_talk_capabilities(
         &owner,
         &mut admitted,
-        &[CAPABILITY_NPC_SERVICE_V1],
+        &[
+            CAPABILITY_NPC_SERVICE_V1,
+            oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+            oteryn_protocol_oteryn::world_object::CAPABILITY_ITEM_USE_V1,
+            oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
+            oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
+            oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+        ],
     )?;
     admitted.first_entry = FirstEntryOutcome::Positioned;
     let fence = owner
