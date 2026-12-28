@@ -4,7 +4,7 @@ use crate::play::mailbox::lock;
 
 impl Client {
     /// The top left corner of the drawn target frame.
-    fn target_frame(&self) -> Result<[f32; 2], Failure> {
+    pub(super) fn target_frame(&self) -> Result<[f32; 2], Failure> {
         let scene = self.view.scene();
         let side = scene.view().tile_px() as f32;
         let edges = |size: [f32; 2]| -> Vec<[f32; 2]> {
@@ -29,7 +29,7 @@ impl Client {
     }
 
     /// The place and the health shown by the only bar over another actor.
-    fn health_bar(&self) -> Result<([f32; 2], u8), Failure> {
+    pub(super) fn health_bar(&self) -> Result<([f32; 2], u8), Failure> {
         let bars = self.view.creature_health_bars();
         let others: Vec<_> = bars.iter().filter(|bar| !bar.own).collect();
         match others.as_slice() {

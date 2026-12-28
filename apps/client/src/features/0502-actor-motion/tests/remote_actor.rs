@@ -31,10 +31,16 @@ use wire::{
 mod anomalies;
 #[path = "arrivals.rs"]
 mod arrivals;
+#[path = "departures.rs"]
+mod departures;
 #[path = "marks_follow.rs"]
 mod marks_follow;
+#[path = "outfit_colours.rs"]
+mod outfit_colours;
 #[path = "own_walk.rs"]
 mod own_walk;
+#[path = "skulls.rs"]
+mod skulls;
 
 type Failure = Box<dyn std::error::Error + Send + Sync>;
 
