@@ -262,6 +262,27 @@ async fn approach(
     relocate(o, a, near).await
 }
 
+fn ordinal(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    pos: Position,
+    appearance: u16,
+) -> TestResult<u8> {
+    let map = owner.bundle_map().ok_or("map")?;
+    let ordinal = compose_tile(&map.overlay, &map.facts, tile(pos))
+        .map_err(debug)?
+        .ok_or("target tile")?
+        .entries
+        .iter()
+        .find_map(|e| match e.source {
+            EntrySource::Base { ordinal, .. } if e.facts.appearance_id == appearance => {
+                Some(ordinal)
+            }
+            _ => None,
+        })
+        .ok_or("target appearance")?;
+    Ok(ordinal)
+}
+
 async fn play(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
@@ -393,10 +414,16 @@ async fn play(
     assert_eq!(carried(h, 3031).await?, 60);
     let brew =
         super::quest_world_callbacks_fixtures::callback("inquisition-eclipse-brew-32657-31927")?;
-    let piece = brew.selector.native.ok_or("cauldron")?;
-    approach(owner, a, piece.position).await?;
+    // World startup supplies action 2000 on the four bare cauldron pieces.
+    let piece = brew.selector.position.ok_or("cauldron")?;
+    let index = ordinal(
+        owner,
+        piece,
+        brew.selector.appearance.ok_or("cauldron appearance")?,
+    )?;
+    approach(owner, a, piece).await?;
     assert_eq!(
-        use_tool(owner, a, 133, piece.position, piece.ordinal, 0).await?,
+        use_tool(owner, a, 133, piece, index, 0).await?,
         UseDisposition::Committed
     );
     assert_eq!(carried(h, 133).await?, 0);
@@ -411,19 +438,7 @@ async fn play(
     let (x, y, floor) = chest.position;
     let pos = Position { x, y, floor };
     approach(owner, a, pos).await?;
-    let map = owner.bundle_map().ok_or("map")?;
-    let ordinal = compose_tile(&map.overlay, &map.facts, tile(pos))
-        .map_err(debug)?
-        .ok_or("chest tile")?
-        .entries
-        .iter()
-        .find_map(|e| match e.source {
-            EntrySource::Base { ordinal, .. } if e.facts.appearance_id == chest.appearance => {
-                Some(ordinal)
-            }
-            _ => None,
-        })
-        .ok_or("grimoire chest")?;
+    let ordinal = ordinal(owner, pos, chest.appearance)?;
     assert_eq!(carried(h, 7874).await?, 0);
     reward(owner, a, pos, ordinal).await?;
     assert_eq!(carried(h, 7874).await?, 1);
