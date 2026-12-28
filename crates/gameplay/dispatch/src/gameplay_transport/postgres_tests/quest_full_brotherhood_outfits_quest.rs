@@ -126,10 +126,11 @@ async fn exercise(h: &Harness) -> TestResult {
         world.map_revision_digest(),
         (start.x, start.y, start.floor),
     );
-    let deps = Dependencies::with_content(
+    let deps = Dependencies::with_content_and_capacity(
         pin,
         active_pin.qualified_room().clone(),
         crate::spell::cast::v1_spell_book().map_err(debug)?,
+        16,
     )?;
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(generation);

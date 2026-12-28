@@ -177,7 +177,10 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:48",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:57"
       ],
-      "success_message": "You were moved to the right brain side"
+      "success_message": "You were moved to the right brain side",
+      "effects": {
+        "teleport_effect": 38
+      }
     },
     {
       "key": "oteryn:quest-callback/kilmaresh-mind-mirror-57506",
@@ -209,7 +212,10 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:64",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:73"
       ],
-      "success_message": "You were moved to the left brain side"
+      "success_message": "You were moved to the left brain side",
+      "effects": {
+        "teleport_effect": 38
+      }
     },
     {
       "key": "oteryn:quest-callback/kilmaresh-neferi-exit",

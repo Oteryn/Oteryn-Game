@@ -201,7 +201,8 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
     // Grave Danger boss levers and the crackler room lever add five, the Scarlett
     // alcove wall one, the Grave Danger ways back thirteen.
     // Jungle Camp adds its two callbacks here as well.
-    assert_eq!(callbacks.len(), 3_242 + entry_rows + bound_rows);
+    // The Dark Cathedral levers and their gate add seven, Ratmiral's water one.
+    assert_eq!(callbacks.len(), 3_250 + entry_rows + bound_rows);
     assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
     assert!(bindings.world_callbacks().next().is_some());
     // The authored ring reset replaces its base callback in the composed registry.

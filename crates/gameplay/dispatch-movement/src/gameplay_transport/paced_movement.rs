@@ -652,7 +652,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
                 return super::park_step(busy);
             }
             #[cfg(any(test, feature = "test-support"))]
-            eprintln!("M25 movement preflight rejected at {}", line!());
+            eprintln!("M25 movement preflight rejected at {}: {error:?}", line!());
             operator_event("event=step_rejected_pvp_locks");
             return (StepOutcome::rejected(), None);
         }

@@ -621,6 +621,8 @@ async fn merchants(
         let EntrySource::Added(id) = captured.source else {
             return Err("merchant handle".into());
         };
+        // World uses share a one-second action clock.
+        owner.clock_origin -= std::time::Duration::from_secs(2);
         let used = owner
             .use_craft(
                 actor,

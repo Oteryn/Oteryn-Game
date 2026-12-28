@@ -105,7 +105,7 @@ async fn scenario(admin: String) -> TestResult {
     let north = site(daily("charting-bastion")?)?;
     let south = site(daily("charting-broken-tower")?)?;
     let gate = start()?;
-    let world = super::source_world_crop::compiled_regions(
+    let world = super::source_world_crop::node_regions(
         tile(home.x - 1, north.y - 1, home.floor),
         tile(gate.x + 1, south.y + 1, home.floor),
         cell(home),

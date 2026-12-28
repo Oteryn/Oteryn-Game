@@ -1,5 +1,7 @@
 use super::TestResult;
-use super::explorer_brooch_journey_fixtures::{chest, claims, use_expect, walk_to};
+use super::explorer_brooch_journey_fixtures::{
+    chest, claims, open_edron_orc_cave, use_expect, walk_to,
+};
 use super::quest_catalogue_chests_fixtures::cases_including;
 use super::source_map_walk_fixtures::{Place, Walk, tile, walk_premium};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
@@ -86,6 +88,9 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     // drop (385). Each landing is on the next floor of region x129-y124.
     for landing in [tile(33173, 31900, -8), tile(33164, 31932, -9)] {
         walk_to(w.owner, w.admitted, landing).await?;
+        if landing.floor == -8 {
+            open_edron_orc_cave(w.owner, w.admitted).await?;
+        }
         claims(w.h, w.admitted, &[], 0).await?;
     }
     walk_to(w.owner, w.admitted, tile(x - 1, y, floor)).await?;

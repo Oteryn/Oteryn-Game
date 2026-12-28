@@ -1122,7 +1122,18 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua:7",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua:12"
-      ]
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 33185,
+            "y": 31794,
+            "floor": -7
+          },
+          "effect": 297
+        },
+        "teleport_effect": 296
+      }
     },
     {
       "key": "oteryn:quest-callback/between-the-lines-four-to-one",
@@ -1152,7 +1163,18 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua:38"
-      ]
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32585,
+            "y": 32557,
+            "floor": -11
+          },
+          "effect": 297
+        },
+        "teleport_effect": 296
+      }
     },
     {
       "key": "oteryn:quest-callback/between-the-lines-ink-trace",
@@ -1258,7 +1280,18 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua:14"
-      ]
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32522,
+            "y": 32512,
+            "floor": -8
+          },
+          "effect": 297
+        },
+        "teleport_effect": 296
+      }
     },
     {
       "key": "oteryn:quest-callback/between-the-lines-one-to-four",
@@ -1288,7 +1321,18 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua:32"
-      ]
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32540,
+            "y": 32512,
+            "floor": -8
+          },
+          "effect": 297
+        },
+        "teleport_effect": 296
+      }
     },
     {
       "key": "oteryn:quest-callback/between-the-lines-one-to-two",
@@ -1318,7 +1362,18 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua:20"
-      ]
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32526,
+            "y": 32512,
+            "floor": -8
+          },
+          "effect": 297
+        },
+        "teleport_effect": 296
+      }
     },
     {
       "key": "oteryn:quest-callback/between-the-lines-third-labelled-to-two",
@@ -1348,7 +1403,18 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua:26"
-      ]
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32536,
+            "y": 32512,
+            "floor": -8
+          },
+          "effect": 297
+        },
+        "teleport_effect": 296
+      }
     },
     {
       "key": "oteryn:quest-callback/between-the-lines-three-to-one",
@@ -1378,7 +1444,18 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua:38"
-      ]
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32552,
+            "y": 32594,
+            "floor": -10
+          },
+          "effect": 297
+        },
+        "teleport_effect": 296
+      }
     },
     {
       "key": "oteryn:quest-callback/between-the-lines-two-to-one",
@@ -1408,7 +1485,18 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua:38"
-      ]
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32526,
+            "y": 32512,
+            "floor": -9
+          },
+          "effect": 297
+        },
+        "teleport_effect": 296
+      }
     },
     {
       "key": "oteryn:quest-callback/blood-brothers-blood-goblet",
@@ -10465,7 +10553,27 @@
       "sources": [
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/others/actions_hellgate_lever.lua:1-34",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_hellgate_lever.lua:1-34"
-      ]
+      ],
+      "effects": {
+        "eject_players": {
+          "minimum": {
+            "x": 32627,
+            "y": 31699,
+            "floor": -10
+          },
+          "maximum": {
+            "x": 32629,
+            "y": 31699,
+            "floor": -10
+          },
+          "destination": {
+            "x": 32630,
+            "y": 31699,
+            "floor": -10
+          },
+          "creatures": true
+        }
+      }
     },
     {
       "key": "oteryn:quest-callback/inquisition-portal-2152",
@@ -11116,7 +11224,10 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:48",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:57"
       ],
-      "success_message": "You were moved to the right brain side"
+      "success_message": "You were moved to the right brain side",
+      "effects": {
+        "teleport_effect": 38
+      }
     },
     {
       "key": "oteryn:quest-callback/kilmaresh-mind-mirror-57506",
@@ -11148,7 +11259,10 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:64",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:73"
       ],
-      "success_message": "You were moved to the left brain side"
+      "success_message": "You were moved to the left brain side",
+      "effects": {
+        "teleport_effect": 38
+      }
     },
     {
       "key": "oteryn:quest-callback/kilmaresh-owl",

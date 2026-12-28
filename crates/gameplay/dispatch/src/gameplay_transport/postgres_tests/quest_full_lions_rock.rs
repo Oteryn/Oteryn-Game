@@ -112,7 +112,7 @@ async fn journey(h: &Harness) -> TestResult {
         )?;
     let generation = controller.active().ok_or("active generation")?;
     let native = generation.native_gameplay().ok_or("native gameplay")?;
-    let world = super::source_world_crop::compiled_regions(
+    let world = super::source_world_crop::node_regions(
         TilePos {
             x: at(ritual)?.x - 9,
             y: at(signs[2])?.y - 3,

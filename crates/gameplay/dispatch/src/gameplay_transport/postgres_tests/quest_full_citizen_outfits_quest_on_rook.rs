@@ -81,7 +81,7 @@ fn world(
 }
 
 fn beside(p: Position) -> Position {
-    Position { x: p.x - 1, ..p }
+    Position { x: p.x + 1, ..p }
 }
 
 fn placement(key: &str) -> TestResult<Position> {

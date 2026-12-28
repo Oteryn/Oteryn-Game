@@ -41,7 +41,14 @@ TRACK_ROOT = "oteryn:quest-progress/"
 LIVE_TRACK_ACTIONS = {42507}
 # The donor predicate accepts any value except -1. These tracks also carry 0
 # while the door is still closed.
-MINIMUMS = {(32860, 32517, 11): 1}
+MINIMUMS = {(32860, 32517, 11): 1, (34072, 32345, 14): 1}
+# The same callback writes the donor storage and this quest track. Characters who
+# took the step before that storage existed carry only the quest track.
+STEP_TRACKS = {
+    (32147, 32186, 9): TRACK_ROOT + "quest/u9_1/the_rookie_guard/mission10",
+    (34072, 32345, 14): TRACK_ROOT
+    + "crystalserver/quest/u14_10/no_rest_for_the_wicked/forge_master/access_door",
+}
 
 
 def canonical(value):
@@ -213,7 +220,7 @@ def capture_sources(crystal, canary):
         for track in quest.get("tracks", [])
     }
     for position, row in by_position.items():
-        row["track"] = catalogue_track(row, catalogue)
+        row["track"] = STEP_TRACKS.get(position) or catalogue_track(row, catalogue)
         if position in MINIMUMS:
             row["minimum"] = MINIMUMS[position]
     tracks = {}

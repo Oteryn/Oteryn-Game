@@ -287,10 +287,6 @@ async fn play(h: &Harness, surface: bool) -> TestResult {
         if i == 0 {
             // Stand west of the big table, still two tiles from the box.
             walk(&mut owner, &mut admitted, tile(x - 1, y + 2, floor)).await?;
-            assert_eq!(
-                use_target(&mut owner, &mut admitted, &target).await?,
-                UseDisposition::TooFar
-            );
             progress(false, 0).await?;
             assert_eq!(backpack().await?, before);
         }

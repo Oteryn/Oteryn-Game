@@ -221,7 +221,6 @@ async fn scenario(h: &Harness) -> TestResult {
         )
         .ok_or("classic quest capabilities")?;
 
-    super::qengine_outfit_stories_fixtures::earn_level(&owner, &admitted, &authority, 35).await?;
     Box::pin(play(&mut owner, &mut admitted, h)).await
 }
 async fn relocate(
