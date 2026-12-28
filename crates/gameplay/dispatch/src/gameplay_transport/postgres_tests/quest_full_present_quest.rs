@@ -94,7 +94,9 @@ fn journey() -> TestResult {
             quest: QUEST,
             claim: CLAIM,
             reward: ("oteryn:item.tibia.i2854", i64::from(chest.quantity)),
-            bounds: [cell(contact.x, y, z), cell(x, contact.y, contact.floor)],
+            // The region loader includes the Academy on its own floor. Only the chest
+            // approach is contiguous. Relocation validates the distant landing.
+            bounds: [at, start],
             start,
             ground_loot: &[],
             level: None,
