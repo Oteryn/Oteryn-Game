@@ -189,11 +189,12 @@ fn a_lit_mount_shines_in_its_own_house_only_and_only_while_its_rider_is_shown() 
     let (a, sa) = resident(&mut runtime, 40, "house:a");
     let (b, sb) = resident(&mut runtime, 41, "house:b");
     let states = actor_spell::ChannelSpellStates::default();
+    let copies = crate::gameplay_transport::owner_copy::OwnerCopies::default();
     let read = |runtime: &ChannelRuntimeV1, observer| {
         let view = entities(runtime, observer, 1)
             .expect("view authority")
             .expect("House view");
-        lights(runtime, &states, observer, &view.entities, 1).expect("lights")
+        lights(runtime, &states, observer, &view.entities, 1, &copies).expect("lights")
     };
     assert!(read(&runtime, a).is_empty());
     runtime
@@ -213,7 +214,7 @@ fn a_lit_mount_shines_in_its_own_house_only_and_only_while_its_rider_is_shown() 
     );
     assert!(read(&runtime, b).is_empty());
     assert!(
-        lights(&runtime, &states, a, &[], 1)
+        lights(&runtime, &states, a, &[], 1, &copies)
             .expect("lights")
             .is_empty(),
         "a hidden resident gives no light away"
