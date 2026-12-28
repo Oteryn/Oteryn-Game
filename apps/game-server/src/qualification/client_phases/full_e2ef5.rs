@@ -2048,11 +2048,18 @@ async fn rune_use(
             client.service_liveness(Duration::from_millis(100)).await?;
             continue;
         }
-        let (result, _) =
+        let (result, detail) =
             oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&reply.payload)
                 .map_err(|error| format!("rune refusal decode: {error:?} {reply:?}"))?;
         let disposition = wire::decode_use_result(result)
             .map_err(|error| format!("rune USE decode: {error:?} {reply:?}"))?;
+        if reply.status != CommandStatus::Accepted {
+            evidence(&format!(
+                "rune USE refused: definition={reference} detail={detail:?} payload={:?} own={:?} target={creature:?}",
+                reply.payload,
+                client.world_spatial().actor_position
+            ));
+        }
         break (reply, disposition);
     };
     if reply.status != CommandStatus::Accepted {
@@ -5226,6 +5233,38 @@ async fn companion_logout(
             return Err("companion lost before logout; removal would be unproven".into());
         }
         client.service_liveness(Duration::from_millis(50)).await?;
+    }
+    // The owner stands among the wild creatures of the hunting ground while the witness comes.
+    // A walk from town takes over a minute, and the owner died in it.
+    if !familiar {
+        let seen: BTreeSet<_> = client
+            .world_entities()
+            .ok_or("companion logout entities absent")?
+            .iter()
+            .filter_map(|entry| tile(entry.position).ok())
+            .collect();
+        let beside = route_avoiding(
+            world,
+            home,
+            |at| at != home && at.floor == home.floor && !seen.contains(&at),
+            |at| at == home || !seen.contains(&at),
+        )
+        .and_then(|path| {
+            path.iter()
+                .try_fold(home, |at, step| destination(world, at, *step))
+        })
+        .ok_or("companion logout: no free tile beside the owner")?;
+        with_idle_observer(
+            client,
+            character_prep::place_released_character(
+                clients,
+                0,
+                "E2EF5",
+                beside,
+                "logout-witness-beside-owner",
+            ),
+        )
+        .await?;
     }
     let mut observer = admit_row(clients, tag, 0).await?;
     let result: TestResult<_> = async {
