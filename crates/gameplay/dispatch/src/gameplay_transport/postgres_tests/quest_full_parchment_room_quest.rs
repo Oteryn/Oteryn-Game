@@ -90,6 +90,7 @@ fn parchment_room_pick_passage_trap_and_coffin() -> TestResult {
             journey::assert_at(owner, &player, cell(33070, 31620, 15)).await?;
             let coffin = p(room.x, room.y, room.z);
             let target = journey::chest(owner, claim)?;
+            super::annihilator_route_fixtures::refuse_distant_use(owner, &player, &target).await?;
             journey::claims(h, &player, &[], 0).await?;
             let placement = oteryn_gameplay_items::map_pickup::PARCHMENT_SEAL_PLACEMENT;
             let request = LoopMove {
