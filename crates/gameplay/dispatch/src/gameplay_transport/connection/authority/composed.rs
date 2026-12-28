@@ -480,6 +480,13 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
     ) -> Result<ActivityScopeProjection, ()> {
+        // An evicted House resident arrives behind a scope change that its snapshot repeats.
+        if let Some(payload) = self.states.house_access.arrival(
+            admitted.game_session_id,
+            admitted.continuity.connection_generation,
+        ) {
+            return Ok(ActivityScopeProjection::Snapshot(payload));
+        }
         self.project_activity_scope(admitted).await
     }
 
@@ -1647,6 +1654,15 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         binding: crate::durability::item_loop_move::HouseMoveBinding<'_>,
         equipped_slot: Option<u8>,
     ) -> item_move::LoopMoveResult {
+        let mut request = request;
+        // The map view names a corpse by its creature; the move owner takes the corpse's item.
+        if let item_view::ItemKey::Entity(identity) = request.item {
+            let corpse = self.runtime.lock().await.bound_corpse(identity);
+            let Some(corpse) = corpse else {
+                return item_move::LoopMoveResult::Busy;
+            };
+            request.item = item_view::ItemKey::Instance(corpse.item.item_instance_id);
+        }
         loop_move::move_loop_item_with_house_capacity(
             self,
             actor,

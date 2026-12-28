@@ -27,6 +27,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::Re
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::{
     ItemKey, SessionItemView, ViewItem,
 };
+use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::loot_notice::with_sourced_plural;
 use oteryn_protocol_oteryn::item_look::{
     ItemLookRefusal, ItemLookResult, MAX_ITEM_LOOK_TEXT_BYTES,
 };
@@ -125,7 +126,14 @@ pub fn examine_qualified_item(
         observed.item.count,
         observed.look_distance,
     )
-    .map(LookReply::described)
+    .map(|mut look| {
+        look.text = with_sourced_plural(
+            look.text,
+            &expected.production_key,
+            observed.item.count.get(),
+        );
+        LookReply::described(look)
+    })
 }
 
 pub fn is_readable_document(
@@ -836,7 +844,7 @@ pub fn examine_world_object<F: MapFacts>(
         .production_key
         .strip_prefix("oteryn:item.tibia.i")
         .and_then(|id| id.parse().ok());
-    let text = oteryn_gameplay_items::look::describe_item_with_reading(
+    let mut text = oteryn_gameplay_items::look::describe_item_with_reading(
         &record.semantics,
         NonZeroU32::new(entry.facts.count).ok_or(unavailable)?,
         look_distance(at, position),
@@ -845,6 +853,7 @@ pub fn examine_world_object<F: MapFacts>(
         MAX_ITEM_LOOK_TEXT_BYTES,
     )
     .ok_or(unavailable)?;
+    text.text = with_sourced_plural(text.text, &definition.production_key, entry.facts.count);
     Ok(LookReply::described(text))
 }
 

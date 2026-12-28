@@ -1200,14 +1200,21 @@ impl ChannelSpellStates {
 
     /// True while no spell commit is pending for the committed player and no durable spell holds
     /// the actor reserved: nothing then stages a successor of its spell state.
+    ///
+    /// A save in progress passes by itself. A command that ends here without a reason of its own
+    /// is therefore repeated within its window, like one that waited for the Channel's lane.
     pub fn spell_idle(
         &self,
         runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
         game_session_id: GameSessionId,
     ) -> bool {
-        !self.has_pending_spell_commit(actor, game_session_id)
-            && runtime.assert_actor_spell_unreserved(actor).is_ok()
+        let idle = !self.has_pending_spell_commit(actor, game_session_id)
+            && runtime.assert_actor_spell_unreserved(actor).is_ok();
+        if !idle {
+            crate::durability::note_refused_lane_wait();
+        }
+        idle
     }
 
     /// Compare-commit the fed time of one eaten food (ITEM-USE-1c) as the direct successor

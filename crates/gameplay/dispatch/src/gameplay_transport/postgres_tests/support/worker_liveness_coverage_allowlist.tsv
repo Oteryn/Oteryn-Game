@@ -32,7 +32,7 @@ read paid scroll scenes	crates/gameplay/durability/src/durability/quest_world_ca
 read phosphorus	crates/gameplay/durability/src/durability/highscore_snapshot.rs:898	Needs mixed character source rows under the Phosphorus category.
 read tibiadrome characters	crates/gameplay/durability/src/durability/highscore_snapshot.rs:938	Needs mixed eligible source rows under a Drome rotation.
 read world catalogue	crates/gameplay/durability/src/durability/highscores_catalogue.rs:29	Reads a request-scoped world catalogue. No scheduled worker case covers its paging.
-recall lost houses	crates/gameplay/dispatch-npc/src/gameplay_transport/hireling.rs:649	Needs two hireling recall records with independent House ownership fences.
+recall lost houses	crates/gameplay/dispatch-npc/src/gameplay_transport/hireling.rs:651	Needs two hireling recall records with independent House ownership fences.
 recover departed activity pass	crates/gameplay/dispatch-activities/src/gameplay_transport/activity_departed.rs:31	Needs isolated participant and Ground retirement failures in the same owner pass.
 refresh due quest sessions	crates/gameplay/dispatch/src/gameplay_transport/composed_admission/quest.rs:24	Needs two positioned sessions with independent pending refresh registrations.
 release retired holder sessions	crates/gameplay/durability/src/durability/fresh_admission/retired_holder_release.rs:76	Needs a retired registration with two independently fenced sessions.
@@ -54,5 +54,5 @@ verify	crates/gameplay/durability/src/durability/offline_training_state.rs:109	V
 verify all character proficiency histories	crates/gameplay/durability/src/durability/character_authority.rs:1806	Walks proficiency histories within one authority validation. Needs a caller-level recovery case.
 verify character audit payloads	crates/gameplay/durability/src/durability/character_authority.rs:1768	Walks an audit cut within one authority validation. Needs a caller-level recovery case.
 verify familiar chain	crates/gameplay/durability/src/durability/character_familiar.rs:1090	Validates one Character familiar chain. Needs a caller-level recovery case.
-verify familiar group	crates/gameplay/durability/src/durability/spell_familiar_group.rs:250	Validates one familiar group history. Needs a caller-level recovery case.
+verify familiar group	crates/gameplay/durability/src/durability/spell_familiar_group.rs:255	Validates one familiar group history. Needs a caller-level recovery case.
 verify spell item chain	crates/gameplay/durability/src/durability/spell_item_transaction.rs:3442	Validates one spell item history. Needs a caller-level recovery case.

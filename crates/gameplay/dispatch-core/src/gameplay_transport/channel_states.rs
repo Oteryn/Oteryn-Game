@@ -90,6 +90,8 @@ pub struct ChannelSessionStates {
     pub kill_source_owner: super::public_kill_statistics::ActivityKillSourceOwner,
     /// What opening a map object owes its user while the answer of the commit is not known.
     pub harvest_openings: super::item_craft::OwedOpenings,
+    /// Access-list changes that residents of a House must notice.
+    pub house_access: super::house_eviction::HouseAccessChanges,
     pub input_gate: std::sync::Arc<input_gate::InputGate>,
     /// Every admission needs the peer address and a fresh ban projection, resume included.
     pub ip_ban_enabled: bool,
@@ -436,6 +438,7 @@ impl ChannelSessionStates {
         self.chat.forget(session);
         self.command_ingress.forget(session);
         self.harvest_openings.forget(session);
+        self.house_access.forget(session);
         self.quest_callbacks.forget_ground_use(session);
         self.gameplay_idle_presence.forget(session);
         self.player_trades.forget(session);

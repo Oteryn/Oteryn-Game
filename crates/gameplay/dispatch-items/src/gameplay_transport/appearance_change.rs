@@ -23,6 +23,16 @@ tokio::task_local! {
     pub static MOUNT_RUNTIME_TURN: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
+/// A read that set nothing: a busy or cancelled one repeats the command within its window.
+fn unread(error: crate::durability::DurabilityError) -> RefusalDetail {
+    oteryn_gameplay_dispatch_core::gameplay_transport::flag_checkout(
+        oteryn_gameplay_dispatch_core::gameplay_transport::command_write::repeat_cancelled_read(
+            error,
+        ),
+    );
+    RefusalDetail::Unavailable
+}
+
 impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
     pub async fn set_mount(
         &self,
@@ -35,7 +45,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
             .await
             .map_err(|error| match error {
                 crate::durability::DurabilityError::CommitRejected => RefusalDetail::AuthorityChanged,
-                _ => RefusalDetail::Unavailable,
+                error => unread(error),
             })?
             .filter(|fence| command.item_fence == Some(fence.item_fence()))
             .ok_or(RefusalDetail::AuthorityChanged)?;
@@ -48,7 +58,14 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
             content.earned_grant_keys(),
         )
         .await
-        .map_err(|_| RefusalDetail::Unavailable)?
+        .map_err(|error| match error {
+            observation::ReadFailure::Durable(error) => unread(error),
+            // Another write moved the Character between the two reads: read both again.
+            observation::ReadFailure::Changed { .. } => {
+                unread(crate::durability::DurabilityError::RootNotReady)
+            }
+            observation::ReadFailure::RespawnPending => RefusalDetail::Unavailable,
+        })?
         .ok_or(RefusalDetail::Unavailable)?;
         let (base, _) = catalogue::base(&content, &state);
         let permanent = base
@@ -56,9 +73,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
             .as_deref()
             .and_then(|key| content.mount_metadata(key));
         let rental = if riding && permanent.is_none() {
-            self.rented_mount(fence, &content)
-                .await
-                .map_err(|_| RefusalDetail::Unavailable)?
+            self.rented_mount(fence, &content).await.map_err(unread)?
         } else {
             None
         };
@@ -172,14 +187,15 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 false,
             )
             .await?;
-        self.set_mount(
+        // The change is already stored: this follow-up repeats its own busy reads.
+        oteryn_gameplay_dispatch_core::gameplay_transport::without_command_parking(self.set_mount(
             actor,
             UseCommand {
                 item_fence: Some(fence.item_fence()),
                 ..command
             },
             mount != 0,
-        )
+        ))
         .await
         .ok()
     }

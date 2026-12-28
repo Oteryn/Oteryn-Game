@@ -425,7 +425,11 @@ impl AdmissionOwners<'_, '_, '_> {
         };
         // An equip in memory is newer than the view.
         let worn = self.states.owner_copies.worn(game_session);
-        let shown = index.and_then(|index| shown_with_worn(&copy, index, view, worn.as_deref()));
+        let native = self
+            .active_generation
+            .and_then(|content| content.native_gameplay());
+        let shown =
+            index.and_then(|index| shown_with_worn(&copy, (index, native), view, worn.as_deref()));
         if let Some(shown) = shown {
             return Remembered::Known(shown);
         }
@@ -457,14 +461,17 @@ impl AdmissionOwners<'_, '_, '_> {
         if view.equip_drop() && worn.is_none() {
             return None;
         }
-        shown_with_worn(&copy, index, view, worn.as_deref())
+        let native = self
+            .active_generation
+            .and_then(|content| content.native_gameplay());
+        shown_with_worn(&copy, (index, native), view, worn.as_deref())
     }
 }
 
 /// [`shown_inventory`] with the slots of the worn copy, or without one those that `view` shows.
 fn shown_with_worn(
     copy: &ItemUseInventory,
-    index: &crate::content::item_ref::ItemDefinitionIndex,
+    content: ShownContent<'_>,
     view: &SessionItemView,
     worn: Option<&crate::durability::character_equipment::MovementEquipmentSnapshot>,
 ) -> Option<InventoryItems> {
@@ -477,12 +484,18 @@ fn shown_with_worn(
         None => view.equipped_slot(&ItemKey::Instance(item)),
     };
     let holds = worn.map(|worn| worn.equipment().items.len());
-    shown_inventory(copy, index, view, (&slot, holds))
+    shown_inventory(copy, content, view, (&slot, holds))
 }
+
+/// The numbers of the shown items, and the content that gives a worn item its active form.
+type ShownContent<'a> = (
+    &'a crate::content::item_ref::ItemDefinitionIndex,
+    Option<&'a crate::content::native_gameplay::NativeGameplayState>,
+);
 
 fn shown_inventory(
     copy: &ItemUseInventory,
-    index: &crate::content::item_ref::ItemDefinitionIndex,
+    (index, native): ShownContent<'_>,
     view: &SessionItemView,
     // The slot of a worn item, and how many are worn. `None`: as many as `view` shows.
     (slot, holds): (&dyn Fn([u8; 16]) -> Option<EquipmentSlot>, Option<usize>),
@@ -499,12 +512,20 @@ fn shown_inventory(
         for item in &copy.equipment {
             let key = ItemKey::Instance(item.item_instance_id);
             let slot = slot(item.item_instance_id)?;
+            // As the stored slots show it: a ring that runs out is worn in its active form.
+            let worn = match native {
+                Some(native) => crate::gameplay_transport::timed_item_content::equipped_definition(
+                    native,
+                    &item.definition,
+                )?,
+                None => item.definition.clone(),
+            };
             shown.equipment.push((
                 slot,
                 ViewItem {
-                    appearance_id: appearance_of(&item.definition),
+                    appearance_id: appearance_of(&worn),
                     key,
-                    item_definition_ref: definition(&item.definition)?,
+                    item_definition_ref: definition(&worn)?,
                     count: NonZeroU32::new(item.quantity)?,
                     sub_type: copy
                         .fluids

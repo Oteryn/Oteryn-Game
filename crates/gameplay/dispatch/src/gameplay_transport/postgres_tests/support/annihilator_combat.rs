@@ -210,7 +210,11 @@ pub(super) async fn clear_corridor(
         let mut generation = member.continuity.connection_generation;
         assert!(owner.states.server_messages.join(session, generation));
         let mut killed = false;
+        // Where the fight stood now and then: the failure names it.
+        let mut course = Vec::new();
         let mut observed_outgoing_damage = false;
+        let (mut hits, mut dealt, mut heals, mut healed) = (0_u32, 0_i64, 0_u32, 0_i64);
+        let mut last_health = None;
         for pass in 0..512 {
             owner
                 .refresh_attack_weapon(player, member.game_session_id)
@@ -231,6 +235,13 @@ pub(super) async fn clear_corridor(
                 .map(|s| s.health)
                 .unwrap_or(0);
             observed_outgoing_damage |= after_attack < before_attack;
+            let lost = i64::from(before_attack) - i64::from(after_attack);
+            let gained = last_health.map_or(0, |last| i64::from(before_attack) - last);
+            hits += u32::from(lost > 0);
+            dealt += lost;
+            heals += u32::from(gained > 0);
+            healed += gained;
+            last_health = Some(i64::from(after_attack));
             owner.drain_monster_melee().await;
             let runtime = owner.runtime.lock().await;
             let states = owner.states.spell_states.lock().await;
@@ -255,6 +266,15 @@ pub(super) async fn clear_corridor(
                         .is_some(),
                     "source demon must participate in native AI"
                 );
+            }
+            if pass % 48 == 0 {
+                let demon = runtime.companion_snapshot(target.actor);
+                course.push(format!(
+                    "{pass}: demon {:?} player {:?} {} hits {hits}/{dealt} heals {heals}/{healed}",
+                    demon.map(|s| (s.health, s.position)),
+                    runtime.read_actor_position(player).map(|at| at.position()),
+                    player_state.health,
+                ));
             }
             let needs_healing =
                 player_state.character_facts().max_health - player_state.health >= 1200;
@@ -304,7 +324,7 @@ pub(super) async fn clear_corridor(
         }
         assert!(
             killed,
-            "source full-health demon at x={x} survived real combat budget"
+            "source full-health demon at x={x} survived real combat budget: {course:#?}"
         );
         let outcome = owner.drain_kill_rewards(member.game_session_id).await;
         assert!(

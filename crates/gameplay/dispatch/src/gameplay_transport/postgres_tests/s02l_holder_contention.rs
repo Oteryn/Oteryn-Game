@@ -154,6 +154,21 @@ fn periodic_looks_are_answered_while_the_write_connection_is_busy() -> TestResul
             ],
         )
         .ok_or("periodic look capabilities")?;
+        assert!(
+            admitted
+                .continuity
+                .selected_capabilities
+                .contains(CAPABILITY_INVENTORY_CAPACITY_V1)
+        );
+        assert_eq!(
+            admitted.item_fence.ok_or("fence")?.connection_generation.get(),
+            admitted.continuity.connection_generation
+        );
+        // The same look with the write connection free: the busy one must change nothing.
+        let capacity = owner
+            .observe_inventory_capacity(admitted)
+            .await
+            .ok_or("idle capacity")?;
         let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
         let icons = owner.observe_party_icons_for_push(admitted).await?;
         assert_eq!(
@@ -166,7 +181,7 @@ fn periodic_looks_are_answered_while_the_write_connection_is_busy() -> TestResul
                 .await
                 .is_some_and(|notices| notices.is_empty())
         );
-        assert!(owner.observe_inventory_capacity(admitted).await.is_some());
+        assert_eq!(owner.observe_inventory_capacity(admitted).await, Some(capacity));
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
 
         // An unannounced change shows after the shared read is renewed, and the pushed icons
