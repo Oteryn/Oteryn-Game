@@ -507,39 +507,50 @@ pub(super) async fn hunt_p04_fixture(
     world: &BundleWorld,
     key: &str,
 ) -> TestResult<KillSample> {
+    let target = spawn_beside(client, world, key, "P04.full").await?;
+    hunt_target(client, key, target).await
+}
+
+/// Walk to the nearest open combat tile and spawn one declared `key` beside the character.
+pub(super) async fn spawn_beside(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    key: &str,
+    row: &str,
+) -> TestResult<oteryn_dev_client::WorldSpatialEntity> {
     let start = tile(client.world_spatial().actor_position)?;
     let path = p04_fixture_route(world, start, &p04_visible_blockers(client))
-        .ok_or("P04 hunt fixture needs a nearby open combat tile")?;
+        .ok_or_else(|| format!("{row} hunt fixture needs a nearby open combat tile"))?;
     if path.len() > 32 {
-        return Err("P04 hunt fixture route exceeds its 32-step budget".into());
+        return Err(format!("{row} hunt fixture route exceeds its 32-step budget").into());
     }
-    evidence(&format!("P04_HUNT_ROUTE from={start:?} race={key} directions={path:?}"));
+    evidence(&format!("HUNT_ROUTE row={row} from={start:?} race={key} directions={path:?}"));
     for direction in path {
         client.service_liveness(Duration::from_secs(1)).await?;
         super::harness_support::route_step(client, world, direction).await?;
     }
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let position = client.world_spatial().actor_position;
-    evidence(&format!("FIXTURE_PLACEMENT row=P04.full fixture_hunt_position={position:?} target_race={key}"));
+    evidence(&format!("FIXTURE_PLACEMENT row={row} fixture_hunt_position={position:?} target_race={key}"));
     let target = parse_spawned_entity(&request_spawn(session, key.to_owned()).await?)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let target = loop {
         if let Some(entity) = client.world_entities().and_then(|view| view.get(&target)).copied() {
             if entity.kind != oteryn_dev_client::EntityKind::Creature {
-                return Err("P04 hunt fixture target is not a creature".into());
+                return Err(format!("{row} hunt fixture target is not a creature").into());
             }
             break entity;
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("P04 hunt fixture target {target:?} not visible from {position:?}").into());
+            return Err(format!("{row} hunt fixture target {target:?} not visible from {position:?}").into());
         }
         client.service_liveness(Duration::from_millis(50)).await?;
     };
-    evidence(&format!("FIXTURE_PLACEMENT row=P04.full fixture_hunt_position={position:?} target={:?} target_position={:?}", target.entity, target.position));
-    hunt_target(client, key, target).await
+    evidence(&format!("FIXTURE_PLACEMENT row={row} fixture_hunt_position={position:?} target={:?} target_position={:?}", target.entity, target.position));
+    Ok(target)
 }
 
-async fn hunt_target(
+pub(super) async fn hunt_target(
     client: &mut DevClientSession,
     key: &str,
     target: oteryn_dev_client::WorldSpatialEntity,
@@ -775,7 +786,7 @@ async fn buy_talisman_from_hanna(
     clients: &SeamClients<'_>,
     reference: std::num::NonZeroU32,
 ) -> TestResult {
-    use oteryn_dev_client::{EntityKind, client_runtime::npc_shop};
+    use oteryn_dev_client::client_runtime::npc_shop;
     use oteryn_protocol_oteryn::npc_service as npc;
 
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
@@ -808,21 +819,7 @@ async fn buy_talisman_from_hanna(
     };
     let path = route(world, from, near_hanna).ok_or("Hanna has no walking route")?;
     walk(client, world, &path).await?;
-    let basis = spatial_basis::current(client)?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entry| {
-                entry.kind == EntityKind::Npc
-                    && hanna.placements.iter().any(|p| {
-                        entry.position.x == i32::from(p.x)
-                            && entry.position.y == i32::from(p.y)
-                            && entry.position.floor == basis.floor(p.floor)
-                    })
-            })
-        })
-        .map(|entry| entry.entity)
-        .ok_or("Hanna actor absent at placement")?;
+    let actor = npc_lookup::live_npc(client, world, hanna).await?;
     for text in ["hi", "trade"] {
         let response = npc_shop::talk(
             client.session_mut(),

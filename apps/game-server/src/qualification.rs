@@ -450,14 +450,25 @@ async fn fetch_real(
     // observed, so ask again; every other answer is final.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
-        let raw = native_admission_source::http1_mtls::exchange(
+        let raw = match native_admission_source::http1_mtls::exchange(
             descriptor,
             operation,
             &encoded,
             &mut permit,
         )
         .await
-        .map_err(|error| format!("S1 exchange: {error:?}"))?;
+        {
+            Ok(raw) => raw,
+            // Both operations only read, so an exchange that did not complete is asked again too.
+            Err(native_admission_source::SourceError::Unavailable)
+                if tokio::time::Instant::now() < deadline =>
+            {
+                evidence("PLATFORM_OBSERVATION exchange repeated");
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                continue;
+            }
+            Err(error) => return Err(format!("S1 exchange: {error:?}").into()),
+        };
         match decode_response(&request, &source_authority(), &raw) {
             Ok(Response::Observed(observation)) => return Ok((observation, raw)),
             Ok(Response::Failure(admission_evidence::Failure::Unavailable))

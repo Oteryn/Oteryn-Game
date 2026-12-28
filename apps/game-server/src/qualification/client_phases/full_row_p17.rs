@@ -184,7 +184,13 @@ async fn cast(
             text: format!("exiva \"{target}\""),
         })
         .await?;
-    if outcome.status != CommandStatus::Accepted || outcome.disposition != expected {
+    // A refused spell is a Rejected command with its Rejected disposition.
+    let status = if expected == ChatDisposition::Ok {
+        CommandStatus::Accepted
+    } else {
+        CommandStatus::Rejected
+    };
+    if outcome.status != status || outcome.disposition != expected {
         return Err(format!(
             "Exiva reply: status={:?} disposition={:?} expected={expected:?}",
             outcome.status, outcome.disposition
@@ -204,7 +210,10 @@ async fn cast(
         .actor_vitals()
         .copied()
         .ok_or("Exiva caster post-cast vitals absent")?;
-    if expected == ChatDisposition::Rejected && after != before {
+    // Mana and health regenerate between two readings, so only a loss is a cost.
+    let charged =
+        after.mana < before.mana || after.health < before.health || after.soul < before.soul;
+    if expected == ChatDisposition::Rejected && charged {
         return Err(format!("refused Exiva changed vitals: {before:?} -> {after:?}").into());
     }
     if expected == ChatDisposition::Ok && after.mana >= before.mana {
@@ -223,6 +232,19 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
 }
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_P17_CASTER_ACCOUNT")]).await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    character_prep::declare_seeded(
+        "P17.full",
+        "level 8 Sorcerer who knows Find Person",
+        "the caster needs the spell that the settings control",
+    );
+    character_prep::prepare_build(clients, 1, 8, "c05-exiva").await?;
     let mut target = connect_character(clients, 0xd4, 0).await?;
     let mut caster = connect_character(clients, 0xd5, 1).await?;
     if !target
@@ -249,6 +271,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     add.extend(caster_name.as_bytes());
     if settings(&mut target, &add).await? != [1] {
         return Err("step 3 AddName lacked accepted receipt".into());
+    }
+    // A listed name alone allows nobody: the allow-list has its own switch.
+    if list(&mut target).await?.modes != 0 || settings(&mut target, &[0, 2]).await? != [1] {
+        return Err("step 3 the allow-list switch lacked its own accepted receipt".into());
     }
     let allowed = list(&mut target).await?;
     let (caster_id, listed_name) = allowed

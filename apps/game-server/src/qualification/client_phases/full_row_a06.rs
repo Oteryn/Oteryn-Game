@@ -93,11 +93,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     const PLAYER: usize = 1;
     character_prep::declare_seeded(
         "A06",
-        &format!("level {W11_BOSS_LEVEL} Knight with axe, rope and shovel"),
-        "the Fury Gate requires level 60 and the journey requires ten live Fury kills",
+        &format!("level {W11_BOSS_LEVEL} Knight with axe, rope and shovel, Premium"),
+        "the Fury Gate requires Premium and level 60 and the journey requires ten live Fury kills",
     );
     character_prep::prepare_build(clients, PLAYER, W11_BOSS_LEVEL, W11_BOSS_PROFILE).await?;
     let mut client = connect_character(clients, 0xa6, PLAYER).await?;
+    character_prep::grant_premium(&client).await?;
     let initial_session = client.join_snapshot().game_session_id;
     let mut failures = Vec::new();
     let completion = verdict::indexed_timeout(

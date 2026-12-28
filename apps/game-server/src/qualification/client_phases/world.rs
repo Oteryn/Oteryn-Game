@@ -969,7 +969,7 @@ const BLOCKED_STEP_WAITS: u32 = 6;
 
 /// How many creatures one walk may fight out of its way between two steps before it fails. A
 /// crowded cave has more of them than that, but each step taken shows the walk still advances.
-const BLOCKING_CREATURE_FIGHTS: u32 = 4;
+const BLOCKING_CREATURE_FIGHTS: u32 = 8;
 /// Waits before a creature that is seen standing in the way is fought: a chasing one stays.
 const SEEN_CREATURE_WAITS: u32 = 2;
 

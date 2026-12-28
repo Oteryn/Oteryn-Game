@@ -246,11 +246,20 @@ async fn journey(clients: &SeamClients<'_>, results: &mut Results) -> TestResult
         const ROPE: u32 = 3003;
         character_prep::declare_seeded(ROW, "one rope", "prove a denied house drop retains the carried item");
         character_prep::grant_item(&peer, ROPE, 1).await?;
-        full_e2ef4::keep_alive(&mut owner, enter_house(&mut peer, world, entrance)).await?;
+        // A fixture item shows in the next admission, not in the open session.
+        full_e2ef4::keep_alive(&mut owner, async {
+            harness_support::seed_logout(&mut peer).await?;
+            peer = connect_character(&scoped, 0xa2, 1).await?;
+            enter_house(&mut peer, world, entrance).await
+        })
+        .await?;
         let rope = provisioning::item_reference(&provisioning::item_index()?, ROPE)?;
         let held = full_row_e09::item(&peer, rope)?;
-        replace_list(&mut owner, clients.world, town, door_list, Vec::new()).await?;
-        replace_list(&mut owner, clients.world, town, HouseAclSelector::Subowner, Vec::new()).await?;
+        full_e2ef4::keep_alive(&mut peer, async {
+            replace_list(&mut owner, clients.world, town, door_list, Vec::new()).await?;
+            replace_list(&mut owner, clients.world, town, HouseAclSelector::Subowner, Vec::new()).await
+        })
+        .await?;
         let position = peer.world_spatial().actor_position;
         let (moved, payload, _) = character_prep::move_item_unless_busy(&mut peer, &ItemMoveIntent {
             source: held.handle,
@@ -266,7 +275,7 @@ async fn journey(clients: &SeamClients<'_>, results: &mut Results) -> TestResult
     results
         .step("peer-logout", logout(&mut peer, &scoped))
         .await;
-    furniture_steps(results, &mut owner, world, entrance).await;
+    furniture_steps(results, &mut owner, &scoped, world, entrance).await;
     results
         .step("owner-logout", logout(&mut owner, &scoped))
         .await;
@@ -625,10 +634,15 @@ async fn bank_gold(client: &mut DevClientSession) -> TestResult<u64> {
         .bank_gold)
 }
 
+/// Where the walk from the town to the nearest `goal` tile ends.
+fn walk_end(world: &BundleWorld, goal: impl Fn(TilePos) -> bool) -> Option<TilePos> {
+    route(world, TOWN, goal)?
+        .into_iter()
+        .try_fold(TOWN, |at, direction| destination(world, at, direction))
+}
+
 async fn mail_steps(clients: &SeamClients<'_>, results: &mut Results) {
-    use oteryn_protocol_oteryn::item_view::{
-        ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome, WorldTilePosition,
-    };
+    use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
     let setup = verdict::indexed_timeout(Duration::from_secs(75), async {
         let recipient_name = full_row_g26::character_name(clients, 0).await?;
         let world = full_e2ef7::qualification_world(clients)?;
@@ -639,15 +653,29 @@ async fn mail_steps(clients: &SeamClients<'_>, results: &mut Results) {
             "two blank letters",
             "exercise mailbox drag and an immediate second posting",
         );
-        reset_core_fixture_position(
-            clients,
-            ActorPosition {
-                x: TOWN.x.into(),
-                y: TOWN.y.into(),
-                floor: -i16::from(TOWN.floor),
-            },
-        )
-        .await?;
+        // Both walks end where a player stands; the characters start a few steps before that.
+        let (posting_box, _) = full_row_e09::mailbox(world, &index, TOWN)?;
+        let beside_box = |at: TilePos| {
+            at.floor == posting_box.floor
+                && at
+                    .x
+                    .abs_diff(posting_box.x)
+                    .max(at.y.abs_diff(posting_box.y))
+                    <= 1
+        };
+        for (slot, purpose, end) in [
+            (
+                0,
+                "walk to the depot locker",
+                walk_end(world, |at| near_locker(world, at)),
+            ),
+            (1, "walk to the mailbox", walk_end(world, beside_box)),
+        ] {
+            let end = end.ok_or("no way from the town to the depot and the mailbox")?;
+            let start = character_prep::placement_start(world, end, |at| at == end)
+                .ok_or("no walkable start for the mail step")?;
+            character_prep::place_released_character(clients, slot, ROW, start, purpose).await?;
+        }
         let mut sender =
             character_prep::connect_world_with_items(clients, 0xa3, &[(3505, 2)]).await?;
         let mut recipient =
@@ -685,70 +713,38 @@ async fn mail_steps(clients: &SeamClients<'_>, results: &mut Results) {
         })
         .ok_or("no route to the authored mailbox")?;
         full_e2ef4::keep_alive(&mut recipient, walk(&mut sender, world, &path)).await?;
-        let mailbox_handle = full_row_e09::visible_mailbox_handle(&mut sender, &index, mailbox)?;
         let balance = full_row_e09::units(&sender, letter);
         Ok::<_, Box<dyn std::error::Error>>((
-            sender,
-            recipient,
-            mailbox,
-            initial,
-            first,
-            second,
-            mailbox_handle,
-            text,
-            letter,
-            balance,
+            sender, recipient, mailbox, initial, first, second, text, letter, balance,
         ))
     })
     .await;
-    let (
-        mut sender,
-        mut recipient,
-        mailbox,
-        initial,
-        handle,
-        second,
-        mailbox_handle,
-        text,
-        letter,
-        balance,
-    ) = match setup {
-        Ok(Ok(value)) => value,
-        Ok(Err(error)) => {
-            results.fail("drag-letter-to-mailbox", &error.to_string());
-            results.fail("read-delivered-letter", "mail-setup-failed");
-            results.fail("second-post-exhausted", "mail-setup-failed");
-            return;
-        }
-        Err(_) => {
-            results.fail("drag-letter-to-mailbox", "mail-setup-timed-out");
-            results.fail("read-delivered-letter", "mail-setup-timed-out");
-            results.fail("second-post-exhausted", "mail-setup-timed-out");
-            return;
-        }
-    };
+    let (mut sender, mut recipient, mailbox, initial, handle, second, text, letter, balance) =
+        match setup {
+            Ok(Ok(value)) => value,
+            Ok(Err(error)) => {
+                results.fail("drag-letter-to-mailbox", &error.to_string());
+                results.fail("read-delivered-letter", "mail-setup-failed");
+                results.fail("second-post-exhausted", "mail-setup-failed");
+                return;
+            }
+            Err(_) => {
+                results.fail("drag-letter-to-mailbox", "mail-setup-timed-out");
+                results.fail("read-delivered-letter", "mail-setup-timed-out");
+                results.fail("second-post-exhausted", "mail-setup-timed-out");
+                return;
+            }
+        };
     let mut second_post = None;
     results
         .step("drag-letter-to-mailbox", async {
-            let destination = ItemMoveDestination::Ground(WorldTilePosition {
-                x: mailbox.x.into(),
-                y: mailbox.y.into(),
-                floor: -i16::from(mailbox.floor),
-            });
-            let (moved, _, _) = character_prep::move_item_unless_busy(
-                &mut sender,
-                &ItemMoveIntent {
-                    source: handle,
-                    destination,
-                },
-            )
-            .await?;
-            if moved.outcome != ItemMoveOutcome::Moved {
-                return Err(format!("mailbox drag: {moved:?}").into());
+            let posted = full_row_e09::post(&mut sender, handle, mailbox).await?;
+            if posted != ItemMoveOutcome::Moved {
+                return Err(format!("mailbox drag: {posted:?}").into());
             }
             // Send immediately, before waiting for either client's publication. The
             // mailbox throttle is one second per sender, including a drag-to-post.
-            second_post = Some(full_row_e09::post(&mut sender, second.get(), mailbox_handle).await);
+            second_post = Some(full_row_e09::post(&mut sender, second, mailbox).await);
             character_prep::await_state(&mut sender, "sender letter removed", |client, _| {
                 (full_row_e09::units(client, letter).checked_add(1) == Some(balance)).then_some(())
             })
@@ -766,13 +762,13 @@ async fn mail_steps(clients: &SeamClients<'_>, results: &mut Results) {
     results
         .step("second-post-exhausted", async {
             let outcome = second_post.ok_or("first post did not complete")??;
-            if outcome != oteryn_protocol_oteryn::mail::MailOutcome::Exhausted
+            if outcome != ItemMoveOutcome::Rejected
                 || !sender.inventory().is_some_and(|inventory| {
                     inventory.entries.iter().any(|entry| entry.handle == second)
                 })
             {
                 return Err(format!(
-                    "immediate second post must be exhausted and retain its letter: {outcome:?}"
+                    "immediate second post must be refused and retain its letter: {outcome:?}"
                 )
                 .into());
             }
@@ -918,17 +914,18 @@ async fn unfunded_bid(bidder: &mut DevClientSession, world: [u8; 16]) -> TestRes
     Ok(())
 }
 
+// The shipped oven pair, HOUSE-ITEM-WIRE-1 (furniture 6355, reversible kit 6371).
+pub(super) const KIT: u32 = 6371;
+pub(super) const OVEN: u32 = 6355;
+
 async fn furniture_steps(
     results: &mut Results,
     owner: &mut DevClientSession,
+    clients: &SeamClients<'_>,
     world: &BundleWorld,
     entrance: TilePos,
 ) {
     use oteryn_protocol_oteryn::house_wrap as wrap;
-    use oteryn_protocol_oteryn::world_map::MapDefinition;
-    // The shipped oven pair, HOUSE-ITEM-WIRE-1 (furniture 6355, reversible kit 6371).
-    const KIT: u32 = 6371;
-    const OVEN: u32 = 6355;
     let mut installed = None;
     results
         .step("unwrap-kit-into-visible-furniture", async {
@@ -938,60 +935,17 @@ async fn furniture_steps(
                 "exercise the reversible oven pair",
             );
             character_prep::grant_item(owner, KIT, 1).await?;
-            let index = provisioning::item_index()?;
-            let kit = provisioning::item_reference(&index, KIT)?;
-            let oven = MapDefinition::Item(provisioning::item_reference(&index, OVEN)?);
+            // A fixture item shows in the next admission, not in the open session.
+            harness_support::seed_logout(owner).await?;
+            *owner = connect_character(clients, 0xa1, 0).await?;
+            let kit = provisioning::item_reference(&provisioning::item_index()?, KIT)?;
             character_prep::await_state(owner, "carried oven kit", |owner, _| {
                 full_row_e09::item(owner, kit).ok()
             })
             .await?;
-            let before = full_row_e09::units(owner, kit);
             enter_house(owner, world, entrance).await?;
-            let at = owner.world_spatial().actor_position;
-            let marker = world
-                .facts()
-                .house_id(tile(at)?)
-                .ok_or("owner is not on an authored house cell")?;
-            let map = owner
-                .session_mut()
-                .world_map_snapshot()
-                .ok_or("missing house map")?;
-            let position = map
-                .tiles
-                .iter()
-                .filter(|cell| {
-                    cell.position != at
-                        && cell.position.floor == at.floor
-                        && cell.ground_speed != 0
-                        && cell
-                            .position
-                            .x
-                            .abs_diff(at.x)
-                            .max(cell.position.y.abs_diff(at.y))
-                            == 1
-                        && cell.items.len() == 1
-                        && !cell.more
-                })
-                .find(|cell| {
-                    tile(cell.position).ok().is_some_and(|cell| {
-                        world.facts().house_id(cell) == Some(marker)
-                            && world.facts().house_door(cell, marker).is_none()
-                    })
-                })
-                .ok_or("no empty neighbouring house tile for the oven")?
-                .position;
-            // Handoff replaces session-local handles, so resolve the carried kit again.
-            let handle = full_row_e09::item(owner, kit)?.handle;
-            let request =
-                furniture_request(owner, wrap::Action::Unwrap, Some(handle), None).await?;
-            furniture_commit(owner, request, handle, position).await?;
-            installed = Some((request.item, position, oven, kit, before));
-            character_prep::await_state(owner, "unwrapped oven on selected tile", |owner, _| {
-                let observed = full_row_e09::units(owner, kit).checked_add(1) == Some(before)
-                    && furniture_at(owner, position, oven).is_some();
-                observed.then_some(())
-            })
-            .await
+            installed = Some(install_oven(owner, world).await?);
+            Ok(())
         })
         .await;
     results
@@ -1018,7 +972,72 @@ async fn furniture_steps(
         .await;
 }
 
-fn furniture_at(
+type Installed = (
+    [u8; 16],
+    ActorPosition,
+    oteryn_protocol_oteryn::world_map::MapDefinition,
+    std::num::NonZeroU32,
+    u64,
+);
+
+/// Unwrap the carried oven kit on an empty house tile beside `owner`.
+pub(super) async fn install_oven(
+    owner: &mut DevClientSession,
+    world: &BundleWorld,
+) -> TestResult<Installed> {
+    use oteryn_protocol_oteryn::house_wrap as wrap;
+    use oteryn_protocol_oteryn::world_map::MapDefinition;
+    let index = provisioning::item_index()?;
+    let kit = provisioning::item_reference(&index, KIT)?;
+    let oven = MapDefinition::Item(provisioning::item_reference(&index, OVEN)?);
+    let before = full_row_e09::units(owner, kit);
+    let at = owner.world_spatial().actor_position;
+    let marker = world
+        .facts()
+        .house_id(tile(at)?)
+        .ok_or("owner is not on an authored house cell")?;
+    let map = owner
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("missing house map")?;
+    let position = map
+        .tiles
+        .iter()
+        .filter(|cell| {
+            cell.position != at
+                && cell.position.floor == at.floor
+                && cell.ground_speed != 0
+                && cell
+                    .position
+                    .x
+                    .abs_diff(at.x)
+                    .max(cell.position.y.abs_diff(at.y))
+                    == 1
+                && cell.items.len() == 1
+                && !cell.more
+        })
+        .find(|cell| {
+            tile(cell.position).ok().is_some_and(|cell| {
+                world.facts().house_id(cell) == Some(marker)
+                    && world.facts().house_door(cell, marker).is_none()
+            })
+        })
+        .ok_or("no empty neighbouring house tile for the oven")?
+        .position;
+    // Handoff replaces session-local handles, so resolve the carried kit again.
+    let handle = full_row_e09::item(owner, kit)?.handle;
+    let request = furniture_request(owner, wrap::Action::Unwrap, Some(handle), None).await?;
+    furniture_commit(owner, request, handle, position).await?;
+    character_prep::await_state(owner, "unwrapped oven on selected tile", |owner, _| {
+        let observed = full_row_e09::units(owner, kit).checked_add(1) == Some(before)
+            && furniture_at(owner, position, oven).is_some();
+        observed.then_some(())
+    })
+    .await?;
+    Ok((request.item, position, oven, kit, before))
+}
+
+pub(super) fn furniture_at(
     client: &mut DevClientSession,
     position: ActorPosition,
     definition: oteryn_protocol_oteryn::world_map::MapDefinition,
@@ -1032,7 +1051,7 @@ fn furniture_at(
     })
 }
 
-async fn furniture_request(
+pub(super) async fn furniture_request(
     client: &mut DevClientSession,
     action: oteryn_protocol_oteryn::house_wrap::Action,
     handle: Option<oteryn_protocol_oteryn::item_view::ItemHandle>,
@@ -1067,7 +1086,7 @@ async fn furniture_request(
     Err(format!("no {action:?} entry for the selected item").into())
 }
 
-async fn furniture_commit(
+pub(super) async fn furniture_commit(
     client: &mut DevClientSession,
     mut request: oteryn_protocol_oteryn::house_wrap::Request,
     handle: oteryn_protocol_oteryn::item_view::ItemHandle,
