@@ -235,6 +235,14 @@ impl<S: oteryn_dev_client::native_session::SessionStream> SettledReply
     }
 }
 
+/// The id of the command sent last. A busy reply uses up its id, so the reply of
+/// `settled_reply` belongs to this id and not to the one that was free before the call.
+pub(super) fn last_command_id<S: oteryn_dev_client::native_session::SessionStream>(
+    client: &oteryn_dev_client::native_session::Session<S>,
+) -> u64 {
+    client.next_command_id().saturating_sub(1)
+}
+
 /// The same bound for the raw reply of one command; see `SettledReply`.
 pub(super) async fn command_unless_busy(
     client: &mut oteryn_dev_client::DevClientSession,

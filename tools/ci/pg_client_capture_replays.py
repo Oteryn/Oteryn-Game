@@ -12,6 +12,10 @@ import sys
 import tempfile
 
 
+# Heads before the scenario package run the producers from the library harness.
+SERVERS = ('oteryn-gameplay-dispatch-scenarios::oteryn-gameplay-dispatch-scenarios', 'oteryn-gameplay-dispatch')
+
+
 @dataclass(frozen=True)
 class Replay:
     name: str
@@ -21,9 +25,9 @@ class Replay:
     schema: str
     producer_marker: str
     consumer_marker: str
+    server: str = SERVERS[-1]
 
 
-SERVER = 'oteryn-gameplay-dispatch'
 CLIENT = 'oteryn-client'
 ITEM = 'play::tests::feature_0015_item_use::activity_scope::actual_capture::'
 BOSS = 'play::tests::feature_0117_boss_encounter::actual_capture::'
@@ -69,13 +73,13 @@ def listed_cases(listing):
 def partition(filters, listing):
     available = listed_cases(listing)
     resolved = []
-    if any(binary == SERVER for binary, _ in available):
+    if any(binary in SERVERS for binary, _ in available):
         for case in CASES:
-            matches = [name for binary, name in available
-                       if binary == SERVER and name.rsplit('::', 1)[-1] == case.producer]
+            matches = [(binary, name) for binary, name in available
+                       if binary in SERVERS and name.rsplit('::', 1)[-1] == case.producer]
             if len(matches) != 1:
                 raise ValueError('dispatch archive needs exactly one real capture producer: ' + case.producer)
-            resolved.append(replace(case, producer=matches[0]))
+            resolved.append(replace(case, server=matches[0][0], producer=matches[0][1]))
     parsed = []
     for line in filters:
         match = FILTER.fullmatch(line)
@@ -84,8 +88,8 @@ def partition(filters, listing):
         parsed.append(match.groups())
     if len(parsed) != len(set(parsed)):
         raise ValueError('duplicate assigned test')
-    selected = [case for case in resolved if (SERVER, case.producer) in parsed]
-    special = {test_filter(SERVER, case.producer) for case in selected}
+    selected = [case for case in resolved if (case.server, case.producer) in parsed]
+    special = {test_filter(case.server, case.producer) for case in selected}
     ordinary = [line for line in filters if line not in special]
     if sorted(ordinary + list(special)) != sorted(filters):
         raise ValueError('capture routing changed the assigned PG test set')
@@ -213,7 +217,7 @@ def replay(case, args, client_archive, client_listing, evidence, run=logged):
             capture = Path(scratch) / 'capture.json'
             variable = case.variable + '=' + str(capture)
             options = ['--success-output', 'immediate', '--failure-output', 'immediate', '--no-tests', 'fail', '--retries', '0']
-            command = nextest(args.archive, args.workspace, [test_filter(SERVER, case.producer)], args.priority) + options
+            command = nextest(args.archive, args.workspace, [test_filter(case.server, case.producer)], args.priority) + options
             result['producer_exit'] = run(wrapped(args.runner, command, [variable]), producer_log)
             completed(result['producer_exit'], producer_log, case.producer_marker)
             if capture.is_symlink() or not capture.is_file() or capture.stat().st_size > 32 * 1024 * 1024:

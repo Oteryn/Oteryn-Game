@@ -596,7 +596,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         };
         let survey_position = self.carried_survey_position(actor, &bound).await?;
-        let callback = {
+        let refused = crate::gameplay_transport::quest_tool_use::carried_refusal(&bound);
+        let selected = {
             let sessions = self.states.quest_sessions.lock().map_err(|_| ())?;
             let tracks = sessions
                 .get(&command.game_session_id)
@@ -613,32 +614,36 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                             .is_some_and(|v| (s.minimum..=s.maximum).contains(&v))
                     })
                 };
-            let mut selected = bound.into_iter().filter(|c| {
-                crate::gameplay_transport::cosmetic_item_use::quest_targets::accepts(c, intent)
-                    && crate::gameplay_transport::quest_tool_use::matches_carried_site(
-                        c,
-                        survey_position,
-                    )
-                    && reward_callbacks::fresh_carried_source(c, catalogue, tracks)
-                    && eligible(&c.storage)
-                    && c.requires.iter().all(|r| r.holds(catalogue, tracks))
-                    && c.state_ops
-                        .iter()
-                        .all(|op| op.advisory_holds(catalogue, tracks))
-                    && c.participants.iter().all(|p| {
-                        eligible(&p.storage)
-                            && p.state_ops
-                                .iter()
-                                .all(|op| op.advisory_holds(catalogue, tracks))
-                    })
-            });
-            let Some(callback) = selected.next() else {
-                return Ok(Some(outcome(UseDisposition::Rejected)));
-            };
-            if selected.next().is_some() {
-                return Ok(Some(outcome(UseDisposition::Rejected)));
-            }
-            callback.clone()
+            bound
+                .into_iter()
+                .filter(|c| {
+                    crate::gameplay_transport::cosmetic_item_use::quest_targets::accepts(c, intent)
+                        && crate::gameplay_transport::quest_tool_use::matches_carried_site(
+                            c,
+                            survey_position,
+                        )
+                        && reward_callbacks::fresh_carried_source(c, catalogue, tracks)
+                        && eligible(&c.storage)
+                        && c.requires.iter().all(|r| r.holds(catalogue, tracks))
+                        && c.state_ops
+                            .iter()
+                            .all(|op| op.advisory_holds(catalogue, tracks))
+                        && c.participants.iter().all(|p| {
+                            eligible(&p.storage)
+                                && p.state_ops
+                                    .iter()
+                                    .all(|op| op.advisory_holds(catalogue, tracks))
+                        })
+                })
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let Ok(callback) = self.one_carried_callback(actor, intent, selected).await else {
+            return Ok(Some(outcome(UseDisposition::Rejected)));
+        };
+        let Some(callback) = callback else {
+            self.say_use_lines(command, refused);
+            return Ok(Some(outcome(UseDisposition::Rejected)));
         };
         let Some(permit) = self.host.optional_spell_lane_permit().await else {
             return Ok(Some(outcome(UseDisposition::Rejected)));
@@ -780,17 +785,17 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             if samples_corpse {
                 self.states.loop_ground.invalidate();
             }
-            if callback.survey.is_some() && matches!(result, QuestTransitionOutcome::Committed(_)) {
-                for line in &callback.reply {
-                    self.states
-                        .chat
-                        .push_quest_feedback(command.game_session_id, line);
-                }
+            if matches!(result, QuestTransitionOutcome::Committed(_)) {
+                self.say_use_lines(command, &callback.reply);
+                self.show_use_cues(actor, &callback.magic_effects).await;
             }
             self.refresh_quest_session(command.game_session_id, false)
                 .await;
             UseDisposition::Committed
         } else {
+            if !samples_corpse {
+                self.say_use_lines(command, &callback.failure_reply);
+            }
             UseDisposition::Rejected
         };
         self.settle_reward_scripts(scripted, disposition).await;

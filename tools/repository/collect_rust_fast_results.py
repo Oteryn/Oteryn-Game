@@ -310,7 +310,10 @@ def validate_junit(path, pending, code):
             raise ValueError("incomplete JUnit test count")
         if any(counts.get(name, 0) > cases for name in ("failures", "errors", "skipped")):
             raise ValueError("incomplete JUnit outcome count")
-        if node.tag == "testsuite" and node.attrib.get("name", "").split("::", 1)[0] not in pending:
+        suite = node.attrib.get("name", "").split("::", 1)[0]
+        # The scenario package holds the tests of the dispatch package.
+        if node.tag == "testsuite" and suite not in pending and not (
+                suite == "oteryn-gameplay-dispatch-scenarios" and "oteryn-gameplay-dispatch" in pending):
             raise ValueError("JUnit contains an unselected package")
     if failed != (code == 100):
         raise ValueError("JUnit failure status disagrees with the completed result")

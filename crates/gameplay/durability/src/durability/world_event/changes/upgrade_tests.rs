@@ -182,6 +182,7 @@ async fn read_double_draws(root: &DurabilityRoot, pool: &sqlx::PgPool) -> TestRe
     let mut wanted = vec![true, false];
     for epoch in 1..=64_u64 {
         let mut day = changes::roll(world, epoch, 0)?;
+        day.world_counters = false;
         day.recipes = Selected::roll(world.as_bytes(), epoch)?;
         let drawn = day.encounters;
         let shown = encounters::follow_recipes(drawn, day.recipes);

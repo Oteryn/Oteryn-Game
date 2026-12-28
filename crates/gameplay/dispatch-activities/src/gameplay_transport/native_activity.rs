@@ -28,18 +28,19 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::native_activity::{
     ActivityAttemptKey, NativeActivityAttempt, NativeActivityCommit, NativeActivityOutcome,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::{
-    AdmissionOwners, item_fence_of, respawn_cell_admissible,
+    AdmissionOwners, flag_checkout_ref, item_fence_of, respawn_cell_admissible,
 };
 use std::ops::Deref;
 use std::sync::Arc;
 
 #[allow(clippy::result_unit_err)]
+/// An error tells whether the durability holder was busy, so nothing was accepted.
 pub async fn refresh_activity_accounts(
     source: &oteryn_gameplay_dispatch_core::gameplay_transport::fresh_evidence::FreshEvidenceSource,
     root: &crate::durability::DurabilityRoot,
     node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
     accounts: &[[u8; 16]],
-) -> Result<(), ()> {
+) -> Result<(), bool> {
     for account in accounts {
         source
             .refresh_account(
@@ -51,7 +52,8 @@ pub async fn refresh_activity_accounts(
             .map_err(|error| {
                 oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(&format!(
                     "activity_account_evidence_unavailable {error}"
-                ))
+                ));
+                error.holder_busy()
             })?;
     }
     Ok(())
@@ -530,7 +532,12 @@ where
             accounts.dedup();
             refresh_activity_accounts(self.evidence, self.root, self.holder, &accounts)
                 .await
-                .map_err(|_| Stage("account_evidence"))?;
+                .map_err(|busy| {
+                    if busy && attempt.soulpit.is_some() {
+                        flag_checkout_ref(&DurabilityError::RootNotReady);
+                    }
+                    Stage("account_evidence")
+                })?;
             #[cfg(any(test, feature = "test-support"))]
             if attempt.soulpit.is_some() {
                 eprintln!("SRX3_SOULPIT HANDOFF_STAGE evidence_held_durable_enter");
@@ -574,7 +581,14 @@ where
             if attempt.soulpit.is_some() {
                 eprintln!("SRX3_SOULPIT HANDOFF_DURABLE_RESULT {result:?}");
             }
-            let result = result.map_err(|error| Durable("durable_enter", error))?;
+            let result = result.map_err(|error| {
+                // A refused checkout issued nothing. The USE is parked and resumes this attempt;
+                // boss levers answer a busy holder with their own payload.
+                if attempt.soulpit.is_some() {
+                    flag_checkout_ref(&error);
+                }
+                Durable("durable_enter", error)
+            })?;
             match result {
                 ActivityEnterOutcome::Entered(receipt)
                 | ActivityEnterOutcome::Replayed(receipt) => {
@@ -719,7 +733,14 @@ where
             let (current, _) = FreshAdmissionStore::from_root(self.root.clone())
                 .current_session_at(transfer.destination_session)
                 .await
-                .map_err(|error| Durable("destination_session_read", error))?;
+                .map_err(|error| {
+                    // The entry is committed and kept in the attempt, so the parked USE goes on
+                    // from here once the holder is free.
+                    if attempt.soulpit.is_some() {
+                        flag_checkout_ref(&error);
+                    }
+                    Durable("destination_session_read", error)
+                })?;
             let fence = item_fence_of(current).ok_or(Stage("destination_item_fence"))?;
             if current.session_state() != GameSessionState::Active
                 || current.current_transport() != Some(transport)

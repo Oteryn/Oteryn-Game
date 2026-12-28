@@ -65,7 +65,7 @@
         "class"
       ],
       "codes": [],
-      "note": "PR3106: logical appearance observation refusal; class is content, fence, revision, state, visibility or conditions. Durable failures retain the existing retry diagnostics. No player identifiers, payloads or raw errors."
+      "note": "PR3106: logical appearance observation refusal; class is census, content, fence, revision, state, visibility or conditions. Durable failures retain the existing retry diagnostics. No player identifiers, payloads or raw errors."
     },
     {
       "event": "appearance_observation_skipped",
@@ -92,6 +92,16 @@
       "note": "A temporary look of a player that the active content cannot show; the base look is shown instead. Logged once per look and process. look is an item or outfit key, no player identifiers."
     },
     {
+      "event": "appearance_refresh_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage"
+      ],
+      "codes": [],
+      "note": "An appearance refresh failed; stage is Compose (nothing was sent), Read or Write (the stream refused a frame). No player identity."
+    },
+    {
       "event": "appearance_refresh_slow",
       "level": "info",
       "span": false,
@@ -100,7 +110,7 @@
         "limit"
       ],
       "codes": [],
-      "note": "A periodic appearance refresh ran out of its window with a late read, so the last sent view stays. Count is the number in a row; at the limit the session ends as for a lost read. No player identity."
+      "note": "A periodic appearance refresh ran out of its window with a late read, or could not be composed, so the last sent view stays. Count is the number in a row; at the limit the session ends as for a lost read. No player identity."
     },
     {
       "event": "arena_portal_gate_busy",
@@ -710,6 +720,17 @@
       ],
       "codes": [],
       "note": "S7-1 port: a daily reward command could not read its reward view or run its returner reward. Phase is reward_view or returner; error is the typed claim error debug form; command_id correlates the refusal. No player identity."
+    },
+    {
+      "event": "depot_command_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "step",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A depot command ended without an answer of the depot. Step is the closed set session, replay, spell_lane, page, commit or final_session; reason is the typed durability error, or no_permit. No player identity."
     },
     {
       "event": "dispenser_cask_collision_failed",
@@ -1486,6 +1507,16 @@
       "note": "Disposable qualification trace of a refused target walk step, its origin cell and disposition."
     },
     {
+      "event": "quest_creature_ejection_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A quest object that closes could not move a creature off its tiles; the creature stays. Reason is the refusal of the move."
+    },
+    {
       "event": "quest_callback_resume_refused",
       "level": "warn",
       "span": false,
@@ -1515,10 +1546,11 @@
       "span": false,
       "fields": [
         "key",
-        "at"
+        "at",
+        "cause"
       ],
       "codes": [],
-      "note": "A quest USE was refused by the check at this source line; unnamed when no check named itself, as at the time limit. Callback key only, no player identity."
+      "note": "A quest USE was refused by the check at this source line; unnamed when no check named itself, as at the time limit. The cause is the durable refusal or error name, none when no transition ran. Callback key only, no player identity."
     },
     {
       "event": "quick_loot_refused",

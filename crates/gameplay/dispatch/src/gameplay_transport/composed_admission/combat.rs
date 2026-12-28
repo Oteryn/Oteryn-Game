@@ -169,6 +169,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 RefusalDetail::TargetNotAllowed
             };
+            // A protection zone answers before the secure mode and the other PvP rules.
+            if !control_lost
+                && oteryn_gameplay_dispatch_core::gameplay_transport::attack::target_facts(
+                    &runtime,
+                    room,
+                    actor,
+                    game_session_id,
+                    player,
+                    now,
+                )
+                .is_ok_and(|facts| {
+                    facts.admit().is_err_and(|refusal| {
+                        oteryn_gameplay_dispatch_core::gameplay_transport::attack::refusal_reason(
+                            refusal,
+                        ) == super::super::attack::AttackTargetReason::ProtectionZone
+                    })
+                })
+            {
+                super::super::attack::log_target_reason(
+                    "refuse",
+                    command_id,
+                    target.ok_or(not_allowed)?,
+                    super::super::attack::AttackTargetReason::ProtectionZone,
+                );
+                return Ok(AttackIntentDisposition::ProtectionZone);
+            }
             let equipment = equipment
                 .as_ref()
                 .map_err(pvp_live::selection_refusal)?

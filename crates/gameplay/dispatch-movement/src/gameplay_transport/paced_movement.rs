@@ -652,7 +652,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
                 return super::park_step(busy);
             }
             #[cfg(any(test, feature = "test-support"))]
-            eprintln!("M25 movement preflight rejected at {}", line!());
+            eprintln!("M25 movement preflight rejected at {}: {error:?}", line!());
             operator_event("event=step_rejected_pvp_locks");
             return (StepOutcome::rejected(), None);
         }
@@ -988,24 +988,15 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
         let pvp_blocking = self.host.pvp_blocker(blocking, pvp_blocked);
         let origin = runtime.read_actor_position(actor).ok();
         let blocked_callback = origin.and_then(|origin| {
-            use crate::content::{CollisionClass, LogicalCell};
             let map = self.host.bundle_map()?;
-            let position = origin.position();
-            let (dx, dy) = cardinal.delta();
-            let source = MovementLocalPosition {
-                x: position.x.checked_add(dx)?,
-                y: position.y.checked_add(dy)?,
-                floor: position.floor,
-            };
             let cells = &self.movement_cells;
-            let cell = LogicalCell {
-                x: source.x,
-                y: source.y,
-                z: source.floor.into(),
-            };
-            if cells.index().lookup(cells.scope(), cell) != Ok(CollisionClass::Blocked) {
-                return None;
-            }
+            let source = crate::map::floor::blocked_step_source(
+                &runtime,
+                cells,
+                origin.position(),
+                cardinal,
+                &pvp_blocking,
+            )?;
             let (callback, key) = self.host.blocked_step(&pvp_blocking, source)?;
             let landing = self.host.blocked_step_destination(callback)?;
             if ghost_swimming_blocked(&runtime, map, actor, landing) {

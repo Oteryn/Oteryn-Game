@@ -135,6 +135,7 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
     // two Draconia plates, the ornamented shield switch and the lower Spike portal, the way
     // off the Schrodinger island, six dreamer tower portals and three sewer repairs.
     // The Rookie Guard audit adds its four reward containers.
+    // The Dark Cathedral adds six levers and their gate, the Tibia Tales the Edron orc cave lever.
     let entry_rows = crate::r4_entries::rows("world-callbacks", "callbacks")?.len();
     // Six Cults callbacks moved from the shared document to the scripted entries.
     let cults: serde_json::Value = serde_json::from_str(include_str!(
@@ -153,7 +154,7 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
             "{key}"
         );
     }
-    assert_eq!(base.len(), 2_802 + entry_rows);
+    assert_eq!(base.len(), 2_810 + entry_rows);
     for key in [
         "oteryn:quest-callback/authored-make-believe-pocaro-approach",
         "oteryn:quest-callback/authored-windward-survey-entry",
@@ -201,7 +202,8 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
     // Grave Danger boss levers and the crackler room lever add five, the Scarlett
     // alcove wall one, the Grave Danger ways back thirteen.
     // Jungle Camp adds its two callbacks here as well.
-    assert_eq!(callbacks.len(), 3_242 + entry_rows + bound_rows);
+    // The Dark Cathedral levers and their gate add seven, Ratmiral's water one.
+    assert_eq!(callbacks.len(), 3_250 + entry_rows + bound_rows);
     assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
     assert!(bindings.world_callbacks().next().is_some());
     // The authored ring reset replaces its base callback in the composed registry.

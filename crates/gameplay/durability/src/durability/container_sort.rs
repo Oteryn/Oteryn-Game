@@ -302,7 +302,7 @@ const SLOT_ENTRIES_SQL: &str = "SELECT item_instance_id::text, placement_ordinal
 /// up one. A slot past the last entry is last. A merge placed no entry, so nothing changes. The
 /// rotation keeps the parent's ordinals and is admitted by a sort receipt under the move's
 /// CommandRef, exactly as a container sort is.
-pub(super) async fn place_at_slot(
+pub(in crate::durability) async fn place_at_slot(
     tx: &mut Transaction<'_, Postgres>,
     fence: &CurrentCharacterItemFence,
     command: CommandRef,

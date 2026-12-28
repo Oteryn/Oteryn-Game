@@ -138,6 +138,28 @@ pub struct ArenaAccess {
     pub summon_y: i32,
     pub award_category: u8,
     pub award: String,
+    #[serde(default)]
+    pub surrender: Surrender,
+}
+
+/// What the portal of a pit does to the one who gives up, beside ending the match. Crystal
+/// svargrond_arena/movements_arena_pit.lua:1-25.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Surrender {
+    pub look: u16,
+    pub look_for_ms: u32,
+    pub say: String,
+}
+
+impl Default for Surrender {
+    fn default() -> Self {
+        Self {
+            look: 111,
+            look_for_ms: 120_000,
+            say: "Coward!".into(),
+        }
+    }
 }
 
 // A malformed embedded record is a build defect.
@@ -427,7 +449,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             tick(self, &mut runtime);
             if let Some(expected) = expected
                 && (runtime.read_actor_position(actor) != Ok(expected)
-                    || !pit_exit::owns_exit(self, actor, session, expected.position()))
+                    || pit_exit::step_action(self, actor, session, expected.position())
+                        != Some(action))
             {
                 return None;
             }

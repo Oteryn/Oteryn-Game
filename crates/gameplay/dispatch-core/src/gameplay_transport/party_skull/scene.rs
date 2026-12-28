@@ -232,6 +232,7 @@ mod tests {
         let [first, second, late] = [id(3), id(4), id(5)];
         let updates = PartyIconUpdates::default();
         let _subscription = updates.subscribe(second).ok_or("subscription")?;
+        tokio::time::advance(Duration::from_millis(1)).await;
 
         let IconTurn::Read(turn) = updates.icon_turn(key, first) else {
             return Err("the first observer reads".into());
@@ -256,6 +257,17 @@ mod tests {
         assert!(matches!(updates.icon_turn(key, late), IconTurn::Wait));
         turn.finish(facts_of(&[first, second, late]));
         assert!(matches!(updates.icon_turn(key, second), IconTurn::Draw(_)));
+        assert!(matches!(updates.icon_turn(key, late), IconTurn::Draw(_)));
+
+        // A new connection is shown nothing read before it joined.
+        tokio::time::advance(Duration::from_millis(1)).await;
+        let _joined = updates.subscribe(late).ok_or("late subscription")?;
+        assert!(matches!(updates.icon_turn(key, second), IconTurn::Draw(_)));
+        tokio::time::advance(Duration::from_millis(1)).await;
+        let IconTurn::Read(turn) = updates.icon_turn(key, late) else {
+            return Err("a new connection reads".into());
+        };
+        turn.finish(facts_of(&[first, second, late]));
         assert!(matches!(updates.icon_turn(key, late), IconTurn::Draw(_)));
 
         // Old facts are drawn while another observer renews them, but not for ever.

@@ -69,6 +69,7 @@ pub fn accepts(callback: &Callback) -> bool {
             || callback.effects.pour_fluid.is_some()
             || callback.effects.target_decay.is_some()
             || callback.effects.actor_relative_spawn.is_some()
+            || !callback.effects.ambush.is_empty()
             || callback.effects.reward_draw.is_some()
             || callback.effects.random_outcome.is_some()
             || callback.key == targuna_ram::KEY

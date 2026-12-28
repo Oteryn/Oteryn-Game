@@ -329,6 +329,10 @@ const WANTED_DAMAGE: u32 = 15;
 
 /// Leaves every creature behind: through the nearest protection zone, then one step out of it.
 /// Food regenerates nothing inside a protection zone, and in the den the character dies.
+/// Health that has to be missing before the meal: the first ticks fall while the meal is still
+/// checked, and the regeneration step needs one more after them.
+const MEAL_DEFICIT: u32 = 5;
+
 async fn rest_outside_protection_zone(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -588,7 +592,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     // Death ends the food and refills health and mana, so the meal waits for a safe place.
     rest_outside_protection_zone(&mut client, world).await?;
     let mut rested = *client.actor_vitals().ok_or("rested vitals absent")?;
-    if rested.health >= rested.max_health {
+    if rested.health + MEAL_DEFICIT > rested.max_health {
         // The fights on the way out can end the deficit, for one by an advance in level. Take the
         // damage once more, from a rat: the way to the den and back is too long to take twice.
         evidence(&format!("C09_REST repeated vitals={rested:?}"));
@@ -596,11 +600,17 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         rest_outside_protection_zone(&mut client, world).await?;
         rested = *client.actor_vitals().ok_or("rested vitals absent")?;
     }
-    if rested.health >= rested.max_health {
-        return Err(format!("the way out of the den ended with full health {}: the character died or healed before the meal", rested.health).into());
+    if rested.health + MEAL_DEFICIT > rested.max_health {
+        return Err(format!(
+            "the way out of the den left too little missing health for the meal: {} of {}",
+            rested.health, rested.max_health
+        )
+        .into());
     }
     if rested.mana >= rested.max_mana {
         spend_mana(&mut client).await?;
+        // The server uses no item while it still saves a cast.
+        client.service_liveness(Duration::from_secs(1)).await?;
     }
     let handle = client
         .inventory()

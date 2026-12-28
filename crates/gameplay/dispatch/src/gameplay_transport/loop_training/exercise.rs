@@ -15,9 +15,8 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::loop_training:
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_training::exercise::remaining_charges;
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_training::exercise::Advance;
-#[cfg(test)]
-#[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_training::exercise::defer_exercise_commit;
+use oteryn_gameplay_dispatch_core::gameplay_transport::loop_training::exercise::flag_exercise_read;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::loop_training::exercise::{EXERCISE_COMMIT_BARRIER, EXERCISE_READBACK_BARRIER, EXERCISE_SESSION_READ_BARRIER, ExerciseCommitBarrier};
@@ -183,7 +182,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.release_house_dummy(run).await;
         }
         if matches!(result, Some(Advance::Running | Advance::Stopped)) {
+            let saved_revision = run.latest_revision();
             state.last_weapon = Some(run.latest_weapon().clone());
+            state.saved_revision = saved_revision.or(state.saved_revision);
         }
         if result == Some(Advance::Stopped) {
             state.run = None;
@@ -214,7 +215,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ticks_left: &mut u32,
     ) -> Option<Advance> {
         let context = self.training_context()?;
-        let permit = self.optional_spell_lane_permit().await?;
+        // Another writer holds the lane: nothing was read, so the run stays as it is.
+        let Some(permit) = self.optional_spell_lane_permit().await else {
+            return Some(Advance::deferred(stop));
+        };
         let mut slot = self
             .revision_sequencer
             .acquire(run.fence.character_id)
@@ -243,13 +247,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let stop = stop && !run.rate_boundary && run.next_tick > now;
             return self.finish_exercise_checkpoint(run, stop, qualified).await;
         }
-        let current = self.training_fence_durable(run.fence).await.ok()?;
+        let current = match self.training_fence_durable(run.fence).await {
+            Ok(current) => current,
+            Err(error) => return Advance::after_commit_failure(&error, stop),
+        };
         if current.is_none() && run.pending.is_none() {
             return Some(Advance::Stopped);
         }
         if qualified && run.pending.is_none() {
             let fence = current?;
-            let live = self
+            let live = match self
                 .root
                 .read_training_weapon(
                     self.character,
@@ -259,15 +266,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     run.definition.clone(),
                 )
                 .await
-                .ok()?;
+            {
+                Ok(live) => live,
+                Err(error) => return Advance::after_commit_failure(&error, stop),
+            };
             if live != run.durable {
                 return Some(Advance::Stopped);
             }
-            let build = self
+            let build = match self
                 .root
                 .read_character_build_state(self.character, run.fence.character_id)
                 .await
-                .ok()?;
+            {
+                Ok(build) => build,
+                Err(
+                    crate::durability::character_progression::CharacterProgressionError::Unavailable(
+                        error,
+                    ),
+                ) => return Advance::after_commit_failure(&error, stop),
+                Err(_) => return None,
+            };
             let old = if run.family == 0 {
                 build.magic().0
             } else {
@@ -454,9 +472,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let (Some(actor), Some(item)) = (admitted.runtime_actor, admitted.item_fence) else {
             return Some(TrainingResult::REFUSED);
         };
-        if command.item_fence != Some(item) || self.training_fence(item).await.is_none() {
+        if command.item_fence != Some(item) {
             return Some(TrainingResult::REFUSED);
         }
+        let admitted_fence = match self.training_fence_durable(item).await {
+            Ok(Some(fence)) => fence,
+            Ok(None) => return Some(TrainingResult::REFUSED),
+            Err(error) => {
+                // A busy holder says nothing about the training: the command is repeated.
+                flag_exercise_read(error);
+                return Some(TrainingResult::REFUSED);
+            }
+        };
         let mut exercise = self
             .states
             .training
@@ -519,11 +546,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(fence) = self.training_fence(item).await else {
                 return Some(TrainingResult::REFUSED);
             };
-            let inventory = self
+            let inventory = match self
                 .root
                 .read_item_use_inventory(self.character, self.holder, item)
                 .await
-                .ok()?;
+            {
+                Ok(inventory) => inventory,
+                Err(crate::durability::item_use::ItemUseError::Unavailable(error))
+                    if defer_exercise_commit(&error) =>
+                {
+                    flag_exercise_read(error);
+                    return Some(TrainingResult::REFUSED);
+                }
+                Err(_) => return None,
+            };
             let Some(entry) = inventory
                 .backpack
                 .iter()
@@ -577,7 +613,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 full: TimedValues::new(Some(charges), None).ok()?,
                 lit_continuous: false,
             };
-            let durable = self
+            let durable = match self
                 .root
                 .read_training_weapon(
                     self.character,
@@ -587,7 +623,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     definition.clone(),
                 )
                 .await
-                .ok()?;
+            {
+                Ok(durable) => durable,
+                Err(error) if defer_exercise_commit(&error) => {
+                    flag_exercise_read(error);
+                    return Some(TrainingResult::REFUSED);
+                }
+                Err(_) => return None,
+            };
             if let Some(key) = target.house_dummy {
                 match self
                     .root
@@ -626,6 +669,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 start_command_id: command.command_id,
                 checkpoint_due: now.checked_add(EXERCISE_CHECKPOINT_US)?,
                 pending: None,
+                saved_revision: None,
             });
             log_exercise_timing(
                 trace,
@@ -650,19 +694,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         // Only the revision is reported, so a busy holder must not end the session.
-        let root = self
+        let read = match self
             .root
             .observe_current_character(self.character, item.character_id)
             .await
-            .ok()?;
+        {
+            Ok(root) => Some(root.revision.get()),
+            Err(crate::durability::character_authority::CharacterAuthorityError::Unavailable(
+                error,
+            )) if defer_exercise_commit(&error) => None,
+            Err(_) => return None,
+        };
         let state = match exercise {
             Some(exercise) => Some(exercise.lock_owned().await),
             None => None,
         };
+        // Without that read the answer carries the newest revision known here: a checkpoint of
+        // this command moved the Character past the revision the command was admitted at.
+        let revision = read.unwrap_or_else(|| {
+            state
+                .as_ref()
+                .and_then(|state| state.saved_revision)
+                .map_or(0, |saved| saved.get())
+                .max(admitted_fence.expected_character_revision.get())
+        });
         let run = state.as_ref().and_then(|state| state.run.as_ref());
         Some(TrainingResult {
             disposition: if run.is_some() { 1 } else { 2 },
-            revision: root.revision.get(),
+            revision,
             pool_seconds: 0,
             charges: run.map_or_else(
                 || {
@@ -703,6 +762,9 @@ mod nbrel2_tests {
         assert!(defer_exercise_commit(
             &DurabilityError::RootPassDeadlineExceeded
         ));
+        assert!(defer_exercise_commit(&DurabilityError::Database(
+            crate::durability::SqlxFailureClass::RetryableStatement
+        )));
     }
 
     #[test]

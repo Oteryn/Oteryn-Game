@@ -115,6 +115,7 @@ mod tests {
             minimum: position(3),
             maximum: position(4),
             destination: position(5),
+            creatures: false,
         });
         // Outside the rectangle nobody moves; the swap still opens.
         assert!(!swap_refused(map, &callback));
@@ -140,6 +141,7 @@ mod tests {
             minimum: position(2),
             maximum: position(3),
             destination: position(1),
+            creatures: false,
         });
         publish(map, &mut runtime, &cells, (actor, session), &callback, 0);
         assert_eq!(at(&runtime)?, 1);

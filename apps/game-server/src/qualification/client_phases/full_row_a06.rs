@@ -90,14 +90,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    require_open_gate(clients).await?;
     const PLAYER: usize = 1;
     character_prep::declare_seeded(
         "A06",
-        &format!("level {W11_BOSS_LEVEL} Knight with axe, rope and shovel"),
-        "the Fury Gate requires level 60 and the journey requires ten live Fury kills",
+        &format!("level {W11_BOSS_LEVEL} Knight with axe, rope and shovel, Premium"),
+        "the Fury Gate requires Premium and level 60 and the journey requires ten live Fury kills",
     );
     character_prep::prepare_build(clients, PLAYER, W11_BOSS_LEVEL, W11_BOSS_PROFILE).await?;
     let mut client = connect_character(clients, 0xa6, PLAYER).await?;
+    character_prep::grant_premium(&client).await?;
     let initial_session = client.join_snapshot().game_session_id;
     let mut failures = Vec::new();
     let completion = verdict::indexed_timeout(
@@ -135,6 +137,37 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     } else {
         Err(failures.join(" / ").into())
     }
+}
+
+/// The World draws the Fury Gates city at a server save and closes the gates on other days. The
+/// stored day of the running World says which it is; only an open Thais gate can be played here.
+async fn require_open_gate(clients: &SeamClients<'_>) -> TestResult {
+    use oteryn_gameplay_world_change::{daily::DailyWorldChanges, owner::is_active};
+    use sqlx::Connection as _;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let day: Option<serde_json::Value> = sqlx::query_scalar(
+        "SELECT d.decision FROM game_world_change_days d JOIN game_world_reset_active a USING (world_id, reset_epoch) WHERE d.world_id = encode($1, 'hex')::uuid",
+    )
+    .bind(clients.world.as_slice())
+    .fetch_optional(&mut database)
+    .await?;
+    database.close().await?;
+    let open = match day {
+        Some(day) => is_active(
+            &serde_json::from_value::<DailyWorldChanges>(day)?,
+            "fury_gates/thais",
+        ),
+        None => false,
+    };
+    if !open {
+        return Err(verdict::HarnessError::boxed(
+            verdict::Cause::Precondition {
+                name: "fury-gates-open-in-thais".into(),
+            },
+            "step=fury-gates-open observed=closed-on-this-world-day",
+        ));
+    }
+    Ok(())
 }
 
 async fn logout(

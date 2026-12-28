@@ -480,7 +480,11 @@ impl FamiliarLoginError {
                 if error.is_holder_unavailable()
                     || matches!(
                         error,
-                        DurabilityError::Unavailable | DurabilityError::RootPassDeadlineExceeded
+                        DurabilityError::Unavailable
+                            | DurabilityError::RootPassDeadlineExceeded
+                            | DurabilityError::Database(
+                                crate::durability::SqlxFailureClass::RetryableStatement
+                            )
                     )
         )
     }
@@ -960,9 +964,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 use crate::durability::character_authority::CharacterAuthorityError;
                 match self
                     .root
-                    .read_gameplay_fence_matching(self.character, session, |current| {
-                        current.session_state() == GameSessionState::Active
-                    })
+                    .read_active_gameplay_fence(self.character, session)
                     .await
                 {
                     Ok(fence) => Ok(fence),
@@ -2836,8 +2838,16 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 Ok(value) => value,
                 // The Familiar writer emits RootNotReady only for checkout, before BEGIN.
                 // Preserve the original reservation while the admission budget waits.
+                // A statement that PostgreSQL refused rolled its transaction back, COMMIT
+                // included, so nothing was written then either.
                 Err(CharacterProgressionError::Unavailable(error))
-                    if error.is_holder_unavailable() =>
+                    if error.is_holder_unavailable()
+                        || matches!(
+                            error,
+                            DurabilityError::Database(
+                                crate::durability::SqlxFailureClass::RetryableStatement
+                            )
+                        ) =>
                 {
                     return Err(WriteCheckoutUnavailable);
                 }

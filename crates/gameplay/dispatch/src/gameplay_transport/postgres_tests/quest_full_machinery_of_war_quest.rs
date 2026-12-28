@@ -4,7 +4,7 @@ use super::{
     AdmittedSession, ComposedFreshAdmission, TestResult,
     classic_quest_native_fixtures::{use_object, walkable},
     fixture::{Harness, debug},
-    l6_world_pickups_fixtures::{NativeCrop, native_scene_with_appearances},
+    l6_world_pickups_fixtures::{NativeCrop, native_scene_without},
     quest_world_callbacks_fixtures::{input_item, scenario::quest_npc_scenario},
 };
 use oteryn_gameplay_quests::quest::{
@@ -215,7 +215,7 @@ async fn play(
         .active_generation
         .and_then(|g| g.native_gameplay())
         .ok_or("native")?;
-    let world = native_scene_with_appearances(native, crops, &[], &appearances)?;
+    let world = native_scene_without(native, crops, &appearances, &[20659])?;
     let town = owner.movement_cells.clone();
     let field = Arc::new(world.movement_cells(&town).map_err(debug)?);
     super::qd_world_fixtures::select_talk_capabilities(owner, a, &[3, 4, 6, 11, 15, 18, 25])?;

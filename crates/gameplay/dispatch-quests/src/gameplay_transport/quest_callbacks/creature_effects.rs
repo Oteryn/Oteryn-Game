@@ -4,10 +4,11 @@ use crate::content::{CollisionClass, LogicalCell};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, MovementLocalPosition};
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
+use crate::map::boot::BundleMap;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::creature_effects::{
     TemporaryActor, TemporaryActorState,
 };
-use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::tile;
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{local, tile};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::reward_callbacks::TemporaryCreature;
 use oteryn_gameplay_quests::quest::world_callbacks;
@@ -86,6 +87,30 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             }
         }
         spawned
+    }
+
+    /// Call the creatures of one committed Use to their places.
+    pub fn spawn_quest_ambush(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        map: &BundleMap,
+        actor: ExactActorRef,
+        command: CommandRef,
+        ambush: &[world_callbacks::Ambush],
+    ) {
+        let seed = world_callbacks::SharedRitual::seed(
+            actor.placement_identity(),
+            command.game_session_id().as_bytes(),
+            command.command_id().get(),
+        );
+        for (index, place) in ambush.iter().enumerate() {
+            if let Some(creature) = place.creature(&seed, index) {
+                self.spawn_quest_creatures(runtime, local(place.position), &[creature]);
+            }
+            if let Some(effect) = place.effect {
+                map.facts.emit_movement_effect(tile(place.position), effect);
+            }
+        }
     }
 }
 

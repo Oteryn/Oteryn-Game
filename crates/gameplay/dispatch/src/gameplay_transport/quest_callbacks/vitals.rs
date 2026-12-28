@@ -109,6 +109,19 @@ mod tests {
         use_row(Some(harm), &mut states)?;
         let hurt = pools(&states).ok_or("hurt")?;
         assert_eq!(u64::from(full.0) - u64::from(hurt.0), 200);
+        // Half of the life that is left, not of the maximum, and never the last point.
+        let half = PlayerVitals::HarmCurrent(world_callbacks::LifeShare {
+            element: HarmElement::Physical,
+            percent: 50,
+            effect: None,
+        });
+        let mut left = hurt.0;
+        for _ in 0..12 {
+            use_row(Some(half), &mut states)?;
+            left -= left / 2;
+            assert_eq!(pools(&states).map(|pools| pools.0), Some(left));
+        }
+        assert_eq!(left, 1);
         use_row(Some(PlayerVitals::Refill(true)), &mut states)?;
         let facts = states
             .get(&runtime, actor, session)

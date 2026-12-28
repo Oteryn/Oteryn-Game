@@ -9,7 +9,7 @@ use crate::durability::reward_claim_mint::boss_reward::{
 };
 use crate::foundation::{CommandId, CommandRef};
 use crate::gameplay_transport::{
-    connection::UseCommand,
+    connection::{FreshAdmissionAuthority as _, UseCommand},
     equipment_move::move_equipment,
     item_move::{EquipmentMove, EquipmentMoveResult},
     item_ref_admission::NativeItemWeights,
@@ -167,6 +167,20 @@ async fn play(
     take_idol(owner, admitted, h).await?;
     assert_eq!(carried(h, IDOL).await?, 1);
     owner.refresh_quest_session(session, false).await;
+    let mut selected = admitted
+        .continuity
+        .selected_capabilities
+        .as_slice()
+        .to_vec();
+    selected.extend([4, 6, 11, 15, 18]);
+    selected.sort_unstable();
+    selected.dedup();
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &selected,
+        )
+        .ok_or("item use capabilities")?;
     super::questpc7_outfit_items_fixtures::use_token(owner, admitted, IDOL).await?;
     assert_eq!(carried(h, IDOL).await?, 0);
     assert_eq!(grants().await?, [BASE]);

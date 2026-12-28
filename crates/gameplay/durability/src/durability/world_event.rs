@@ -55,14 +55,15 @@ fn embedded_announcements_loads() {
     std::sync::LazyLock::force(&ANNOUNCEMENTS);
 }
 
+mod announcements;
 pub mod bank_robbery;
 mod board;
 pub mod changes;
+pub mod competition;
+pub(super) mod minigame;
 pub mod production;
 pub(crate) mod timed_objects;
 pub mod vintage;
-pub mod competition;
-pub(super) mod minigame;
 
 #[path = "world_event/occurrence.rs"]
 mod occurrence;
@@ -124,17 +125,23 @@ async fn active_server_save_day(
         "SELECT reset_epoch::text FROM game_world_reset_active
          WHERE world_id=encode($1,'hex')::uuid FOR SHARE",
     )
-    .bind(world.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
+    .bind(world.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?;
     let Some(epoch) = epoch else {
         return Ok(None);
     };
-    let epoch = epoch.parse().map_err(|_| DurabilityError::InvalidStoredState)?;
+    let epoch = epoch
+        .parse()
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
     let (year, month, day): (i32, i16, i16) = sqlx::query_as(
         "SELECT EXTRACT(YEAR FROM day)::integer,
                 EXTRACT(MONTH FROM day)::smallint,EXTRACT(DAY FROM day)::smallint
          FROM (SELECT game_task_board_reset_day(encode($1,'hex')::uuid) AS day) reset",
     )
-    .bind(world.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
+    .bind(world.as_bytes().as_slice())
+    .fetch_one(&mut **tx)
+    .await?;
     Ok(Some((epoch, year, calendar_day(month, day)?)))
 }
 
@@ -202,7 +209,7 @@ pub(super) async fn record_reset(
         sqlx::query("INSERT INTO game_world_event_epochs(world_id,reset_epoch,active,announcement,seasonal_calendar_revision,seasonal_event_keys) VALUES(encode($1,'hex')::uuid,$2::text::numeric,$3,$4,1,$5) ON CONFLICT DO NOTHING")
         .bind(world.as_bytes().as_slice()).bind(epoch.to_string())
         .bind(!announcement.is_empty()).bind(announcement).bind(seasonal).execute(&mut **tx).await?;
-seasonal::record(tx,world,epoch).await?;
+        seasonal::record(tx, world, epoch).await?;
     }
     let stored: (bool, String, i16, Vec<String>) = sqlx::query_as("SELECT active,announcement,seasonal_calendar_revision,seasonal_event_keys FROM game_world_event_epochs WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric")
         .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_one(&mut **tx).await?;
@@ -214,7 +221,7 @@ seasonal::record(tx,world,epoch).await?;
         return Err(DurabilityError::InvalidStoredState);
     }
     capture_calendar(tx, world, epoch, catalogue).await?;
-    changes::record(tx, world, epoch,is_new).await?;
+    changes::record(tx, world, epoch, is_new).await?;
     timed_objects::record_reset(tx, world, epoch).await?;
     super::world_event_outcomes::capture_reset(tx, world, epoch).await?;
     Ok(())
@@ -272,7 +279,10 @@ impl DurabilityRoot {
     ) -> Result<(), DurabilityError> {
         // Cooperative transitions must be registered with the immutable
         // scenario catalogue before the reset captures them.
-        if matches!(definition.schedule, oteryn_gameplay_world_change::rules::Schedule::Cooperative { .. }) {
+        if matches!(
+            definition.schedule,
+            oteryn_gameplay_world_change::rules::Schedule::Cooperative { .. }
+        ) {
             return Err(DurabilityError::InvalidStoredState);
         }
         // Seasonal rates are owned by the authored catalogue pinned by reset.
@@ -310,7 +320,9 @@ impl DurabilityRoot {
         world: WorldId,
         epoch: u64,
     ) -> Result<oteryn_gameplay_world_change::daily::DailyWorldChanges, DurabilityError> {
-        self.world_change_projection(world, epoch).await.map(|(daily, _)| daily)
+        self.world_change_projection(world, epoch)
+            .await
+            .map(|(daily, _)| daily)
     }
 
     /// Channel boot consumes the same pinned catalogue and calendar as the daily map.
@@ -318,10 +330,13 @@ impl DurabilityRoot {
         &self,
         world: WorldId,
         epoch: u64,
-    ) -> Result<(
-        oteryn_gameplay_world_change::daily::DailyWorldChanges,
-        oteryn_gameplay_world_change::rules::SeasonalRewards,
-    ), DurabilityError> {
+    ) -> Result<
+        (
+            oteryn_gameplay_world_change::daily::DailyWorldChanges,
+            oteryn_gameplay_world_change::rules::SeasonalRewards,
+        ),
+        DurabilityError,
+    > {
         self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             lock_admission_relations(&mut tx).await?;
@@ -339,39 +354,17 @@ impl DurabilityRoot {
             // Same key order as definition and kill writers.
             changes.fury_gates = change_active(&mut tx, world, "fury_gates").await?.then_some(changes.fury_exit);
             changes.grimvale_full_moon = change_active(&mut tx, world, "grimvale").await?;
-            if let Some(day)=changes::load(&mut tx,world,epoch).await? {changes.recipes=day.recipes;}
-changes.lumberjack = change_active(&mut tx, world, "lumberjack").await?;
+            // The map follows the stored day, whose encounters, river and drain follow its recipes.
+            if let Some(day) = changes::load(&mut tx, world, epoch).await? {
+                changes.recipes = day.recipes;
+                changes.encounters = day.encounters;
+                changes.river_flowing = day.river_flowing;
+                changes.down_the_drain = day.down_the_drain;
+            }
+            changes.lumberjack = change_active(&mut tx, world, "lumberjack").await?;
             changes.their_masters_voice = change_active(&mut tx, world, "their_masters_voice").await?;
             commit_semantic_transaction(tx, deadline).await?;
             Ok((changes, rewards))
-        })).await
-    }
-
-    /// Horse Station boot projection is bound to the admitted reset, including
-    /// on restart. Older occurrences without an escape row keep their stables.
-    pub async fn horse_station_stabled(
-        &self,
-        world: WorldId,
-        epoch: u64,
-    ) -> Result<bool, DurabilityError> {
-        if epoch == 0 {
-            return Ok(false);
-        }
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            lock_admission_relations(&mut tx).await?;
-            let current: bool = sqlx::query_scalar("SELECT game_world_reset_map_epoch_current(encode($1,'hex')::uuid,$2::text::numeric)")
-                .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_one(&mut *tx).await?;
-            let stabled = if current {
-                occurrence::load(&mut tx, world, epoch).await?;
-                let escaped: Option<bool> = sqlx::query_scalar("SELECT active FROM game_world_change_states WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric AND change_key='horse_station' FOR SHARE")
-                    .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_optional(&mut *tx).await?;
-                !escaped.unwrap_or(false)
-            } else {
-                false
-            };
-            commit_semantic_transaction(tx, deadline).await?;
-            Ok(stabled)
         })).await
     }
 
@@ -405,16 +398,21 @@ changes.lumberjack = change_active(&mut tx, world, "lumberjack").await?;
         world: WorldId,
         expected_epoch: u64,
     ) -> Result<Option<(u8, u8)>, DurabilityError> {
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            let day = match active_server_save_day(&mut tx, world).await? {
-                Some((epoch, _, day)) if epoch == expected_epoch => Some(day),
-                None if expected_epoch == 0 => None,
-                _ => return Err(DurabilityError::InvalidStoredState),
-            };
-            commit_semantic_read(tx, deadline).await?;
-            Ok(day)
-        })).await
+        self.issue_semantic_pass_in_turn()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    let day = match active_server_save_day(&mut tx, world).await? {
+                        Some((epoch, _, day)) if epoch == expected_epoch => Some(day),
+                        None if expected_epoch == 0 => None,
+                        _ => return Err(DurabilityError::InvalidStoredState),
+                    };
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(day)
+                })
+            })
+            .await
     }
 
     /// Read the calendar captured atomically by reset finalization.
@@ -499,7 +497,8 @@ changes.lumberjack = change_active(&mut tx, world, "lumberjack").await?;
     ) -> Result<Vec<u8>, CharacterProgressionError> {
         let command = crate::foundation::CommandRef::new(
             fence.game_session_id,
-            crate::foundation::CommandId::new(command_id).map_err(|_| CharacterProgressionError::InvalidInput)?,
+            crate::foundation::CommandId::new(command_id)
+                .map_err(|_| CharacterProgressionError::InvalidInput)?,
         );
         let recovery = authority
             .record_for(self)
@@ -658,7 +657,9 @@ pub(super) async fn change_active(
     key: &str,
 ) -> Result<bool, DurabilityError> {
     lock_admission_relations(tx).await?;
-if oteryn_gameplay_world_change::seasonal::KEYS.contains(&key) {return seasonal::active(tx,world,key,None).await;}
+    if oteryn_gameplay_world_change::seasonal::KEYS.contains(&key) {
+        return seasonal::active(tx, world, key, None).await;
+    }
     if let Some(active) = changes::contributions::gate(tx, world, key).await? {
         return Ok(active);
     }
@@ -692,7 +693,10 @@ if oteryn_gameplay_world_change::seasonal::KEYS.contains(&key) {return seasonal:
         .parse()
         .map_err(|_| DurabilityError::InvalidStoredState)?;
     use oteryn_gameplay_world_change::owner::{ContributionBinding, contribution_bindings};
-    if let Some((_, binding)) = contribution_bindings().iter().find(|(change, _)| change == key) {
+    if let Some((_, binding)) = contribution_bindings()
+        .iter()
+        .find(|(change, _)| change == key)
+    {
         let Some(funding_epoch) = ContributionBinding::funding_epoch(epoch) else {
             return Ok(false);
         };
@@ -754,18 +758,30 @@ async fn capture_calendar(
              WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric
          ) dates",
     )
-    .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_one(&mut **tx).await?;
+    .bind(world.as_bytes().as_slice())
+    .bind(epoch.to_string())
+    .fetch_one(&mut **tx)
+    .await?;
     let created = sqlx::query(
         "INSERT INTO game_world_change_calendar(world_id,reset_epoch,month,day,decision_required)
          VALUES(encode($1,'hex')::uuid,$2::text::numeric,$3,$4,true) ON CONFLICT DO NOTHING",
     )
-    .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).bind(month).bind(day)
-    .execute(&mut **tx).await?.rows_affected() == 1;
-    let (stored_month, stored_day, required): (i16,i16,bool) = sqlx::query_as(
+    .bind(world.as_bytes().as_slice())
+    .bind(epoch.to_string())
+    .bind(month)
+    .bind(day)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected()
+        == 1;
+    let (stored_month, stored_day, required): (i16, i16, bool) = sqlx::query_as(
         "SELECT month,day,decision_required FROM game_world_change_calendar
          WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric",
     )
-    .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_one(&mut **tx).await?;
+    .bind(world.as_bytes().as_slice())
+    .bind(epoch.to_string())
+    .fetch_one(&mut **tx)
+    .await?;
     let stored = (stored_month, stored_day);
     // Historical occurrences were sealed against their UTC day. Preserve the
     // bound outcomes and validate that day against their immutable activation.
@@ -814,7 +830,11 @@ pub const THAWING_TOWNCRYER_LINE: &str = {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Towncryer<'a> {
+    /// First in the file: `THAWING_TOWNCRYER_LINE` reads it from there.
     thawing: &'a str,
+    /// More changes by key, spoken after the thaw.
+    #[serde(default)]
+    changes: oteryn_gameplay_world_change::announcements::Texts,
 }
 
 #[allow(
@@ -822,15 +842,39 @@ struct Towncryer<'a> {
     reason = "invalid embedded text is a build defect"
 )]
 static TOWNCRYER: std::sync::LazyLock<Towncryer<'static>> = std::sync::LazyLock::new(|| {
-    assert!(TOWNCRYER_SOURCE.trim_start().starts_with('{'));
-    let lines: Towncryer = serde_json::from_str(TOWNCRYER_SOURCE).expect("invalid towncryer text");
+    let lines = parse_towncryer(TOWNCRYER_SOURCE);
     assert_eq!(lines.thawing, THAWING_TOWNCRYER_LINE);
     lines
 });
 
+#[allow(
+    clippy::expect_used,
+    reason = "invalid embedded text is a build defect"
+)]
+fn parse_towncryer(source: &str) -> Towncryer<'_> {
+    assert!(source.trim_start().starts_with('{'));
+    let lines: Towncryer = serde_json::from_str(source).expect("invalid towncryer text");
+    assert!(oteryn_gameplay_world_change::announcements::valid(
+        &lines.changes,
+        oteryn_protocol_oteryn::chat::MAX_CHAT_TEXT_BYTES,
+    ));
+    assert!(!lines.changes.contains_key("thawing"));
+    lines
+}
+
 #[test]
 fn embedded_towncryer_loads() {
     std::sync::LazyLock::force(&TOWNCRYER);
+}
+
+#[test]
+fn the_towncryer_file_may_add_changes_by_key() {
+    let lines = parse_towncryer(
+        r#"{"thawing": "Thaw", "changes": {"fury_gates": "Hear ye!", "nightmare_isle/darashia-west": "Beware!"}}"#,
+    );
+    assert_eq!(lines.thawing, "Thaw");
+    assert_eq!(lines.changes.len(), 2);
+    assert_eq!(lines.changes["fury_gates"], "Hear ye!");
 }
 
 impl DurabilityRoot {
@@ -870,9 +914,14 @@ impl DurabilityRoot {
                     }
                     if epoch != 0
                         && let Some(day) = changes::load(&mut tx, world, epoch).await?
-                        && oteryn_gameplay_world_change::owner::is_active(&day, "thawing")
                     {
-                        lines.push(TOWNCRYER.thawing);
+                        if oteryn_gameplay_world_change::owner::is_active(&day, "thawing") {
+                            lines.push(TOWNCRYER.thawing);
+                        }
+                        lines.extend(
+                            announcements::active_lines(&mut tx, world, &day, &TOWNCRYER.changes)
+                                .await?,
+                        );
                     }
                     commit_semantic_read(tx, deadline).await?;
                     Ok(lines)

@@ -3,7 +3,6 @@
 //! weather and daylight windows, while casts and movement are ordinary player commands.
 
 use super::*;
-use crate::map::view::MapFacts;
 use oteryn_client::play::{PlayView, Pushed};
 use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::{
@@ -134,7 +133,7 @@ async fn journey(clients: &SeamClients<'_>) -> Vec<&'static str> {
         Err(error) => report.blocked(&LIGHT_STEPS, &error),
     }
     report
-        .step("damage-number", 70, damage_number(clients))
+        .step("damage-number", 160, damage_number(clients))
         .await;
     report.0
 }
@@ -165,7 +164,7 @@ fn weather_snapshot(client: &mut DevClientSession) -> TestResult<WorldWeather> {
         .map_err(|error| format!("WORLD_WEATHER snapshot: {error:?}").into())
 }
 
-fn view(client: &mut DevClientSession) -> TestResult<PlayView> {
+pub(super) fn view(client: &mut DevClientSession) -> TestResult<PlayView> {
     let mut view = PlayView::from_join(client.join_snapshot())?;
     let own = *client
         .world_entities()
@@ -198,11 +197,11 @@ fn refresh_scene(
     Ok(())
 }
 
-fn utc_ms() -> TestResult<u64> {
+pub(super) fn utc_ms() -> TestResult<u64> {
     crate::world_clock::now_utc_ms().ok_or_else(|| "qualification UTC clock unavailable".into())
 }
 
-fn advance_to(target: u64) -> TestResult {
+pub(super) fn advance_to(target: u64) -> TestResult {
     let now = utc_ms()?;
     full_e2ef7::advance_qualification_time(Duration::from_millis(
         target
@@ -211,7 +210,7 @@ fn advance_to(target: u64) -> TestResult {
     ))
 }
 
-fn require_clock_control() -> TestResult {
+pub(super) fn require_clock_control() -> TestResult {
     if std::env::var_os("OTERYN_QUALIFICATION_CLOCK_FILE").is_none() {
         return Err("A13 needs the disposable qualification clock".into());
     }
@@ -451,17 +450,35 @@ async fn cast_light(client: &mut DevClientSession, words: &str, level: u8) -> Te
             .session_mut()
             .visible_appearances()
             .into_iter()
-            .any(|entry| entry.entity.entity.identity == own && entry.light.is_some())
+            .any(|entry| {
+                // A torch or worn light has its own colour and outlives any spell.
+                entry.entity.entity.identity == own
+                    && entry.light.is_some_and(|(_, color)| color == 215)
+            })
     };
     if lit(client) {
         // Give any previous personal light its full authored duration before the next
         // cast. Equal-strength spells otherwise need not publish a changed light.
         require_clock_control()?;
         full_e2ef7::advance_qualification_time(Duration::from_secs(3600))?;
-        character_prep::await_state(client, "previous light expiry", |client, _| {
-            (!lit(client)).then_some(())
-        })
-        .await?;
+        // The light journey of S11 gives the expiry 8 seconds as well.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+        while lit(client) {
+            if tokio::time::Instant::now() >= deadline {
+                let left: Vec<_> = client
+                    .session_mut()
+                    .visible_appearances()
+                    .into_iter()
+                    .filter_map(|entry| entry.light)
+                    .collect();
+                return Err(format!(
+                    "the light of the previous spell is still shown an hour later: {left:?}"
+                )
+                .into());
+            }
+            client.service_liveness(Duration::from_millis(50)).await?;
+            client.take_events();
+        }
     }
     client.take_events();
     let cast = client
@@ -553,49 +570,12 @@ async fn follow_route(
     path: &[TownAction],
 ) -> TestResult<Option<WorldWeather>> {
     let mut weather = None;
-    for &action in path {
-        let before = tile(client.world_spatial().actor_position)?;
-        let (direction, expected) = match action {
-            TownAction::Step(direction) => (
-                direction,
-                destination(world, before, direction).ok_or("route has no planned landing")?,
-            ),
-            TownAction::OpenDoor { key, step } => {
-                let object = use_route_object(client, world, key, true, &mut weather).await?;
-                (step, object)
-            }
-            TownAction::ChangeFloor { key, landing } => {
-                use_route_object(client, world, key, false, &mut weather).await?;
-                await_route_state(client, "ladder or sewer landing", &mut weather, |client| {
-                    (tile(client.world_spatial().actor_position).ok() == Some(landing))
-                        .then_some(())
-                })
-                .await?;
-                continue;
-            }
-        };
-        let outcome =
-            harness_support::route_step_observed(client, direction, before, expected).await?;
-        // On profiles without pacing receipts, use the duration published on the
-        // own entity by the accepted movement before sending the next distinct step.
-        let motion_ms = client
-            .world_entities()
-            .and_then(|entities| {
-                entities
-                    .iter()
-                    .find(|entry| &entry.entity.identity == entities.own_identity())
-                    .and_then(|entry| entry.motion)
-                    .map(|motion| motion.step_duration_ms)
-            })
-            .unwrap_or_default();
-        let wait = outcome.step_wait_ms.max(motion_ms);
-        if wait > 0 {
-            client
-                .service_liveness(Duration::from_millis(u64::from(wait)))
-                .await?;
+    town_actions::walk_town_actions_observed(client, world, path, None, |event| {
+        if let SessionEvent::WorldWeather(delta) = event {
+            weather = Some(delta.value);
         }
-        verdict::Harness::global().progress("A13 route step");
-    }
+    })
+    .await?;
     observe_route_weather(&mut weather, client.take_events());
     Ok(weather)
 }
@@ -619,66 +599,6 @@ async fn await_route_state<T>(
         found(client)
     })
     .await
-}
-
-async fn use_route_object(
-    client: &mut DevClientSession,
-    world: &BundleWorld,
-    key: u64,
-    door: bool,
-    weather: &mut Option<WorldWeather>,
-) -> TestResult<TilePos> {
-    use oteryn_protocol_oteryn::{world_map::MapOrigin, world_object::UseDisposition};
-    let (pos, ordinal) =
-        crate::map::view::placement_of(key).ok_or("invalid town object placement")?;
-    let (appearance, revision, digest) =
-        await_route_state(client, "town route map object", weather, |client| {
-            let map = client.session_mut().world_map_snapshot()?;
-            if map.header.bundle_digest != world.base().digest() {
-                return None;
-            }
-            let cell = map
-                .tiles
-                .iter()
-                .find(|cell| tile(cell.position).ok() == Some(pos))?;
-            cell.items.iter().find_map(|item| match item.origin {
-                MapOrigin::BaseOrdinal {
-                    ordinal: seen,
-                    object_revision,
-                } if seen == ordinal => Some((
-                    item.appearance_id,
-                    object_revision,
-                    map.header.bundle_digest,
-                )),
-                _ => None,
-            })
-        })
-        .await?;
-    if door {
-        let cell = world
-            .base()
-            .tile(pos.x, pos.y, pos.floor)
-            .ok_or("authored door tile absent")?;
-        let closed = cell
-            .ids()
-            .iter()
-            .zip(cell.depths())
-            .filter(|(_, depth)| **depth == 0)
-            .nth(usize::from(ordinal))
-            .and_then(|(&id, _)| world.facts().base_entry(pos, ordinal, id))
-            .ok_or("authored door appearance absent")?
-            .appearance_id;
-        if crate::map::door::open_of(u32::from(closed)) == Some(u32::from(appearance)) {
-            return Ok(pos);
-        }
-    }
-    let mut placement = digest.to_vec();
-    placement.extend_from_slice(&key.to_be_bytes());
-    let result = client.use_object(&placement, revision).await?;
-    if result.status != CommandStatus::Accepted || result.disposition != UseDisposition::Committed {
-        return Err(format!("route object at {pos:?} refused: {result:?}").into());
-    }
-    Ok(pos)
 }
 
 async fn retreat_and_logout(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
@@ -757,7 +677,20 @@ async fn damage_number(clients: &SeamClients<'_>) -> TestResult {
                     .map(|entry| entry.entity)
             })
             .await?;
-        draw_hit(&mut client, target).await
+        draw_hit(&mut client, target).await?;
+        // The hit starts the fight, and the retreat below reads that state.
+        character_prep::await_state(
+            &mut client,
+            "fight marker after the own hit",
+            |client, _| {
+                client
+                    .session_mut()
+                    .combat_state()
+                    .filter(|state| state.in_fight)
+                    .map(|_| ())
+            },
+        )
+        .await
     })
     .await
     .unwrap_or_else(|_| Err("Rat damage observation timed out".into()));
@@ -857,10 +790,9 @@ async fn draw_hit(
                     SessionEvent::AnalyserAttributedFacts(delta) => {
                         damage = damage.or_else(|| {
                             delta.value.iter().find_map(|entry| match entry.fact {
-                                AnalyserFact::Impact(AnalyserImpact::Damage {
-                                    value,
-                                    element: DamageElement::Physical,
-                                }) => Some(u64::from(value.get())),
+                                AnalyserFact::Impact(AnalyserImpact::Damage { value, element }) => {
+                                    Some((u64::from(value.get()), element))
+                                }
                                 _ => None,
                             })
                         });
@@ -883,15 +815,23 @@ async fn draw_hit(
     let seen = watch().await;
 
     let stopped = attack(client, None).await;
-    let ((kind, position, primary, target_position), expected) = seen?;
+    let ((kind, position, primary, target_position), (expected, element)) = seen?;
     stopped?;
-    // The starter melee weapon deals physical damage (red). The separately
-    // published analyser impact supplies the exact applied amount of the first swing.
-    if position != target_position
-        || primary.value != expected
-        || primary.color != PresentationColor::Red
-    {
-        return Err(format!("Rat number {primary:?} at {position:?}, expected physical damage {expected} at {target_position:?}").into());
+    // The separately published analyser impact supplies the exact applied amount and the element
+    // of the first swing. Tibia Fandom, Damage Colors: a melee weapon shows red, a wand or an
+    // elemental weapon the colour of its element.
+    let color = match element {
+        DamageElement::Physical => PresentationColor::Red,
+        DamageElement::Fire => PresentationColor::Orange,
+        DamageElement::Energy => PresentationColor::Purple,
+        DamageElement::Earth => PresentationColor::LightGreen,
+        DamageElement::Ice => PresentationColor::SkyBlue,
+        DamageElement::Holy => PresentationColor::Yellow,
+        DamageElement::Death => PresentationColor::DarkRed,
+        _ => return Err(format!("a weapon swing dealt {element:?} damage").into()),
+    };
+    if position != target_position || primary.value != expected || primary.color != color {
+        return Err(format!("Rat number {primary:?} at {position:?}, expected {element:?} damage {expected} at {target_position:?}").into());
     }
     let quiet = view(client)?;
     let mut drawn = quiet.clone();

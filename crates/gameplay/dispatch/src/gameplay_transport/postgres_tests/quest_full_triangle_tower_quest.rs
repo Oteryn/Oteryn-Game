@@ -4,6 +4,7 @@ use super::fixture::{Harness, debug, id};
 use super::kill_reward_e2e_fixtures::scenario_thread;
 use super::l6_paradox_native_fixtures::at;
 use super::quest_catalogue_chests_fixtures::cases;
+use super::questpc8_mystery_geometry_fixtures::arrive;
 use super::{Dependencies, TestResult};
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::foundation::ChannelRuntimeV1;
@@ -21,24 +22,43 @@ use oteryn_protocol_oteryn::world_spatial::{
     CAPABILITY_DIAGONAL_MOVEMENT_V1, StepDirection, StepDisposition,
 };
 
+/// The journey runs in two cases, because each STEP opens its own connection and the
+/// whole walk does not fit one case.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Leg {
+    /// From the sealed entrance to the lever and back through the opened wall.
+    Entrance,
+    /// From the lever through the opened wall up to the chest.
+    Chest,
+}
+
 #[test]
 fn triangle_tower_full_journey() -> TestResult {
+    leg(Leg::Entrance)
+}
+
+#[test]
+fn triangle_tower_chest_journey() -> TestResult {
+    leg(Leg::Chest)
+}
+
+fn leg(leg: Leg) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     let started = std::time::Instant::now();
     scenario_thread::run_async_with_stack(256 << 20, async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "triangle_tower", false, false).await?;
-        scenario_thread::with_fixture(h, play).await
+        scenario_thread::with_fixture(h, async move |h| play(h, leg).await).await
     })?;
     eprintln!(
-        "POSTGRES_CASE_COMPLETED triangle_tower_full_journey duration={:?}",
+        "POSTGRES_CASE_COMPLETED triangle_tower {leg:?} duration={:?}",
         started.elapsed()
     );
     Ok(())
 }
 
-async fn play(h: &Harness) -> TestResult {
+async fn play(h: &Harness, leg: Leg) -> TestResult {
     let lowered = load_embedded_quest_state("content-1").map_err(debug)?;
     let callback = world_callbacks::embedded_callbacks()?
         .iter()
@@ -246,12 +266,30 @@ async fn play(h: &Harness) -> TestResult {
         y: wall.y,
         floor: wall.floor
     }));
-    walk_to(&mut owner, &mut admitted, lever, 1).await?;
+    if leg == Leg::Entrance {
+        walk_to(&mut owner, &mut admitted, lever, 1).await?;
+    } else {
+        // The other case walks here from the entrance.
+        let beside = (lever.y - 1..=lever.y + 1)
+            .flat_map(|y| (lever.x - 1..=lever.x + 1).map(move |x| (x, y)))
+            .map(|(x, y)| TilePos {
+                x,
+                y,
+                floor: lever.floor,
+            })
+            .find(|&at| world.enterable(at))
+            .ok_or("tile beside the lever")?;
+        arrive(&owner, &admitted, beside).await?;
+    }
     assert_eq!(
         use_object(&mut owner, &mut admitted, lever, 1).await?,
         UseDisposition::Committed
     );
-    walk_to(&mut owner, &mut admitted, outside, 0).await?;
+    if leg == Leg::Entrance {
+        walk_to(&mut owner, &mut admitted, outside, 0).await?;
+    } else {
+        arrive(&owner, &admitted, start).await?;
+    }
     expect_step(
         &mut owner,
         &mut admitted,
@@ -260,6 +298,9 @@ async fn play(h: &Harness) -> TestResult {
     )
     .await?;
     assert_eq!(at(&owner, &admitted).await?, wall);
+    if leg == Leg::Entrance {
+        return Ok(());
+    }
     // walk_to verifies the authoritative landing of every STEP, including each stair.
     walk_to(&mut owner, &mut admitted, chest, 1).await?;
     assert_eq!(at(&owner, &admitted).await?.floor, chest.floor);

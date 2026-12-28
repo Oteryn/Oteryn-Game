@@ -380,7 +380,7 @@ impl DurabilityRoot {
                 } else {
                     UseDisposition::Rejected
                 };
-                tx.commit(deadline).await?;
+                tx.commit_read(deadline).await?;
                 return Ok(Some(result));
             }
             if probe { tx.commit_read(deadline).await?; return Ok(None); }

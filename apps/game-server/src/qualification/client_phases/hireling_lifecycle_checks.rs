@@ -201,7 +201,7 @@ fn same_hireling(
         && matches!(reply, Some(wire::Reply::State(entries)) if entries.as_slice() == std::slice::from_ref(expected))
 }
 
-pub(super) async fn projected_npc(
+pub(in super::super) async fn projected_npc(
     client: &mut DevClientSession,
     expected: &wire::Entry,
 ) -> TestResult<EntityRef> {

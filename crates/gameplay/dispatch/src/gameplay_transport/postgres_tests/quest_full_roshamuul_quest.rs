@@ -441,6 +441,8 @@ async fn act(
     .find(|&s| native::walkable(o, s))
     .ok_or_else(|| format!("no approach {}", c.key))?;
     seat(o, p, approach).await?;
+    // World uses share a one-second action clock.
+    o.clock_origin -= std::time::Duration::from_secs(2);
     let result = if let Some(tool) = &c.item_on_target {
         native::use_tool(
             o,

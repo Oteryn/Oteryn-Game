@@ -174,6 +174,64 @@ fn seam_join_named_entities_retry_busy_holder_before_chat_open() -> TestResult {
     })
 }
 
+/// A player whose session has ended can still stand in the Channel for a moment and has no
+/// name to read. They stay out of the list; the character that joins beside them is listed.
+#[test]
+fn seam_join_named_entities_leave_out_a_player_whose_session_ended() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("seam-ended-peer", || {
+        run(async |admin| {
+            let h =
+                Harness::create_with_admission_seed(admin, "seam_ended_peer", true, false).await?;
+            let request = prepare_current_session(&h).await?;
+            let seal = h.recovery.seal_current().map_err(debug)?;
+            let authority = h
+                .root
+                .open_character_authority(&seal)
+                .await
+                .map_err(debug)?;
+            let deps = Dependencies::new()?;
+            let owner = deps.owner(&h, &authority);
+            super::tutorial_vitals_fixture::admit(&owner, &deps, &request).await?;
+            // No durable session answers for this one.
+            let ended = crate::foundation::GameSessionId::decode(&id(111)).map_err(debug)?;
+            let peer = {
+                let mut runtime = owner.runtime.lock().await;
+                let reservation = runtime.reserve_fresh_session(ended).map_err(debug)?;
+                let peer = runtime.commit_fresh_session(reservation).map_err(debug)?;
+                runtime
+                    .initialize_first_entry_position(peer)
+                    .map_err(debug)?;
+                peer
+            };
+            let seen = owner
+                .observe_channel_entities(deps.actor)
+                .await
+                .ok_or("spatial entities")?;
+            assert!(
+                seen.entities
+                    .iter()
+                    .any(|entity| entity.identity == peer.placement_identity())
+            );
+            let named = owner
+                .observe_named_visible_entities(deps.actor)
+                .await
+                .ok_or("a player who left refused the whole list")?;
+            let listed = |actor: crate::foundation::ExactActorRef| {
+                named
+                    .entities
+                    .iter()
+                    .any(|entity| entity.identity == actor.placement_identity())
+            };
+            assert!(listed(deps.actor));
+            assert!(!listed(peer));
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await
+        })
+    })
+}
+
 #[test]
 fn seam_input_house_transfer_guard_retries_busy_holder_before_dispatch() -> TestResult {
     use crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1;

@@ -2,13 +2,17 @@
 //! The original bounded intent binds the receipt; an unknown commit closes the
 //! connection without sequencing a false terminal refusal.
 
-use super::ComposedFreshAdmission;
 use super::connection::{FreshAdmissionAuthority, UseCommand, UseOutcome};
 use super::item_ref_admission::{NativeItemWeights, pinned_index};
 use super::item_view::{ItemKey, SessionItemView};
+use super::{
+    AdmissionRefusal, AdmissionRetryBudget, ComposedFreshAdmission, checkout_outcome, park_command,
+    report_checkout_failure,
+};
+use crate::durability::CheckoutOutcome;
 use crate::durability::character_authority::SERVER_BUILD_ID;
 use crate::durability::item_mint::TypedDefinitionRef;
-use crate::durability::item_use::{ItemUseFlaskPlan, ItemUseKind, ItemUseRequest};
+use crate::durability::item_use::{ItemUseError, ItemUseFlaskPlan, ItemUseKind, ItemUseRequest};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use oteryn_gameplay_items::mining::{PICK, refined_item};
 use oteryn_protocol_oteryn::world_object::{
@@ -85,6 +89,30 @@ fn outcome(disposition: UseDisposition) -> UseOutcome {
     }
 }
 
+/// Why an attempt stopped before its write.
+enum Refused {
+    Answer(UseDisposition),
+    /// The holder was busy and nothing was written, so the attempt is repeated.
+    Busy(crate::durability::HolderBusy),
+}
+
+impl From<UseDisposition> for Refused {
+    fn from(disposition: UseDisposition) -> Self {
+        Self::Answer(disposition)
+    }
+}
+
+impl From<ItemUseError> for Refused {
+    fn from(error: ItemUseError) -> Self {
+        match error {
+            ItemUseError::Unavailable(error) => {
+                checkout_outcome(&error).map_or(Self::Answer(UseDisposition::Rejected), Self::Busy)
+            }
+            _ => Self::Answer(UseDisposition::Rejected),
+        }
+    }
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn use_pick_impl(
         &self,
@@ -94,9 +122,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: Option<ItemKey>,
         target: Option<ItemKey>,
     ) -> Option<UseOutcome> {
-        match self.refine(actor, command, intent, source, target).await {
-            Ok(value) => value.map(outcome),
-            Err(disposition) => Some(outcome(disposition)),
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        loop {
+            let busy = match self
+                .refine(actor, command, intent.clone(), source, target)
+                .await
+            {
+                Ok(value) => return value.map(outcome),
+                Err(Refused::Answer(disposition)) => return Some(outcome(disposition)),
+                Err(Refused::Busy(busy)) => busy,
+            };
+            if !budget
+                .retries_unavailable(AdmissionRefusal::Unavailable)
+                .await
+            {
+                park_command(busy);
+                return None;
+            }
         }
     }
 
@@ -107,7 +149,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         intent: UseIntent,
         source: Option<ItemKey>,
         target: Option<ItemKey>,
-    ) -> Result<Option<UseDisposition>, UseDisposition> {
+    ) -> Result<Option<UseDisposition>, Refused> {
         let fence = command.item_fence.ok_or(UseDisposition::Rejected)?;
         let command_ref = CommandRef::new(
             command.game_session_id,
@@ -115,10 +157,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
         let encoded = encode_item_use_intent(&intent).map_err(|_| UseDisposition::Rejected)?;
         let binding: [u8; 32] = Sha256::digest(&encoded).into();
-        let _permit = self
-            .optional_spell_lane_permit()
-            .await
-            .ok_or(UseDisposition::Rejected)?;
+        let _permit = match self.try_spell_lane_permit().await.checkout_outcome() {
+            CheckoutOutcome::Acquired(permit) => permit,
+            CheckoutOutcome::Busy(busy) => return Err(Refused::Busy(busy)),
+            CheckoutOutcome::Failed(error) => {
+                report_checkout_failure(&error);
+                return Err(UseDisposition::Rejected.into());
+            }
+        };
         {
             let runtime = self.runtime.lock().await;
             let states = self.states.spell_states.lock().await;
@@ -128,7 +174,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || states.is_dead(actor)
                 || !states.spell_idle(&runtime, actor, command.game_session_id)
             {
-                return Err(UseDisposition::Rejected);
+                return Err(UseDisposition::Rejected.into());
             }
         }
         match self
@@ -138,10 +184,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             Ok(Some(_)) => return Ok(Some(UseDisposition::Committed)),
             Ok(None) => {}
-            Err(crate::durability::item_use::ItemUseError::Unavailable(_)) => {
-                return Err(UseDisposition::Rejected);
-            }
-            Err(_) => return Err(UseDisposition::Rejected),
+            Err(error) => return Err(error.into()),
         }
         let native = self
             .active_generation
@@ -154,8 +197,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let inventory = self
             .root
             .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-            .map_err(|_| UseDisposition::Rejected)?;
+            .await?;
         let bag = inventory
             .backpack
             .as_ref()
@@ -178,12 +220,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             UseTarget::Item(_) => match source {
                 Some(ItemKey::Instance(id)) => id,
-                _ => return Err(UseDisposition::StaleState),
+                _ => return Err(UseDisposition::StaleState.into()),
             },
-            _ => return Err(UseDisposition::NothingToUse),
+            _ => return Err(UseDisposition::NothingToUse.into()),
         };
         let Some(ItemKey::Instance(target)) = target else {
-            return Err(UseDisposition::NothingToUse);
+            return Err(UseDisposition::NothingToUse.into());
         };
         let entries = bag
             .entries
@@ -194,7 +236,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .find(|e| e.item.item_instance_id == tool)
             .ok_or(UseDisposition::StaleState)?;
         if pick.item.definition.production_key != PICK {
-            return Err(UseDisposition::NothingToUse);
+            return Err(UseDisposition::NothingToUse.into());
         }
         let stone = entries
             .clone()
@@ -234,9 +276,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let flask = inventory
             .plan_flask(stone, output, || crate::operator_files::uuid_v7().ok())
             .map_err(|_| UseDisposition::Rejected)?;
-        if matches!(flask, ItemUseFlaskPlan::Missing | ItemUseFlaskPlan::None) {
-            return Err(UseDisposition::Full);
-        }
+        let flask = Some(flask)
+            .filter(|plan| !matches!(plan, ItemUseFlaskPlan::Missing | ItemUseFlaskPlan::None))
+            .ok_or(UseDisposition::Full)?;
         let request = ItemUseRequest {
             kind: ItemUseKind::PickRefine {
                 tool,
@@ -292,7 +334,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Err(crate::durability::item_use::ItemUseError::StaleState) => {
                 self.mark_use_receipt(command, None);
-                Err(UseDisposition::StaleState)
+                Err(UseDisposition::StaleState.into())
             }
             Err(crate::durability::item_use::ItemUseError::ConflictingCommand) => {
                 match self
@@ -302,7 +344,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     Ok(Some(_)) => Ok(Some(UseDisposition::Committed)),
                     Err(crate::durability::item_use::ItemUseError::Unavailable(_)) => Ok(None),
-                    _ => Err(UseDisposition::Rejected),
+                    _ => Err(UseDisposition::Rejected.into()),
                 }
             }
             Err(error) => {
@@ -310,7 +352,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 #[cfg(test)]
                 eprintln!("mining conversion refused: {error:?}");
                 let _ = error;
-                Err(UseDisposition::Rejected)
+                Err(UseDisposition::Rejected.into())
             }
         }
     }

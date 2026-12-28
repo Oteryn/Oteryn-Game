@@ -24,6 +24,17 @@ pub struct TerrainExperience {
     pub request: ExperienceAwardRequest<
         { crate::content::character_progression_content::CHARACTER_EXPERIENCE_TABLE_LEVELS },
     >,
+    /// Filled by the transaction that applied the gobble; a replayed receipt leaves it empty.
+    pub progress: std::sync::Arc<std::sync::OnceLock<GobbleProgress>>,
+}
+
+/// What one applied gobble completed, for the lines that the player speaks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GobbleProgress {
+    /// The Character's twenty-fifth gobble of the current period.
+    pub qualified: bool,
+    /// The World's hundredth gobble of the current period, which starts the servant waves.
+    pub wave_called: bool,
 }
 
 pub fn voice_experience_occurrence(
@@ -152,10 +163,10 @@ impl DurabilityRoot {
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_optional(&mut **tx).await?;
             if let Some((prior_intent, character)) = previous {
                 let result = if prior_intent == intent && character == fence.character_id.as_bytes() { UseDisposition::Committed } else { UseDisposition::Rejected };
-                tx.commit(deadline).await?;
+                tx.commit_read(deadline).await?;
                 return Ok(Some(result));
             }
-            let Some(mut mutation) = mutation else { tx.commit(deadline).await?; return Ok(None); };
+            let Some(mut mutation) = mutation else { tx.commit_read(deadline).await?; return Ok(None); };
             let voice = mutation.tool_key == TERRAIN_TOOLS.voice;
             if voice != experience.is_some() || experience.as_ref().is_some_and(|xp|
                 xp.fence.item_fence() != fence || xp.request.amount.get() != 20)
@@ -206,7 +217,7 @@ impl DurabilityRoot {
                 // results. Preserve Lua's inclusive integer-second exhaustion comparison.
                 let exhausted: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_terrain_tool_receipts WHERE character_id=encode($1,'hex')::uuid AND transformed_item_id=12065 AND committed_at >= to_timestamp(floor(extract(epoch FROM clock_timestamp())) - 5) LIMIT 1)")
                     .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
-                if exhausted { return Ok(Some(UseDisposition::Rejected)); }
+                if exhausted { return Ok(Some(UseDisposition::Exhausted)); }
                 use super::world_event::changes::counters::{self, CounterKind, Credit, CreditEvent, CreditOutcome};
                 let Some(current) = counters::authorize(&mut tx,&record,&node,fence.runtime_scope,
                     fence.scope_ownership_generation,epoch).await? else {
@@ -228,12 +239,11 @@ impl DurabilityRoot {
                 if !matches!(counters::credit(&mut tx,&current,&event).await?,CreditOutcome::Applied{..}) {
                     return Ok(Some(UseDisposition::Rejected));
                 }
-                let shared_deadline: i64 = sqlx::query_scalar("SELECT (state->>'deadline_ms')::bigint FROM game_world_change_counters WHERE world_id=encode($1,'hex')::uuid AND change_key='their_masters_voice'")
-                    .bind(world.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
+                let (shared_deadline, wave_called) = counters::voice_period(&mut tx, world).await?;
                 let remaining = shared_deadline.checked_sub(now).filter(|delay| *delay > 0)
                     .ok_or(DurabilityError::InvalidStoredState)?;
                 mutation.decay.push((mutation.before,remaining));
-                voice_period = Some(shared_deadline);
+                voice_period = Some((shared_deadline, wave_called));
             }
             let applied = apply_in_transaction(&mut tx, fence, command, &intent, &scope, &mutation).await?;
             if applied {
@@ -252,7 +262,7 @@ impl DurabilityRoot {
                         &mut tx, fence.character_id, rule.key, rule.total, "oteryn:terrain-tool", &event,
                     ).await?;
                 }
-                if let Some(shared_deadline) = voice_period {
+                if let Some((shared_deadline, wave_called)) = voice_period {
                     // Preserve the original ground in the existing terrain deadline chain,
                     // but all extractions share the FIRST use's absolute one-hour timer.
                     let revision = mutation.expected_revision.checked_add(1).ok_or(DurabilityError::InvalidStoredState)?;
@@ -260,6 +270,13 @@ impl DurabilityRoot {
                         .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).bind(&mutation.placement)
                         .bind(scope.reset_epoch).bind(revision).bind(shared_deadline).execute(&mut **tx).await?;
                     if stamped.rows_affected() != 1 { return Err(DurabilityError::InvalidStoredState); }
+                    // The Character root lock keeps this count still until the write below.
+                    let qualified: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_world_change_personal_counters WHERE world_id=encode($1,'hex')::uuid AND change_key='their_masters_voice' AND character_id=encode($2,'hex')::uuid AND period_deadline_ms=$3 AND counter=24)")
+                        .bind(world.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(shared_deadline).fetch_one(&mut **tx).await?;
+                    if let Some(xp) = experience.as_ref() {
+                        // One transaction fills the cell once; the caller reads it only after its commit.
+                        let _ = xp.progress.set(GobbleProgress { qualified, wave_called });
+                    }
                     // Twenty-five uses qualify; they do not cap extraction. An old period
                     // reads as zero without an unbounded reset over all World Characters.
                     sqlx::query("INSERT INTO game_world_change_personal_counters(world_id,change_key,character_id,counter,period_deadline_ms) VALUES(encode($1,'hex')::uuid,'their_masters_voice',encode($2,'hex')::uuid,1,$3) ON CONFLICT(world_id,change_key,character_id) DO UPDATE SET counter=CASE WHEN game_world_change_personal_counters.period_deadline_ms=EXCLUDED.period_deadline_ms THEN LEAST(game_world_change_personal_counters.counter+1,25) ELSE 1 END,period_deadline_ms=EXCLUDED.period_deadline_ms")

@@ -409,6 +409,16 @@ const TOOLS: ToolIds<'static> = {
 const ROD: u16 = TOOLS.rods[0];
 const MECHANICAL_ROD: u16 = TOOLS.rods[1];
 
+/// Crystal's `fishing:allowFarUse(true)`: both rods reach the water without standing at it.
+pub fn casts_afar(tool: u16) -> bool {
+    matches!(tool, ROD | MECHANICAL_ROD)
+}
+
+/// `Actions::canUseFar`: seven columns and five rows; the caller checks floor and sight.
+pub fn cast_reaches(columns: u32, rows: u32) -> bool {
+    columns <= 7 && rows <= 5
+}
+
 const fn includes(ids: &[u16], id: u16) -> bool {
     let mut i = 0;
     while i < ids.len() {
@@ -675,6 +685,14 @@ fn fishing_catalogue_invariants() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_rods_cast_seven_by_five_tiles_away() {
+        assert!(casts_afar(3483) && casts_afar(9306));
+        assert!(!casts_afar(3457));
+        assert!(cast_reaches(7, 5));
+        assert!(!cast_reaches(8, 0) && !cast_reaches(0, 6));
+    }
 
     #[test]
     fn wcontrib_dirty_water_uses_source_yields_and_spent_tiles() {

@@ -772,8 +772,26 @@ async fn a_lit_torch_in_the_equipment_shines_until_it_is_put_out() {
             Vec::new(),
         ))
     };
+    let look = OwnerCopies::default();
+    look.first_glow(look.note(session(1)), &holding(2_921, 2));
+    assert_eq!(
+        look.glow(session(1)),
+        None,
+        "an unproven owner keeps nothing"
+    );
+
     let copies = filled(1);
     assert_eq!(copies.glow(session(1)), None);
+    copies.first_glow(copies.note(session(1)), &holding(2_921, 2));
+    assert_eq!(
+        copies.glow(session(1)),
+        None,
+        "a look never overrules the kept gear"
+    );
+    copies.drop_part(Whose::Session(session(1)), Part::Commanded);
+    let note = copies.note(session(1));
+    copies.first_glow(note, &holding(2_921, 2));
+    assert_eq!(copies.glow(session(1)), Some((7, 206)));
     copies.install_worn(copies.note(session(1)), &holding(2_921, 2));
     assert_eq!(copies.glow(session(1)), Some((7, 206)));
     copies.drop_part(Whose::Session(session(1)), Part::Commanded);

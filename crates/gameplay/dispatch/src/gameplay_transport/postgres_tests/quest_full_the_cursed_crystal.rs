@@ -135,6 +135,7 @@ async fn journey(h: &Harness) -> TestResult {
     let mut owner = deps.owner(h, &authority);
     owner.premium_coordinator = Some(&premium);
     owner.admit_premium(id(40), session);
+    assert!(owner.session_premium_gate(session).await.premium_current());
     owner.active_generation = Some(generation);
     owner.movement_cells = (&cells).into();
     owner.quest_catalogue = Some(Arc::new(

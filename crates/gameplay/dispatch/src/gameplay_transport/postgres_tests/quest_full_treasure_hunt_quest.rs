@@ -351,7 +351,7 @@ async fn opening(
             &mut client,
             generation,
             command,
-            wire::CommandStatus::Rejected,
+            wire::CommandStatus::Accepted,
         )
         .await
     };
@@ -359,7 +359,7 @@ async fn opening(
     // The current slice stops here. Once s1 is bound, continue with Wyrdin.
     assert_eq!(
         decode_use_result(&reply?).map_err(debug)?,
-        UseDisposition::Rejected
+        UseDisposition::NothingToUse
     );
     *admitted = disconnected(end, "Fire Bug on paper")?;
     Ok(())

@@ -1,6 +1,6 @@
 //! The current deck action skips the sailing challenge and goes straight to landfall.
 use super::fixture::{Harness, debug, id, run};
-use super::l6_world_pickups_fixtures::{NativeCrop, native_scene};
+use super::l6_world_pickups_fixtures::{NativeCrop, native_scene_without};
 use super::stealth_ring_quest_journey_fixtures::{local, position, tile, use_placement};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::foundation::ChannelContentPin;
@@ -123,7 +123,7 @@ async fn journey(h: &Harness) -> TestResult {
         start: (at.x, at.y),
         expected: vec![],
     };
-    let scene = native_scene(
+    let scene = native_scene_without(
         generation.native_gameplay().ok_or("native gameplay")?,
         vec![
             crop(
@@ -142,6 +142,7 @@ async fn journey(h: &Harness) -> TestResult {
             ),
         ],
         &[],
+        &[45374, 45426, 45477, 45478, 45481, 45483, 45485, 45487],
     )?;
     let cells = scene
         .movement_cells(pin.qualified_room().movement_cells())

@@ -55,7 +55,8 @@ pub fn catalog_with_visibility(
     let mut entries = Vec::new();
     for (index, spell) in book.spells.iter().enumerate() {
         let learned = state.learned_spells().contains(&spell.key);
-        let vocation = spell.vocations.contains(&facts.vocation);
+        let vocation = spell.vocations.contains(&facts.vocation)
+            || spell.vocations.contains(&state.effective_vocation());
         if book.inactive_aliases.contains(&index)
             || (!include_other_vocations && !vocation && !learned)
         {

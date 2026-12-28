@@ -1,9 +1,8 @@
 //! C19b: starting items, per-vocation equipment and backpack contents.
 //! Admits the provisioned character (vocation `none`) and requires the Crystal vocationless kit
 //! in the backpack (rope 3003, shovel 3457) with nothing worn, and the same after a fresh admission.
-//! The sorcerer/druid/paladin/knight/monk kits are granted only by a Dawnport vocation door
-//! (`starting_loadout::departure`), which no player route from the town start reaches, so the
-//! row ends FAIL `needed:vocation-change-route...` after the proven leg.
+//! The sorcerer/druid/paladin/knight/monk kits come from the Dawnport vocation doors; `A03.full`
+//! walks every vocation through its door and checks each kit.
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use std::collections::BTreeMap;
@@ -81,7 +80,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("step=fresh-admission observed=starter-kit-changed".into());
     }
     logout(&mut client).await?;
-    Err("vocationless-kit-proven;needed:vocation-change-route-for-sorcerer-druid-paladin-knight-monk-kits(dawnport_departure_unreachable_from_town)".into())
+    Ok("vocationless-kit-worn-nothing-and-kept-after-fresh-admission".to_owned())
 }
 
 #[cfg(test)]

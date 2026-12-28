@@ -81,6 +81,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map(|map| {
                 super::quest_callbacks::startup_transforms::Cycle::new(map, self.callback_content())
             });
+        let mut lures = startup_transforms.as_ref().map(|_| {
+            super::quest_callbacks::Lures::new(self.callback_content(), self.owner_now().get())
+        });
         let mut toggles = startup_transforms.as_ref().map(|_| {
             super::paced_movement::tile_mechanics::Toggles::new(
                 oteryn_gameplay_quests::quest::creature_steps::toggles(),
@@ -124,6 +127,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         toggles
                             .as_ref()
                             .and_then(super::paced_movement::tile_mechanics::Toggles::next_due),
+                    )
+                    .chain(
+                        lures
+                            .as_ref()
+                            .and_then(super::quest_callbacks::Lures::next_due),
                     )
                     .chain(self.states.quest_callbacks.next_encounter_due_us())
                     .chain(self.states.quest_callbacks.next_endurance_due_us())
@@ -351,6 +359,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let _ = SOURCE_OWNER_SWEEP_COMPLETE.try_with(|complete| complete.notify_one());
             if let Some(cycle) = npc_voices.as_mut() {
                 self.emit_npc_voices(cycle, self.owner_now().get()).await;
+            }
+            if let Some(lures) = lures.as_mut() {
+                self.quests().call_from_empty_rooms(lures).await;
             }
             if let Some(tick_started) = tick_started {
                 super::node_metrics::record_channel_tick(tick_started.elapsed());

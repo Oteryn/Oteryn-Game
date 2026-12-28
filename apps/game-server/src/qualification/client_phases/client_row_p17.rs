@@ -80,6 +80,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if accepted(&mut target, &add).await? != [1] {
         return Err("AddName lacked the accepted receipt".into());
     }
+    // A listed name alone allows nobody: the allow-list has its own switch.
+    if accepted(&mut target, &[0, 2]).await? != [1] {
+        return Err("SetModes(2) lacked the accepted receipt".into());
+    }
     let (allowed_bytes, allowed) = list(&mut target).await?;
     let [(caster_id, listed_name)] = allowed.players.as_slice() else {
         return Err(format!("allow List mismatch: {allowed:?}").into());

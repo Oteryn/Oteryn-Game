@@ -109,6 +109,11 @@ pub(super) fn fail_rows(error: &(dyn std::error::Error + 'static)) {
     }
 }
 
+/// S03 disbands two guilds, which the guild job removes in one of its minute passes.
+fn journey_budget(id: &str) -> Duration {
+    Duration::from_secs(if id == "S03" { 240 + 130 } else { 240 })
+}
+
 /// Every row reports its own verdict. The result covers only the fixture left
 /// behind: a missing recovery admission or a failed walk back to the entry tile.
 pub(super) async fn run(
@@ -155,18 +160,18 @@ pub(super) async fn run(
                 } else if walked.is_err() {
                     walked
                 } else {
-                    row!(@journey client, row, watch, active, previous_session, $journey $(, $arg)*)
+                    row!(@journey $id, client, row, watch, active, previous_session, $journey $(, $arg)*)
                 }
             } else {
                 Err("F4 primary session missing".into())
             };
             finish_row(client, &mut previous_session, row, result).await;
         }};
-        (@journey $client:ident, $row:ident, $watch:ident, $active:ident, $previous:ident, $journey:ident $(, $arg:expr)*) => {{
+        (@journey $id:literal, $client:ident, $row:ident, $watch:ident, $active:ident, $previous:ident, $journey:ident $(, $arg:expr)*) => {{
             let mut completed = false;
             let result = $watch
                 .bound(
-                    Duration::from_secs(240),
+                    journey_budget($id),
                     "native-journey-deadline;remaining-assertions-unproven",
                     async {
                         let result = $journey(&mut $row, $active $(, $arg)*).await;
@@ -190,7 +195,7 @@ pub(super) async fn run(
             {
                 Err(error)
             } else if let Some(active) = client.as_mut() {
-                row!(@journey client, row, watch, active, previous_session, $journey $(, $arg)*)
+                row!(@journey $id, client, row, watch, active, previous_session, $journey $(, $arg)*)
             } else {
                 Err("F4 primary session missing".into())
             };
@@ -1806,16 +1811,24 @@ pub(super) async fn fund_market_bank(
 
     let refs = coin_refs()?;
     let mut held = backpack_coins(client, refs)?;
-    if held[0] < needed {
+    if held[0] + held[1] * 100 + held[2] * 10_000 < needed {
         character_prep::declare_seeded(
             row,
             "gold-coins-for-the-banker",
             "rat loot is random; the deposit and every later payment are played",
         );
-        character_prep::grant_items(client, &[(3031, u32::try_from(needed)?)]).await?;
+        // One fixture entry holds at most one stack: whole hundreds go in as platinum coins.
+        let (gold, platinum) = (needed % 100, needed / 100);
+        let coins = [(3031, gold), (3035, platinum)]
+            .into_iter()
+            .filter(|&(_, count)| count > 0)
+            .map(|(id, count)| Ok((id, u32::try_from(count)?)))
+            .collect::<TestResult<Vec<_>>>()?;
+        character_prep::grant_items(client, &coins).await?;
         // A fixture item shows in the next admission, not in the open session.
         relog(client, clients).await?;
-        held[0] += needed;
+        held[0] += gold;
+        held[1] += platinum;
         wait_coins(client, refs, held, "market-funding").await?;
     }
     // Below the town no STEP route reaches the bank.
@@ -3060,8 +3073,16 @@ async fn guild(
     let mut peer = keep_alive(client, connect_character(clients, 0x88, 0)).await?;
     let journey = guild_journey(row, client, &mut peer, clients, world, npcs).await;
     // The peer leaves before the leader disbands, whatever the journey proved.
-    let left = clear_guild(&mut peer).await;
-    let disbanded = keep_alive(&mut peer, clear_guild(client)).await;
+    let left = keep_alive(client, begin_guild_exit(&mut peer)).await;
+    let disbanded = keep_alive(&mut peer, begin_guild_exit(client)).await;
+    let left = match left {
+        Ok(()) => keep_alive(client, await_no_guild(&mut peer)).await,
+        failed => failed,
+    };
+    let disbanded = match disbanded {
+        Ok(()) => keep_alive(&mut peer, await_no_guild(client)).await,
+        failed => failed,
+    };
     let (result, reply, attempts, timeout) =
         keep_alive(client, fixture_logout_retrying_busy(&mut peer))
             .await
@@ -3087,8 +3108,10 @@ async fn guild_journey(
     use oteryn_dev_client::client_runtime::guild::{GuildCommand, guild as wire};
 
     // An earlier row can leave either character in a guild.
-    clear_guild(client).await?;
-    clear_guild(peer).await?;
+    keep_alive(peer, begin_guild_exit(client)).await?;
+    keep_alive(client, begin_guild_exit(peer)).await?;
+    keep_alive(peer, await_no_guild(client)).await?;
+    keep_alive(client, await_no_guild(peer)).await?;
     character_prep::declare_seeded(
         "S03.full",
         "Premium for the guild leader",
@@ -3801,8 +3824,8 @@ async fn guild_bank_command(
 }
 
 /// Takes the character out of any guild: a leader empties the guild bank and disbands the guild,
-/// a member leaves. Returns once the server no longer reports a membership.
-async fn clear_guild(client: &mut DevClientSession) -> TestResult {
+/// a member leaves.
+async fn begin_guild_exit(client: &mut DevClientSession) -> TestResult {
     use oteryn_dev_client::client_runtime::guild::{GuildCommand, guild as wire};
     use oteryn_protocol_oteryn::guild_bank::GuildBankAction;
 
@@ -3837,12 +3860,20 @@ async fn clear_guild(client: &mut DevClientSession) -> TestResult {
         )
         .await?;
     }
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    while own_guild(client).await?.is_some() {
+    Ok(())
+}
+
+/// Returns once the server no longer reports a membership. A disbanded guild keeps its leader
+/// until the guild job, one pass each minute, removes it; the wait covers two passes. Source:
+/// apps/game-server/src/node/guild_scheduler.rs.
+async fn await_no_guild(client: &mut DevClientSession) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(130);
+    while let Some(summary) = own_guild(client).await? {
         if tokio::time::Instant::now() >= deadline {
             return Err(format!("guild cleanup: still a member of {}", summary.name).into());
         }
-        client.service_liveness(Duration::from_millis(200)).await?;
+        verdict::Harness::global().bounded_wait(deadline, "guild-exit");
+        client.service_liveness(Duration::from_secs(1)).await?;
         client.take_events();
     }
     Ok(())
@@ -3963,13 +3994,30 @@ async fn logout_peer(
             ) else {
                 break None;
             };
-            let Err(error) = walk(&mut peer, world, &path).await else {
-                break Some(Vec::new());
+            let walked = walk(&mut peer, world, &path).await;
+            let (entered, error) = match walked {
+                Ok(()) => {
+                    // A tile can put the character back after it accepted the step.
+                    let settled = tokio::time::Instant::now() + Duration::from_secs(1);
+                    while tokio::time::Instant::now() < settled {
+                        peer.service_liveness(Duration::from_millis(25)).await?;
+                    }
+                    if is_no_logout(world, tile(peer.world_spatial().actor_position)?) {
+                        break Some(Vec::new());
+                    }
+                    let goal = path
+                        .iter()
+                        .try_fold(from, |at, &direction| on_foot(world, at, direction));
+                    (goal, "put back after the step was accepted".into())
+                }
+                Err(error) => (
+                    error
+                        .downcast_ref::<WalkLandingRedirect>()
+                        .and_then(|redirect| redirect.expected),
+                    error,
+                ),
             };
             let here = tile(peer.world_spatial().actor_position)?;
-            let entered = error
-                .downcast_ref::<WalkLandingRedirect>()
-                .and_then(|redirect| redirect.expected);
             match entered {
                 Some(tile) if refused.len() < 8 && refused.insert(tile) => {
                     evidence(&format!(

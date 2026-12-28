@@ -104,6 +104,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
     ) {
         let mut deferred = false;
         let mut unread = false;
+        let mut marks_unread = false;
         // Every durable step below proves the fence again under its own locks.
         let fence = self.observed_quest_fence(session).await.map_err(|_| ());
         #[cfg(any(test, feature = "test-support"))]
@@ -178,8 +179,17 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     // A rejected fence proves this session is no longer current
                     // (replaced or ended); the current session reads its own marks.
                     Err(crate::durability::character_progression::CharacterProgressionError::AuthorityRejected) => {}
-                    // The marks already shown stay until a read replaces them.
-                    Err(_) => retry = true,
+                    // The marks already shown stay until a read replaces them. Another commit of
+                    // the Character or a busy database says nothing about them: ask again soon.
+                    Err(error) => {
+                        use crate::durability::character_progression::CharacterProgressionError as Refusal;
+                        marks_unread = match error {
+                            Refusal::CharacterRevisionMismatch => true,
+                            Refusal::Unavailable(error) => error.permanent_reason().is_none(),
+                            _ => false,
+                        };
+                        retry = true;
+                    }
                 }
                 ((!unread).then_some(admission.copy), retry)
             }
@@ -191,7 +201,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 (None, true)
             }
         };
-        let backoff = if unread {
+        let backoff = if unread || marks_unread {
             QUEST_UNREAD_RETRY
         } else {
             QUEST_OBLIGATION_RETRY

@@ -10,13 +10,16 @@
 //!    adjacent tile. Require `Committed`, a pushed map delta containing field
 //!    item 2118, and the exact one-rune inventory debit.
 //! 4. Send STEP onto that safe field. Require movement and no health debit.
-//!    A damaging-field contact remains a separate required observation.
+//!    This world lets no player burn another, so the rune's field stays harmless.
 //! 5. Wait on native liveness for the server-owned decay and require a pushed
 //!    map delta removing item 2118; step off and back on, requiring movement
 //!    but no further field-contact health loss.
 //! 6. Logout, perform a fresh admission, and require a different game session,
 //!    the retained position, and the remaining rune count. This re-checks the
 //!    durable payment/custody state; the expired field must not reappear.
+//! 7. Stand beside a fire of the authored map (declared placement) and step into it.
+//!    Require its first hit, the Burning condition, and after stepping out the next
+//!    tick of the same burning.
 
 use super::full_row_c01::admission_error;
 use super::*;
@@ -28,10 +31,10 @@ const FIELD_ID: u32 = 2118;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(560), verdict::observe(journey(clients))).await;
+    let result = verdict::indexed_timeout(Duration::from_secs(700), verdict::observe(journey(clients))).await;
     let result = match result {
         Ok(result) => result,
-        Err(_) => Err("step=journey observed=timeout-560s need=server-complete-field-lifecycle".into()),
+        Err(_) => Err("step=journey observed=timeout-700s need=server-complete-field-lifecycle".into()),
     };
     if let Err(error) = &result {
         evidence(&format!("C07_GAP {error}"));
@@ -178,7 +181,152 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     check("fresh-admission", fresh.last_server_sequence());
     logout(&mut fresh).await?;
-    Err("step=field-contact-damage observed=harmless-2118-on-baseline-world need=separate-damaging-field-and-PvP-eligible-target".into())
+    drop(fresh);
+    burn_on_map_fire(clients, world).await
+}
+
+/// Authored fires with their first hit and the hit of each later tick, nine seconds apart
+/// (`content/combat/field-damage.json`).
+const MAP_FIRES: [(&str, u32, u32); 5] = [
+    ("oteryn:item.tibia.i1998", 19, 9),
+    ("oteryn:item.tibia.i2123", 19, 9),
+    ("oteryn:item.tibia.i1999", 9, 9),
+    ("oteryn:item.tibia.i2000", 9, 9),
+    ("oteryn:item.tibia.i2124", 9, 9),
+];
+const BURNING: u8 = 2;
+const PLAYER: usize = 1;
+
+struct MapFire {
+    start: TilePos,
+    step: StepDirection,
+    hits: [u32; 2],
+}
+
+/// A fire that a player can enter with one step from a harmless tile.
+fn map_fire(bytes: &[u8], world: &BundleWorld) -> TestResult<MapFire> {
+    let mut fires = std::collections::BTreeMap::new();
+    oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
+        for tile in sector.tiles {
+            for item in tile.items.iter().filter(|item| item.depth == 0) {
+                let key = &manifest.palette[item.palette as usize].key;
+                if let Some(&(_, first, later)) = MAP_FIRES.iter().find(|(fire, ..)| fire == key) {
+                    let at = TilePos { x: tile.x, y: tile.y, floor: sector.floor };
+                    fires.insert((at.x, at.y, at.floor), (at, [first, later]));
+                }
+            }
+        }
+        Ok(())
+    })?;
+    let open = |at: TilePos| {
+        world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone())
+    };
+    fires
+        .values()
+        .filter(|(at, _)| open(*at) && world.enterable(*at))
+        .find_map(|&(at, hits)| {
+            [
+                (StepDirection::North, 0_i16, 1_i16),
+                (StepDirection::South, 0, -1),
+                (StepDirection::West, 1, 0),
+                (StepDirection::East, -1, 0),
+            ]
+            .into_iter()
+            .find_map(|(step, dx, dy)| {
+                let start = TilePos {
+                    x: at.x.checked_add_signed(dx)?,
+                    y: at.y.checked_add_signed(dy)?,
+                    floor: at.floor,
+                };
+                (open(start)
+                    && world.enterable(start)
+                    && !fires.contains_key(&(start.x, start.y, start.floor))
+                    && destination(world, start, step) == Some(at))
+                .then_some(MapFire { start, step, hits })
+            })
+        })
+        .ok_or_else(|| {
+            format!("step=map-fire observed=no-enterable-fire fires={} need=authored-map-fire", fires.len()).into()
+        })
+}
+
+async fn burning(client: &mut DevClientSession) -> TestResult<bool> {
+    use oteryn_protocol_oteryn::condition_status as condition;
+    let reply = client.session_mut().settled_reply(
+        condition::CAPABILITY_CONDITION_STATUS_V1, condition::COMMAND_TYPE_CONDITION_STATUS_QUERY, &[],
+    ).await?;
+    condition::ConditionStatus::decode(&reply.payload)
+        .filter(|_| reply.status == CommandStatus::Accepted)
+        .map(|status| status.conditions.iter().any(|entry| entry.icon == BURNING))
+        .ok_or_else(|| format!("step=map-fire observed=condition-status-{:?}", reply.status).into())
+}
+
+/// Every loss of health in the served vitals until `wait` is over or `enough` losses came.
+async fn losses(
+    client: &mut DevClientSession,
+    health: &mut u32,
+    enough: usize,
+    wait: Duration,
+) -> TestResult<Vec<u32>> {
+    let deadline = tokio::time::Instant::now() + wait;
+    verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
+    let mut lost = Vec::new();
+    while lost.len() < enough && tokio::time::Instant::now() < deadline {
+        client.service_liveness(Duration::from_millis(50)).await?;
+        for event in client.take_events() {
+            if let SessionEvent::ActorVitals(delta) = event {
+                if delta.value.health < *health {
+                    lost.push(*health - delta.value.health);
+                }
+                *health = delta.value.health;
+            }
+        }
+    }
+    Ok(lost)
+}
+
+async fn burn_on_map_fire(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
+    let fire = map_fire(&std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?, world)?;
+    character_prep::declare_seeded(
+        "C07.full",
+        "released-position-beside-an-authored-map-fire",
+        "The rune's field cannot hurt on this world, a fire of the map can",
+    );
+    character_prep::place_released_character(clients, PLAYER, "C07.full", fire.start, "map-fire").await?;
+    let mut client = connect_world(clients, 0xc9)
+        .await
+        .map_err(|error| admission_error("map-fire-admission", error))?;
+    character_prep::owe_town_start(clients, PLAYER);
+    if burning(&mut client).await? {
+        return Err("step=map-fire observed=burning-before-contact".into());
+    }
+    client.take_events();
+    let mut health = client.actor_vitals().ok_or("step=map-fire observed=no-vitals")?.health;
+    let step = client.step_retrying(fire.step).await?;
+    if step.disposition != StepDisposition::Moved {
+        return Err(format!("step=map-fire observed={step:?} need=Moved").into());
+    }
+    let first = losses(&mut client, &mut health, 1, Duration::from_secs(3)).await?;
+    if first != [fire.hits[0]] || !burning(&mut client).await? {
+        return Err(format!("step=map-fire-contact observed={first:?} need={}+burning", fire.hits[0]).into());
+    }
+    check("map-fire-contact", client.last_server_sequence());
+    let back = match fire.step {
+        StepDirection::North => StepDirection::South,
+        StepDirection::South => StepDirection::North,
+        StepDirection::East => StepDirection::West,
+        _ => StepDirection::East,
+    };
+    let step = client.step_retrying(back).await?;
+    if step.disposition != StepDisposition::Moved {
+        return Err(format!("step=map-fire-leave observed={step:?} need=Moved").into());
+    }
+    let next = losses(&mut client, &mut health, 1, Duration::from_secs(12)).await?;
+    if next != [fire.hits[1]] {
+        return Err(format!("step=map-fire-tick observed={next:?} need={}", fire.hits[1]).into());
+    }
+    check("map-fire-tick", client.last_server_sequence());
+    logout(&mut client).await
 }
 
 fn adjacent(world: &BundleWorld, at: TilePos) -> Option<(StepDirection, TilePos)> {
@@ -223,7 +371,7 @@ async fn acquire(client: &mut DevClientSession, world: &BundleWorld, npcs: &oter
     let path = route_to_vendor(tile(client.world_spatial().actor_position)?, npc)
         .ok_or("step=acquire observed=no-route-from-hunting-ground need=compiled-vendor-route")?;
     walk(client, world, &path).await?;
-    let actor = client.world_entities().and_then(|es| es.iter().find(|e| e.kind == oteryn_dev_client::EntityKind::Npc && npc.placements.iter().any(|p| e.position.x == i32::from(p.x) && e.position.y == i32::from(p.y) && e.position.floor == -i16::from(p.floor)))).map(|e| e.entity).ok_or("step=acquire observed=vendor-not-visible need=npc-entity-delta")?;
+    let actor = npc_lookup::live_npc(client, world, npc).await?;
     for text in ["hi", "trade"] {
         let reply = npc_shop::talk(client.session_mut(), &wire::NpcTalkIntent { npc_actor: actor, text: text.into() }).await?;
         if reply != wire::NpcIntentDisposition::Ok { return Err(format!("step=acquire-{text} observed={reply:?} need=Ok").into()); }

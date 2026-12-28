@@ -174,7 +174,7 @@ fn scenario() -> TestResult {
         let mut placement = map.base().digest().to_vec();
         let target_pos = crate::map::overlay::TilePos {
             x: start.x + 1,
-            y: start.y,
+            y: start.y - 1,
             floor: start.floor,
         };
         placement.extend_from_slice(
@@ -448,17 +448,18 @@ fn shoreline(
     let sources = tiles.values().filter(|t| water(t)).count();
     assert!(u64::try_from(sources)? < CORPSE_POLLUTION);
     eprintln!("Twisted Waters lake placements={sources} required={CORPSE_POLLUTION}");
-    let (&(x, y), _) = tiles
-        .iter()
-        .find(|&(&(x, y), tile)| {
-            !water(tile)
-                && tile.items.len() == 2
-                && tiles
-                    .get(&(x + 1, y))
-                    .is_some_and(|next| water(next) && next.items.len() == 1)
-        })
-        .ok_or("lake bank")?;
-    let start = TilePos { x, y, ..minimum };
+    // Solid borders line the banks. This islet is the only dry tile that touches the water.
+    let start = TilePos {
+        x: 32615,
+        y: 32651,
+        ..minimum
+    };
+    assert!(tiles.get(&(start.x, start.y)).is_some_and(|t| !water(t)));
+    assert!(
+        tiles
+            .get(&(start.x + 1, start.y - 1))
+            .is_some_and(|next| water(next) && next.items.len() == 1)
+    );
     let bytes = oteryn_world_bundle::writer::write(&data.manifest, &sectors, &Default::default())?;
     pins.digest = bundle::read(&bytes)?.digest;
     let base = crate::map::load(&bytes, &pins).map_err(debug)?;

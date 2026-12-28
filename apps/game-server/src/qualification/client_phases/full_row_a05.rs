@@ -150,7 +150,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
 }
 
-async fn send_talk(
+pub(super) async fn send_talk(
     client: &mut DevClientSession,
     actor: EntityRef,
     text: &str,
@@ -179,7 +179,7 @@ async fn send_talk(
     Ok(reply.server_sequence)
 }
 
-async fn assert_silent(client: &mut DevClientSession, after: u64) -> TestResult {
+pub(super) async fn assert_silent(client: &mut DevClientSession, after: u64) -> TestResult {
     // A resources reply on the same connection is a barrier for the refusal's deltas.
     npc_sweep::balances(client).await?;
     if client.take_events().into_iter().any(|event| match event {
@@ -192,7 +192,7 @@ async fn assert_silent(client: &mut DevClientSession, after: u64) -> TestResult 
     Ok(())
 }
 
-async fn conversation_after(
+pub(super) async fn conversation_after(
     client: &mut DevClientSession,
     sequence: u64,
 ) -> TestResult<npc::NpcConversation> {
@@ -207,7 +207,7 @@ async fn conversation_after(
     .await
 }
 
-async fn greet(client: &mut DevClientSession, actor: EntityRef) -> TestResult {
+pub(super) async fn greet(client: &mut DevClientSession, actor: EntityRef) -> TestResult {
     let sequence = send_talk(client, actor, "hi", Disposition::Ok).await?;
     if conversation_after(client, sequence).await?.open
         != Some((actor, npc::NpcConversationState::Open))
@@ -217,7 +217,7 @@ async fn greet(client: &mut DevClientSession, actor: EntityRef) -> TestResult {
     Ok(())
 }
 
-async fn window_after(
+pub(super) async fn window_after(
     client: &mut DevClientSession,
     sequence: u64,
 ) -> TestResult<npc::NpcTradeWindow> {
@@ -232,7 +232,7 @@ async fn window_after(
     .await
 }
 
-async fn open_shop(
+pub(super) async fn open_shop(
     client: &mut DevClientSession,
     actor: EntityRef,
 ) -> TestResult<npc::NpcTradeWindow> {
@@ -360,6 +360,13 @@ async fn check(
                     "A05_TALK_WINDOW attempt={windows} stretched_ms={}",
                     started.elapsed().as_millis()
                 ));
+                // The next window greets again, so this conversation has to end first.
+                let sequence = send_talk(client, actor, "bye", Disposition::Ok).await?;
+                if conversation_after(client, sequence).await?.open.is_some() {
+                    return Err(
+                        "farewell between talk windows did not close the conversation".into(),
+                    );
+                }
                 client
                     .service_liveness(Duration::from_millis(1_100))
                     .await?;

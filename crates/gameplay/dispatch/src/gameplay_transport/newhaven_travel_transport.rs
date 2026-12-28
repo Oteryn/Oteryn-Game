@@ -54,7 +54,8 @@ pub(super) async fn emit_relocation<S: AsyncWrite + Unpin, A: FreshAdmissionAuth
             appearances,
             observation,
         )
-        .await?;
+        .await
+        .ok()?;
     }
     Some(())
 }

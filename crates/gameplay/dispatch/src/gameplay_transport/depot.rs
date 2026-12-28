@@ -31,6 +31,17 @@ fn empty(intent: DepotIntent, outcome: DepotOutcome) -> DepotObservation {
     }
 }
 
+/// The value of a step, or a log line that names the step the command could not pass.
+fn passed<T, E: std::fmt::Debug>(step: &str, answer: Result<T, E>) -> Option<T> {
+    answer
+        .inspect_err(|error| {
+            super::operator_event(&format!(
+                "event=depot_command_unavailable step={step} reason={error:?}"
+            ));
+        })
+        .ok()
+}
+
 pub(super) async fn execute(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -46,11 +57,12 @@ pub(super) async fn execute(
     let Some(fence) = command.item_fence else {
         return Some(empty(intent, DepotOutcome::Rejected));
     };
-    let current = super::FreshAdmissionStore::from_root(admission.root.clone())
-        .current_session_at(command.game_session_id)
-        .await
-        .ok()?
-        .0;
+    let (current, _) = passed(
+        "session",
+        super::FreshAdmissionStore::from_root(admission.root.clone())
+            .current_session_at(command.game_session_id)
+            .await,
+    )?;
     if current.session_state() != super::GameSessionState::Active
         || super::item_fence_of(current) != Some(fence)
     {
@@ -72,11 +84,18 @@ pub(super) async fn execute(
     let replay = if intent.action == DepotAction::Browse {
         LoopMoveReplay::Absent
     } else {
-        admission
-            .root
-            .read_depot_move_replay(admission.character, fence.character_id, command_ref, access)
-            .await
-            .ok()?
+        passed(
+            "replay",
+            admission
+                .root
+                .read_depot_move_replay(
+                    admission.character,
+                    fence.character_id,
+                    command_ref,
+                    access,
+                )
+                .await,
+        )?
     };
     if replay == LoopMoveReplay::Conflicting {
         return Some(empty(intent, DepotOutcome::Rejected));
@@ -91,7 +110,13 @@ pub(super) async fn execute(
             },
         )
     };
-    let permit = admission.optional_spell_lane_permit().await?;
+    let permit = passed(
+        "spell_lane",
+        admission
+            .optional_spell_lane_permit()
+            .await
+            .ok_or("no_permit"),
+    )?;
     if intent.action != DepotAction::Browse
         && !admission
             .states
@@ -138,14 +163,14 @@ pub(super) async fn execute(
     let moves = replay == LoopMoveReplay::Absent && intent.action != DepotAction::Browse;
     let (root, character) = (admission.root, admission.character);
     let (owner, chest, number) = (fence.character_id, intent.box_number, intent.page);
-    let mut page = if moves {
+    let page = if moves {
         root.read_depot_page(character, owner, town, chest, number)
             .await
     } else {
         root.look_at_depot_page(character, owner, town, chest, number)
             .await
-    }
-    .ok()?;
+    };
+    let mut page = passed("page", page)?;
     if moves {
         let item = match intent.action {
             DepotAction::Deposit(_) => match selected_item {
@@ -194,9 +219,8 @@ pub(super) async fn execute(
                     item,
                     slot,
                 )
-                .await
-                .ok()?;
-            match committed {
+                .await;
+            match passed("commit", committed)? {
                 Ok(_) => DepotOutcome::Moved,
                 Err(LoopMoveRefusal::Stale) => DepotOutcome::Stale,
                 Err(LoopMoveRefusal::NoRoom) => DepotOutcome::Full,
@@ -240,14 +264,14 @@ pub(super) async fn execute(
     // displaces this connection. Retain the lane and recheck the full session
     // fence before publishing any current town/page identities. A committed
     // move still keeps its terminal result, without granting an open view.
-    let Ok((current, _)) = super::AdmissionRetryBudget::for_command(admission.root)
+    let read = super::AdmissionRetryBudget::for_command(admission.root)
         .retry_command_guard(async || {
             super::FreshAdmissionStore::from_root(admission.root.clone())
                 .current_session_at(command.game_session_id)
                 .await
         })
-        .await
-    else {
+        .await;
+    let Some((current, _)) = passed("final_session", read) else {
         return (outcome == DepotOutcome::Moved).then(|| empty(intent, outcome));
     };
     if current.session_state() != super::GameSessionState::Active

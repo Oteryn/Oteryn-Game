@@ -13,7 +13,7 @@ pub(super) const MEAL: &str = "carrot pie";
 pub(super) const CARROT_PIE: u32 = 29409;
 type HousePosition = (u16, u16, i8); // wire floor, positive depth
 
-pub(super) struct OwnedHouse {
+pub(in super::super) struct OwnedHouse {
     pub(super) row: house::Row,
     town: String,
     entrance: TilePos,
@@ -21,7 +21,9 @@ pub(super) struct OwnedHouse {
     house_id: u32,
 }
 
-pub(super) async fn database(clients: &SeamClients<'_>) -> TestResult<sqlx::PgConnection> {
+pub(in super::super) async fn database(
+    clients: &SeamClients<'_>,
+) -> TestResult<sqlx::PgConnection> {
     Ok(sqlx::PgConnection::connect(clients.url).await?)
 }
 
@@ -29,7 +31,7 @@ fn wire_position(at: TilePos) -> HousePosition {
     (at.x, at.y, -at.floor)
 }
 
-pub(super) async fn owned_house(
+pub(in super::super) async fn owned_house(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     client: &mut DevClientSession,
@@ -94,7 +96,7 @@ impl OwnedHouse {
         transfer(db, client, &self.row.house, false, self.doorway).await
     }
 
-    pub(super) async fn summon_tile(
+    pub(in super::super) async fn summon_tile(
         &self,
         db: &mut sqlx::PgConnection,
         client: &mut DevClientSession,
@@ -116,7 +118,11 @@ impl OwnedHouse {
         Ok(wire_position(walk_confirmed(client, world, &path).await?))
     }
 
-    async fn exit(&self, db: &mut sqlx::PgConnection, client: &mut DevClientSession) -> TestResult {
+    pub(in super::super) async fn exit(
+        &self,
+        db: &mut sqlx::PgConnection,
+        client: &mut DevClientSession,
+    ) -> TestResult {
         transfer(db, client, &self.row.house, true, self.entrance).await
     }
 
