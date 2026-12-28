@@ -1787,10 +1787,12 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(38) {
-                verdict::indexed("W04.full", async {
-                    full_row_w04::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
+                character_prep::indexed_with_position_restore(
+                    "W04.full",
+                    clients,
+                    1,
+                    async |fixture| full_row_w04::run_packet(clients, fixture).await,
+                )
                 .await;
             }
             if e2e_row_selected(39) {

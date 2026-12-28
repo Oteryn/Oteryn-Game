@@ -61,7 +61,7 @@ pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) {
 async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     character_prep::declare_seeded(
         "W02.full",
-        "level-1000-knight,royal-axe,faceless-bane-placement",
+        "level-1000-knight,royal-axe,supreme-health-potions,faceless-bane-placement",
         "Enter the level-250 boss room and win it within the row budget",
     );
     let started = std::time::Instant::now();
@@ -129,11 +129,20 @@ async fn cooldowns(client: &mut DevClientSession) -> TestResult<Vec<u8>> {
     Ok(reply.payload)
 }
 
+/// The boss-room knight with the potions that any player brings to a boss.
+pub(super) async fn supplied_knight(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
+    let mut seed = client_row_w10::provision_boss_knight(clients, 1).await?;
+    character_prep::grant_item(&seed, HEALTH_POTION, 100).await?;
+    harness_support::seed_logout(&mut seed).await?;
+    drop(seed);
+    connect_world(clients, 0xb2).await
+}
+
 async fn journey(
     clients: &SeamClients<'_>,
     fixture: &mut character_prep::PositionFixture,
 ) -> TestResult {
-    let mut client = client_row_w10::provision_boss_knight(clients, 1).await?;
+    let mut client = supplied_knight(clients).await?;
     let before = cooldowns(&mut client).await?;
     if contains_key(&before, BOSS) {
         return Err(
@@ -286,6 +295,8 @@ const TILES: [(u16, u16); 13] = [
     (33619, 32567),
     (33621, 32567),
 ];
+/// Supreme health potion.
+const HEALTH_POTION: u32 = 23375;
 const PRESSES: usize = 6;
 const TILE_REUSE: Duration = Duration::from_millis(10_500);
 const WINDOW: Duration = Duration::from_secs(60);
@@ -360,6 +371,10 @@ pub(super) async fn defeat_faceless_bane(
         next_heal: tokio::time::Instant::now(),
         rounds: 0,
         last_walk: None,
+        potion: provisioning::item_reference(&provisioning::item_index()?, HEALTH_POTION)?,
+        drunk: 0,
+        started: tokio::time::Instant::now(),
+        shown_health: 0,
     };
     while !fight.killed {
         if tokio::time::Instant::now() >= limit {
@@ -395,12 +410,19 @@ struct Fight {
     next_heal: tokio::time::Instant,
     rounds: usize,
     last_walk: Option<String>,
+    potion: std::num::NonZeroU32,
+    drunk: usize,
+    started: tokio::time::Instant,
+    /// The knight's health when it was printed last.
+    shown_health: u32,
 }
 
 impl Fight {
     fn report(&self, client: &DevClientSession, what: &str) -> String {
         format!(
-            "{what};boss-health={}%,rounds={},boss-at={:?},at={:?},vitals={:?},last-walk={:?}",
+            "{what};seconds={},drunk={},boss-health={}%,rounds={},boss-at={:?},at={:?},vitals={:?},last-walk={:?}",
+            self.started.elapsed().as_secs(),
+            self.drunk,
             self.health,
             self.rounds,
             full_row_a18::position_of(client, self.boss),
@@ -434,7 +456,21 @@ impl Fight {
         if !self.killed && here.floor != ARRIVAL.floor {
             return Err(self.report(client, "the fighter left the room").into());
         }
-        if let Some(vitals) = client.actor_vitals().copied()
+        let vitals = client.actor_vitals().copied();
+        if let Some(vitals) = vitals
+            && vitals.health.abs_diff(self.shown_health) > vitals.max_health / 10
+        {
+            self.shown_health = vitals.health;
+            evidence(&format!(
+                "W02_FIGHT second={} health={}/{} boss-health={}% drunk={}",
+                self.started.elapsed().as_secs(),
+                vitals.health,
+                vitals.max_health,
+                self.health,
+                self.drunk
+            ));
+        }
+        if let Some(vitals) = vitals
             && u64::from(vitals.health) * 10 < u64::from(vitals.max_health) * 7
             && tokio::time::Instant::now() >= self.next_heal
         {
@@ -445,6 +481,21 @@ impl Fight {
                     text: "exura ico".into(),
                 })
                 .await?;
+            let carried = client.inventory().and_then(|inventory| {
+                inventory
+                    .entries
+                    .iter()
+                    .find(|entry| entry.item_definition_ref == self.potion)
+                    .map(|entry| entry.handle)
+            });
+            if let Some(handle) = carried {
+                let (_, used, _) =
+                    character_prep::use_item_unless_busy(client, handle, Duration::from_secs(2))
+                        .await?;
+                self.drunk += usize::from(
+                    used == oteryn_protocol_oteryn::world_object::UseDisposition::Committed,
+                );
+            }
         }
         Ok(())
     }

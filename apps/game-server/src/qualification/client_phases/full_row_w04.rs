@@ -78,9 +78,17 @@ impl Row {
     }
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(
+    clients: &SeamClients<'_>,
+    fixture: &mut character_prep::PositionFixture,
+) {
+    character_prep::declare_seeded(
+        "W04.full",
+        "badger-wave-area-placement",
+        "The bundled World has no walkable way from the temple to the Badger wave area",
+    );
     let mut row = Row::new();
-    let result = verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(&mut row, clients))).await;
+    let result = verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(&mut row, clients, fixture))).await;
     row.finish(match result {
         Ok(result) => result,
         Err(_) => Err(
@@ -136,6 +144,22 @@ fn badger_wave_area(at: TilePos) -> bool {
     at.floor == -7 && (32633..=32715).contains(&at.x) && (31645..=31708).contains(&at.y)
 }
 
+/// The walkable tile nearest the middle of the area, inside a protection zone when it has one.
+fn badger_watch_start(world: &BundleWorld) -> Option<TilePos> {
+    (32633..=32715)
+        .flat_map(|x| (31645..=31708).map(move |y| TilePos { x, y, floor: -7 }))
+        .filter(|&at| {
+            world.enterable(at) && route(world, at, |to| to != at && badger_wave_area(to)).is_some()
+        })
+        .min_by_key(|at| {
+            let safe = world
+                .base()
+                .tile(at.x, at.y, at.floor)
+                .is_some_and(|tile| tile.protection_zone());
+            (!safe, at.x.abs_diff(32674).max(at.y.abs_diff(31676)))
+        })
+}
+
 fn new_wave_badger(entity: &WorldSpatialEntity, before: &std::collections::BTreeSet<EntityRef>) -> bool {
     creature_sweep::creature_named(entity, "Badger")
         && !before.contains(&entity.entity)
@@ -170,7 +194,11 @@ fn badger_raid_announces() -> TestResult<bool> {
     }))
 }
 
-async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
+async fn journey(
+    row: &mut Row,
+    clients: &SeamClients<'_>,
+    fixture: &mut character_prep::PositionFixture,
+) -> TestResult {
     let mut client = connect_world(clients, 0xb4).await?;
     if !client
         .selected_capabilities()
@@ -205,12 +233,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let world = load_world(
         bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?,
     )?;
-    let from = tile(client.world_spatial().actor_position)?;
-    let path = route(world, from, |at| {
-        badger_wave_area(at)
-            && world.base().tile(at.x, at.y, at.floor)
-                .is_some_and(|tile| tile.protection_zone())
-    }).or_else(|| route(world, from, badger_wave_area))
+    let start = badger_watch_start(world)
+        .ok_or("step=wave-spawn need=walkable-tile-in-the-authored-badger-wave-area")?;
+    fixture
+        .relocate(clients, &mut client, start, "raid:badger")
+        .await?;
+    let path = route(world, start, |at| at != start && badger_wave_area(at))
         .ok_or("step=wave-spawn need=walkable-route-to-authored-badger-wave-area")?;
     walk(&mut client, world, &path).await?;
     let baseline = client.world_entities().ok_or("missing pre-wave spatial view")?
