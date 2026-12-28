@@ -786,6 +786,37 @@ pub(super) async fn use_target(
     use_target_with_achievement_status(owner, member, target, None).await
 }
 
+/// A use from out of reach, asked of the owner itself: over the wire the server would first walk
+/// the player to the object.
+pub(super) async fn refuse_distant_use(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    member: &AdmittedSession,
+    target: &WorldObjectTarget,
+) -> TestResult {
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("clock")?;
+    let fence = owner
+        .current_quest_fence(member.game_session_id)
+        .await
+        .map_err(|_| "fence")?
+        .ok_or("current session")?;
+    let outcome = owner
+        .use_world_object(
+            member.runtime_actor.ok_or("actor")?,
+            crate::gameplay_transport::connection::UseCommand {
+                game_session_id: member.game_session_id,
+                command_id: member.continuity.next_command_id,
+                item_fence: Some(fence.item_fence()),
+            },
+            target.clone(),
+        )
+        .await;
+    assert_eq!(outcome.disposition, UseDisposition::TooFar);
+    Ok(())
+}
+
 pub(super) async fn use_target_with_achievement_status(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     member: &mut AdmittedSession,

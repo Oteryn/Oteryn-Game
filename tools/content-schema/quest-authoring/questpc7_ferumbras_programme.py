@@ -81,7 +81,6 @@ def build(root):
     # Crystal 201189f8: creaturescripts_ferumbras_soul_splinter.lua:3-17
     # and creaturescripts_ferumbras_mortal_shell_death.lua:5-19.
     # Keep the published seal and reward gates and run the final fight in its guardian slot.
-    objectives[-1]['guardian']['phase'] = 'ferumbras'
     reward=callback('reward','use',position((33388,31409,14)),4073,
         [storage(TRACK,2,2,3),storage(PORTALS,8,8,8,True),storage(track(7),1,1,1,True)],
         None,'actions_reward.lua')
