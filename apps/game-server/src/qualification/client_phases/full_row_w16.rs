@@ -33,8 +33,8 @@ const SUMMER_ACTORS: &[(&str, &str)] = &[
 enum Entry {
     /// USE of the lever, a placement (tile, ordinal), from the first pad.
     Lever(TilePos, u8, TilePos),
-    /// A STEP onto the entry tile.
-    Tile(TilePos),
+    /// A STEP onto the entry tile (second) from the tile beside it (first).
+    Tile(TilePos, TilePos),
 }
 
 struct SummerBoss {
@@ -54,6 +54,12 @@ const MAKE_BELIEVE: &str = "oteryn:quest.authored.make_believe_quest";
 const THALASSARA: &str = "oteryn:quest-progress/make-believe/thalassara";
 const BROKEN_MOON: &str = "oteryn:quest.authored.shards_of_a_broken_moon_quest";
 const BROKEN_MOON_STORY: &str = "oteryn:quest-progress/authored/shards-of-a-broken-moon/story";
+
+/// The quests that Shards of a Broken Moon asks for before it starts.
+const EARLIER_QUESTS: [&str; 2] = [
+    "oteryn:quest.within_the_tides_quest",
+    "oteryn:quest.grimvale_quest",
+];
 
 /// content/quests/authored-bindings/{make_believe,shards_of_a_broken_moon}_journey.json
 const BOSSES: [SummerBoss; 5] = [
@@ -86,7 +92,7 @@ const BOSSES: [SummerBoss; 5] = [
         quest: BROKEN_MOON,
         track: BROKEN_MOON_STORY,
         value: 12,
-        entry: Entry::Tile(at(33039, 32964, -8)),
+        entry: Entry::Tile(at(33038, 32964, -8), at(33039, 32964, -8)),
         arrival: at(33045, 32988, -8),
     },
     SummerBoss {
@@ -94,7 +100,7 @@ const BOSSES: [SummerBoss; 5] = [
         quest: BROKEN_MOON,
         track: BROKEN_MOON_STORY,
         value: 17,
-        entry: Entry::Tile(at(33901, 32718, -9)),
+        entry: Entry::Tile(at(33901, 32717, -9), at(33901, 32718, -9)),
         arrival: at(33929, 32764, -9),
     },
 ];
@@ -198,11 +204,6 @@ async fn journey(
             })?;
             fixture.relocate(clients, &mut client, start, key).await?;
             client.take_events();
-            let target = ActorPosition {
-                x: i32::from(placement.x),
-                y: i32::from(placement.y),
-                floor: -i16::from(placement.floor),
-            };
             let path = route(world, start, |pos| npc_speech_range(pos, at))
                 .ok_or("step=summer-fixture observed=no-route-to-speech-range")?;
             let approach = path
@@ -223,7 +224,9 @@ async fn journey(
             }
             wait_for_destination(&mut client, basis.position(approach), key).await?;
             reached[index] += 1;
-            talk(&mut client, key, target).await?;
+            // The NPC may have wandered from its placement.
+            let actor = npc_lookup::live_npc(&mut client, world, npc).await?;
+            talk(&mut client, key, actor).await?;
         }
     }
     if !summer_placements_match(reached[0], reached[1]) {
@@ -306,7 +309,7 @@ async fn summer_bosses(clients: &SeamClients<'_>) -> TestResult {
     };
     character_prep::declare_seeded(
         "W16.full",
-        "level 650 knight, the quest step before each boss, a start beside the entry",
+        "level 650 knight, two completed earlier quests, the quest step before each boss, a start beside the entry",
         "the boss entries are under test, not the quests that lead to them",
     );
     character_prep::prepare_build(clients, 1, 650, "p04-task-board").await?;
@@ -330,13 +333,15 @@ async fn enter_boss(
     world: &BundleWorld,
     boss: &SummerBoss,
 ) -> TestResult {
+    if boss.quest == BROKEN_MOON {
+        for earlier in EARLIER_QUESTS {
+            character_prep::seed_quest_completed(clients, 1, earlier).await?;
+        }
+    }
     character_prep::seed_quest_track(clients, 1, boss.quest, boss.track, boss.value).await?;
     let start = match boss.entry {
         Entry::Lever(_, _, pad) => pad,
-        Entry::Tile(target) => character_prep::nearby_start(world, target, |from| {
-            route(world, from, |here| here == target).is_some_and(|path| path.len() == 1)
-        })
-        .ok_or("no tile beside the entry")?,
+        Entry::Tile(from, _) => from,
     };
     character_prep::place_released_character(clients, 1, "W16.full", start, boss.name).await?;
     let mut client = connect_character(clients, 0xb8, 1).await?;
@@ -368,12 +373,14 @@ async fn fight(
                 return Err(format!("lever USE answered {used:?}").into());
             }
         }
-        Entry::Tile(target) => {
-            let path = route(world, start, |here| here == target).ok_or("no step to the entry")?;
-            let [direction] = path.as_slice() else {
-                return Err("the entry is not one step away".into());
+        Entry::Tile(from, target) => {
+            // The entry itself is a teleport, so no walking route ends on it.
+            let direction = if target.x > from.x {
+                StepDirection::East
+            } else {
+                StepDirection::South
             };
-            let stepped = client.step_retrying(*direction).await?.disposition;
+            let stepped = client.step_retrying(direction).await?.disposition;
             if stepped != StepDisposition::Moved {
                 return Err(format!("entry STEP answered {stepped:?}").into());
             }
@@ -453,18 +460,13 @@ async fn wait_for_destination(
     }
 }
 
-async fn talk(client: &mut DevClientSession, key: &str, target: ActorPosition) -> TestResult {
+async fn talk(
+    client: &mut DevClientSession,
+    key: &str,
+    actor: oteryn_dev_client::EntityRef,
+) -> TestResult {
     use oteryn_dev_client::client_runtime::npc_shop as runtime;
     use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entry| {
-                entry.kind == oteryn_dev_client::EntityKind::Npc && entry.position == target
-            })
-        })
-        .map(|entry| entry.entity)
-        .ok_or_else(|| format!("step=3-npc-talk-{key} observed=no-visible-npc"))?;
     let exchanges = if key.ends_with("wayland_smythers") {
         &[
             ("hi", "Wayland Smythers, in service of science"),
