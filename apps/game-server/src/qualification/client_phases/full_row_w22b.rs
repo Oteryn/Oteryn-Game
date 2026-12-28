@@ -515,6 +515,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             "stamina-840",
             "ordinary hunting needs 28 hours to lower full stamina to the empty-loot threshold",
         );
+        leave_hunt(&mut client, world).await?;
         release(&mut client).await?;
         wait_character_released(clients, HUNTER).await?;
         row.rested_stamina = Some(released_stamina(clients).await?);
@@ -532,6 +533,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         let stamina_before = stamina(&mut client).await?;
         let wealth_before = wealth_timer(&mut client).await?;
         let loot_before = quantities(&client)?;
+        leave_hunt(&mut client, world).await?;
         release(&mut client).await?;
         client = connect_character(clients, 0xd3, HUNTER).await?;
         let prey_after = prey_request(&mut client, &prey::Request::Query).await?;
@@ -679,6 +681,11 @@ async fn hunt_rat(
 }
 
 // The fight lock of the last kill can outlast 30 s, and its pushed deltas must be drained.
+/// Rats near the corpse renew the fight lock, so a logout there stays refused.
+async fn leave_hunt(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+    super::full_row_s15b::retreat_to_protection_zone(client, world).await
+}
+
 async fn release(client: &mut DevClientSession) -> TestResult {
     super::full_row_p05::logout_after_combat(client).await
 }
