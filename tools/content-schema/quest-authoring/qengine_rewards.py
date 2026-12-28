@@ -647,9 +647,20 @@ def build():
     evidence_path = earned_outfit_catalogue.OUTFIT_EVIDENCE
     evidence = (ROOT / evidence_path).read_bytes()
     unlocks = {}
+    feral_access = None
     for index, record in enumerate(json.loads(evidence)["records"]):
         facts = record["facts"]
         name = facts["name"]["value"]
+        if name == "Feral Trapper":
+            # Fandom Outfits, revision 1143807: both the outfit and addons are free.
+            premium = facts["premium"]
+            if premium["classification"] != "PROVEN" or premium["value"] is not False:
+                raise ValueError("Feral Trapper account requirement changed")
+            feral_access = {
+                "reference": f"{evidence_path}#/records/{index}/facts/premium",
+                "revision": premium["sources"][0]["source"],
+                "sha256": sha(evidence),
+            }
         if name in ("Dragon Slayer", "Lion of War"):
             unlocks[name] = {
                 "reference": f"{evidence_path}#/records/{index}/facts/base_acquisition",
@@ -658,6 +669,8 @@ def build():
             }
     if len(unlocks) != 2:
         raise ValueError("missing Dragon Slayer or Lion of War acquisition evidence")
+    if feral_access is None:
+        raise ValueError("missing Feral Trapper account evidence")
     outfits, mappings = [], []
     for name, sexes in sorted(groups.items()):
         if set(sexes) != {"0", "1"}:
@@ -697,7 +710,7 @@ def build():
                 "starter_male": male["unlocked"] == "yes",
                 "starter_addons_female": 0,
                 "starter_addons_male": 0,
-                "premium": female["premium"] == "yes",
+                "premium": False if name == "Feral Trapper" else female["premium"] == "yes",
                 "unlock_sources": [unlocks.get(name, source)],
                 "source": source,
             }
@@ -1065,6 +1078,8 @@ def build():
         if path.startswith("/outfits/"):
             row = outfits[int(path.split("/")[2])]
             citation = row["source"]
+            if row["key"] == "oteryn:outfit.feral_trapper" and parts[3] == "premium":
+                citation = feral_access
             if (
                 parts[3] == "unlock_sources"
                 and row["unlock_sources"][0] in unlocks.values()

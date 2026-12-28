@@ -726,21 +726,55 @@ def build_task_board(slug, root=ROOT):
     if slug == 'falconer':
         bind_falconer(document['quests'][0], recipe, path, track, root)
     if slug == 'feral-trappers':
-        stage = next(row for row in recipe['stages'] if row['key'] == 's2')
-        if (stage['kind'], stage['count'], stage['targets']) != ('kill', 25, ['Crocodile']):
-            raise ValueError('M01C_FERAL_TRAPPERS_CROCODILE_RECIPE')
         binding = document['quests'][0]
-        kills = 'oteryn:quest-progress/m01c-feral-trappers-crocodiles'
-        binding['tracks'].insert(0, {'key': kills, 'initial': 0, 'minimum': 0, 'maximum': stage['count']})
-        binding['stages'].append({'key': 's2-crocodile', 'completes': False, 'trigger': {
-            'kind': 'kill', 'counter': {
-                'key': 'oteryn:quest-transition/native-kills/m01c-feral-trappers-crocodile',
-                'creature': 'oteryn:creature.crocodile', 'track': kills, 'gate': track,
-                'gate_value': 1, 'maximum': stage['count'], 'advance_gate_to': 2,
-            },
-        }})
-        binding['sources'] = [*evidence, path + ':s2',
-            'https://tibia.fandom.com/index.php?curid=110525&oldid=1187331']
+        stages = recipe['stages']
+        shop = 'content/quests/task-board-catalogue.json'
+        offers = json.loads((root / shop).read_bytes())['shop_offers']
+        wiki = 'https://tibia.fandom.com/wiki/Feral_Trappers_Quest/Spoiler'
+        crystal = 'https://github.com/zimbadev/crystalserver/blob/201189f8/data/scripts/lib/task_board_shop.lua#L37-L63'
+        if len(stages) != 8 or stages[-1]['kind'] != 'complete':
+            raise ValueError('M01C_FERAL_TRAPPERS_COMPLETION_RECIPE')
+        # The personal hunts are the selected Oteryn adaptation. Only the native
+        # shop handles points, outfit grants and the full-outfit achievement.
+        binding['sources'] = [*evidence, *(path + ':' + row['key'] for row in stages[1:]),
+                              'https://tibia.fandom.com/index.php?curid=110525&oldid=1187331',
+                              wiki, crystal, shop]
+        for addon, target in enumerate(('Crocodile', 'Tarantula', 'Hydra')):
+            hunt_value = 2 + addon * 2
+            hunt, purchase = stages[hunt_value - 1:hunt_value + 1]
+            if (hunt['kind'], hunt['count'], hunt['targets']) != ('kill', 25, [target]):
+                raise ValueError('M01C_FERAL_TRAPPERS_HUNT_RECIPE')
+            creature = target.lower()
+            kills = f'oteryn:quest-progress/m01c-feral-trappers-{creature}s'
+            binding['tracks'].append({'key': kills, 'initial': 0, 'minimum': 0, 'maximum': hunt['count']})
+            binding['stages'].append({'key': f's{hunt_value}-{creature}', 'completes': False, 'trigger': {
+                'kind': 'kill', 'counter': {
+                    'key': f'oteryn:quest-transition/native-kills/m01c-feral-trappers-{creature}',
+                    'creature': f'oteryn:creature.{creature}', 'track': kills, 'gate': track,
+                    'gate_value': hunt_value - 1, 'maximum': hunt['count'], 'advance_gate_to': hunt_value,
+                },
+            }})
+            part = ('Base Outfit', 'Addon 1', 'Addon 2')[addon]
+            offer, = (row for row in offers if row['name'] == f'Feral Trapper ({part})')
+            if (offer['kind'], offer['addon'], purchase['kind']) != ('Outfit', addon, 'use'):
+                raise ValueError('M01C_FERAL_TRAPPERS_SHOP_RECIPE')
+            # s7 and s8 are one receipt: the final addon completes the quest.
+            final = addon == 2
+            sources = [path + ':' + purchase['key'], shop + f":offer-{offer['id']}", crystal, wiki]
+            if final:
+                sources.append(path + ':s8')
+            suffix = ('base', 'addon-1', 'addon-2')[addon]
+            binding['stages'].append({
+                'key': f"{purchase['key']}-{suffix}", 'completes': final,
+                'trigger': {'kind': 'task_board_use', 'usage': {
+                    'key': f'oteryn:quest-task-board-use/m01c-feral-trappers-{suffix}',
+                    'programme': {'purchase': {'offer': offer['id']}},
+                    'storage': [{'track': track, 'minimum': hunt_value, 'maximum': hunt_value,
+                                 'set': len(stages) if final else hunt_value + 1}],
+                    'sources': sources,
+                }},
+            })
+        binding['tracks'].sort(key=lambda row: row['key'])
     return document
 
 

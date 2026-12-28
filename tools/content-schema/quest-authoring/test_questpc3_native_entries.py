@@ -84,7 +84,7 @@ class NativeEntries(unittest.TestCase):
             bound = source.build_task_board(slug)['quests'][0]
             self.assertEqual(bound['quest'], quest)
             self.assertEqual(bound['admission'], {'minimum_level':level})
-            self.assertEqual(len(bound['stages']), 2 if slug == 'feral-trappers' else 8)
+            self.assertEqual(len(bound['stages']), 7 if slug == 'feral-trappers' else 8)
             stage = bound['stages'][0]
             self.assertFalse(stage['completes'])
             self.assertEqual(stage['trigger']['kind'], 'task_board_use')
@@ -110,6 +110,20 @@ class NativeEntries(unittest.TestCase):
                 self.assertEqual(counter['creature'], 'oteryn:creature.crocodile')
                 self.assertEqual((counter['gate_value'], counter['maximum'],
                                   counter['advance_gate_to']), (1, 25, 2))
+
+    def test_feral_hunts_and_paid_exchanges_complete_only_on_second_addon(self):
+        stages = source.build_task_board('feral-trappers')['quests'][0]['stages']
+        self.assertEqual([stage['completes'] for stage in stages], [False] * 6 + [True])
+        for part, creature in enumerate(('crocodile', 'tarantula', 'hydra')):
+            gate = 2 * part + 1
+            hunt = stages[gate]['trigger']['counter']
+            self.assertEqual(hunt['creature'], 'oteryn:creature.' + creature)
+            self.assertEqual((hunt['gate_value'], hunt['maximum'], hunt['advance_gate_to']),
+                             (gate, 25, gate + 1))
+            usage = stages[gate + 1]['trigger']['usage']
+            self.assertEqual(usage['programme'], {'purchase': {'offer': part}})
+            self.assertEqual(usage['storage'], [{'track': hunt['gate'], 'minimum': gate + 1,
+                                                 'maximum': gate + 1, 'set': (3, 5, 8)[part]}])
 
     def test_dead_archer_entry_is_exact_and_cannot_complete_or_grant(self):
         document = source.build()
