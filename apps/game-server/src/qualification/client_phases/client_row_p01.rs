@@ -288,6 +288,7 @@ async fn verify_rat_kill(
     race: NonZeroU32,
     corpse: client_hunt::CorpseStage,
 ) -> TestResult {
+    let expected = expected_award(client, 5).await?;
     let kill = full_row_p01::hunt_exact_creature(
         client,
         target,
@@ -298,10 +299,18 @@ async fn verify_rat_kill(
         full_row_p01::HuntEvidence::Principal(clients),
     )
     .await?;
-    if kill.race != race || kill.raw_xp != 5 || kill.gained_xp != 5 || kill.fire_damage {
+    if kill.race != race || kill.raw_xp != 5 || Some(kill.gained_xp) != expected || kill.fire_damage
+    {
         return Err(format!("P01.client Rat XP or credit mismatch: {kill:?}").into());
     }
     Ok(())
+}
+
+/// The XP of one kill: a Premium hunter with full stamina earns half as much again.
+async fn expected_award(client: &mut DevClientSession, raw: u64) -> TestResult<Option<u64>> {
+    let premium = full_e2ef18::premium_active(client).await?;
+    let stats = full_row_p09::xp_stats(client).await?;
+    Ok(full_row_a16::award(raw, 0, stats, premium))
 }
 
 async fn logout_from_protected_ground(
@@ -393,6 +402,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     )
     .await?;
     let troll_corpse = provisioning::item_reference(&provisioning::item_index()?, 5960)?.get();
+    let expected = expected_award(&mut client, 20).await?;
     let troll_kill = full_row_p01::hunt_exact_creature(
         &mut client,
         troll,
@@ -403,7 +413,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         full_row_p01::HuntEvidence::Principal(clients),
     )
     .await?;
-    if troll_kill.raw_xp != 20 || troll_kill.gained_xp != 20 || troll_kill.fire_damage {
+    if troll_kill.raw_xp != 20 || Some(troll_kill.gained_xp) != expected || troll_kill.fire_damage {
         return Err(format!("unassigned Troll control mismatch: {troll_kill:?}").into());
     }
     let initial = send(

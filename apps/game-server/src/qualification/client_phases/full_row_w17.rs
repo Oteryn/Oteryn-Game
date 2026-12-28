@@ -366,22 +366,21 @@ async fn win_pit(client: &mut DevClientSession, pit: u8) -> TestResult<ArenaStat
     let (mut target, mut kills) = (None, 0_usize);
     loop {
         let next = client.world_entities().and_then(|entities| {
+            // The animals of the snow around the pits are in view too.
             entities
                 .iter()
-                .find(|entity| entity.kind == EntityKind::Creature)
+                .find(|entity| {
+                    entity.kind == EntityKind::Creature
+                        && entity
+                            .display_name
+                            .as_ref()
+                            .and_then(|label| label.as_str().ok())
+                            .is_some_and(|shown| shown.eq_ignore_ascii_case(name))
+                })
                 .copied()
         });
         match next {
             Some(next) if target != Some(next.entity) => {
-                let shown = next
-                    .display_name
-                    .and_then(|label| label.as_str().ok().map(str::to_owned));
-                if !shown
-                    .as_deref()
-                    .is_some_and(|shown| shown.eq_ignore_ascii_case(name))
-                {
-                    return Err(format!("step-5 pit={pit} opponent={shown:?} need={name}").into());
-                }
                 let attack = client
                     .session_mut()
                     .attack_target(Some(&next.entity))

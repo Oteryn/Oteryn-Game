@@ -780,7 +780,12 @@ const BOOST_STEPS: &[&str] = &[
 ];
 
 /// What the server's own rule awards for one kill.
-fn award(raw: u64, boost: i16, (level, stamina): (u32, i32), premium: bool) -> Option<u64> {
+pub(super) fn award(
+    raw: u64,
+    boost: i16,
+    (level, stamina): (u32, i32),
+    premium: bool,
+) -> Option<u64> {
     oteryn_gameplay_characters::hunting_experience::hunting_experience(
         i64::try_from(raw).ok()?,
         0,
