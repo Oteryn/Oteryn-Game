@@ -4559,6 +4559,314 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/elemental_spheres/charge-1-monk-amethyst",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33268,
+          "y": 31830,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 842,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/elemental_spheres/monk_amethyst_count",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/elemental_spheres/quest_line",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i678",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/enchanting.lua:39-52"
+      ],
+      "effects": {
+        "base_vocation": "monk",
+        "magic": {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "effect": 48
+        }
+      },
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/elemental_spheres/monk_amethyst_count": 0
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 842
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/charge-1-monk-emerald",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33268,
+          "y": 31830,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 842,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/elemental_spheres/monk_emerald_count",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/elemental_spheres/quest_line",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i677",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/enchanting.lua:39-52"
+      ],
+      "effects": {
+        "base_vocation": "monk",
+        "magic": {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "effect": 48
+        }
+      },
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/elemental_spheres/monk_emerald_count": 0
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 842
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/charge-1-monk-ruby",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33268,
+          "y": 31830,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 842,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/elemental_spheres/monk_ruby_count",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/elemental_spheres/quest_line",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i676",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/enchanting.lua:39-52"
+      ],
+      "effects": {
+        "base_vocation": "monk",
+        "magic": {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "effect": 48
+        }
+      },
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/elemental_spheres/monk_ruby_count": 0
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 842
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/charge-1-monk-sapphire",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33268,
+          "y": 31830,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 842,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/elemental_spheres/monk_sapphire_count",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/elemental_spheres/quest_line",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i675",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/enchanting.lua:39-52"
+      ],
+      "effects": {
+        "base_vocation": "monk",
+        "magic": {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "effect": 48
+        }
+      },
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/elemental_spheres/monk_sapphire_count": 0
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 842
+        }
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/elemental_spheres/charge-1-paladin",
       "quest": "oteryn:quest.elemental_spheres_quest",
       "trigger": "use",
@@ -4854,6 +5162,314 @@
       "requires_world_admission": true,
       "track_initials": {
         "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count": 0
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 843
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/charge-2-monk-amethyst",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33269,
+          "y": 31830,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 843,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/elemental_spheres/monk_amethyst_count",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/elemental_spheres/quest_line",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i678",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/enchanting.lua:39-52"
+      ],
+      "effects": {
+        "base_vocation": "monk",
+        "magic": {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "effect": 48
+        }
+      },
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/elemental_spheres/monk_amethyst_count": 0
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 843
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/charge-2-monk-emerald",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33269,
+          "y": 31830,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 843,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/elemental_spheres/monk_emerald_count",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/elemental_spheres/quest_line",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i677",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/enchanting.lua:39-52"
+      ],
+      "effects": {
+        "base_vocation": "monk",
+        "magic": {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "effect": 48
+        }
+      },
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/elemental_spheres/monk_emerald_count": 0
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 843
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/charge-2-monk-ruby",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33269,
+          "y": 31830,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 843,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/elemental_spheres/monk_ruby_count",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/elemental_spheres/quest_line",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i676",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/enchanting.lua:39-52"
+      ],
+      "effects": {
+        "base_vocation": "monk",
+        "magic": {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "effect": 48
+        }
+      },
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/elemental_spheres/monk_ruby_count": 0
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 843
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/charge-2-monk-sapphire",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33269,
+          "y": 31830,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 843,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/elemental_spheres/monk_sapphire_count",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/elemental_spheres/quest_line",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i675",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/enchanting.lua:39-52"
+      ],
+      "effects": {
+        "base_vocation": "monk",
+        "magic": {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "effect": 48
+        }
+      },
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/elemental_spheres/monk_sapphire_count": 0
       },
       "world_requirements": [
         {
