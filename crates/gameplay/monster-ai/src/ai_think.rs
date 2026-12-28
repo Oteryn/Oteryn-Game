@@ -140,6 +140,8 @@ pub struct CreatureAiState {
     target: Option<ExactActorRef>,
     attack_facing: CardinalStep,
     is_summon: bool,
+    /// What the monster that summoned this one attacks now.
+    master_target: Option<ExactActorRef>,
     attack_observation: Option<movement_attack::AttackObservation>,
     forced_target: Option<(ExactActorRef, u64)>,
     forced_distance: Option<u64>,
@@ -186,6 +188,7 @@ impl CreatureAiState {
             // Crystal creature.hpp:806: new creatures face south.
             attack_facing: CardinalStep::South,
             is_summon: false,
+            master_target: None,
             attack_observation: None,
             forced_target: None,
             forced_distance: None,
