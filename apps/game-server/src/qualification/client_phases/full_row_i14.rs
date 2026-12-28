@@ -226,6 +226,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     client = connect_world(clients, 0xb4).await?;
     if client.join_snapshot().game_session_id == session || quantities(&client)? != durable || client.actor_vitals().copied() != vitals { return Err("fresh admission changed durable consumable state/vitals".into()); }
     row.pass("fresh-admission", "new-session exact-inventory-and-vitals");
+    // The potion can heal a level 1 character in full; the food needs a wound of its own.
+    if client.actor_vitals().is_some_and(|vitals| vitals.health >= vitals.max_health) {
+        full_row_c09::damage_and_spend_mana(&mut client, world, full_row_c09::POISON_SPIDER)
+            .await?;
+        full_row_s15b::retreat_to_protection_zone(&mut client, world).await?;
+    }
     special_food(row, &mut client).await?;
     // `use_item` requires a server-issued handle. The absence itself is established by the
     // inventory frame; encode the hotkey command directly, as required for an uncarried variant.
