@@ -360,19 +360,34 @@ impl TryFrom<ForgeAttempt> for ForgePlan {
     }
 }
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../content/items/forge-fusion-bonus.json"),
+    bonus_ends: [(u16, u8); 7],
+    last_bonus: u8,
+);
+
+#[test]
+fn loads_forge_fusion_bonus() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../content/items/forge-fusion-bonus.json"
+    ))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "bonus_ends": PROFILE.bonus_ends,
+            "last_bonus": PROFILE.last_bonus,
+        })
+    );
+    Ok(())
+}
+
 /// Crystal 201189f src/utils/tools.cpp:1879-1910. The draw has 10_001
 /// possible values, so the final bonus includes both 9_975 and 10_000.
 fn fusion_bonus(roll: u16) -> u8 {
-    match roll {
-        0..7400 => 0,
-        7400..9000 => 1,
-        9000..9500 => 2,
-        9500..9525 => 3,
-        9525..9550 => 4,
-        9550..9950 => 5,
-        9950..9975 => 6,
-        _ => 7,
-    }
+    PROFILE
+        .bonus_ends
+        .iter()
+        .find(|(end, _)| roll < *end)
+        .map_or(PROFILE.last_bonus, |&(_, bonus)| bonus)
 }
 
 #[cfg(test)]
