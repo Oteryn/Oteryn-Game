@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.the_scatterbrained_sorcerer_quest",
+      "title": "The Scatterbrained Sorcerer Quest",
+      "kind": "storyline",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/scatterbrained/stage",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Assistant to Eclesius",
+          "track": "oteryn:quest-progress/scatterbrained/stage",
+          "start_value": 1,
+          "end_value": 10,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Sweep three different furnishings with a broom, then report to Eclesius. Try the table, wardrobe, bookcases or drawers."
+            },
+            {
+              "value": 2,
+              "text": "Collect flour, a worm, a white mushroom, an egg and a sling herb."
+            },
+            {
+              "value": 3,
+              "text": "Blend the five ingredients in the laboratory and use the fish flakes on the goldfish bowl upstairs."
+            },
+            {
+              "value": 4,
+              "text": "You fed the goldfish. Report to Eclesius about the fish."
+            },
+            {
+              "value": 5,
+              "text": "Ask Eclesius about exterminating bats. If he refused you for hurting his cat, wait thirty days."
+            },
+            {
+              "value": 6,
+              "text": "Kill three bats in the attic without hurting the cat. Report back about the extermination."
+            },
+            {
+              "value": 7,
+              "text": "Ask Eclesius for a mission."
+            },
+            {
+              "value": 8,
+              "text": "Ask Irmana in Venore for a hat, then choose the dark hat. Bring one minotaur leather and two bat wings."
+            },
+            {
+              "value": 9,
+              "text": "Return the dark hat to Eclesius and ask about your mission."
+            },
+            {
+              "value": 10,
+              "text": "Eclesius loves his new hat. You received 1,000 gold and 2,000 experience."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
