@@ -497,6 +497,13 @@ async fn journey(h: &Harness) -> TestResult {
             .ok_or_else(|| format!("kill counter {name}"))
     };
     hunt(o, a, h, counter("bloom-defense")?, 20000).await?;
+    approach(o, a, places[3]).await?;
+    let report = stage("/report-bloom")?;
+    talk(o, a, two_lips, 780, "hi").await?;
+    assert_eq!(talk(o, a, two_lips, 781, "report").await?, report.reply);
+    assert_eq!(progress(h).await?, Some(report.storage[0].set));
+    assert_eq!(receipts(h, &report.key, None).await?, 1);
+    talk(o, a, two_lips, 782, "bye").await?;
     let heart = object(&callbacks, "soothe-heart")?;
     approach(o, a, heart.position).await?;
     let dew = quota("/dew")?;
@@ -508,6 +515,14 @@ async fn journey(h: &Harness) -> TestResult {
         );
         assert_eq!(track(h, &dew.key).await?, count);
     }
+    approach(o, a, places[3]).await?;
+    let report = stage("/report-heart")?;
+    talk(o, a, two_lips, 790, "hi").await?;
+    assert_eq!(talk(o, a, two_lips, 791, "report").await?, report.reply);
+    assert_eq!(progress(h).await?, Some(report.storage[0].set));
+    assert_eq!(receipts(h, &report.key, None).await?, 1);
+    assert_eq!(track(h, &quota("/heart-reported")?.key).await?, 1);
+    talk(o, a, two_lips, 792, "bye").await?;
     approach(o, a, places[4]).await?;
     talk(o, a, sentinel, 800, "hi").await?;
     assert_eq!(
@@ -517,7 +532,21 @@ async fn journey(h: &Harness) -> TestResult {
     assert_eq!(progress(h).await?, Some(stage("/sprout")?.storage[0].set));
     talk(o, a, sentinel, 802, "bye").await?;
     hunt(o, a, h, counter("sprout-defense")?, 30000).await?;
+    approach(o, a, places[4]).await?;
+    let report = stage("/report-sprout")?;
+    talk(o, a, sentinel, 810, "hi").await?;
+    assert_eq!(talk(o, a, sentinel, 811, "report").await?, report.reply);
+    assert_eq!(progress(h).await?, Some(report.storage[0].set));
+    assert_eq!(receipts(h, &report.key, None).await?, 1);
+    talk(o, a, sentinel, 812, "bye").await?;
     hunt(o, a, h, counter("cocoons")?, 40000).await?;
+    approach(o, a, places[4]).await?;
+    let report = stage("/report-symbiosis")?;
+    talk(o, a, sentinel, 820, "hi").await?;
+    assert_eq!(talk(o, a, sentinel, 821, "report").await?, report.reply);
+    assert_eq!(progress(h).await?, Some(report.storage[0].set));
+    assert_eq!(receipts(h, &report.key, None).await?, 1);
+    talk(o, a, sentinel, 822, "bye").await?;
     clear_guards(o, a, action("coin-toss-entry")?, 50000).await?;
     activate(
         o,
@@ -695,7 +724,8 @@ async fn hunt(
         super::creature_death_fixtures::drain_deaths(o, a, &[target]).await?;
         assert_eq!(track(h, &counter.track).await?, count, "{}", counter.key);
     }
-    assert_eq!(progress(h).await?, counter.advance_gate_to);
+    assert_eq!(counter.advance_gate_to, None);
+    assert_eq!(progress(h).await?, Some(counter.gate_value));
     Ok(())
 }
 
