@@ -42,7 +42,8 @@ def pos(cell):
 
 
 def world(mission, name, cell, appearance, storage, *, trigger="use", text=None, **options):
-    script = f"scripts/quests/the_rookie_guard/mission{mission:02}_{SCRIPTS[mission]}.lua"
+    script = ("scripts/quests/the_rookie_guard/missions.lua" if mission == 8 else
+              f"scripts/quests/the_rookie_guard/mission{mission:02}_{SCRIPTS[mission]}.lua")
     return {"key": f"oteryn:quest-callback/rookie-{name}", "quest": QUEST,
             "trigger": trigger, "selector": {"position": pos(cell), "appearance": appearance,
                                              "unique": None, "action": None},
@@ -106,17 +107,18 @@ def early_world():
               [state(7, 1), state("library_chest", 0, 1)],
               effects={"item_reward": reward(12675)}, text="You recovered the library book."),
         world(9, "tunnel", (32059, 32135, 10), None, [state(9, 1, 2)], trigger="step_in",
-              text="Take the pick from the chest and weaken all five supports."),
+              effects={"magic": {"position": pos((32059, 32132, 10)), "effect": 56}},
+              text="You've reached the newly dug troll tunnel. Take what you find in this chest and use it to bring down all support beams!"),
         world(9, "pick", (32059, 32132, 10), 12764,
               [state(9, 2, maximum=7), state("q115/tunnel-pick", 0, 1)],
               track_initials={TRACK+"q115/tunnel-pick": 0}, effects={"item_reward": reward(3456)}),
         world(9, "tunnel-exit", (32059, 32136, 9), None, [state(9, 7, 8)], trigger="step_in",
-              text="The supports have given way. Return to Vascalir."),
+              text="You hear a crumbling below you. The tunnel collapsed. Vascalir will be pleased to hear about that."),
         world(10, "sarcophagus", (32145, 32204, 10), 1992,
               [state(10, 1), state("sarcophagus", 0, 1)],
               effects={"item_reward": reward(12674)}, text="You found the bone."),
         world(11, "wasp-tower", (32000, 32142, 7), None, [state(11, 1, 2)], trigger="step_in",
-              text="Use Vascalir's flask on a freshly killed wasp."),
+              text="You've found the wasp tower. Kill a wasp and use the flask you got from Vascalir on its corpse to retrieve some of its poison."),
     ])
     for index, cell in enumerate([(32067, 32143, 10), (32060, 32140, 10), (32065, 32134, 10),
                                   (32070, 32132, 10), (32076, 32129, 10)], 1):
@@ -152,13 +154,16 @@ def fortress():
                       "creature": "oteryn:creature.orc"},
             text="Your disguise should get you through the entrance."),
         step("fortress-gate", (31986, 32158, 7), [state(12, 4, 5)],
-             destination=(31985, 32158, 7), return_on_failure=True),
+             destination=(31985, 32158, 7), failure_message="This guard will definitely not let you pass. Sneak around the fortress to find a way to disguise yourself.",
+             text="You sneaked into the orc fortress. Careful now, don't go outside again.", return_on_failure=True),
         step("fortress-gate-south", (31986, 32159, 7), [state(12, 4, 5)],
-             destination=(31985, 32159, 7), return_on_failure=True),
+             destination=(31985, 32159, 7), failure_message="This guard will definitely not let you pass. Sneak around the fortress to find a way to disguise yourself.",
+             text="You sneaked into the orc fortress. Careful now, don't go outside again.", return_on_failure=True),
         use("distract-guard", (31977, 32150, 7), 12792, [state(12, 5, 6)],
             item_on_target=tool(12674, target_remove=True), effects={"reset_after_ms": 120000},
             text="The guard is distracted. Descend into the kitchen.", experience=50),
-        step("fortress-interior", (31977, 32149, 8), [state(12, 6, 7)]),
+        step("fortress-interior", (31977, 32149, 8), [state(12, 6, 7)],
+             text="You've managed to reach the interior of the orc fortress. Be prepared for a fight - and look for the soup cauldron."),
         use("poison-soup", (31987, 32154, 8), 2008, [state(12, 7, 8)],
             item_on_target=tool(12784), text="The soup is poisoned. Find the entrance to the lair.",
             experience=50),
@@ -236,6 +241,271 @@ def fortress():
         rows.append(world(mission, name, cell, appearance,
                           [state(mission, first, maximum=last), state(track, 0, 1)],
                           track_initials={TRACK+track: 0}, effects={"item_reward": reward(identity, count)}))
+    return rows
+
+
+# Crystal startup/tables/tile.lua, keyed by the guide action in each mission.
+GUIDE_TILES = {
+    50312: [(32087, 32181, 7), (32088, 32181, 7), (32089, 32181, 7), (32090, 32181, 7), (32091, 32181, 7),
+            (32092, 32181, 7), (32093, 32181, 7), (32094, 32181, 7)],
+    50313: [(32081, 32190, 7), (32082, 32190, 7), (32083, 32190, 7), (32084, 32189, 7)],
+    50314: [(32095, 32182, 7), (32095, 32183, 7), (32095, 32184, 7), (32095, 32185, 7)],
+    50315: [(32096, 32194, 7), (32097, 32194, 7), (32098, 32194, 7)],
+    50316: [(32101, 32204, 7), (32101, 32205, 7), (32101, 32206, 7)],
+    50317: [(32089, 32197, 7), (32090, 32197, 7), (32091, 32197, 7), (32092, 32197, 7), (32093, 32197, 7)],
+    50318: [(32086, 32189, 7), (32086, 32190, 7), (32086, 32191, 7), (32086, 32192, 7), (32086, 32193, 7),
+            (32086, 32194, 7), (32086, 32195, 7)],
+    50319: [(32091, 32169, 7)],
+    50320: [(32084, 32161, 7), (32085, 32161, 7), (32086, 32161, 7), (32087, 32161, 7)],
+    50321: [(32097, 32161, 7), (32098, 32161, 7), (32099, 32161, 7), (32100, 32161, 7), (32105, 32161, 7),
+            (32106, 32161, 7), (32107, 32161, 7), (32109, 32161, 7), (32110, 32161, 7), (32111, 32161, 7),
+            (32112, 32161, 7), (32113, 32161, 7), (32114, 32161, 7), (32115, 32161, 7), (32116, 32161, 7),
+            (32117, 32161, 7), (32120, 32161, 7), (32122, 32161, 7), (32124, 32161, 7), (32125, 32161, 7)],
+    50322: [(32104, 32181, 7), (32105, 32181, 7), (32106, 32181, 7), (32107, 32181, 7), (32108, 32181, 7),
+            (32109, 32181, 7), (32110, 32181, 7), (32111, 32181, 7), (32112, 32181, 7), (32113, 32181, 7),
+            (32114, 32181, 7), (32115, 32181, 7), (32116, 32181, 7), (32117, 32181, 7), (32118, 32181, 7),
+            (32119, 32181, 7), (32120, 32181, 7), (32121, 32181, 7), (32122, 32181, 7), (32123, 32181, 7),
+            (32125, 32181, 7), (32126, 32181, 7), (32129, 32181, 7), (32130, 32181, 7), (32131, 32181, 7),
+            (32132, 32181, 7), (32134, 32181, 7), (32135, 32181, 7), (32136, 32181, 7), (32137, 32181, 7)],
+    50323: [(32096, 32162, 7), (32096, 32163, 7), (32096, 32164, 7), (32096, 32165, 7), (32096, 32166, 7),
+            (32096, 32167, 7), (32096, 32168, 7), (32096, 32169, 7), (32096, 32170, 7), (32096, 32171, 7),
+            (32096, 32172, 7), (32096, 32173, 7), (32096, 32174, 7)],
+    50324: [(32090, 32143, 7), (32091, 32143, 7), (32092, 32143, 7), (32093, 32143, 7), (32094, 32143, 7),
+            (32095, 32143, 7), (32096, 32143, 7), (32096, 32144, 7), (32096, 32145, 7)],
+    50325: [(32070, 32147, 6), (32070, 32148, 6)],
+    50326: [(32066, 32136, 7), (32067, 32136, 7), (32068, 32136, 7), (32066, 32137, 7), (32068, 32137, 7)],
+    50327: [(32052, 32110, 7), (32053, 32110, 7), (32054, 32110, 7), (32056, 32110, 7), (32057, 32110, 7),
+            (32058, 32110, 7), (32059, 32110, 7), (32061, 32110, 7), (32062, 32110, 7), (32063, 32110, 7),
+            (32064, 32110, 7), (32065, 32110, 7), (32066, 32110, 7), (32067, 32110, 7), (32068, 32110, 7),
+            (32069, 32110, 7)],
+    50328: [(32001, 32108, 11), (32002, 32108, 11), (32003, 32108, 11)],
+    50329: [(32107, 32167, 7), (32107, 32168, 7), (32107, 32169, 7), (32107, 32170, 7)],
+    50330: [(32105, 32149, 7), (32106, 32149, 7), (32107, 32149, 7), (32108, 32149, 7), (32109, 32149, 7),
+            (32110, 32149, 7), (32111, 32149, 7), (32112, 32149, 7), (32113, 32149, 7), (32114, 32149, 7),
+            (32115, 32149, 7), (32116, 32149, 7), (32117, 32149, 7), (32118, 32149, 7), (32119, 32149, 7)],
+    50331: [(32120, 32133, 7), (32120, 32134, 7), (32120, 32135, 7), (32120, 32136, 7), (32120, 32137, 7),
+            (32120, 32138, 7), (32120, 32139, 7), (32120, 32140, 7), (32120, 32141, 7), (32120, 32142, 7),
+            (32120, 32143, 7), (32120, 32144, 7), (32120, 32145, 7), (32120, 32146, 7), (32120, 32147, 7)],
+    50332: [(32134, 32136, 7), (32136, 32136, 7), (32138, 32136, 7), (32139, 32136, 7), (32140, 32136, 7),
+            (32141, 32136, 7), (32142, 32136, 7), (32143, 32136, 7), (32144, 32136, 7)],
+    50333: [(32133, 32136, 8), (32134, 32136, 8), (32135, 32136, 8), (32133, 32137, 8), (32135, 32137, 8),
+            (32133, 32138, 8), (32134, 32138, 8), (32135, 32138, 8)],
+    50335: [(32096, 32200, 7), (32097, 32200, 7), (32098, 32200, 7)],
+    50336: [(32096, 32191, 8)],
+    50337: [(32089, 32157, 9), (32090, 32157, 9), (32091, 32157, 9)],
+    50338: [(32089, 32154, 10)],
+    50340: [(32085, 32145, 10), (32090, 32145, 10), (32091, 32145, 10)],
+    50341: [(32083, 32143, 10)],
+    50342: [(32088, 32147, 6)],
+    50343: [(32094, 32140, 7), (32095, 32140, 7), (32096, 32140, 7), (32097, 32140, 7), (32098, 32140, 7),
+            (32099, 32140, 7)],
+    50346: [(32128, 32174, 7), (32128, 32176, 7), (32128, 32177, 7), (32128, 32178, 7), (32128, 32179, 7),
+            (32128, 32180, 7), (32128, 32181, 7), (32128, 32184, 7), (32128, 32185, 7), (32128, 32186, 7),
+            (32128, 32187, 7), (32128, 32188, 7), (32128, 32189, 7), (32128, 32191, 7), (32128, 32193, 7),
+            (32128, 32194, 7), (32128, 32196, 7), (32128, 32197, 7), (32128, 32198, 7), (32129, 32198, 7)],
+    50347: [(32129, 32201, 7), (32129, 32202, 7), (32131, 32204, 7), (32132, 32204, 7)],
+    50348: [(32146, 32187, 9), (32147, 32187, 9)],
+    50349: [(32140, 32202, 10), (32140, 32203, 10)],
+    50350: [(32091, 32147, 7), (32092, 32147, 7), (32093, 32147, 7), (32094, 32147, 7)],
+    50351: [(32065, 32156, 7)],
+    50352: [(32002, 32152, 7), (32003, 32152, 7), (32004, 32152, 7), (32005, 32152, 7)],
+    50353: [(31999, 32142, 7), (32000, 32142, 7)],
+    50354: [(32108, 32190, 8), (32109, 32190, 8), (32110, 32190, 8)],
+    50355: [(31968, 32148, 7), (31969, 32148, 7)],
+    50357: [(31976, 32151, 7), (31978, 32151, 7), (31976, 32152, 7), (31978, 32152, 7), (31972, 32152, 7),
+            (31973, 32152, 7), (31974, 32152, 7), (31975, 32152, 7), (31979, 32152, 7), (31980, 32152, 7),
+            (31981, 32152, 7), (31982, 32152, 7)],
+    50358: [(31977, 32151, 7), (31977, 32152, 7)],
+    50360: [(31981, 32157, 8), (31981, 32158, 8), (31981, 32159, 8), (31981, 32160, 8), (31982, 32160, 8),
+            (31983, 32160, 8), (31984, 32160, 8), (31985, 32160, 8), (31986, 32160, 8), (31987, 32160, 8),
+            (31988, 32160, 8)],
+    50361: [(31978, 32173, 8), (31979, 32173, 8)],
+    50362: [(31978, 32178, 8), (31979, 32178, 8)],
+    50363: [(31951, 32173, 10), (31951, 32174, 10)],
+}
+
+
+# Action, mission, inclusive stage range, optional arrow and message. The
+# academy supplies callback already moves mission 12 to stage 2 on opening.
+GUIDES = [
+    (50312, 2, 1, 4, None,
+     "This road is the main access of the village. You might want to finish your business here first."),
+    (50312, 3, 1, 1, None,
+     "This road is the main access of the village. You might want to finish your business here first."),
+    (50313, 2, 1, 1, (32082, 32189, 7),
+     "This is the house Vascalir mentioned. You should find a stone pile in the cellar. Use it to get a stone!"),
+    (50314, 2, 2, 3, (32097, 32184, 7),
+     "This is Norma's bar. If you go to the roof, you should find one of the catapults that need to be filled with stones."),
+    (50315, 2, 2, 3, (32098, 32190, 7),
+     "These stairs lead up to the roof of the academy. Up there you should find TWO of the catapults."),
+    (50316, 2, 2, 3, (32104, 32205, 7),
+     "This is Obi's shop. Up on his roof you should find one of the catapults Vascalir mentioned."),
+    (50317, 4, 1, 1, (32090, 32201, 7),
+     "This is not the way to Lily. Follow the road leading to the south-west to find her shop."),
+    (50318, 4, 2, 2, (32090, 32190, 7),
+     "This is not the way to Hyacinth. Follow the path to the north exit of the village."),
+    (50319, 4, 2, 2, (32096, 32169, 7),
+     "Follow the path to the east to find Hyacinth's little house."),
+    (50319, 6, 2, 2, (32094, 32169, 7),
+     "Follow the path east, and when it splits, head north-east to find the wolf forest."),
+    (50319, 9, 1, 1, (32091, 32166, 7),
+     "Follow the path to the north past the hill to reach the troll caves."),
+    (50319, 10, 1, 1, (32095, 32169, 7),
+     "Follow the way to the east and go south to reach the graveyard."),
+    (50319, 11, 1, 1, (32090, 32165, 7),
+     "To reach the wasps' nests follow the path to the north and cross the bridge to the west as if you wanted to reach the spiders."),
+    (50319, 12, 2, 2, (32091, 32166, 7),
+     "Follow the path to the north, cross the bridge to the south and walk west to reach the orc fortress."),
+    (50320, 4, 2, 2, (32092, 32164, 7),
+     "This is not the way to Hyacinth. Follow the path to the east to find Hyacinth's little house."),
+    (50321, 4, 2, 2, None,
+     "This is not the way to Hyacinth. Stay on the path a little more to the south to find Hyacinth's little house."),
+    (50321, 10, 1, 1, None,
+     "This is not the way to the crypt. Go south to reach the graveyard."),
+    (50322, 4, 2, 2, None,
+     "This is not the way to Hyacinth. Stay on the path a little more to the north to find Hyacinth's little house."),
+    (50323, 5, 1, 1, None,
+     "This is not the way to the tarantula's lair. Head northwest and go up the little ramp."),
+    (50323, 9, 1, 1, (32091, 32166, 7),
+     "This is not the way to the troll caves. Follow the path to the north past the hill to reach them."),
+    (50324, 5, 1, 1, (32090, 32147, 7),
+     "This is not the way to the tarantula's lair. Head up the little ramp to the southwest."),
+    (50325, 5, 1, 1, (32069, 32145, 6),
+     "Walk to the north and down the stairs to reach the tarantula's lair."),
+    (50325, 11, 1, 1, (32068, 32149, 6),
+     "Take the southern stairs down the bridge to go to the wasps' lair."),
+    (50326, 5, 1, 1, (32067, 32132, 7),
+     "Follow the small path to the north to reach the spider lair."),
+    (50327, 5, 1, 1, (32051, 32110, 7),
+     "Walk to the west from here to reach the hole leading to the tarantula lair."),
+    (50328, 5, 1, 2, (32003, 32109, 11),
+     "Remember that you have to aquire a web sample for Vascalir. You should not leave this cave without it."),
+    (50329, 6, 2, 2, (32109, 32166, 7),
+     "Follow the north-eastern path into the forest. Beware of wolves!"),
+    (50330, 6, 2, 2, None,
+     "This is not the way into the wolf forest. Stay on the southern path leading to the north-east!"),
+    (50331, 6, 2, 2, None,
+     "This is not the way into the wolf forest. Stay on the southern path leading to the north-east!"),
+    (50332, 6, 2, 2, (32138, 32132, 7),
+     "This hole leads into the wolves' den. Only enter if you have full health and food - this might be dangerous."),
+    (50333, 6, 3, 3, None,
+     "It seems plans changed. It's up to you now to find a dead war wolf and use the skinning knife on it to get some leather."),
+    (50335, 7, 1, 1, (32097, 32197, 7),
+     "The library vault is below the academy. Go north and head down several stairs until you find a quest door."),
+    (50335, 8, 1, 1, (32097, 32197, 7),
+     "The bank is below the academy. Go north and head down the stairs and to the right."),
+    (50335, 12, 1, 1, (32097, 32197, 7),
+     "You don't have the bag with the items yet. Open the door in the basement of the academy to the left of Paulie to get them!"),
+    (50336, 7, 1, 1, (32095, 32188, 8),
+     "Head through the northern door and follow the hallways to find the library vault."),
+    (50336, 8, 1, 1, (32100, 32191, 8),
+     "Go to the right to find the bank and talk to Paulie."),
+    (50337, 7, 1, 1, (32089, 32154, 9),
+     "Go down the stairs to reach the vault. It smells like fire down there. Make sure you are healthy!"),
+    (50338, 7, 1, 1, None,
+     "The vault is on fire! There is almost no air in here. You don't have much time to find the book. Hurry!"),
+    (50340, 7, 1, 1, (32083, 32141, 10),
+     "This must be the chest with the book - but it's covered in flames!"),
+    (50341, 7, 1, 1, (32082, 32143, 10),
+     "Right-click on the grey rune on the table and then left-click on the fire! You can't take the rune, but it works."),
+    (50342, 9, 1, 1, (32089, 32147, 6),
+     "This is not the way to the troll caves. Go back down the stairs and walk north to find them."),
+    (50343, 9, 1, 1, (32094, 32137, 7),
+     "This is not the way to the troll caves. Go back down the stairs and walk north to find them."),
+    (50346, 10, 1, 1, (32124, 32177, 7),
+     "This is not the way to the crypt. Go south-west to reach the graveyard."),
+    (50347, 10, 1, 1, (32131, 32201, 7),
+     "This is the crypt Vascalir was talking about. Explore it and search the coffins - one of them must hold a nice fleshy bone."),
+    (50348, 10, 1, 1, (32147, 32185, 9),
+     "This door seems to lead deeper into the crypt. Go downstairs and look for a special coffin. Beware of the walking dead!"),
+    (50349, 10, 1, 1, (32145, 32204, 10),
+     "This sarcophagus seems special. Sarcophagi are said to conserve meat longer than normal coffins - maybe you get lucky."),
+    (50349, 10, 1, 1, (32136, 32202, 10),
+     "Now that you have a fleshy bone, it's time to find out what Vascalir wanted with it."),
+    (50350, 11, 1, 1, (32090, 32147, 7),
+     "Cross the bridge to the west and go south to reach the wasps' nest."),
+    (50351, 11, 1, 1, (32063, 32159, 7),
+     "Follow the path to the west to find the wasps' lair."),
+    (50351, 12, 2, 2, (32063, 32159, 7),
+     "Follow the path to the west to reach the orc fortress."),
+    (50352, 11, 1, 1, (32003, 32148, 7),
+     "This is not the way to the wasps' lair. Choose the northern path to reach it."),
+    (50352, 12, 2, 2, None,
+     "You're entering orcland."),
+    (50353, 11, 1, 1, None,
+     "You've found the wasp tower. Kill a wasp and use the flask you got from Vascalir on its corpse to retrieve some of its poison."),
+    (50354, 12, 1, 1, (32109, 32187, 8),
+     "This chest should contain everything you need to infiltrate the fortress."),
+    (50354, 12, 2, 2, None,
+     "Those items should be what you need to infiltrate the fortress. Go back near the wasps' nest and walk south from there."),
+    (50355, 12, 2, 2, None,
+     "This orc has turned his back to you and is obviously taking a break. Use the rolling pin on him to knock him out!"),
+    (50357, 12, 5, 5, None,
+     "You cannot hope to sneak past this guard. Maybe some distraction would help? You could try using the fleshy bone on him..."),
+    (50358, 12, 5, 14, None,
+     "You cannot hope to sneak past this guard. Maybe some distraction would help? You could try using the fleshy bone on him..."),
+    (50360, 12, 7, 7, None,
+     "You're apperently in the kitchen. If you find a big cauldron, use the flask of wasp poison on it."),
+    (50361, 12, 7, 7, None,
+     "You haven't used the poison on Kraknaknork's soup yet. Don't try to fight him before that - or he will definitely kill you."),
+    (50362, 12, 8, 8, None,
+     "Got your tarantula trap ready? You might need to use it soon..."),
+    (50363, 12, 11, 11, None,
+     "Beware... you're approaching Kraknaknork's room. Once you enter, you have only 5 minutes to kill him before he throws you out."),
+]
+
+
+def navigation():
+    rows = []
+    folder = "scripts/quests/the_rookie_guard/"
+    shared = source(folder+"missions.lua")
+    for action, mission, low, high, arrow, message in GUIDES:
+        guards = [state(mission, low, maximum=high)]
+        # Each shared road must select a single mission even before a
+        # character has a saved value for any of the later missions.
+        guards.extend(state(later, -1) for later in sorted({
+            other for aid, other, *_ in GUIDES if aid == action and other > mission
+        }))
+        for index in {50314: [1], 50315: [2, 3], 50316: [4]}.get(action, []):
+            guards.append(state(f"q115/catapult-{index}", 0))
+        if mission == 7:
+            guards.append(state("library_chest", 0))
+        if mission == 10:
+            guards.append(state("sarcophagus", int(action == 50349 and arrow == (32136, 32202, 10))))
+        sources = [shared, source("startup/tables/tile.lua")]
+        if mission in SCRIPTS:
+            sources.append(source(folder+f"mission{mission:02}_{SCRIPTS[mission]}.lua"))
+        if arrow:
+            sources.append(f"crystal:{PIN}:src/utils/utils_definitions.hpp:111")
+        for cell in GUIDE_TILES[action]:
+            # The tower entrance also starts the flask step, even during
+            # the tutorial cooldown. Its eastern tile is in early_world.
+            if action == 50353 and cell == (32000, 32142, 7):
+                continue
+            options = {}
+            if action == 50353:
+                guards = [state(11, 1, 2)]
+            elif action in (50358, 50361):
+                # A message cooldown must never open a blocked path.
+                guards = [state(mission, low, low, maximum=high)]
+            else:
+                options["state_ops"] = [{
+                    "track": TRACK+"tutorial_delay",
+                    "from": {"kind": "elapsed_at_least", "seconds": 4},
+                    "effect": {"kind": "set_now"},
+                }]
+            if arrow:
+                options["effects"] = {"magic": {"position": pos(arrow), "effect": 56}}
+            if action == 50358:
+                options["world_requirements"] = [{"position": pos((31977, 32150, 7)), "appearance": 12792}]
+                options["teleport"] = pos((31977, 32155, 7))
+            if action == 50361:
+                options["teleport"] = pos((cell[0], cell[1]-1, cell[2]))
+            name = f"guide-{action}-{mission:02}-{low}-{cell[0]}-{cell[1]}"
+            if action == 50349:
+                name += f"-{guards[-1]['minimum']}"
+            rows.append(world(mission, name, cell, None, guards, trigger="step_in",
+                              text=message, sources=sources, **options))
     return rows
 
 
@@ -363,7 +633,7 @@ def dialogue():
 
 def outputs():
     return {
-        "content/quests/world-callbacks/q115-rookie-guard.json": early_world() + fortress(),
+        "content/quests/world-callbacks/q115-rookie-guard.json": early_world() + fortress() + navigation(),
         "content/quests/npc-callbacks/q115-rookie-guard.json": dialogue(),
     }
 
