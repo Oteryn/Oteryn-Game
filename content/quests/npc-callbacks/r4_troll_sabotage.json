@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/troll-sabotage/lost-necklace",
+      "quest": "oteryn:quest.troll_sabotage_quest",
+      "npc": "oteryn:npc.jerom",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/troll_sabotage_quest/questline",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i7754",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "completes": true,
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i3035",
+        "count": 2,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I got my family's necklace back! Thank you. Here are 200 gold pieces for your trouble."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Troll_Sabotage_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Platinum_Coin",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jerom.lua:75-79"
+      ]
+    }
+  ]
+}

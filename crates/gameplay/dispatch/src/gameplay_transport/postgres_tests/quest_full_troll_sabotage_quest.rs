@@ -1,9 +1,9 @@
-//! Fandom Troll Sabotage Quest/Spoiler, necklace route. Prepare Premium, the
+//! Fandom Troll Sabotage Quest/Spoiler, both rewards. Prepare Premium, the
 //! two worn travel items and positions between sites. All progress is earned.
 use super::{
     TestResult,
     classic_quests_fixtures::{install_positions, talk},
-    fixture::id,
+    fixture::{debug, id},
     source_map_walk_fixtures::{Place, Walk, tile, walk_premium},
 };
 use crate::map::overlay::TilePos;
@@ -92,7 +92,8 @@ fn troll_sabotage_full_journey() -> TestResult {
         place.to.y = place.to.y.max(p.y);
         place.to.floor = place.to.floor.max(p.floor);
     }
-    let result = walk_premium(NAME, place, |w| Box::pin(journey(w)));
+    let result = walk_premium(NAME, place, |w| Box::pin(journey(w, false)))
+        .and_then(|()| walk_premium(NAME, place, |w| Box::pin(journey(w, true))));
     eprintln!(
         "POSTGRES_CASE_COMPLETED {NAME} duration={:?} success={}",
         start.elapsed(),
@@ -171,7 +172,50 @@ async fn mountain(w: &mut Walk<'_, '_, '_, '_>, quest: &str) -> TestResult {
     Ok(())
 }
 
-async fn journey(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
+async fn lose_necklace(w: &mut Walk<'_, '_, '_, '_>, home: TilePos) -> TestResult {
+    use oteryn_protocol_oteryn::item_view::{ItemMoveOutcome, WorldTilePosition};
+    let necklace = w
+        .owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .and_then(|native| native.item_index())
+        .and_then(|index| index.definition_ref("Item", "oteryn:item.tibia.i7754", "definition-r1"))
+        .ok_or("necklace binding")?;
+    let (next, outcome, _) = super::map_seed_planting_fixtures::drop_exchange_at(
+        w.owner,
+        *w.admitted,
+        w.admitted.continuity.next_command_id,
+        None,
+        necklace,
+        1,
+        false,
+        WorldTilePosition {
+            x: home.x.into(),
+            y: home.y.into(),
+            floor: -i16::from(home.floor),
+        },
+    )
+    .await?;
+    *w.admitted = next;
+    assert_eq!(outcome, Some(ItemMoveOutcome::Moved));
+    assert!(rewards(w).await?.is_empty());
+    Ok(())
+}
+
+async fn platinum(w: &Walk<'_, '_, '_, '_>) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT COALESCE(sum(i.quantity),0)::bigint
+        FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c
+        JOIN game_item_instances i ON i.item_instance_id=c.item
+        WHERE i.lifecycle=1 AND i.definition_production_key='oteryn:item.tibia.i3035'",
+    )
+    .bind(id(41).as_slice())
+    .bind(id(42).as_slice())
+    .fetch_one(&w.h.pool)
+    .await?)
+}
+
+async fn journey(w: &mut Walk<'_, '_, '_, '_>, lost: bool) -> TestResult {
     let doc: Value = serde_json::from_str(RULES)?;
     let quest = doc["quest"].as_str().ok_or("quest")?;
     let track = doc["tracks"][0]["key"].as_str().ok_or("questline")?;
@@ -226,24 +270,65 @@ async fn journey(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     w.step(South).await?;
     assert!(w.is_at(landing(back)?).await?);
     let mut home = cell(sites[0]);
-    home.y += 1;
+    home.x += 1;
     w.stand(home).await?;
+    let before = platinum(w).await?;
+    let reply = if lost {
+        lose_necklace(w, home).await?;
+        let fallback: Value = serde_json::from_str(include_str!(
+            "../../../../../../content/quests/npc-callbacks/r4_troll_sabotage.json"
+        ))?;
+        fallback["callbacks"][0]["reply"].clone()
+    } else {
+        rules[4]["reply"].clone()
+    };
     talk(w.owner, w.admitted, jerom, 1220, "hi").await?;
     for command in [1221, 1222] {
         let lines = talk(w.owner, w.admitted, jerom, command, "mission").await?;
-        assert_eq!(
-            serde_json::to_value(lines)? == rules[4]["reply"],
-            command == 1221
-        );
+        assert_eq!(serde_json::to_value(lines)? == reply, command == 1221);
         assert_eq!(w.track(track).await?, Some(3));
-        assert_eq!(
-            rewards(w).await?,
-            vec![("oteryn:item.tibia.i646".into(), 1)]
-        );
+        if lost {
+            assert!(rewards(w).await?.is_empty());
+            assert_eq!(platinum(w).await? - before, 2);
+        } else {
+            assert_eq!(
+                rewards(w).await?,
+                vec![("oteryn:item.tibia.i646".into(), 1)]
+            );
+            assert_eq!(platinum(w).await?, before);
+        }
     }
     let done:bool = sqlx::query_scalar("SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2")
         .bind(id(41).as_slice()).bind(quest).fetch_one(&w.h.pool).await?;
     assert!(done);
+    let fence = w
+        .owner
+        .current_quest_fence(w.admitted.game_session_id)
+        .await
+        .map_err(|()| "journal fence")?
+        .ok_or("journal fence")?;
+    let saved = w
+        .owner
+        .root
+        .read_character_quest_state(w.owner.character, fence.character_id)
+        .await
+        .map_err(debug)?;
+    let state = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(debug)?;
+    let log = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&state)?.content;
+    let index = log
+        .active()
+        .quests()
+        .iter()
+        .position(|q| q.key == "oteryn:quest.tibia_tales.troll_sabotage")
+        .ok_or("Tibia Tales journal")?;
+    let line = log
+        .line(&saved, index.try_into()?)
+        .ok_or("visible journal")?;
+    assert!(line.completed);
+    assert!(
+        matches!(line.missions.as_slice(), [m] if m.done && m.text.contains("still waiting for a troll lady"))
+    );
     eprintln!("PG_EXECUTED {quest} stages 1,2,3 and reward replay");
     Ok(())
 }
