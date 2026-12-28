@@ -8,6 +8,8 @@ OPENING_RAID = "raid:roshamuul.gaz_haragoth_opening"
 OUTFIT_SOURCE = "https://www.tibiawiki.com.br/index.php?oldid=377767"
 TASK_SOURCE = "https://www.tibiawiki.com.br/index.php?oldid=428136"
 
+SPOILER = "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler"
+
 PREREQUISITES = ("waters-of-life", "private-investigator", "mend-broken-dreams", "ancient-dreams")
 
 
@@ -42,7 +44,7 @@ def npc_rows(declarations, callbacks, add, storage):
     for name, npc, words, witnesses, take, reply in (
         ("waters-of-life", "morax", ["guardian"], ["cistern-entrance", "cistern-exit"], [],
          "The waters can flow again. Thank you."),
-        ("private-investigator", "morax", ["tea"], ["spring-water"], [(i, 1) for _, _, _, i in TEA],
+        ("private-investigator", "morax", ["tea", "parched"], ["spring-water"], [(i, 1) for _, _, _, i in TEA],
          "That tea has finally woken me up."),
         ("mend-broken-dreams", "dream_butterfly", ["free"], [f"face-{i}" for i in range(1, 4)], [],
          "Three dreams set free. Thank you."),
@@ -50,11 +52,27 @@ def npc_rows(declarations, callbacks, add, storage):
          "These ancient dreams will help rebuild the city."),
     ):
         declarations.append(document_state(name, QUEST, TASK_SOURCE))
-        add("q115-" + name, QUEST, npc, words, [storage(track(name), 0, 1)],
+        ancient = name == "ancient-dreams"
+        reward = {"ancient-dreams": (20138, 1), "private-investigator": (20062, 1)}.get(name)
+        add("q115-" + name, QUEST, npc, words, [storage(track(name), 0, 1, maximum=int(ancient))],
+            give=reward,
             requires=requirements(witnesses), take=take, source=TASK_SOURCE)
         callbacks[-1].update(requires_premium=True, reply=[reply], failure_reply=[
             "I still need your help with that task."
         ])
+
+        if reward:
+            source = SPOILER + ("#Ancient_Dreams" if ancient else "#A_Cup_of_Tea")
+            callbacks[-1]["sources"].append(source)
+        if ancient:
+            stamp = document_state("ancient-dreams-reported", QUEST, source)
+            stamp["max"] = 2**63 - 1
+            declarations.append(stamp)
+            callbacks[-1].update(per_occurrence_mint=True, state_ops=[{
+                "track": stamp["key"],
+                "from": {"kind": "elapsed_at_least", "seconds": 3 * 3600},
+                "effect": {"kind": "set_now"},
+            }])
 
     name = "base-outfit"
     declarations.append(document_state(name, OUTFIT_QUEST, OUTFIT_SOURCE))
