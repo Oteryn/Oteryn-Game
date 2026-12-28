@@ -14595,51 +14595,6 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/authored-q115-spring-water",
-      "quest": "oteryn:quest.roshamuul_quest",
-      "trigger": "step_in",
-      "selector": {
-        "position": {
-          "x": 33733,
-          "y": 32286,
-          "floor": -6
-        },
-        "unique": null,
-        "action": null,
-        "appearance": null
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": null,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/roshamuul/dream-warden/spring-water",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1
-        }
-      ],
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "effects": {
-        "transform": null,
-        "facing": null,
-        "magic": null,
-        "portals": null,
-        "item_cycle": null,
-        "encounter": null
-      },
-      "sources": [
-        "oteryn-authored:q115-dream-warden/roshamuul-milestones",
-        "https://www.tibiawiki.com.br/index.php?oldid=428136"
-      ],
-      "track_initials": {
-        "oteryn:quest-progress/roshamuul/dream-warden/spring-water": 0
-      }
-    },
-    {
       "key": "oteryn:quest-callback/authored-q115-face-1",
       "quest": "oteryn:quest.roshamuul_quest",
       "trigger": "use",
@@ -15036,6 +14991,62 @@
       ],
       "track_initials": {
         "oteryn:quest-progress/roshamuul/dream-warden/cistern-exit": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-q115-spring-water",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33733,
+          "y": 32287,
+          "floor": -6
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 20137
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/spring-water",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:q115-dream-warden/roshamuul-milestones",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136",
+        "https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#A_Cup_of_Tea",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:40704"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/dream-warden/spring-water": 0
+      },
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i20210",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
       }
     }
   ]

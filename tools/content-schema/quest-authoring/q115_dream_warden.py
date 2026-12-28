@@ -8,6 +8,11 @@ OPENING_RAID = "raid:roshamuul.gaz_haragoth_opening"
 OUTFIT_SOURCE = "https://www.tibiawiki.com.br/index.php?oldid=377767"
 TASK_SOURCE = "https://www.tibiawiki.com.br/index.php?oldid=428136"
 
+FANDOM = "https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#"
+TEA_SOURCE = FANDOM + "A_Cup_of_Tea"
+MEND_SOURCE = FANDOM + "Mend_What%27s_Broken"
+OUTFIT_ORDER = "https://tibia.fandom.com/wiki/Dream_Warden_Outfits_Quest/Spoiler#Requirements"
+
 PREREQUISITES = ("waters-of-life", "private-investigator", "mend-broken-dreams", "ancient-dreams")
 
 
@@ -35,24 +40,41 @@ FACES = (
     ((33659, 32387, 7), 20041),
 )
 TRACES = ((33678, 32349, 8), (33698, 32351, 8), (33708, 32349, 8))
-ITEM_IDS = {20029, 20047, 20094, 20189, 20190}
+ITEM_IDS = {20029, 20047, 20062, 20094, 20138, 20139, 20189, 20190, 20210}
 
 
 def npc_rows(declarations, callbacks, add, storage):
-    for name, npc, words, witnesses, take, reply in (
+    # Both carried gestures consume the selected pair. The same Filled Cup
+    # identity represents the blend before and after stirring.
+    for name, source, target, witnesses, reply in (
+        ("blend", 20190, 20094, [], "You put the tea leaves in the cup."),
+        ("stir", 20189, 20210, ["blend", "spring-water"], "You stir the tea."),
+    ):
+        declarations.append(document_state(name, QUEST, TEA_SOURCE))
+        add("q115-" + name, QUEST, "morax", [name], [storage(track(name), 0, 1)],
+            take=[(source, 1), (target, 1)], give=(20210, 1),
+            requires=requirements(witnesses), source=TEA_SOURCE)
+        callbacks[-1].update(carried_item=f"oteryn:item.tibia.i{source}",
+                             carried_target=f"oteryn:item.tibia.i{target}",
+                             requires_premium=True, reply=[reply])
+
+    for name, npc, words, witnesses, take, give, reply, source in (
         ("waters-of-life", "morax", ["guardian"], ["cistern-entrance", "cistern-exit"], [],
-         "The waters can flow again. Thank you."),
-        ("private-investigator", "morax", ["tea"], ["spring-water"], [(i, 1) for _, _, _, i in TEA],
-         "That tea has finally woken me up."),
-        ("mend-broken-dreams", "dream_butterfly", ["free"], [f"face-{i}" for i in range(1, 4)], [],
-         "Three dreams set free. Thank you."),
+         None, ["The waters can flow again. Thank you."], TASK_SOURCE),
+        ("private-investigator", "morax", ["parched"], ["stir", "pillow"], [(20210, 1)],
+         (20062, 1), ["That tea has finally woken me up."], TEA_SOURCE),
+        ("mend-broken-dreams", "dream_butterfly", ["mend"], [f"face-{i}" for i in range(1, 4)], [],
+         None, ["Some brethren free, I thank thee! Nightmares, too, oh phoo, oh phoo. Oh well. Go to the southernmost here pond ...",
+                "Use it to look beyond... take from the chest the essence and be blest!"], MEND_SOURCE),
         ("ancient-dreams", "morax", ["ancient"], [], [(20047, 3)],
-         "These ancient dreams will help rebuild the city."),
+         (20138, 1), ["These ancient dreams will help rebuild the city."], FANDOM + "Ancient_Dreams"),
     ):
         declarations.append(document_state(name, QUEST, TASK_SOURCE))
         add("q115-" + name, QUEST, npc, words, [storage(track(name), 0, 1)],
-            requires=requirements(witnesses), take=take, source=TASK_SOURCE)
-        callbacks[-1].update(requires_premium=True, reply=[reply], failure_reply=[
+            requires=requirements(witnesses), take=take, give=give, source=TASK_SOURCE)
+        if source != TASK_SOURCE:
+            callbacks[-1]["sources"].append(source)
+        callbacks[-1].update(requires_premium=True, reply=reply, failure_reply=[
             "I still need your help with that task."
         ])
 
@@ -93,8 +115,6 @@ def world_rows(access, storage):
 
     for name, at, appearance, item in TEA:
         bind(name, at, appearance, item=item)
-    # Nearby walkable tile at the documented spring. The spring itself is water.
-    bind("spring-water", (33733, 32286, 6), step=True)
     for i, (at, appearance) in enumerate(FACES, 1):
         bind(f"face-{i}", at, appearance, tool=20029)
     for i, at in enumerate(TRACES, 1):
@@ -102,4 +122,7 @@ def world_rows(access, storage):
     # The retained cistern route provides entrance and guardian-exit witnesses.
     bind("cistern-entrance", (33666, 32273, 7), step=True)
     bind("cistern-exit", (33676, 32305, 7), step=True)
+    bind("spring-water", (33733, 32287, 6), 20137, tool=20210)
+    rows[-1]["item_on_target"]["reusable"] = True
+    rows[-1]["sources"].extend([TEA_SOURCE, "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:40704"])
     return rows

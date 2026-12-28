@@ -52,7 +52,7 @@ def storage(track, minimum=0, maximum=999999, value=1, **options):
 
 def use(name, xyz, appearance, script, *, progress, material=None, replacement=None,
         empty_bucket=False, destination=None, reward=None, complete=False,
-        message=None, effect=None):
+        message=None, effect=None, sources=None):
     native = selector(xyz, appearance)
     tool = None if material is None else dict(
         item=item(material), count=1, replacement=item(replacement) if replacement else None,
@@ -69,7 +69,7 @@ def use(name, xyz, appearance, script, *, progress, material=None, replacement=N
         track_initials={state["track"]: 0 for state in progress if not state.get("preserve")},
         requires_world_admission=True, premium_required=True,
         return_on_failure=False, failure_message=None, completes=complete,
-        sources=[CRYSTAL + script, WIKI],
+        sources=sources or [CRYSTAL + script, WIKI],
     )
     if message:
         row["success_message"] = message
@@ -125,6 +125,25 @@ def callbacks():
         rows.append(use(f"gather-bone-{n}", site, 20179, "actions_bone.lua:9-31",
                         progress=[storage(f"bone-site-{n}", maximum=0), storage("bone", increment=True)],
                         reward=20055))
+    items = "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:"
+    spoiler = "https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#"
+    tea = spoiler + "A_Cup_of_Tea"
+    mend = spoiler + "Mend_What%27s_Broken"
+    pond = use("stony-pond", (33720, 32397, 7), 20317, None,
+               progress=[storage("dream-warden/stony-pond", maximum=0),
+                         storage("dream-warden/mend-broken-dreams", minimum=1, maximum=1)],
+               sources=[items + "41205-41207", mend])
+    # The blanket (2492) points north to the special bed chamber tile.
+    pillow = use("morax-pillow", (33580, 32367, 5), 20091, None,
+                 progress=[storage("dream-warden/pillow", maximum=0),
+                           storage("dream-warden/stir", minimum=1, maximum=1)],
+                 sources=[items + "5139-5147", items + "40590", tea, "https://tibia.fandom.com/wiki/Morax"])
+    chest = use("pond-chest", (33718, 32400, 8), 2472, None, reward=20139,
+                progress=[storage("dream-warden/pond-chest", maximum=0),
+                          storage("dream-warden/stony-pond", minimum=1, maximum=1)],
+                sources=[items + "5025", items + "40709", mend])
+    chest["item_reward"]["count"] = 2
+    rows.extend([pond, pillow, chest])
     return dict(schema=1, callbacks=sorted(rows, key=lambda row: row["key"]))
 
 

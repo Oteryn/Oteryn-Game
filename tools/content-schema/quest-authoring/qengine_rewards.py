@@ -3782,9 +3782,18 @@ def build():
         callbacks[-1]["requires_premium"] = True
         callbacks[-1]["addon_only"] = True
         callbacks[-1]["requires_outfits"] = [q115_dream_warden.OUTFIT]
-        callbacks[-1]["failure_reply"] = [
-            "Earn your base outfit first, then bring me the requested item."
-        ]
+        if name == "claw":
+            callbacks[-1]["sources"].append(q115_dream_warden.OUTFIT_ORDER)
+            callbacks[-1]["requires_addons"] = [
+                {"outfit": q115_dream_warden.OUTFIT, "addons": 1}
+            ]
+            callbacks[-1]["failure_reply"] = [
+                "Earn the mask addon first, then bring me the Dream Warden Claw."
+            ]
+        else:
+            callbacks[-1]["failure_reply"] = [
+                "Earn your base outfit first, then bring me the requested item."
+            ]
         callbacks[-1]["achievement_progress"] = [
             {"key": "oteryn:achievement/dream_warden", "target": 2}
         ]
