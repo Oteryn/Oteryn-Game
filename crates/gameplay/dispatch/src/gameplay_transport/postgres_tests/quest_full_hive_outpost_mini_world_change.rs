@@ -137,6 +137,12 @@ fn outpost_defence_and_survey() -> TestResult {
                 let mut owner = deps.owner(h, &authority);
                 owner.premium_coordinator = Some(&premium);
                 owner.admit_premium(id(40), deps.admitted.game_session_id);
+                assert!(
+                    owner
+                        .session_premium_gate(deps.admitted.game_session_id)
+                        .await
+                        .premium_current()
+                );
                 owner.active_generation = Some(generation);
                 owner.movement_cells = (&cells).into();
                 let lowered =
@@ -173,7 +179,7 @@ fn outpost_defence_and_survey() -> TestResult {
                 {
                     let mut runtime = owner.runtime.lock().await;
                     native
-                        .install_companion_policies(&mut *runtime)
+                        .install_companion_policies(&mut runtime)
                         .map_err(debug)?;
                     let facts = crate::spell::cast::CharacterCastFacts {
                         vocation: crate::spell::Vocation::Monk,

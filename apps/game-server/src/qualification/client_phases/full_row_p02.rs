@@ -332,7 +332,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         },
     )
     .await?;
-    if refused.status == 0 || refused.bosses != equipped.bosses {
+    // The slot owner reports an occupied slot before checking the action cooldown.
+    const SLOT_OCCUPIED: u8 = 2;
+    if refused.status != SLOT_OCCUPIED || refused.bosses != equipped.bosses {
         return Err(format!("step slot-refusal: reply={refused:?}").into());
     }
     row.pass("slot-refusal", &refused);

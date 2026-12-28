@@ -19294,6 +19294,41 @@
           }
         }
       }
+    },
+    {
+      "key": "oteryn:quest-callback/pirates-tail/ratmiral-water",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33903,
+          "y": 31345,
+          "floor": -14
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 26100,
+        "native": {
+          "position": {
+            "x": 33903,
+            "y": 31345,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 26100
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/a_pirates_tail_quest/creaturescripts_blue_shield.lua:1-41"
+      ]
     }
   ]
 }
