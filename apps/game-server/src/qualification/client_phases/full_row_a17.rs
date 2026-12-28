@@ -182,7 +182,7 @@ async fn party_loot(steps: &mut Steps, clients: &SeamClients<'_>) {
         .await;
 }
 
-async fn leave_hunt(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+pub(super) async fn leave_hunt(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
     full_row_s15b::retreat_to_protection_zone(client, world).await?;
     full_row_p05::logout_after_combat(client).await
 }
