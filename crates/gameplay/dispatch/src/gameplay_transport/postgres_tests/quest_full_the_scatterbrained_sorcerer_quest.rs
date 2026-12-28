@@ -1,5 +1,5 @@
-//! Slice: Eclesius has no assistant transition. Exercise the independent lab
-//! separately so prepared ingredients cannot masquerade as quest progress.
+//! Slice: accept the household circuit, refuse premature reports and exercise
+//! the independent lab with prepared ingredients.
 use super::classic_quests_fixtures::talk;
 use super::fixture::Harness;
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
@@ -95,25 +95,42 @@ async fn opening(
     assert_eq!(
         greeting,
         [
-            "Who are you? What do you want? You seem too experienced to become my assistant. Please leave."
+            "Hey, you! Due to an... err... unfortunate incident I need a new assistant to do some ridiculously easy and tremendously well paid tasks for me. Are you interested?"
         ]
     );
     assert_eq!(ledger(h).await?, before, "hi");
-    // No accepted job or broom task. Neither a premature report nor a
-    // second attempt may grant the hat mission payout.
-    for (command, word) in [
-        (2, "yes"),
-        (3, "task"),
-        (4, "sweep"),
-        (5, "feed"),
-        (6, "mission"),
-        (7, "mission"),
-    ] {
+    assert_eq!(
+        talk(owner, admitted, npc, 2, "yes").await?,
+        ["Really? Err, I mean, of course! Ask me about your tasks. You can start right away!"]
+    );
+    let stage: i64 =
+        sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE track_key = $1")
+            .bind("oteryn:quest-progress/scatterbrained/stage")
+            .fetch_one(&h.pool)
+            .await?;
+    assert_eq!(stage, 1);
+    let accepted = ledger(h).await?;
+    assert_eq!(
+        accepted,
+        (before.0 + 1, before.1 + 1, before.2, before.3, before.4)
+    );
+    assert_eq!(
+        talk(owner, admitted, npc, 3, "task").await?,
+        [
+            "Sweep three different pieces of furniture with a broom, then come back and tell me about the sweep."
+        ]
+    );
+    assert_eq!(
+        talk(owner, admitted, npc, 4, "sweep").await?,
+        ["Well, what are you waiting for? Sweep the furniture in the house!"]
+    );
+    assert_eq!(ledger(h).await?, accepted);
+    for (command, word) in [(5, "feed"), (6, "mission"), (7, "mission"), (8, "yes")] {
         let lines = talk(owner, admitted, npc, command, word).await?;
         assert!(lines.is_empty(), "unexpected {word} response: {lines:?}");
-        assert_eq!(ledger(h).await?, before, "{word}");
+        assert_eq!(ledger(h).await?, accepted, "{word}");
     }
-    eprintln!("POSTGRES_ECLESIUS assistant unavailable, no progress or payout");
+    eprintln!("POSTGRES_ECLESIUS assistant accepted once, no premature payout");
     Ok(())
 }
 
