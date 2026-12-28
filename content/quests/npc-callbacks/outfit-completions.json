@@ -492,10 +492,13 @@
       },
       "achievement": "oteryn:achievement/true_dedication",
       "reply": [
-        "Thank you for your help."
+        "Receive the shield, |PLAYERNAME|."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/avar_tar.lua:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/avar_tar.lua:57-75:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/avar_tar.lua:110-119:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3",
+        "https://tibia.fandom.com/wiki/Demon_Outfits_Quest/Spoiler",
         "wiki:True Dedication:achievementid=324:full Demon Outfits"
       ],
       "requires": [
@@ -510,6 +513,10 @@
           "maximum": 4
         }
       ],
+      "failure_reply": [
+        "The shield will only be granted to those adventurers who have finished the demon helmet quest, |PLAYERNAME|."
+      ],
+      "failure_topic": 2,
       "requires_addons": [
         {
           "outfit": "oteryn:outfit.demon",
