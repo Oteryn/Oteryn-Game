@@ -1,5 +1,6 @@
 """Lower the retained Brainstealer layout and Wiki finale into native callbacks."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -96,8 +97,15 @@ def documents():
     anchors.require(pos(crack), [409])
     discovery = world("crypt-crack", "step_in", crack, 0, 409, teleport=None,
                       requires_world_admission=True)
+    shard = "content/quests/definitions/quests-00200-00299.json"
+    records = json.loads((ROOT / shard).read_text())["records"]
+    (index, definition), = [(i, row["definition"]) for i, row in enumerate(records)
+                            if row["definition"]["identity"]["key"] == QUEST]
+    raw = json.dumps(definition, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    digest = hashlib.sha256(raw.encode()).hexdigest()
     discovery.update(storage=[storage(STAGE, 3, 3, set=4)],
-                     sources=[SPOILER + "#Cursed_Crypt",
+                     sources=[f"canonical:{shard}:1#/records/{index}/definition:sha256:{digest}",
+                              SPOILER + "#Cursed_Crypt",
                               "content/world/placements/region-z09-x127-y124.b3"])
     world_doc["callbacks"].append(discovery)
     investigator = "oteryn:npc.gnomystery"
