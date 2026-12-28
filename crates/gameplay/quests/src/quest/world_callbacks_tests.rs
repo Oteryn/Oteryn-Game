@@ -2398,6 +2398,9 @@ mod spike_daily_tests {
                     "middle-mushroom" if callback.key.ends_with("-final") => {
                         Some("Report the task to Gnombold.")
                     }
+                    "middle-charge" if tool.item == "oteryn:item.tibia.i19218" => Some(
+                        "You have charged your body with geomantic energy and can report about it.",
+                    ),
                     _ => None,
                 };
                 assert_eq!(
@@ -2421,9 +2424,7 @@ mod spike_daily_tests {
                     let guard = &callback.storage[0];
                     assert_eq!((guard.minimum, guard.maximum, guard.set), (-1, 2, 1));
                 }
-                if task == "middle-charge"
-                    && tool.replacement.as_deref() == Some("oteryn:item.tibia.i19218")
-                {
+                if task == "middle-charge" && tool.item == "oteryn:item.tibia.i19218" {
                     assert!(callback.effects.magic.is_none());
                     assert!(callback.effects.random_relocation.is_none());
                 } else if task == "middle-charge" {
