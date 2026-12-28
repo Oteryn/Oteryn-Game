@@ -17,22 +17,13 @@ use super::{
 };
 use crate::combat::{KillCorpse, LootDefinitionRef, LootTableDefinition, RecordedCorpseLoot};
 use crate::durability::item_mint::ItemMintError;
-use crate::durability::item_mint::queued::{
-    KillCorpseFacts, KillCorpseRoom, PlannedKillCorpse, UnsavedRoots,
+use crate::durability::item_mint::queued::{KillCorpseFacts, KillCorpseRoom, PlannedKillCorpse};
+pub(super) use oteryn_gameplay_dispatch_monsters::gameplay_transport::kill_reward::list_kill::CorpseRoute;
+#[cfg(test)]
+use oteryn_gameplay_dispatch_monsters::gameplay_transport::kill_reward::list_kill::RARE_LOOT_PPM;
+use oteryn_gameplay_dispatch_monsters::gameplay_transport::kill_reward::list_kill::{
+    has_rare_loot, unsaved_roots,
 };
-
-/// Loot with at most this chance asks for the early save. One in a hundred.
-const RARE_LOOT_PPM: u32 = 10_000;
-
-/// Where the corpse of a kill goes.
-pub(super) enum CorpseRoute {
-    /// The settle commits it, as without the list.
-    Commit,
-    /// Unsaved corpses take the room. They are saved first, and the kill is settled then.
-    Wait,
-    /// The list may take it, and this was read on the way.
-    List(KillCorpseFacts),
-}
 
 impl DurableKillSettle<'_, '_, '_, '_> {
     /// Before the loot of `entry` is planned, under the spell lane. `kill` is `None` for a kill
@@ -218,32 +209,6 @@ impl DurableKillSettle<'_, '_, '_, '_> {
             bestiary,
         })
     }
-}
-
-fn unsaved_roots(journal: &ChannelJournal, cell: &[u8]) -> UnsavedRoots {
-    let corpses = journal.unsaved_corpses();
-    let drops = journal.unsaved_drops();
-    UnsavedRoots {
-        corpses: corpses.len(),
-        // One that lies in memory alone takes no place of the scope, but one on its cell.
-        on_cell: corpses.iter().filter(|corpse| corpse.cell == cell).count()
-            + journal.held_on_cell(cell)
-            + drops
-                .iter()
-                .filter(|drop| drop.item.ground.spatial_position == cell)
-                .count(),
-    }
-}
-
-fn has_rare_loot(table: &LootTableDefinition, recorded: &RecordedCorpseLoot) -> bool {
-    recorded.committed_loot.iter().any(|(_, item, _)| {
-        table.entries.iter().any(|entry| {
-            entry.item.production_key == item.production_key
-                && entry
-                    .probability_ppm
-                    .is_some_and(|chance| chance <= RARE_LOOT_PPM)
-        })
-    })
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

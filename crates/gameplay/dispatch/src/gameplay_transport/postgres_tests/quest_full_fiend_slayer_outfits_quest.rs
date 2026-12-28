@@ -11,7 +11,6 @@ use crate::gameplay_transport::{
     connection::{FreshAdmissionAuthority, UseCommand},
     grizzly_kills,
     kill_reward::{self, KillSink, TakeOutcome},
-    quest_kills,
 };
 use oteryn_gameplay_quests::quest::{
     reward_callbacks::{self, RewardCallback},
@@ -117,7 +116,7 @@ async fn victory(
     let (taken, entry) = {
         let mut runtime = owner.runtime.lock().await;
         let participants =
-            grizzly_kills::capture_encounter_admission(owner, &runtime, &[(actor, session)])
+            oteryn_gameplay_dispatch_quests::gameplay_transport::grizzly_kills::capture_encounter_admission(&owner.quests(), &runtime, &[(actor, session)])
                 .map_err(debug)?;
         let lease = runtime
             .bound_attacker_lease(actor, session)
@@ -186,10 +185,15 @@ async fn victory(
             Some(entry.facts.death),
         );
         assert!(!credits.is_empty());
-        grizzly_kills::replace_encounter_native_credit(&mut entry, credits);
+        oteryn_gameplay_dispatch_core::gameplay_transport::grizzly_kills::replace_encounter_native_credit(&mut entry, credits);
         (taken, entry)
     };
-    quest_kills::settle(owner, &entry).await.map_err(debug)?;
+    oteryn_gameplay_dispatch_quests::gameplay_transport::quest_kills::settle(
+        &owner.quests(),
+        &entry,
+    )
+    .await
+    .map_err(debug)?;
     taken.finish();
     Ok(())
 }

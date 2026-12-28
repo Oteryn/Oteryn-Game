@@ -23,9 +23,23 @@ crate::content_constants! {
     voice_goal: u64,
     hive_goal: u64,
     voice_waves: u64,
+    hive_first_tasks: u8,
+    hive_later_task_weight: u64,
+    hive_second_stage_days: u64,
+    hive_third_stage_days: u64,
 }
 
 use serde::{Deserialize, Serialize};
+
+/// Whether a finished Hive Outpost task counts in this stage: the first tasks in stage 1,
+/// the later ones in stage 2, all of them in stage 3.
+pub const fn hive_task_counts(stage: u8, task: u8) -> bool {
+    match stage {
+        1 => task < FACTS.hive_first_tasks,
+        2 => task >= FACTS.hive_first_tasks,
+        _ => true,
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -250,6 +264,11 @@ impl CounterState {
             _ => self.stage > 0,
         }
     }
+    /// Whether the gobble that led to this state called the first servant wave. Crystal
+    /// their_masters_voice.lua starts it at the hundredth removed fungus of a period.
+    pub fn voice_wave_called(self) -> bool {
+        self.stage == 2 && self.counts[0] == FACTS.voice_goal
+    }
     fn finish(self, mut next: Self, kind: CounterKind) -> Result<Self, CounterError> {
         if next.stage != self.stage
             || (kind == CounterKind::TheirMastersVoice && next.counts[1] != self.counts[1])
@@ -400,13 +419,14 @@ impl CounterState {
             }
             (CounterKind::MagesTower, Credit::Kill(1..=2)) => {}
             (CounterKind::HiveBorn, Credit::Task(task @ 0..=5)) => {
-                let eligible = match next.stage {
-                    1 => task < 4,
-                    2 => task >= 4,
-                    _ => true,
-                };
-                if eligible {
-                    add(&mut next.counts[0], if task < 4 { 1 } else { 2 })?;
+                if hive_task_counts(next.stage, task) {
+                    let first = task < FACTS.hive_first_tasks;
+                    let weight = if first {
+                        1
+                    } else {
+                        FACTS.hive_later_task_weight
+                    };
+                    add(&mut next.counts[0], weight)?;
                     add(&mut next.counts[1], 1)?;
                 }
             }
@@ -561,8 +581,8 @@ impl CounterState {
                 next.stage = match next.stage {
                     1 if next.counts[0] >= FACTS.hive_goal => 2,
                     2 if next.counts[1] >= FACTS.hive_goal => 3,
-                    2 if age >= 3 => 1,
-                    3 if age >= 5 => {
+                    2 if age >= FACTS.hive_second_stage_days => 1,
+                    3 if age >= FACTS.hive_third_stage_days => {
                         if next.counts[1] >= FACTS.hive_goal {
                             2
                         } else {
@@ -893,6 +913,25 @@ pub struct SpawnSourceCell {
 #[cfg(test)]
 mod tests {
     use super::{CounterError, CounterKind, CounterState, Parameters};
+
+    #[test]
+    fn only_the_hundredth_gobble_of_a_period_calls_the_servants()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let bindings: super::Bindings = serde_json::from_str(super::BINDINGS_JSON)?;
+        let kind = CounterKind::TheirMastersVoice;
+        let mut state = CounterState::new(kind, 1, false);
+        let mut called = Vec::new();
+        for gobble in 1..=super::FACTS.voice_goal + 5 {
+            state = state
+                .credit(kind, super::Credit::Task(0), &bindings.parameters, 1)
+                .map_err(|error| format!("{error:?}"))?;
+            if state.voice_wave_called() {
+                called.push(gobble);
+            }
+        }
+        assert_eq!(called, [super::FACTS.voice_goal]);
+        Ok(())
+    }
 
     #[test]
     fn poacher_caves_advances_only_at_save_after_credited_deaths()
