@@ -21,7 +21,7 @@ const SHOOTER: usize = 1;
 const KNIGHT: usize = 0;
 /// Both targets stand still, have no attack, and outlive every shot of the row.
 const RESISTANT: &str = "oteryn:creature.control_tower";
-const ENERGY_RESISTANCE: u32 = 55;
+const ENERGY_RESISTANCE: u64 = 55;
 const DEATH_IMMUNE: &str = "oteryn:creature.cart_packed_with_gold";
 const HOSTILE: &str = "oteryn:creature.troll";
 const SUMMONER: &str = "oteryn:creature.munster";
@@ -33,7 +33,7 @@ const ARROW: u32 = 3447;
 const BOW_RANGE: i16 = 6;
 const ENERGY_WAND: u32 = 3073;
 const ENERGY_MANA: u32 = 8;
-const ENERGY_DAMAGE: RangeInclusive<u32> = 37..=53;
+const ENERGY_DAMAGE: RangeInclusive<u64> = 37..=53;
 const DEATH_WAND: u32 = 3072;
 const DEATH_MANA: u32 = 5;
 /// Personal light spells with their mana, the dearest first.
@@ -180,7 +180,7 @@ fn damage(
     kind: PresentationValueKind,
     attacker: EntityRef,
     target: EntityRef,
-) -> Vec<u32> {
+) -> Vec<u64> {
     events
         .iter()
         .filter_map(|event| match event {
@@ -206,7 +206,7 @@ fn damage(
 }
 
 /// Attack `target`. The protection after a login ends by itself, so that answer is asked again.
-async fn attack(
+pub(super) async fn attack(
     client: &mut DevClientSession,
     target: Option<&EntityRef>,
 ) -> TestResult<AttackIntentDisposition> {
@@ -485,16 +485,16 @@ pub(super) fn reachable(world: &BundleWorld, from: TilePos) -> Vec<TilePos> {
     order
 }
 
-struct Site {
-    target: TilePos,
+pub(super) struct Site {
+    pub(super) target: TilePos,
     /// In range with a free line.
-    near: TilePos,
+    pub(super) near: TilePos,
     /// Where the shot must be refused.
-    refused: TilePos,
+    pub(super) refused: TilePos,
 }
 
 /// A target tile with one clear stand and one stand whose straight line fails `refused`.
-fn site(
+pub(super) fn site(
     world: &BundleWorld,
     from: TilePos,
     taken: &BTreeSet<TilePos>,
@@ -578,7 +578,7 @@ pub(super) async fn place(
     Ok(entity)
 }
 
-async fn wield(client: &mut DevClientSession, item: NonZeroU32) -> TestResult {
+pub(super) async fn wield(client: &mut DevClientSession, item: NonZeroU32) -> TestResult {
     full_row_c02::clear_bow_offhand(client).await?;
     full_row_c02::equip(client, item, EquipmentSlot::RightHand).await
 }
@@ -632,7 +632,7 @@ async fn no_shot(client: &mut DevClientSession, target: EntityRef, gear: &Gear) 
     release(client).await
 }
 
-async fn release(client: &mut DevClientSession) -> TestResult {
+pub(super) async fn release(client: &mut DevClientSession) -> TestResult {
     attack(client, None).await?;
     expect_held(client, None).await
 }
@@ -743,7 +743,7 @@ async fn shoot_wand(
     cost: u32,
     paid: usize,
     hits: bool,
-) -> TestResult<Vec<u32>> {
+) -> TestResult<Vec<u64>> {
     let own = full_row_a07::own_actor(client)?;
     let mut mana = client.actor_vitals().ok_or("vitals missing")?.mana;
     client.take_events();
