@@ -227,6 +227,10 @@
       "oteryn:quest-callback/kilmaresh/statue-"
     ],
     [
+      "oteryn:quest.krailos_quest",
+      "oteryn:quest-callback/authored-krailos/"
+    ],
+    [
       "oteryn:quest.kilmaresh_quest",
       "oteryn:quest-callback/kilmaresh/wanted-fire-"
     ],
