@@ -403,7 +403,7 @@ async fn journey(h: &Harness) -> TestResult {
     approach(o, a, places[3]).await?;
     talk(o, a, two_lips, 624, "hi").await?;
     talk(o, a, two_lips, 625, "worth").await?;
-    assert_eq!(track(h, podzilla::TRACK).await?, 7);
+    assert_eq!(progress(h).await?, Some(stage("/bloom")?.storage[0].set));
     talk(o, a, two_lips, 626, "bye").await?;
     // The compiled tile omits a provisional donor item. Verify the exact
     // selector and the refusal before any later Podzilla or outfit award.
@@ -415,11 +415,17 @@ async fn journey(h: &Harness) -> TestResult {
     let p = bloom.position;
     approach(o, a, p).await?;
     let before = at(o, a).await?;
-    let placement =
-        crate::map::view::placement_key(tile(p), bloom.ordinal).ok_or("Bloom placement")?;
+    let actual = super::qc_pinned_world::ordinal(
+        map.base().tile(p.x, p.y, p.floor).ok_or("Bloom tile")?,
+        bloom.appearance,
+        None,
+    )?;
     let diagnostic = diagnostics
         .iter()
-        .find(|d| (d.x, d.y, d.floor) == (p.x, p.y, p.floor));
+        .find(|d| (d.x, d.y, d.floor) == (p.x, p.y, p.floor))
+        .ok_or("missing provisional entry diagnostic")?;
+    assert_eq!(actual.checked_add(1), Some(bloom.ordinal));
+    let placement = crate::map::view::placement_key(tile(p), actual).ok_or("Bloom placement")?;
     assert!(
         !crate::gameplay_transport::quest_callbacks::matches(
             o.bundle_map().ok_or("map")?,
@@ -428,15 +434,17 @@ async fn journey(h: &Harness) -> TestResult {
         ),
         "Bloom selector now matches, extend the journey"
     );
-    let result = native::use_object(o, a, p, bloom.ordinal).await?;
+    let result = native::use_object(o, a, p, actual).await?;
     assert_ne!(result, UseDisposition::Committed);
     assert_eq!(at(o, a).await?, before);
-    assert_eq!(track(h, podzilla::TRACK).await?, 7);
+    assert_eq!(progress(h).await?, Some(stage("/bloom")?.storage[0].set));
     assert_eq!(receipts(h, &callback.key, None).await?, 0);
     assert!(grants(h).await?.is_empty());
     assert_eq!(quantity(h, crusher).await?, 0);
     assert_eq!(receipts(h, &leader.key, None).await?, 0);
-    eprintln!("Podzilla Bloom blocked at {bloom:?}: {result:?} {diagnostic:?}");
+    eprintln!(
+        "Podzilla Bloom blocked at {bloom:?} compiled ordinal {actual}: {result:?} {diagnostic:?}"
+    );
     Ok(())
 }
 
