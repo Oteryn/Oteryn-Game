@@ -59,14 +59,14 @@ fn scenario() -> TestResult {
             assert_eq!(first["kind"], "kill");
             let stage = first["key"].as_str().ok_or("first stage")?;
             let track = format!("oteryn:quest-progress/chosen-source/tutorial/{stage}");
-            let progress = || async {
+            let progress = || {
                 sqlx::query_scalar::<_, i64>(
-                "SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2",
-            )
-            .bind(id(41).as_slice())
-            .bind(&track)
-            .fetch_optional(&h.pool)
-            .await
+                    "SELECT value FROM game_character_quest_tracks
+                     WHERE character_id=encode($1,'hex')::uuid AND track_key=$2",
+                )
+                .bind(id(41).as_slice())
+                .bind(&track)
+                .fetch_optional(&h.pool)
             };
             assert_eq!(progress().await?, None, "no credit before the kill");
             let name = first["targets"][0].as_str().ok_or("Tutorial kill target")?;
