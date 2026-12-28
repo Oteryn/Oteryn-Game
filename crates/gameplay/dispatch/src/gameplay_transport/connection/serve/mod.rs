@@ -788,6 +788,10 @@ where
                     ));
                     liveness = session.liveness.handed_off(session.generation);
                     admitted = next;
+                    // The destination snapshot is a join: it gets the recovery window of a join,
+                    // not one command window for each of its reads.
+                    join_deadline =
+                        Some(tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW);
                     integrity = std::mem::take(&mut session.integrity);
                     break;
                 }
@@ -858,6 +862,10 @@ where
                     ));
                     liveness = session.liveness.handed_off(session.generation);
                     admitted = next;
+                    // The destination snapshot is a join: it gets the recovery window of a join,
+                    // not one command window for each of its reads.
+                    join_deadline =
+                        Some(tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW);
                     integrity = std::mem::take(&mut session.integrity);
                     break;
                 }
@@ -907,6 +915,11 @@ where
                         ));
                         liveness = session.liveness.handed_off(session.generation);
                         admitted = next;
+                        // The destination snapshot is a join: it gets the recovery window of a join,
+                        // not one command window for each of its reads.
+                        join_deadline = Some(
+                            tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW,
+                        );
                         integrity = std::mem::take(&mut session.integrity);
                         break;
                     }

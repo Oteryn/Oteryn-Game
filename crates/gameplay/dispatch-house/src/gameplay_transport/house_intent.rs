@@ -150,7 +150,13 @@ impl<H: HouseHost> HouseOwner<'_, '_, '_, '_, H> {
                 Err(HouseOwnershipError::Value(
                     oteryn_gameplay_housing::house_auction::AuctionError::Unfunded,
                 )) => refuse(Reason::InsufficientFunds),
-                Err(_) => Some(wire::encode_house_result(D::Rejected, 0)),
+                Err(error) => {
+                    // The answer carries no reason here, so the log names it.
+                    super::house_query::host::operator_event(&format!(
+                        "event=house_bid_refused reason={error:?}"
+                    ));
+                    Some(wire::encode_house_result(D::Rejected, 0))
+                }
             };
         }
         let action = match intent.action {

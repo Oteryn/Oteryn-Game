@@ -109,6 +109,8 @@ type RefreshTestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sy
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ReturnWindow {
     Commit,
+    /// The first question meets a busy lane; the second finds the committed move.
+    BusyThenCommit,
     NoSuccessor,
     Unknown,
     NoBarrier,
@@ -172,7 +174,8 @@ impl FreshAdmissionAuthority for ReturnOwner {
         }
         self.settlements.set(self.settlements.get() + 1);
         match self.window {
-            ReturnWindow::Commit => {
+            ReturnWindow::BusyThenCommit if self.settlements.get() == 1 => Err(()),
+            ReturnWindow::Commit | ReturnWindow::BusyThenCommit => {
                 self.publication.set(Publication::Published);
                 Ok(self.destination)
             }
@@ -293,8 +296,13 @@ fn run_refresh_window(window: ReturnWindow) -> RefreshTestResult {
                     .map_err(|_| "initial pending check")?.is_none());
                 assert_eq!(owner.publication.get(), Publication::Present);
                 let result = refresh_staff(&mut server, &owner, &mut session).await;
-                assert_eq!(owner.settlements.get(), 1);
-                if window != ReturnWindow::Commit {
+                match window {
+                    ReturnWindow::BusyThenCommit => assert_eq!(owner.settlements.get(), 2),
+                    // Asked again until the recovery window ends.
+                    ReturnWindow::Unknown => assert!(owner.settlements.get() > 1),
+                    _ => assert_eq!(owner.settlements.get(), 1),
+                }
+                if !matches!(window, ReturnWindow::Commit | ReturnWindow::BusyThenCommit) {
                     assert!(matches!(result, Err(ServeEnd::Disconnected)), "{window:?}");
                     assert_eq!(session.admitted.game_session_id, source.game_session_id);
                     assert_eq!(owner.finished.get(), 0);
@@ -344,6 +352,11 @@ fn run_refresh_window(window: ReturnWindow) -> RefreshTestResult {
 #[test]
 fn staff_refresh_settles_removed_source_and_publishes_its_activity_barrier() -> RefreshTestResult {
     run_refresh_window(ReturnWindow::Commit)
+}
+
+#[test]
+fn staff_refresh_asks_a_busy_handoff_again() -> RefreshTestResult {
+    run_refresh_window(ReturnWindow::BusyThenCommit)
 }
 
 #[test]

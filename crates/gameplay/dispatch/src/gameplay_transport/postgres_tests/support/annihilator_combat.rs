@@ -210,6 +210,8 @@ pub(super) async fn clear_corridor(
         let mut generation = member.continuity.connection_generation;
         assert!(owner.states.server_messages.join(session, generation));
         let mut killed = false;
+        // Where the fight stood now and then: the failure names it.
+        let mut course = Vec::new();
         let mut observed_outgoing_damage = false;
         for pass in 0..512 {
             owner
@@ -255,6 +257,15 @@ pub(super) async fn clear_corridor(
                         .is_some(),
                     "source demon must participate in native AI"
                 );
+            }
+            if pass % 48 == 0 {
+                let demon = runtime.companion_snapshot(target.actor);
+                course.push(format!(
+                    "{pass}: demon {:?} player {:?} {}",
+                    demon.map(|s| (s.health, s.position)),
+                    runtime.read_actor_position(player).map(|at| at.position()),
+                    player_state.health,
+                ));
             }
             let needs_healing =
                 player_state.character_facts().max_health - player_state.health >= 1200;
@@ -304,7 +315,7 @@ pub(super) async fn clear_corridor(
         }
         assert!(
             killed,
-            "source full-health demon at x={x} survived real combat budget"
+            "source full-health demon at x={x} survived real combat budget: {course:#?}"
         );
         let outcome = owner.drain_kill_rewards(member.game_session_id).await;
         assert!(

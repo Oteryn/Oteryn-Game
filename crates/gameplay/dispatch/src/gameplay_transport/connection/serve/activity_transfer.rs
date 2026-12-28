@@ -3,6 +3,9 @@
 use super::*;
 use oteryn_protocol_oteryn::activity_scope::STATE_DOMAIN_ACTIVITY_SCOPE;
 
+/// Pause between two questions to a retained move that could not be answered.
+const SETTLE_RETRY: std::time::Duration = std::time::Duration::from_millis(50);
+
 /// A retained handoff may have removed its source while still publishing the
 /// destination. Finish that exact work before interpreting a failed refresh as
 /// control loss; the existing barrier, not the failed source read, changes owner.
@@ -18,10 +21,27 @@ where
     if authority.staff_refresh(session.admitted).await {
         return Ok(None);
     }
-    let current = authority
-        .settle_activity_connection(session.admitted)
-        .await
-        .map_err(|_| ServeEnd::Disconnected)?;
+    // The retained move may meet a busy lane or connection. That says nothing about this
+    // player, so it is asked again for the recovery window of a join.
+    let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+    let current = loop {
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        let settled = crate::gameplay_transport::with_fresh_window(
+            left,
+            authority.settle_activity_connection(session.admitted),
+        )
+        .await;
+        match settled {
+            Ok(current) => break current,
+            Err(()) if tokio::time::Instant::now() + SETTLE_RETRY < deadline => {
+                tokio::time::sleep(SETTLE_RETRY).await;
+            }
+            Err(()) => {
+                operator_event("event=activity_move_unsettled");
+                return Err(ServeEnd::Disconnected);
+            }
+        }
+    };
     if current.game_session_id == session.admitted.game_session_id {
         return Err(ServeEnd::Disconnected);
     }
