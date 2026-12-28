@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.para_norbert",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/programme",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/brain-head",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/chapter",
+          "minimum": -1,
+          "maximum": -1,
+          "set": -1,
+          "preserve": true
+        }
+      ],
+      "minimum_level": 250,
+      "reply": [
+        "You defeated Brain Head! Will you help me again?"
+      ],
+      "reward_order": "before"
+    },
+    {
+      "npc": "oteryn:npc.the_thaian",
+      "keywords": [
+        "need"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/chapter",
+          "minimum": 2,
+          "maximum": 4,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "minimum_level": 250,
+      "reply": [
+        "You need my help?"
+      ],
+      "reward_order": "before"
+    },
+    {
+      "npc": "oteryn:npc.the_thaian",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/chapter",
+          "minimum": 2,
+          "maximum": 4,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "minimum_level": 250,
+      "reply": [
+        "Are you ready to do your part?"
+      ],
+      "reward_order": "before"
+    }
+  ]
+}

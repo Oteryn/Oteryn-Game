@@ -1,4 +1,4 @@
-//! The next selected objective is the Burial Shroud. No crafting route is bound yet.
+//! Through Norbert's Netherworld offer. The stump and ghostly water remain unbound.
 use super::{
     Dependencies, TestResult,
     fixture::{Harness, debug, id, run},
@@ -368,6 +368,32 @@ fn journey() -> TestResult {
                 .position(),
             local(exit)
         );
+        // Travel back to Norbert after the timed room exit.
+        super::l6_native_signs_fixtures::relocate(
+            &owner,
+            deps.actor,
+            admitted.game_session_id,
+            start,
+        )
+        .await?;
+        let chapter = nether
+            .storage
+            .iter()
+            .find(|row| row.track.ends_with("/chapter"))
+            .ok_or("Netherworld chapter")?;
+        assert_eq!(value(&owner, &admitted, &chapter.track).await?, -1);
+        let greeting = admitted.continuity.next_command_id;
+        let mission = greeting.checked_add(1).ok_or("command exhaustion")?;
+        let yes = mission.checked_add(1).ok_or("command exhaustion")?;
+        super::grizzly_npc_fixtures::wire::talk(
+            &mut owner,
+            &mut admitted,
+            npc,
+            &[(greeting, "hi"), (mission, "mission"), (yes, "yes")],
+        )
+        .await?;
+        assert_eq!(value(&owner, &admitted, &chapter.track).await?, 0);
+        assert_eq!(value(&owner, &admitted, &programme.track).await?, 6);
         let outfits: i64 =
             sqlx::query_scalar("SELECT count(*) FROM game_account_appearance_unlock_receipts")
                 .fetch_one(&h.pool)

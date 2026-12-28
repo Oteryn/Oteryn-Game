@@ -1026,6 +1026,382 @@
       }
     },
     {
+      "key": "oteryn:quest-callback/q115-feaster-bell-cemetery-quarter",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32803,
+          "y": 31069,
+          "floor": -7
+        },
+        "appearance": 973,
+        "action": null,
+        "unique": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/chapter",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/cemetery-quarter",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/?curid=89657&oldid=1153851",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ],
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": [],
+        "owned_items": [
+          {
+            "item": "oteryn:item.tibia.i32582",
+            "count": 1
+          }
+        ]
+      },
+      "success_message": "The Death Knell rings out."
+    },
+    {
+      "key": "oteryn:quest-callback/q115-feaster-bell-edron-crypt",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32999,
+          "y": 31610,
+          "floor": -11
+        },
+        "appearance": 18616,
+        "action": null,
+        "unique": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/chapter",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/edron-crypt",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/?curid=89657&oldid=1153851",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ],
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": [],
+        "owned_items": [
+          {
+            "item": "oteryn:item.tibia.i32582",
+            "count": 1
+          }
+        ]
+      },
+      "success_message": "The Death Knell rings out."
+    },
+    {
+      "key": "oteryn:quest-callback/q115-feaster-bell-shadow-tomb",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33297,
+          "y": 32861,
+          "floor": -13
+        },
+        "appearance": 1928,
+        "action": null,
+        "unique": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/chapter",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/shadow-tomb",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/?curid=89657&oldid=1153851",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ],
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": [],
+        "owned_items": [
+          {
+            "item": "oteryn:item.tibia.i32582",
+            "count": 1
+          }
+        ]
+      },
+      "success_message": "The Death Knell rings out."
+    },
+    {
+      "key": "oteryn:quest-callback/q115-feaster-bell-kilmaresh",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33864,
+          "y": 31519,
+          "floor": -8
+        },
+        "appearance": 9848,
+        "action": null,
+        "unique": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/chapter",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/kilmaresh",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/?curid=89657&oldid=1153851",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ],
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": [],
+        "owned_items": [
+          {
+            "item": "oteryn:item.tibia.i32582",
+            "count": 1
+          }
+        ]
+      },
+      "success_message": "The Death Knell rings out."
+    },
+    {
+      "key": "oteryn:quest-callback/q115-feaster-bell-lions-rock",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33121,
+          "y": 32304,
+          "floor": -8
+        },
+        "appearance": 6373,
+        "action": null,
+        "unique": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/chapter",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/lions-rock",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/?curid=89657&oldid=1153851",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ],
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": [],
+        "owned_items": [
+          {
+            "item": "oteryn:item.tibia.i32582",
+            "count": 1
+          }
+        ]
+      },
+      "success_message": "The Death Knell rings out."
+    },
+    {
+      "key": "oteryn:quest-callback/q115-feaster-bell-ramoa",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 31964,
+          "y": 32591,
+          "floor": -10
+        },
+        "appearance": 4656,
+        "action": null,
+        "unique": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/chapter",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/ramoa",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/?curid=89657&oldid=1153851",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ],
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": [],
+        "owned_items": [
+          {
+            "item": "oteryn:item.tibia.i32582",
+            "count": 1
+          }
+        ]
+      },
+      "success_message": "The Death Knell rings out."
+    },
+    {
+      "key": "oteryn:quest-callback/q115-feaster-loom",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 31904,
+          "y": 32350,
+          "floor": -9
+        },
+        "appearance": 32588,
+        "action": null,
+        "unique": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/programme",
+          "minimum": 4,
+          "maximum": 6,
+          "set": 4,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/shroud",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/?curid=89657&oldid=1153851",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ],
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": []
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i32587",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null
+      },
+      "item_reward": {
+        "item": "oteryn:item.tibia.i32585",
+        "count": 1,
+        "contents": []
+      },
+      "success_message": "You weave the glittering yarn into a burial shroud."
+    },
+    {
       "key": "oteryn:quest-callback/q115-feaster-zarganash-32962",
       "quest": "oteryn:quest.feaster_of_souls_quest",
       "trigger": "step_in",
@@ -1118,6 +1494,34 @@
           "maximum": 1,
           "set": 1,
           "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/chapter",
+          "minimum": 0,
+          "maximum": 7,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/cemetery-quarter",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/edron-crypt",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/shadow-tomb",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
         }
       ],
       "offerings": [],
@@ -1125,8 +1529,17 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_entrances.lua:4-5",
-        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
+        "https://tibia.fandom.com/?curid=89657&oldid=1153851"
       ],
+      "step_requirements": {
+        "equipped": {
+          "slot": "armor",
+          "items": [
+            "oteryn:item.tibia.i32585"
+          ]
+        }
+      },
       "minimum_level": 250
     },
     {
@@ -1158,6 +1571,34 @@
           "maximum": 1,
           "set": 1,
           "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/chapter",
+          "minimum": 0,
+          "maximum": 7,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/cemetery-quarter",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/edron-crypt",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/shadow-tomb",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
         }
       ],
       "offerings": [],
@@ -1165,8 +1606,17 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_entrances.lua:4-5",
-        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
+        "https://tibia.fandom.com/?curid=89657&oldid=1153851"
       ],
+      "step_requirements": {
+        "equipped": {
+          "slot": "armor",
+          "items": [
+            "oteryn:item.tibia.i32585"
+          ]
+        }
+      },
       "minimum_level": 250
     },
     {
@@ -1191,13 +1641,22 @@
         "y": 31884,
         "floor": -8
       },
-      "storage": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/chapter",
+          "minimum": 4,
+          "maximum": 7,
+          "set": 4,
+          "read_only": true
+        }
+      ],
       "offerings": [],
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_rock_entrance.lua:1-20",
-        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
+        "https://tibia.fandom.com/?curid=89657&oldid=1153851"
       ]
     },
     {

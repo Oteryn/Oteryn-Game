@@ -1137,6 +1137,185 @@
       "completes": true
     },
     {
+      "key": "oteryn:quest-reward/questpc7-feaster-coins",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "npc": "oteryn:npc.the_thaian",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/chapter",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/kilmaresh",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/lions-rock",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/ramoa",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i32583",
+          "count": 3
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Use the small sapphire to enter Barren Drift. Bring me 100 luminescent crystals."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/?curid=89657&oldid=1153851"
+      ],
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": []
+      }
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-feaster-crystals",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "npc": "oteryn:npc.the_thaian",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/chapter",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i32567",
+          "count": 100
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Return to the mine and search for the Raw Eye of the Chasm."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/?curid=89657&oldid=1153851"
+      ],
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": []
+      }
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-feaster-minis-report",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "npc": "oteryn:npc.para_norbert",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/chapter",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/cemetery-quarter",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/edron-crypt",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/shadow-tomb",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/brain-head",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/irgix",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/unaz",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/vok",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ask Spectulus about the Thaian. Keep the three skull coins with you."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/?curid=89657&oldid=1153851"
+      ],
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": []
+      }
+    },
+    {
       "key": "oteryn:quest-reward/questpc7-feaster-mission",
       "quest": "oteryn:quest.feaster_of_souls_quest",
       "npc": "oteryn:npc.para_norbert",
@@ -1181,6 +1360,46 @@
         "https://www.tibiawiki.com.br/index.php?title=Para_Norbert&oldid=419674",
         "https://tibia.fandom.com/?curid=89657&oldid=1153851"
       ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-feaster-netherworld",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "npc": "oteryn:npc.para_norbert",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/brain-head",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/chapter",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 0
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ring the Death Knell in the Edron Vampire Crypt, Cemetery Quarter and Shadow Tomb. Wear a burial shroud to enter the Netherworld."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/?curid=89657&oldid=1153851"
+      ],
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": []
+      }
     },
     {
       "key": "oteryn:quest-reward/questpc7-feaster-probes",
@@ -1263,6 +1482,13 @@
           "set": 7
         },
         {
+          "track": "oteryn:quest-progress/questpc7/feaster/chapter",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 7,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/questpc7/feaster/brain-head",
           "minimum": 1,
           "maximum": 1,
@@ -1332,7 +1558,8 @@
         "completed_quests": []
       },
       "sources": [
-        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
+        "https://tibia.fandom.com/?curid=89657&oldid=1153851"
       ]
     },
     {
@@ -1427,6 +1654,105 @@
         "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
         "https://www.tibiawiki.com.br/index.php?title=Para_Norbert&oldid=419674"
       ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-feaster-spectulus",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "the thaian"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/chapter",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Look for the Thaian in the tavern north of the mountain. Tell him what you need."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/?curid=89657&oldid=1153851"
+      ],
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": []
+      }
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-feaster-thaian-report",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "thaian"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/chapter",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 7
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You defeated the Thaian. Look for the entrance to Zarganash in Vengoth."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/?curid=89657&oldid=1153851"
+      ],
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": []
+      }
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-feaster-third-circuit",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "npc": "oteryn:npc.the_thaian",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/chapter",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ring the Death Knell in the Kilmaresh Catacombs, under Ramoa and at Lion's Rock. Bring me three skull coins."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/?curid=89657&oldid=1153851"
+      ],
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": []
+      }
     },
     {
       "key": "oteryn:quest-reward/questpc7-fiend-commission",

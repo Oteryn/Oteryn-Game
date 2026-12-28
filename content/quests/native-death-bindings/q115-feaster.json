@@ -238,6 +238,27 @@
           "set": 1
         }
       ]
+    },
+    {
+      "creature": "oteryn:creature.thaian",
+      "transition": "oteryn:quest-transition/native/feaster-thaian",
+      "room": null,
+      "define_transition": true,
+      "requires_damage": true,
+      "sources": [
+        "https://tibia.fandom.com/?curid=89657&oldid=1153851"
+      ],
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/chapter",
+          "default": -1,
+          "from": {
+            "kind": "eq",
+            "value": 5
+          },
+          "set": 6
+        }
+      ]
     }
   ],
   "tracks": [
@@ -288,6 +309,12 @@
       "initial": -1,
       "min": -1,
       "max": 1
+    },
+    {
+      "key": "oteryn:quest-progress/questpc7/feaster/chapter",
+      "initial": -1,
+      "min": -1,
+      "max": 7
     }
   ]
 }

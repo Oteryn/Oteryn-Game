@@ -135,9 +135,10 @@ def extend(root, callbacks, offers, inputs, pin, load_module):
     formal_worlds.extend(feaster_worlds)
     lane_callbacks.extend(feaster_callbacks)
     offers.append(feaster.mission_offer())
-    from questpc7_feaster_encounters import build as feaster_encounters
+    from questpc7_feaster_encounters import build as feaster_encounters, chapter_dialogue
 
     _, report, _ = feaster_encounters(root)
+    lane_callbacks.extend(chapter_dialogue())
     lane_callbacks.append(report)
     main_keys = {row["key"] for row in callbacks}
     callbacks.extend(row for row in lane_callbacks if row["key"] not in main_keys)

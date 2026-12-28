@@ -100,6 +100,83 @@ def solo_rooms(worlds, rules, anchors):
         rules.append(death_rule(key, creature, [*low[:2], *high[:2], -low[2]], [source, WIKI]))
 
 
+FANDOM = 'https://tibia.fandom.com/?curid=89657&oldid=1153851'
+CIRCUITS = {
+    0: {
+        'cemetery-quarter': ([32803, 31069, 7], [973]),
+        'edron-crypt': ([32999, 31610, 11], [18616]),
+        'shadow-tomb': ([33297, 32861, 13], [422, 1928]),
+    },
+    3: {
+        'kilmaresh': ([33864, 31519, 8], [9848]),
+        'lions-rock': ([33121, 32304, 8], [499, 6373]),
+        'ramoa': ([31964, 32591, 10], [500, 4659, 4658, 4657, 4656]),
+    },
+}
+REQUIREMENTS = dict(min_level=250, premium=True, completed_quests=[])
+
+
+def advance(track, before, after):
+    return dict(track=TRACK + track, minimum=before, maximum=before, set=after)
+
+
+def circuit_done(stage):
+    return [hold(site, 1) for site in CIRCUITS[stage]]
+
+
+def chapter_worlds(anchors):
+    for stage, sites in CIRCUITS.items():
+        for site, (at, stack) in sites.items():
+            anchors.require(pos(at), stack)
+            yield callback(
+                'bell-' + site, 'use', at, stack[-1], FANDOM,
+                storage=[hold('chapter', stage), advance(site, -1, 1)],
+                requirements=dict(REQUIREMENTS, owned_items=[dict(item='oteryn:item.tibia.i32582', count=1)]),
+                success_message='The Death Knell rings out.',
+            )
+    loom = [31904, 32350, 9]
+    anchors.require(pos(loom), [20374, 32588])
+    yield callback(
+        'loom', 'use', loom, 32588, FANDOM, requirements=REQUIREMENTS,
+        storage=[hold('programme', 4, 6), advance('shroud', -1, 1)],
+        item_on_target=dict(item='oteryn:item.tibia.i32587', count=1,
+                            replacement=None, target_replacement=None),
+        item_reward=dict(item='oteryn:item.tibia.i32585', count=1, contents=[]),
+        success_message='You weave the glittering yarn into a burial shroud.',
+    )
+
+
+def chapter_dialogue():
+    def talk(name, npc, word, topic, storage, text, take=None):
+        row = dict(key='oteryn:quest-reward/questpc7-feaster-' + name,
+                   quest=QUEST, npc='oteryn:npc.' + npc, keywords=[word],
+                   topic=topic, next_topic=0, storage=storage,
+                   take=take or [], give=None, outfit=None, achievement=None,
+                   reply=[text], sources=[FANDOM])
+        row.update(requirements=REQUIREMENTS)
+        return row
+
+    norbert, thaian = 'para_norbert', 'the_thaian'
+    yield talk('netherworld', norbert, 'yes', 2,
+               [hold('brain-head', 1), advance('chapter', -1, 0)],
+               'Ring the Death Knell in the Edron Vampire Crypt, Cemetery Quarter and Shadow Tomb. Wear a burial shroud to enter the Netherworld.')
+    yield talk('minis-report', norbert, 'mission', 0,
+               [advance('chapter', 0, 1), *circuit_done(0), *(hold(k, 1) for k in SOLO_CREATURES)],
+               'Ask Spectulus about the Thaian. Keep the three skull coins with you.')
+    yield talk('spectulus', 'spectulus', 'the thaian', 0, [advance('chapter', 1, 2)],
+               'Look for the Thaian in the tavern north of the mountain. Tell him what you need.')
+    yield talk('third-circuit', thaian, 'yes', 2, [advance('chapter', 2, 3)],
+               "Ring the Death Knell in the Kilmaresh Catacombs, under Ramoa and at Lion's Rock. Bring me three skull coins.")
+    yield talk('coins', thaian, 'yes', 2, [advance('chapter', 3, 4), *circuit_done(3)],
+               'Use the small sapphire to enter Barren Drift. Bring me 100 luminescent crystals.',
+               [dict(item='oteryn:item.tibia.i32583', count=3)])
+    yield talk('crystals', thaian, 'yes', 2, [advance('chapter', 4, 5)],
+               'Return to the mine and search for the Raw Eye of the Chasm.',
+               [dict(item='oteryn:item.tibia.i32567', count=100)])
+    yield talk('thaian-report', 'spectulus', 'thaian', 0, [advance('chapter', 6, 7)],
+               'You defeated the Thaian. Look for the entrance to Zarganash in Vengoth.')
+
+
 def build(root):
     candidates = json.loads((root / 'content/encounters/bosses/crystal-lever-candidates.json').read_bytes())
     bosses = {row['boss_name']: row for row in candidates['records']}
@@ -141,6 +218,12 @@ def build(root):
             rules[-1]['achievement'] = 'oteryn:achievement/beyonder'
 
     solo_rooms(worlds, rules, anchors)
+    worlds.extend(chapter_worlds(anchors))
+    rules.append(dict(
+        creature='oteryn:creature.thaian', transition='oteryn:quest-transition/native/feaster-thaian',
+        room=None, define_transition=True, requires_damage=True, sources=[FANDOM],
+        effects=[dict(track=TRACK + 'chapter', default=-1, **{'from': {'kind': 'eq', 'value': 5}}, set=6)],
+    ))
     netherworld_clears = [hold(key, 1) for key in SOLO_CREATURES]
     for start, appearance, line in ((ENTRANCE[0], 977, 2), ([32963, 31497, 7], 976, 3)):
         anchors.require(pos(start), [appearance])
@@ -153,7 +236,10 @@ def build(root):
         worlds.append(callback(
             'netherworld-' + str(start[0]), 'step_in', start, appearance,
             DONOR + 'actions_entrances.lua:4-5', teleport=pos([33613, 31415, 8]),
-            storage=[hold('brain-head', 1)], minimum_level=250, return_on_failure=True,
+            storage=[hold('brain-head', 1), hold('chapter', 0, 7), *circuit_done(0)],
+            step_requirements=dict(equipped=dict(slot='armor', items=['oteryn:item.tibia.i32585'])),
+            sources=[DONOR + 'actions_entrances.lua:4-5', WIKI, FANDOM],
+            minimum_level=250, return_on_failure=True,
         ))
     # Crystal registers the action against the tile. Select its visible rock
     # rather than binding the ground or unrelated objects in the same stack.
@@ -164,6 +250,9 @@ def build(root):
         anchors.require(pos(at), stack)
         worlds.append(callback(name, 'use', at, stack[-1], DONOR + 'actions_rock_entrance.lua:1-20',
                                teleport=pos(target)))
+        if name == 'barren-entry':
+            worlds[-1]['storage'] = [dict(track=TRACK + 'chapter', minimum=4, maximum=7, set=4, read_only=True)]
+            worlds[-1]['sources'].append(FANDOM)
     anchors.require(pos(PALE_GATE), [32689, 32374, 32373, 1949])
     worlds.append(callback(
         'pale-gate', 'step_in', PALE_GATE, 32689, DONOR + 'actions_portal_pale_worm.lua:1-29',
@@ -176,14 +265,15 @@ def build(root):
         key='oteryn:quest-reward/questpc7-feaster-report', quest=QUEST,
         npc='oteryn:npc.para_norbert', keywords=['pale worm'], topic=0, next_topic=0, completes=True,
         storage=[dict(track=TRACK + 'programme', minimum=6, maximum=6, set=7),
-                 *netherworld_clears, *(hold(key, 1) for key in ROOMS)],
+                 hold('chapter', 7), *netherworld_clears, *(hold(key, 1) for key in ROOMS)],
         take=[], give=None, outfit=None, achievement=None,
         reply=['You have defeated the Pale Worm and completed the investigation.'],
-        requirements=dict(min_level=250, premium=True, completed_quests=[]), sources=[WIKI],
+        requirements=dict(min_level=250, premium=True, completed_quests=[]), sources=[WIKI, FANDOM],
     )
     bindings = dict(schema=1, runtime_enabled=True, quest=QUEST, rules=rules, tracks=[
         dict(key=TRACK + key, initial=-1, min=-1, max=1) for key in (*ROOMS, *SOLO_CREATURES)
     ])
+    bindings['tracks'].append(dict(key=TRACK + 'chapter', initial=-1, min=-1, max=7))
     return worlds, report, bindings
 
 
