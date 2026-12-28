@@ -354,7 +354,7 @@ fn rat_base_experience() -> TestResult<i64> {
         .ok_or_else(|| "missing authored rat experience".into())
 }
 
-async fn premium_active(client: &mut DevClientSession) -> TestResult<bool> {
+pub(super) async fn premium_active(client: &mut DevClientSession) -> TestResult<bool> {
     use oteryn_protocol_oteryn::{character_info, premium_overview};
 
     let reply = character_prep::command_unless_busy(

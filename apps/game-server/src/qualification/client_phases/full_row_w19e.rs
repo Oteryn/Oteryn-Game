@@ -1,145 +1,132 @@
-//! W19e rust remover, lottery ticket, anniversary items, derived from the item-use owner `crates/gameplay/dispatch/src/gameplay_transport/connection/routing/use_item.rs:220`.
+//! W19e rust remover, lottery ticket and anniversary box, derived from the item-use owners
+//! `crates/gameplay/items/src/rust_lottery.rs` and `reward_bag/event_containers.rs`.
 //!
-//! 1. Admit the node-boot character and retain its complete native inventory view.
-//! 2. Look for a lottery ticket and a rust remover in that inventory; the ticket has no seller and
-//!    no drop source, the remover drops only from deep-level creatures.
-//! 3. Send ordinary USE for each by definition; expect a server refusal and no inventory change.
-//! 4. Log out. Without the items the lottery outcome and rust-removal steps are unreachable, so the
-//!    row reports FAIL naming the precondition; it never provisions state.
+//! 1. Without the items, USE of a lottery ticket and of a rust remover is refused.
+//! 2. USE of a rust remover on a lottery ticket is no recipe and changes nothing.
+//! 3. USE of a rust remover on a heavily rusted armor takes one remover and the rusted armor, and
+//!    gives one of the four authored armors or, when the armor breaks, nothing.
+//! 4. USE of a lottery ticket takes the ticket and gives the prize or nothing.
+//! 5. USE of a jubilee box takes the box and gives one of each of its eight items.
+//! 6. Log out and in again: the same items are carried.
+//!
+//! The PostgreSQL case `f_w19e_lottery` covers each draw; here the draw is the server's own.
 use super::*;
+use full_row_w19b::{
+    await_carried, carried, changed, handle, refused_without, report_items, use_item,
+};
 use oteryn_dev_client::DevClientSession;
-use oteryn_protocol_oteryn::world_object as use_wire;
+use oteryn_protocol_oteryn::world_object::UseDisposition;
 use std::collections::BTreeMap;
 
 const LOTTERY_TICKET: u32 = 5957;
+const LOTTERY_PRIZE: u32 = 5958;
 const RUST_REMOVER: u32 = 9016;
-const PROBES: [(&str, u32); 2] = [
-    ("lottery ticket", LOTTERY_TICKET),
-    ("rust remover", RUST_REMOVER),
-];
-const NEEDED: &str = "needed:lottery-ticket-5957-or-rust-remover-9016-in-inventory;ticket-has-no-seller-or-loot-source;remover-drops-only-from-groam-rustheap_golem-control_tower-deepling_scout(content/loot)";
+const RUSTED_ARMOR: u32 = 8894;
+/// `content/items/rust-lottery.json`, heavily rusted armor.
+const CLEANED: [u32; 4] = [3358, 3377, 3359, 3357];
+const JUBILEE_BOX: u32 = 39704;
+const JUBILEE_ITEMS: [u32; 8] = [37530, 37531, 37532, 37533, 37461, 37463, 37467, 37468];
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
-    let detail = match result {
-        // A held item would need the row's effect checks, which this driver does not implement.
-        Ok(Ok(())) => "step=precondition-observed=item-present-effect-driver-missing".to_owned(),
-        Ok(Err(error)) => compact(&error.to_string()),
-        Err(_) => "step=journey-observed=timeout".to_owned(),
-    };
-    evidence(&format!(
-        "e2e_all scenario=W19e.full status=FAIL seconds={:.3} evidence={detail}",
-        started.elapsed().as_secs_f64()
-    ));
+    report_items(
+        "W19e.full",
+        "remover-ticket-and-box-used-and-kept",
+        Duration::from_secs(120),
+        journey(clients),
+    )
+    .await;
 }
 
-fn compact(value: &str) -> String {
-    let token: String = value
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join("-")
-        .chars()
-        .take(400)
-        .collect();
-    if token.is_empty() {
-        "unknown".to_owned()
-    } else {
-        token
-    }
-}
-
-fn quantities(client: &DevClientSession) -> TestResult<BTreeMap<u32, u64>> {
-    let mut result = BTreeMap::new();
-    for entry in &client
-        .inventory()
-        .ok_or("step=admit observed=no-inventory")?
-        .entries
-    {
-        *result.entry(entry.item_definition_ref.get()).or_default() += u64::from(entry.count.get());
-    }
-    Ok(result)
-}
-
-/// The server's answer to a USE of an item the character does not carry.
-fn describe(status: CommandStatus, payload: &[u8]) -> String {
-    let split = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(payload);
-    let disposition = split
-        .ok()
-        .and_then(|(body, _)| use_wire::decode_use_result(body).ok());
-    format!("status:{status:?},disposition:{disposition:?}")
-}
-
-async fn use_by_definition(
+/// Wait until the inventory changed from `before` and require one of the allowed results.
+async fn await_one_of(
     client: &mut DevClientSession,
-    reference: std::num::NonZeroU32,
-) -> TestResult<(CommandStatus, String)> {
-    let payload = use_wire::encode_item_use_intent(&use_wire::UseIntent {
-        target: use_wire::UseTarget::ItemByDefinition(reference),
-        use_with: None,
-        use_with_map_item: None,
-        use_with_position: None,
-    })
-    .map_err(|error| format!("step=use observed=encode-{error:?}"))?;
-    let reply = client
-        .session_mut()
-        .world_context_use(&payload)
-        .await?;
-    Ok((reply.status, describe(reply.status, &reply.payload)))
+    step: &str,
+    before: &BTreeMap<u32, u64>,
+    allowed: &[Vec<(u32, i64)>],
+) -> TestResult {
+    let results = allowed
+        .iter()
+        .map(|changes| changed(before, changes))
+        .collect::<TestResult<Vec<_>>>()?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let now = carried(client)?;
+        if let Some(drawn) = results.iter().position(|result| *result == now) {
+            evidence(&format!(
+                "ITEM_DRAW step={step} result={:?}",
+                allowed[drawn]
+            ));
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("step={step} observed={now:?} before={before:?}").into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+        client.take_events();
+    }
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_world(clients, 0xd5).await?;
-    let before = quantities(&client)?;
-    let index = provisioning::item_index()?;
-    let mut observed = Vec::new();
-    for (label, id) in PROBES {
-        let Ok(reference) = provisioning::item_reference(&index, id) else {
-            observed.push(format!("{label}:not-in-pinned-item-index"));
-            continue;
-        };
-        if before.contains_key(&reference.get()) {
-            // The character holds it: the effect steps of this row are not driven here. Close the
-            // session with an accepted logout so the next admission does not wait on loss/grace.
-            if client.session_mut().logout().await?.result
-                != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-            {
-                return Err("step=logout observed=refused".into());
-            }
-            return Ok(());
-        }
-        let (status, text) = use_by_definition(&mut client, reference).await?;
-        if status == CommandStatus::Accepted && text.contains("Committed") {
-            return Err(format!("step=use-{label} observed=committed-without-item:{text}").into());
-        }
-        observed.push(format!("{label}:{text}"));
-        client.service_liveness(Duration::from_millis(100)).await?;
-    }
-    if quantities(&client)? != before {
-        return Err("step=refused-use observed=inventory-changed".into());
-    }
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=logout observed=refused".into());
-    }
-    Err(format!("step=use observed={} {NEEDED}", observed.join(",")).into())
-}
+    refused_without(&mut client, LOTTERY_TICKET).await?;
+    refused_without(&mut client, RUST_REMOVER).await?;
+    harness_support::seed_logout(&mut client).await?;
+    drop(client);
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+    let granted = [
+        (LOTTERY_TICKET, 2),
+        (RUSTED_ARMOR, 1),
+        (RUST_REMOVER, 2),
+        (JUBILEE_BOX, 1),
+    ];
+    character_prep::declare_seeded(
+        "W19e.full",
+        &format!("items {granted:?}"),
+        "No NPC sells these items; removers drop only from high-level creatures",
+    );
+    let mut client = character_prep::connect_world_with_items(clients, 0xd5, &granted).await?;
+    let start = carried(&client)?;
 
-    #[test]
-    fn needed_precondition_is_one_report_token() {
-        assert!(NEEDED.starts_with("needed:"));
-        assert!(!compact(NEEDED).contains(char::is_whitespace));
-    }
+    let ticket = handle(&client, LOTTERY_TICKET)?;
+    use_item(
+        &mut client,
+        RUST_REMOVER,
+        Some(ticket),
+        UseDisposition::NothingToUse,
+    )
+    .await?;
+    client.service_liveness(Duration::from_millis(300)).await?;
+    await_carried(&mut client, "wrong-rust-target", &start).await?;
 
-    #[test]
-    fn compact_bounds_and_joins() {
-        assert_eq!(compact("a  b\nc"), "a-b-c");
-        assert_eq!(compact(" "), "unknown");
-        assert_eq!(compact(&"x".repeat(900)).len(), 400);
-    }
+    let armor = handle(&client, RUSTED_ARMOR)?;
+    use_item(
+        &mut client,
+        RUST_REMOVER,
+        Some(armor),
+        UseDisposition::Committed,
+    )
+    .await?;
+    let broken = vec![(RUST_REMOVER, -1), (RUSTED_ARMOR, -1)];
+    let mut allowed = vec![broken.clone()];
+    allowed.extend(CLEANED.map(|id| [broken.as_slice(), &[(id, 1)]].concat()));
+    await_one_of(&mut client, "rust", &start, &allowed).await?;
+
+    let before = carried(&client)?;
+    use_item(&mut client, LOTTERY_TICKET, None, UseDisposition::Committed).await?;
+    let lost = vec![(LOTTERY_TICKET, -1)];
+    let won = vec![(LOTTERY_TICKET, -1), (LOTTERY_PRIZE, 1)];
+    await_one_of(&mut client, "lottery", &before, &[lost, won]).await?;
+
+    let before = carried(&client)?;
+    use_item(&mut client, JUBILEE_BOX, None, UseDisposition::Committed).await?;
+    let mut opened = vec![(JUBILEE_BOX, -1)];
+    opened.extend(JUBILEE_ITEMS.map(|id| (id, 1)));
+    let after = changed(&before, &opened)?;
+    await_carried(&mut client, "jubilee", &after).await?;
+
+    harness_support::seed_logout(&mut client).await?;
+    drop(client);
+    let mut fresh = connect_world(clients, 0xd5).await?;
+    await_carried(&mut fresh, "relog", &after).await?;
+    harness_support::seed_logout(&mut fresh).await
 }
