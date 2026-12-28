@@ -124,6 +124,7 @@ async fn play(h: &Harness) -> TestResult {
     )?;
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(active);
+    owner.quest_catalogue = Some(super::quest_container_chests_fixtures::embedded_catalogue()?);
     owner.movement_cells = (&cells).into();
     let mut admitted = deps.admitted;
     Box::pin(owner.admit_progression_session(&mut admitted)).await;
