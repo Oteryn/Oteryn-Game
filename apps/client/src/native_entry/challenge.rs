@@ -45,7 +45,7 @@ pub(super) async fn exchange(
     // independent CSRF state. Neither the OAuth code nor PKCE verifier goes into this URL.
     let flow = IdentityFlow::new(state, config.callback_timeout.min(challenge.remaining()));
     let returned = redirect
-        .await_code(&flow, cancellation.clone())
+        .await_code(&flow, client.website(), cancellation.clone())
         .await
         .map_err(retry_login)?;
     let proof =

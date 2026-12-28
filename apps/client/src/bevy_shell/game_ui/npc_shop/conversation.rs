@@ -177,11 +177,14 @@ pub(super) fn project(
     let shop_visible = play.link.npc_shop_is_open();
     for region in [root.trade, root.shop_controls] {
         if let Ok(mut node) = nodes.get_mut(region) {
-            node.display = if shop_visible {
+            let display = if shop_visible {
                 Display::Flex
             } else {
                 Display::None
             };
+            if node.display != display {
+                node.display = display;
+            }
         }
     }
     let widgets = root.conversation;
@@ -213,14 +216,17 @@ pub(super) fn project(
     }
     let visible = dialogue.selected && dialogue.visible();
     if let Ok(mut node) = nodes.get_mut(widgets.controls) {
-        node.display = if visible && dialogue.target.is_some() {
+        let display = if visible && dialogue.target.is_some() {
             Display::Flex
         } else {
             Display::None
         };
+        if node.display != display {
+            node.display = display;
+        }
     }
     if let Ok(mut node) = nodes.get_mut(widgets.repair) {
-        node.display = if visible
+        let display = if visible
             && dialogue
                 .target
                 .is_some_and(|target| play.link.timed_item_repair_available(target))
@@ -229,6 +235,9 @@ pub(super) fn project(
         } else {
             Display::None
         };
+        if node.display != display {
+            node.display = display;
+        }
     }
     let generation = owner.generation();
     let changed = state.conversation.generation != Some(generation)

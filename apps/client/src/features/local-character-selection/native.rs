@@ -47,6 +47,8 @@ mod training_tests {
             .enumerate()
             .map(|(index, available)| CharacterRow {
                 character: OwnerCharacter {
+                    level: None,
+                    vocation: None,
                     character_id: format!("character-{index}"),
                     world_id: "world".into(),
                     name: format!("Character {index}"),

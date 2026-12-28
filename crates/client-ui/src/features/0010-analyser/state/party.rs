@@ -409,7 +409,7 @@ pub fn text(panel: &Panel) -> String {
         }
         return text;
     }
-    let mut text = String::from("Party Hunt\r\n");
+    let mut text = String::from(analyser_local!("Party Hunt\r\n", "Polowanie drużynowe\r\n"));
     if let Some(interval) = panel.party_interval.filter(|_| !panel.party.is_empty()) {
         let source = valuation_label(interval.source);
         let _ = lwriteln!(
@@ -420,9 +420,12 @@ pub fn text(panel: &Panel) -> String {
             source = source
         );
     } else if !panel.capabilities.party_interval {
-        text.push_str("Confirmed current-party members · each current connection interval\r\n");
+        text.push_str(analyser_local!(
+            "Confirmed current-party members · each current connection interval\r\n",
+            "Potwierdzeni członkowie drużyny i czas połączenia\r\n"
+        ));
     }
-    text.push_str("Name | seconds | kills | XP | loot items/value | supplies/cost | balance | damage/healing\r\n");
+    text.push_str(analyser_local!("Name | seconds | kills | XP | loot items/value | supplies/cost | balance | damage/healing\r\n", "Imię | sekundy | zabicia | PD | łupy/wartość | zapasy/koszt | bilans | obrażenia/leczenie\r\n"));
     for row in &panel.party {
         if !row.available {
             let _ = lwriteln!(text, "{} | measurements unavailable", row.name);
@@ -457,8 +460,16 @@ pub fn text(panel: &Panel) -> String {
                 text,
                 "  Price needed for item #{}: {}{}\r\n",
                 needed.item,
-                if needed.loot { "loot " } else { "" },
-                if needed.supply { "supply" } else { "" }
+                if needed.loot {
+                    analyser_local!("loot ", "łupy ")
+                } else {
+                    ""
+                },
+                if needed.supply {
+                    analyser_local!("supply", "zapasy")
+                } else {
+                    ""
+                }
             );
         }
     }

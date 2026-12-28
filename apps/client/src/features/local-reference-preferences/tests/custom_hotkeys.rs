@@ -356,3 +356,56 @@ fn action_bar_and_hotkeys_dispatch_combat_and_chat_shortcuts()
     }
     Ok(())
 }
+
+/// Three rows, so going the wrong way or not wrapping cannot pass by accident.
+#[test]
+fn attack_cycle_keys_follow_the_battle_list_in_both_directions()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::{CombatCommand, PlayCommand};
+    use crate::play::{CustomAction, mailbox::lock};
+    use oteryn_session::{ActorCombatState, FightModes};
+    let (link, mut commands, outbox) = play_channel();
+    let view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(10, 10), 7, &[])?;
+    let entity = |id: u8| oteryn_session::EntityRef { identity: [id; 16], generation: 1 };
+    let creature = |id: u8| oteryn_session::WorldSpatialEntity {
+        motion: None,
+        display_name: None,
+        kind: oteryn_session::EntityKind::Creature,
+        entity: entity(id),
+        position: oteryn_session::ActorPosition { x: 10 + i32::from(id), y: 11, floor: 7 },
+        detail: oteryn_session::EntityDetail::Actor {
+            direction: oteryn_session::StepDirection::South,
+            appearance_ref: 1,
+            health_percent: 100,
+        },
+    };
+    let mut press = |kind: &str, target, creatures: &[_]| -> Result<_, Box<dyn std::error::Error>> {
+        let combat = ActorCombatState { target, modes: FightModes::DEFAULT, in_fight: false };
+        outbox.battle_publish(Some(combat), Some(7), creatures);
+        lock(&link.mailbox).battle.pending = false;
+        let order: Vec<_> = link.filtered_battle_rows(0).iter().map(|row| row.entity).collect();
+        while commands.try_recv().is_ok() {}
+        let action: CustomAction =
+            serde_json::from_value(serde_json::json!({"kind":"special","action":kind}))?;
+        let handled = link.custom_hotkey_action(&view, &action);
+        let attacked = match commands.try_recv() {
+            Ok(PlayCommand::Battle(CombatCommand::Attack(entity))) => Some(entity),
+            Ok(_) => return Err("another command".into()),
+            Err(_) => None,
+        };
+        assert_eq!(handled, attacked.is_some());
+        Ok((order, attacked))
+    };
+    let creatures = [creature(1), creature(2), creature(3)];
+    for (kind, step) in [("attack_next", 1), ("attack_previous", 2)] {
+        assert_eq!(press(kind, None, &[])?, (vec![], None), "{kind}: empty list");
+        let (order, first) = press(kind, None, &creatures)?;
+        assert_eq!(order.len(), 3);
+        assert_eq!(first, Some(order[0]), "{kind}: no target yet");
+        for index in 0..3 {
+            let (order, attacked) = press(kind, Some(order[index]), &creatures)?;
+            assert_eq!(attacked, Some(order[(index + step) % 3]), "{kind}: from row {index}");
+        }
+    }
+    Ok(())
+}

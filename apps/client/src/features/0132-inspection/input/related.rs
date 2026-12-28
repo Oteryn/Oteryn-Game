@@ -59,18 +59,31 @@ impl PlayLink {
             self.weapon_proficiency_tick(std::time::Instant::now());
             true
         } else {
-            let panel = &mut mailbox.discovery.inspection;
-            let Some(command) = oteryn_client_ui::inspection::request(
-                panel,
-                Request::Catalogue(item.definition_ref),
-            ) else {
-                return false;
-            };
-            panel.catalogue_definition = item.definition_ref.to_string();
-            panel.open = false;
-            super::catalogue::set_catalogue_open(&mut mailbox, true);
-            drop(mailbox);
-            self.discovery_send(command)
+            self.show_catalogue_item(mailbox, item.definition_ref)
         }
+    }
+
+    /// Open the item's Cyclopedia page, for the item menu.
+    #[cfg(bevy_shell)]
+    pub(crate) fn item_catalogue_show(&self, definition: u32) -> bool {
+        self.show_catalogue_item(lock(&self.mailbox), definition)
+    }
+
+    fn show_catalogue_item(
+        &self,
+        mut mailbox: std::sync::MutexGuard<'_, crate::play::mailbox::Mailbox>,
+        definition: u32,
+    ) -> bool {
+        let panel = &mut mailbox.discovery.inspection;
+        let Some(command) =
+            oteryn_client_ui::inspection::request(panel, Request::Catalogue(definition))
+        else {
+            return false;
+        };
+        panel.catalogue_definition = definition.to_string();
+        panel.open = false;
+        super::catalogue::set_catalogue_open(&mut mailbox, true);
+        drop(mailbox);
+        self.discovery_send(command)
     }
 }

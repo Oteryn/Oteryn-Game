@@ -20,8 +20,9 @@ pub fn panel_text(panel: &Panel) -> String {
     };
     let mut text = match panel.tool {
         super::Tool::Overview => lfmt!("Overview\r\n{}", overview(panel)),
-        super::Tool::Hunting => format!(
+        super::Tool::Hunting => analyser_format!(
             "Hunting analyser\r\nKills: {}\r\nKills/h: {}\r\n{}",
+            "Analiza polowań\r\nPokonane stworzenia: {}\r\nPokonane/h: {}\r\n{}",
             panel.kills,
             super::state::per_hour(
                 panel.kills,
@@ -58,7 +59,7 @@ pub fn panel_text(panel: &Panel) -> String {
     }
     text
 }
-fn report_elapsed(panel: &Panel, seconds: u64, tool: super::Tool) -> u64 {
+pub(super) fn report_elapsed(panel: &Panel, seconds: u64, tool: super::Tool) -> u64 {
     let index = super::Tool::ALL
         .iter()
         .position(|candidate| *candidate == tool)
@@ -169,7 +170,11 @@ fn loot_text_at(panel: &Panel, seconds: u64, elapsed: u64, consolidated: bool) -
         let _ = writeln!(
             text,
             "{}",
-            panel.display.gauge(Rate::Loot, "Loot/h", loot_rate.into())
+            panel.display.gauge(
+                Rate::Loot,
+                analyser_local!("Loot/h", "Łupy/h"),
+                loot_rate.into()
+            )
         );
     }
     for (item, row) in &panel.loot {
@@ -188,7 +193,7 @@ fn loot_text_at(panel: &Panel, seconds: u64, elapsed: u64, consolidated: bool) -
                             if panel.npc_prices.get(item) == Some(&None) {
                                 tr!("unpriced (no NPC quote)").into()
                             } else {
-                                "unpriced".into()
+                                analyser_local!("unpriced", "bez ceny").into()
                             }
                         },
                         |price| {
@@ -253,7 +258,7 @@ fn supply_text_at(panel: &Panel, seconds: u64, elapsed: u64, consolidated: bool)
             "{}",
             panel.display.gauge(
                 Rate::Supply,
-                "Supply/h",
+                analyser_local!("Supply/h", "Zapasy/h"),
                 per_hour(panel.supply_cost(), elapsed).into()
             )
         );
@@ -286,7 +291,7 @@ fn supply_text_at(panel: &Panel, seconds: u64, elapsed: u64, consolidated: bool)
 }
 
 /// Integer hundredths avoid rounding away large confirmed totals.
-fn rate(value: u64, seconds: u64) -> String {
+pub(super) fn rate(value: u64, seconds: u64) -> String {
     let hundredths = u128::from(value) * 100 / u128::from(seconds.max(1));
     if seconds == 0 {
         return "0.00".into();
@@ -335,19 +340,24 @@ pub(super) fn outgoing_text(panel: &Panel, seconds: u64, tool: super::Tool) -> S
             &panel.damage_chart,
         )
     };
-    let _ = write!(
+    let _ = analyser_write!(
         text,
         "\r\nElapsed: {elapsed} seconds\r\n{label}: {}\r\n{} per minute\r\n{}",
+        "\r\nCzas sesji: {elapsed} s\r\n{label}: {}\r\n{} na minutę\r\n{}",
         panel.recent[usize::from(tool == super::Tool::Healing)].rate(seconds, 10),
         tool.title(),
         interval_chart(&chart.values(seconds), seconds, elapsed)
     );
-    text.push_str(&format!(
+    text.push_str(&analyser_format!(
         "\r\nSession average {label}: {}",
+        "\r\nŚrednia sesji {label}: {}",
         rate(value, elapsed)
     ));
     if value == 0 {
-        text.push_str("\r\nNo confirmed measurements yet");
+        text.push_str(analyser_local!(
+            "\r\nNo confirmed measurements yet",
+            "\r\nBrak potwierdzonych pomiarów"
+        ));
     }
     if tool == super::Tool::Damage {
         for (element, amount) in &panel.impact_types {
@@ -429,18 +439,20 @@ pub(super) fn impact_text(panel: &Panel, seconds: u64) -> String {
             );
         }
     }
-    let _ = write!(
+    let _ = analyser_write!(
         text,
         "\r\nRate mode: {}",
+        "\r\nTryb pomiaru: {}",
         if panel.display.impact_session {
-            "session"
+            analyser_local!("session", "cała sesja")
         } else {
-            "current"
+            analyser_local!("current", "bieżący")
         }
     );
-    let _ = write!(
+    let _ = analyser_write!(
         text,
         "\r\nSession average DPS: {} | HPS: {}",
+        "\r\nŚrednia sesji DPS: {} | HPS: {}",
         rate(panel.damage, elapsed),
         rate(panel.healing, elapsed)
     );
@@ -450,7 +462,7 @@ pub(super) fn impact_text(panel: &Panel, seconds: u64) -> String {
     if !panel.display.visible(Section::OutgoingTypes) {
         return text;
     }
-    text.push_str("\r\nDamage types");
+    text.push_str(analyser_local!("\r\nDamage types", "\r\nRodzaje obrażeń"));
     for (element, value) in &panel.impact_types {
         let _ = write!(
             text,
@@ -481,17 +493,19 @@ pub(super) fn input_text(panel: &Panel, seconds: u64) -> String {
         },
         seconds = elapsed
     );
-    let _ = write!(
+    let _ = analyser_write!(
         text,
         "\r\nRate mode: {}",
+        "\r\nTryb pomiaru: {}",
         if panel.display.input_session {
-            "session"
+            analyser_local!("session", "cała sesja")
         } else {
-            "current"
+            analyser_local!("current", "bieżący")
         }
     );
-    text.push_str(&format!(
+    text.push_str(&analyser_format!(
         "\r\nSession average Incoming DPS: {}",
+        "\r\nŚrednia sesji, otrzymane obrażenia/s: {}",
         rate(panel.received, elapsed)
     ));
     if total == 0 {
@@ -569,9 +583,10 @@ pub fn session_text_at(panel: &Panel, seconds: u64) -> String {
             );
         }
     }
-    let _ = write!(
+    let _ = analyser_write!(
         text,
         "\r\n\r\n{}\r\n\r\n{}\r\nSession gained XP per minute\r\n{}\r\nSession raw XP per minute\r\n{}",
+        "\r\n\r\n{}\r\n\r\n{}\r\nZdobyte PD na minutę\r\n{}\r\nBazowe PD na minutę\r\n{}",
         loot_text_at(panel, chart_seconds, seconds, true),
         supply_text_at(panel, chart_seconds, seconds, true),
         interval_chart(

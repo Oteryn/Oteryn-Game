@@ -49,6 +49,11 @@ impl PlayLink {
         let character = super::protocol::receipt::character(&lock(&self.mailbox))?;
         super::protocol::receipt::recovery_presentation(&character).map(|record| record.text)
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn read_proficiency_track<T>(&self, read: impl FnOnce(&WeaponProficiencyPanel) -> T) -> T {
+        read(&lock(&self.mailbox).weapon_proficiency)
+    }
+
     pub fn weapon_proficiency_is_open(&self) -> bool {
         lock(&self.mailbox).weapon_proficiency.open
     }

@@ -482,7 +482,7 @@ fn cyclopedia_gap_0595_renders_occurrence_and_pages_kill_credits() -> TestResult
                     window: Entity::PLACEHOLDER,
                 });
             app.update();
-            activate_label(app, "Player kill credits")?;
+            activate_label(app, "Kill credits")?;
             rendered(app, "Victim").await?;
             assert!(
                 texts(app)

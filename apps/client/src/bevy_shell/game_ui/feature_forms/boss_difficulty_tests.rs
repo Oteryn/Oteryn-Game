@@ -7,6 +7,7 @@ fn open_from_bosstiary(app: &mut App) -> TestResult {
         crate::bevy_shell::ui::Control::Panel("bosstiary"),
     ));
     app.update();
+    crate::bevy_shell::game_ui::bosstiary::open_encounter_tab(app)?;
     let entity = app
         .world_mut()
         .query::<(&Text, &ChildOf)>()

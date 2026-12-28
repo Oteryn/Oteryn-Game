@@ -142,7 +142,7 @@ pub(super) fn build(
         "Owned familiars"
     };
     let title = commands
-        .spawn(source::button_caption(status, skin.font.clone()))
+        .spawn(source::button_caption(caption(status), skin.font.clone()))
         .id();
     commands.entity(root).add_child(title);
 
@@ -153,11 +153,11 @@ pub(super) fn build(
             .filter(|choice| search::matches(&choice.key, search))
         {
             let label = if view.selected.as_ref() == Some(choice) {
-                format!("{} (saved)", choice.key)
+                format!("{} ({})", appearance_name(&choice.key), caption("saved"))
             } else if editor.draft.as_ref() == Some(&choice.key) {
-                format!("{} (selected)", choice.key)
+                format!("{} ({})", appearance_name(&choice.key), caption("selected"))
             } else {
-                choice.key.clone()
+                appearance_name(&choice.key)
             };
             button(
                 commands,

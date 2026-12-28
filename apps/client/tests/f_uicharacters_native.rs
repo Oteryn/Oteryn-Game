@@ -33,6 +33,9 @@ const DIRECTORY_ROUTE: &str = "GET /v1/client/directory";
 const ROSTER_ROUTE: &str = "GET /api/v1/game-auth/native-characters";
 const TICKET_ROUTE: &str = "POST /api/v1/game-auth/tickets";
 const LOGIN_ROUTE: &str = "POST /v1/login";
+/// The open picker may ask for optional latency probes, and may drop that request at any time.
+const PROBES_ROUTE: &str = "GET /v1/client/channel-probes";
+const STOP: &str = "stop\n";
 const RETRY: GameplayEntryError = GameplayEntryError::Rejected(PublicClass::RetryLogin);
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 type Reply = (&'static str, Value);
@@ -134,7 +137,7 @@ impl Wire {
     }
 
     fn finish(self) -> TestResult<Transcript> {
-        drop(TcpStream::connect(self.address)?);
+        TcpStream::connect(self.address)?.write_all(STOP.as_bytes())?;
         Ok(self
             .transcript
             .join()
@@ -149,8 +152,17 @@ fn serve(listener: TcpListener, mut replies: VecDeque<Reply>) -> TestResult<Tran
         stream.set_read_timeout(Some(WAIT))?;
         let mut reader = BufReader::new(&mut stream);
         let mut line = String::new();
-        if reader.read_line(&mut line)? == 0 {
+        if matches!(reader.read_line(&mut line), Ok(0) | Err(_)) {
+            continue;
+        }
+        if line == STOP {
             break;
+        }
+        if line.starts_with(PROBES_ROUTE) {
+            let _ = stream.write_all(
+                b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+            );
+            continue;
         }
         let route = line
             .split_whitespace()

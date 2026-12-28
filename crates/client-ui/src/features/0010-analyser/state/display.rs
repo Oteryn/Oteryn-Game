@@ -71,8 +71,9 @@ impl Preferences {
     pub fn gauge(&self, rate: Rate, label: &str, current: u128) -> String {
         let target = self.targets.get(&rate).copied().unwrap_or(1);
         let filled = (current.saturating_mul(12) / u128::from(target)).min(12) as usize;
-        format!(
+        analyser_format!(
             "{label} target: {target}  [{}{}]",
+            "Cel {label}: {target}  [{}{}]",
             "█".repeat(filled),
             "░".repeat(12 - filled)
         )

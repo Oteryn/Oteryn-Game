@@ -34,6 +34,7 @@ use bevy::{
 };
 use oteryn_client_ui_bevy as source;
 
+mod arrows;
 mod cooldown;
 #[cfg(test)]
 mod cooldown_tests;
@@ -44,6 +45,7 @@ mod icon_tests;
 #[cfg(test)]
 mod item_drag_tests;
 mod menu;
+mod skin;
 #[cfg(test)]
 use menu::menu_items;
 use menu::{close_menu, edit_click};
@@ -51,15 +53,12 @@ mod projection;
 #[cfg(test)]
 pub(super) mod tests;
 
-// TibiaStyle.actionBarSlotSize / actionBarSlotMargin.
-const SLOT_SIZE: f32 = 34.;
-const SLOT_GAP: f32 = 2.;
+use super::otui::action_style::{self, ICON_SIZE, SCROLL_SIZE, SLOT_GAP, SLOT_SIZE};
 pub(super) const ROW_SLOTS: usize = 50;
 // Tibia Global action bar QML: a 12 x 16 lock button on each bar, 17 x 17 scroll buttons.
 const LOCK_SIZE: Vec2 = Vec2::new(12., 16.);
-const SCROLL_SIZE: f32 = 17.;
 
-#[derive(Component, Clone, Copy)]
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum ActionControl {
     Slot(usize),
     Lock(usize),
@@ -111,6 +110,7 @@ struct CooldownLine;
 
 pub(super) fn install(app: &mut App) {
     editor::install(app);
+    skin::install(app);
     app.init_resource::<editor::EditorState>()
         .init_resource::<SlotMenu>()
         .init_resource::<BarCapacities>()
@@ -222,25 +222,36 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<super::GameRegi
                     },
                     Node {
                         position_type: PositionType::Absolute,
-                        width: px(32.),
-                        height: px(32.),
+                        width: px(ICON_SIZE),
+                        height: px(ICON_SIZE),
                         ..default()
                     },
-                    bar_size(Vec2::splat(32.)),
+                    bar_size(Vec2::splat(ICON_SIZE)),
                     Pickable::IGNORE,
                 ))
                 .id();
             let caption = commands
                 .spawn((
                     SlotCaption(slot),
+                    bevy::ui::widget::TextShadow {
+                        offset: Vec2::new(1., 1.),
+                        color: Color::BLACK,
+                    },
                     source::text("", source::font(skins.font.clone(), true)),
                     bar_font(8.),
                 ))
                 .try_insert((
-                    TextLayout::default(),
+                    TextLayout {
+                        justify: Justify::Center,
+                        ..TextLayout::no_wrap()
+                    },
                     Node {
-                        max_width: px(32.),
-                        max_height: px(32.),
+                        position_type: PositionType::Absolute,
+                        bottom: px(action_style::PARAM_BOTTOM),
+                        left: px(action_style::PARAM_LEFT),
+                        right: px(action_style::PARAM_RIGHT),
+                        max_width: percent(100.),
+                        max_height: percent(66.),
                         ..default()
                     },
                 ))
@@ -248,12 +259,16 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<super::GameRegi
             let hotkey = commands
                 .spawn((
                     SlotHotkey(slot),
+                    bevy::ui::widget::TextShadow {
+                        offset: Vec2::new(1., 1.),
+                        color: Color::BLACK,
+                    },
                     source::text("", source::font(skins.font.clone(), true)),
                     bar_font(8.),
                     Node {
                         position_type: PositionType::Absolute,
-                        top: px(1.),
-                        right: px(2.),
+                        top: px(action_style::HOTKEY_TOP),
+                        right: px(action_style::HOTKEY_RIGHT),
                         ..default()
                     },
                 ))
@@ -270,7 +285,10 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<super::GameRegi
                         display: Display::None,
                         ..default()
                     },
-                    BackgroundColor(Color::srgba(0., 0., 0., 0.5)),
+                    BackgroundColor({
+                        let [r, g, b, a] = action_style::PROGRESS;
+                        Color::srgba_u8(r, g, b, a)
+                    }),
                 ))
                 .id();
             commands
@@ -313,8 +331,13 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<super::GameRegi
             CooldownLine,
             Node {
                 width: percent(100.),
-                min_height: px(24.),
-                column_gap: px(3.),
+                min_height: px(super::otui::CD_HEIGHT),
+                padding: UiRect {
+                    left: px(super::otui::CD_LEFT),
+                    top: px(super::otui::CD_TOP),
+                    ..default()
+                },
+                column_gap: px(super::otui::CD_GAP),
                 overflow: Overflow::clip(),
                 ..default()
             },
@@ -373,8 +396,12 @@ fn button(
     caption: &str,
 ) -> Entity {
     let button = control_button(commands, skins, control, width);
+    commands.entity(button).try_insert(arrows::Arrow);
     let label = commands
-        .spawn(source::button_caption(caption, skins.font.clone()))
+        .spawn((
+            arrows::Glyph,
+            source::button_caption(caption, skins.font.clone()),
+        ))
         .id();
     commands.entity(button).add_child(label);
     button
@@ -526,21 +553,19 @@ fn activate(
             }
         }
         ActionControl::Lock(bar) => configure(&play.link, bar, false, true),
-        ActionControl::Jump(bar, by) | ActionControl::Scroll(bar, by) => {
+        ActionControl::Jump(bar, _) | ActionControl::Scroll(bar, _) => {
             let row = &layout.rows[bar];
-            let visible = row.visible_slots(capacities.0[bar]);
-            let last = usize::from(row.count) - visible.len();
-            let by = if matches!(control, ActionControl::Jump(..)) {
-                by * ROW_SLOTS as i8
-            } else {
-                by
-            };
-            let next = visible
-                .start
-                .saturating_add_signed(isize::from(by))
-                .min(last);
-            let delta = next as i8 - row.offset as i8;
-            if !visible.is_empty() && delta != 0 {
+            if !row.enabled || !owner.settings.preferences.action_bar.visible {
+                return;
+            }
+            let side = row.dock != crate::play::BarDock::Bottom;
+            if let Some(delta) = arrows::delta(
+                *control,
+                side,
+                row.visible_slots(capacities.0[bar]),
+                row.count,
+                row.offset,
+            ) {
                 play.link.bar_gesture(BarGesture::Scroll { bar, by: delta });
             }
         }

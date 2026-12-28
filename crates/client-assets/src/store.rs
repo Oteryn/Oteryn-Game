@@ -184,6 +184,13 @@ fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 fn read_bounded(path: &Path, max_bytes: u64, label: &str) -> Result<Vec<u8>, AssetError> {
+    crate::metrics::timed(
+        "asset_read",
+        || measured_read(path, max_bytes, label),
+        Vec::len,
+    )
+}
+fn measured_read(path: &Path, max_bytes: u64, label: &str) -> Result<Vec<u8>, AssetError> {
     let io_error = |error: std::io::Error| AssetError::Io {
         file: label.to_owned(),
         message: error.to_string(),

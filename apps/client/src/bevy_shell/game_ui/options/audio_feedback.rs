@@ -10,11 +10,14 @@ pub(super) fn project(
     // Playback is lazy. Absence of an error is not evidence of a started output stream.
     let reported = playback.as_ref().and_then(|output| output.status());
     for (mut text, mut node) in &mut labels {
-        node.display = if reported.is_some() {
+        let display = if reported.is_some() {
             Display::Flex
         } else {
             Display::None
         };
+        if node.display != display {
+            node.display = display;
+        }
         if let Some(message) = reported {
             if text.0 != message {
                 text.0 = message.to_owned();

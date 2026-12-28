@@ -22,6 +22,13 @@ pub(super) struct Projection {
     pub selected_spell: Option<u32>,
     pub quest_page: Option<(usize, usize)>,
 }
+fn page_caption() -> &'static str {
+    if labels::polish() {
+        "zaklęć · Strona"
+    } else {
+        "matching spells · Page"
+    }
+}
 pub(super) fn project(
     tab: Tab,
     quest: &QuestPanel,
@@ -54,19 +61,28 @@ pub(super) fn project(
         })
         .collect();
     let status = if book.pending.is_some() {
-        "Loading spells; the last confirmed page is retained.".into()
+        labels::caption("Loading spells; the last confirmed page is retained.").into()
     } else if !book.feedback.is_empty() {
-        book.feedback.clone()
+        labels::caption(&book.feedback).to_owned()
     } else {
         book.page.as_ref().map_or_else(
-            || "No spellbook page received.".into(),
+            || labels::caption("No spellbook page received.").into(),
             |page| {
+                if book.learned_only && labels::polish() {
+                    return format!(
+                        "Poznane na stronie: {} · Strona {} / {}",
+                        book.visible_entries().count(),
+                        page.page + 1,
+                        usize::from(page.total).div_ceil(32).max(1)
+                    );
+                }
                 if book.learned_only {
                     return book.learned_page_caption(page);
                 }
                 format!(
-                    "{} matching spells · Page {} / {}",
+                    "{} {} {} / {}",
                     page.total,
+                    page_caption(),
                     page.page + 1,
                     usize::from(page.total).div_ceil(32).max(1)
                 )
@@ -76,7 +92,7 @@ pub(super) fn project(
     Projection {
         rows,
         missions: Vec::new(),
-        detail: book.text(current.map_or(0, |(row, _)| row)),
+        detail: labels::spell_detail(book, current, &status),
         tracker: String::new(),
         status,
         selected_spell,
@@ -108,7 +124,11 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
             label: format!(
                 "{}{}",
                 panel.title(entry.quest_index),
-                if entry.completed { " (completed)" } else { "" }
+                if entry.completed {
+                    labels::caption(" (completed)")
+                } else {
+                    ""
+                }
             ),
             selected: line.is_some_and(|line| line.quest_index == entry.quest_index),
         })
@@ -122,19 +142,23 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
                     label: format!(
                         "{}{}{}",
                         mission.name,
-                        if mission.done { " (completed)" } else { "" },
+                        if mission.done {
+                            labels::caption(" (completed)")
+                        } else {
+                            ""
+                        },
                         if panel.mission_removals.contains(&quest_log::TrackedMission {
                             quest_index: line.quest_index,
                             mission_index: mission.mission_index,
                         }) {
-                            " (marked for removal)"
+                            labels::caption(" (marked for removal)")
                         } else if panel.state.mission_tracking
                             && panel.confirmed_missions().any(|pair| {
                                 pair.quest_index == line.quest_index
                                     && pair.mission_index == mission.mission_index
                             })
                         {
-                            " (tracked)"
+                            labels::caption(" (tracked)")
                         } else {
                             ""
                         }
@@ -145,7 +169,7 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
         })
         .unwrap_or_default();
     let detail = if !panel.state.selected {
-        "Quest log unavailable in this session.".into()
+        labels::caption("Quest log unavailable in this session.").into()
     } else if let Some(line) = line {
         line.missions
             .iter()
@@ -153,15 +177,20 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
             .map_or_else(
                 || {
                     format!(
-                        "{}{}\nSelect a mission to read its journal entry.",
+                        "{}{}\n{}",
                         panel.title(line.quest_index),
-                        if line.completed { " (completed)" } else { "" }
+                        if line.completed {
+                            labels::caption(" (completed)")
+                        } else {
+                            ""
+                        },
+                        labels::caption("Select a mission to read its journal entry.")
                     )
                 },
                 |mission| format!("{}\n\n{}", mission.name, mission.text),
             )
     } else {
-        "Select a quest to read its missions.".into()
+        labels::caption("Select a quest to read its missions.").into()
     };
     let status = if panel.request_busy || panel.state.refusal.is_some() {
         quest_log::panel_text(panel)
@@ -170,7 +199,7 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
             .unwrap_or("Quest request refused; refresh the list.")
             .to_owned()
     } else if panel.pending_query.is_some() || panel.pending_missions.is_some() {
-        "Waiting for server confirmation…".into()
+        labels::caption("Waiting for server confirmation…").into()
     } else if let Some(cap) = panel
         .tracker
         .mission_cap()
@@ -182,11 +211,29 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
             .saturating_sub(panel.mission_removals.len());
         let excess = remaining.saturating_sub(cap);
         if excess == 0 {
-            "Applying staged removals…".into()
+            labels::caption("Applying staged removals…").into()
         } else {
             let plural = if excess == 1 { "" } else { "s" };
-            format!("Untrack {excess} more mission{plural} to keep {cap}.")
+            if labels::polish() {
+                format!("Liczba misji do usunięcia: {excess}. Limit: {cap}.")
+            } else {
+                format!("Untrack {excess} more mission{plural} to keep {cap}.")
+            }
         }
+    } else if labels::polish() {
+        let completed = panel.state.list.iter().filter(|q| q.completed).count();
+        let hidden = panel
+            .state
+            .list
+            .iter()
+            .filter(|q| panel.hidden.contains(&q.quest_index))
+            .count();
+        format!(
+            "Zadania: {}   •   Ukończone: {completed}   •   Ukryte: {hidden}   •   Śledzone: {}   •   Strona {} / {pages}",
+            visible.len(),
+            panel.state.log.tracked.len(),
+            page + 1
+        )
     } else {
         let tracked = if panel.state.mission_tracking {
             format!("{} missions tracked", panel.state.log.tracked.len())
@@ -212,7 +259,7 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
         rows,
         missions,
         detail,
-        tracker: quest_log::tracker_text(panel),
+        tracker: labels::tracker_text(panel),
         status,
         selected_spell: None,
         quest_page: Some((page, pages)),
@@ -235,31 +282,46 @@ fn catalogue_rows(panel: &oteryn_client_ui::spell_catalog::Panel) -> Projection 
     let detail = selected.map_or_else(
         || oteryn_client_ui::spell_catalog::panel_text(panel),
         |entry| {
-            let mut text = format!(
-                "{}\n{}\n\nLevel: {}\nMana: {}{}\nSoul: {}\nLearned: {}\nAvailable now: {}",
-                entry.name,
-                entry.words,
-                entry.level,
-                entry.mana,
-                if entry.mana_percent { "%" } else { "" },
-                entry.soul,
-                entry.learned,
-                entry.available
-            );
+            let mut text = if labels::polish() {
+                format!(
+                    "{}\n{}\n\nPoziom: {}\nMana: {}{}\nDusza: {}\nPoznane: {}\nDostępne teraz: {}",
+                    entry.name,
+                    entry.words,
+                    entry.level,
+                    entry.mana,
+                    if entry.mana_percent { "%" } else { "" },
+                    entry.soul,
+                    labels::yes_no(entry.learned),
+                    labels::yes_no(entry.available)
+                )
+            } else {
+                format!(
+                    "{}\n{}\n\nLevel: {}\nMana: {}{}\nSoul: {}\nLearned: {}\nAvailable now: {}",
+                    entry.name,
+                    entry.words,
+                    entry.level,
+                    entry.mana,
+                    if entry.mana_percent { "%" } else { "" },
+                    entry.soul,
+                    entry.learned,
+                    entry.available
+                )
+            };
             if let Some(info) = panel.info.get(&entry.cast_index) {
-                text.push_str(&oteryn_client_ui::server_info::spell_text(info));
+                text.push_str(&labels::spell_info(info));
             }
             text
         },
     );
     let status = if !panel.selected {
-        "Spell catalogue unavailable in this session.".into()
+        labels::caption("Spell catalogue unavailable in this session.").into()
     } else if panel.filter_error {
-        "Check search and maximum level.".into()
+        labels::caption("Check search and maximum level.").into()
     } else {
         format!(
-            "{} matching spells · Page {} / {}",
+            "{} {} {} / {}",
             count,
+            page_caption(),
             panel.page + 1,
             count.div_ceil(16).max(1)
         )

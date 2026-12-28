@@ -93,7 +93,13 @@ impl ScreenMessages {
             use std::borrow::Cow;
             let (area, text, colour) = match &message.value {
                 ServerMessage::StatusText(text) => {
-                    (Area::Bottom, Cow::Borrowed(text.as_str()), [255; 3])
+                    if let Some(report) =
+                        crate::play::feature_local_text_messages::view::localized_loot(text)
+                    {
+                        (Area::Loot, Cow::Owned(report), [255; 3])
+                    } else {
+                        (Area::Bottom, Cow::Borrowed(text.as_str()), [255; 3])
+                    }
                 }
                 ServerMessage::Warning(text) => {
                     (Area::Center, Cow::Borrowed(text.as_str()), [245, 94, 94])

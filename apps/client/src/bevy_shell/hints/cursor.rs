@@ -163,39 +163,76 @@ pub(super) fn present(
     let factor = window.scale_factor() * scale.0;
     if let Ok(mut node) = highlights.single_mut() {
         if let Some((pos, size)) = state.highlight {
-            node.left = px(pos.x / factor);
-            node.top = px(pos.y / factor);
-            node.width = px(size / factor);
-            node.height = px(size / factor);
-            node.display = Display::Flex;
+            let left = px(pos.x / factor);
+            if node.left != left {
+                node.left = left;
+            }
+            let top = px(pos.y / factor);
+            if node.top != top {
+                node.top = top;
+            }
+            let width = px(size / factor);
+            if node.width != width {
+                node.width = width;
+            }
+            let height = px(size / factor);
+            if node.height != height {
+                node.height = height;
+            }
+            if node.display != Display::Flex {
+                node.display = Display::Flex;
+            }
         } else {
-            node.display = Display::None;
+            if node.display != Display::None {
+                node.display = Display::None;
+            }
         }
     }
     let prefs = &owner.settings.preferences;
     let pointer = window
         .physical_cursor_position()
         .filter(|_| window.focused && !prefs.system_cursor);
-    options.visible = pointer.is_none();
+    if options.visible != pointer.is_none() {
+        options.visible = pointer.is_none();
+    }
     if let Some(point) = pointer {
-        node.display = Display::Flex;
+        if node.display != Display::Flex {
+            node.display = Display::Flex;
+        }
         let size = if prefs.large_cursor { 32. } else { 16. };
         let offset = if state.cursor == Icon::Default {
             0.
         } else {
             size * 7. / 16.
         };
-        node.left = px((point.x - offset) / factor);
-        node.top = px((point.y - offset) / factor);
-        node.width = px(size / factor);
-        node.height = px(size / factor);
+        let left = px((point.x - offset) / factor);
+        if node.left != left {
+            node.left = left;
+        }
+        let top = px((point.y - offset) / factor);
+        if node.top != top {
+            node.top = top;
+        }
+        let width = px(size / factor);
+        if node.width != width {
+            node.width = width;
+        }
+        let height = px(size / factor);
+        if node.height != height {
+            node.height = height;
+        }
         let frames = images
             .0
             .get(&state.cursor)
             .unwrap_or(&images.0[&Icon::Default]);
         let animated = prefs.animated_cursor && (time.elapsed().as_millis() / 250) % 2 == 1;
-        image.image = frames[usize::from(prefs.large_cursor)][usize::from(animated)].clone();
+        let next = &frames[usize::from(prefs.large_cursor)][usize::from(animated)];
+        if image.image != *next {
+            image.image = next.clone();
+        }
     } else {
-        node.display = Display::None;
+        if node.display != Display::None {
+            node.display = Display::None;
+        }
     }
 }

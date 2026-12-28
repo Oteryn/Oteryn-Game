@@ -1,0 +1,280 @@
+use super::*;
+
+pub(super) fn caption(binding: &PreferenceBinding) -> String {
+    if polish() {
+        if let Some(slot) = binding
+            .id
+            .strip_prefix("local-spell-action-bar-spell-")
+            .and_then(|n| n.parse::<usize>().ok())
+            .and_then(|n| n.checked_sub(1))
+        {
+            return format!("Pasek {}, pole {}", slot / 50 + 1, slot % 50 + 1);
+        }
+        let name = match binding.id {
+            "0003-npc-service-open" => "Usługi NPC",
+            "0007-chat-default-channel" => "Domyślny kanał czatu",
+            "0007-chat-keybindings" => "Skróty czatu",
+            "0007-chat-temporary-on" => "Włącz czat na jedną wiadomość",
+            "0008-achievement-notices-open" => "Powiadomienia o osiągnięciach",
+            "0009-highscores-open" => "Ranking",
+            "0010-analyser-open" => "Analizator",
+            "0013-paced-movement-keypad-east" => "Idź na wschód (klawiatura numeryczna)",
+            "0013-paced-movement-keypad-north" => "Idź na północ (klawiatura numeryczna)",
+            "0013-paced-movement-keypad-south" => "Idź na południe (klawiatura numeryczna)",
+            "0013-paced-movement-keypad-west" => "Idź na zachód (klawiatura numeryczna)",
+            "0013-paced-movement-move-east" => "Idź na wschód",
+            "0013-paced-movement-move-north" => "Idź na północ",
+            "0013-paced-movement-move-south" => "Idź na południe",
+            "0013-paced-movement-move-west" => "Idź na zachód",
+            "0014-container-tree-ground-open" => "Otwórz pojemnik na ziemi",
+            "0016-quest-log-open" => "Dziennik zadań",
+            "0016-quest-log-tracker-open" => "Śledzenie zadań",
+            "0017-battle-toggle" => "Pokaż lub ukryj listę walki",
+            "0021-logout-logout-l" => "Wyloguj się (L)",
+            "0021-logout-logout-q" => "Wyloguj się (Q)",
+            "0025-appearance-open" => "Wygląd postaci",
+            "0031-tutorial-notices-open" => "Wskazówki samouczka",
+            "0037-depot-open" => "Depozyt",
+            "0039-timed-item-open" => "Przedmioty czasowe",
+            "0040-guild-open" => "Gildia",
+            "0042-party-open" => "Drużyna",
+            "0043-vip-open" => "Lista VIP",
+            "0053-world-event-open" => "Wydarzenie światowe",
+            "0054-training-open" => "Trening",
+            "0055-guild-bank-open" => "Bank gildii",
+            "0057-cyclopedia-map-open" => "Mapa encyklopedii",
+            "0059-house-move-out-open" => "Wyprowadzka z domu",
+            "0060-player-trade-open" => "Handel z graczem",
+            "0062-stash-open" => "Skrytka",
+            "0063-coin-market-open" => "Rynek monet",
+            "0063-market-open" => "Rynek",
+            "0067-bestiary-charm-progression-open" => "Postęp talizmanów bestiariusza",
+            "0068-imbue-open" => "Nasycanie przedmiotów",
+            "0068-imbue-tracker-open" => "Śledzenie nasyceń",
+            "0072-task-board-open" => "Tablica zadań",
+            "0072-task-board-soulseals" => "Pieczęcie dusz",
+            "0076-player-report-open" => "Zgłoś gracza",
+            "0086-house-transfer-open" => "Przekazanie domu",
+            "0087-pvp-expert-open" => "Zaawansowane ustawienia PvP",
+            "0097-character-info-open" => "Informacje o postaci",
+            "0097-character-info-titles-open" => "Tytuły postaci",
+            "0098-quick-loot-nearby" => "Zbierz pobliskie łupy",
+            "0098-quick-loot-open" => "Szybkie zbieranie łupów",
+            "0099-guildhall-open" => "Siedziba gildii",
+            "0103-guild-war-open" => "Wojna gildii",
+            "0115-mail-open" => "Poczta",
+            "0117-boss-encounter-cooldowns-open" => "Czas odnowienia walk z bossami",
+            "0117-boss-encounter-open" => "Walki z bossami",
+            "0132-inspection-open" => "Inspekcja",
+            "0134-party-skull-open" => "Oznaczenia czaszek w drużynie",
+            "0140-prey-open" => "Polowanie",
+            "0146-container-sort-open" => "Sortowanie pojemników",
+            "0147-exiva-settings-open" => "Ustawienia Exiva",
+            "0148-wheel-allocation-open" => "Rozdzielanie punktów koła",
+            "0149-raid-schedule-open" => "Harmonogram najazdów",
+            "0150-house-podium-open" => "Podium w domu",
+            "0151-daily-boost-open" => "Dzienna premia",
+            "0152-item-forge-open" => "Kuźnia",
+            "0153-depot-search-open" => "Wyszukaj w depozycie",
+            "0154-store-open" => "Sklep",
+            "0165-hireling-open" => "Najemnik",
+            "0168-animus-mastery-open" => "Mistrzostwo Animus",
+            "0170-arena-open" => "Arena",
+            "0179-hotkey-equip-open" => "Zakładanie przedmiotów skrótem",
+            "0182-daily-reward-open" => "Codzienna nagroda",
+            "0195-weapon-proficiency-open" => "Biegłość w posługiwaniu się bronią",
+            "0197-cyclopedia-tracker-open" => "Śledzenie w encyklopedii",
+            "0199-blessings-open" => "Błogosławieństwa",
+            "0199-cyclopedia-character-open" => "Postać w encyklopedii",
+            "0207-house-furniture-wrap-open" => "Pakowanie mebli",
+            "0224-boss-rewards-open" => "Nagrody za bossów",
+            "0225-boss-difficulty-open" => "Poziom trudności bossa",
+            "0230-browse-field-open" => "Przeglądaj pole",
+            "0232-team-finder-members-open" => "Wyszukiwarka członków drużyny",
+            "0233-player-typing-open" => "Wskaźnik pisania",
+            "0240-chat-party-room-open" => "Czat drużynowy",
+            "0258-vip-presence-open" => "Status VIP",
+            "0259-chat-public-channels-open" => "Kanały publiczne",
+            "0274-loyalty-skills-open" => "Umiejętności lojalnościowe",
+            "0276-condition-status-open" => "Stany postaci",
+            "0277-rest-status-open" => "Stan wypoczynku",
+            "0278-battle-instinct-status-open" => "Instynkt bojowy",
+            "0279-skill-progress-open" => "Postęp umiejętności",
+            "0280-party-effects-open" => "Efekty drużyny",
+            "0285-store-purchase-history-open" => "Historia zakupów",
+            "0287-actor-spell-catalog-open" => "Katalog zaklęć",
+            "0287-actor-spell-catalog-toggle" => "Pokaż lub ukryj katalog zaklęć",
+            "0290-cast-control-open" => "Sterowanie transmisją",
+            "0291-cast-chat-open" => "Czat transmisji",
+            "0330-staff-tools-open" => "Narzędzia administracji",
+            "0371-diagonal-movement-move-northeast" => "Idź na północny wschód",
+            "0371-diagonal-movement-move-northwest" => "Idź na północny zachód",
+            "0371-diagonal-movement-move-southeast" => "Idź na południowy wschód",
+            "0371-diagonal-movement-move-southwest" => "Idź na południowy zachód",
+            "0381-potion-durations-open" => "Czas działania mikstur",
+            "0384-mechanics-status-open" => "Stan mechanik gry",
+            "0445-house-furniture-rotation-open" => "Obracanie mebli",
+            "local-account-achievements-keybindings" => "Osiągnięcia konta",
+            "local-minimap-create-mark" => "Dodaj znacznik na minimapie",
+            "local-minimap-editor-open" => "Edytor minimapy",
+            "local-reference-preferences-open" => "Opcje",
+            "local-spell-action-bar-open" => "Pasek zaklęć",
+            "audio-mute" => "Wycisz dźwięk",
+            "audio-up" => "Zwiększ głośność",
+            "audio-down" => "Zmniejsz głośność",
+            _ => return binding.label(),
+        };
+        return name.into();
+    }
+    if on_action_bar_page(binding.id) {
+        return binding.label();
+    }
+    let raw = binding
+        .id
+        .split_once('-')
+        .filter(|(number, _)| number.chars().all(|c| c.is_ascii_digit()))
+        .map_or(binding.id, |(_, name)| name);
+    let mut label = raw
+        .strip_prefix("paced-movement-")
+        .unwrap_or(raw)
+        .replace('-', " ");
+    if let Some(first) = label.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    label
+}
+
+fn row(commands: &mut Commands, parent: Entity, fill: Color) -> Entity {
+    commands
+        .spawn((
+            Node {
+                width: percent(100.),
+                min_height: px(21.),
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            BackgroundColor(fill),
+            ChildOf(parent),
+        ))
+        .id()
+}
+
+fn cells(
+    commands: &mut Commands,
+    parent: Entity,
+    skins: &Skins,
+    values: [&str; 3],
+    highlight: bool,
+) {
+    for (value, width) in values.into_iter().zip([46., 27., 27.]) {
+        let color = if value.is_empty() {
+            Color::srgb_u8(132, 132, 132)
+        } else if highlight {
+            Color::srgb_u8(249, 231, 184)
+        } else {
+            source::TEXT_COLOR
+        };
+        commands
+            .spawn((
+                source::text(
+                    if value.is_empty() { "—" } else { value },
+                    source::font(skins.font.clone(), false),
+                ),
+                Node {
+                    width: percent(width),
+                    min_width: px(0.),
+                    padding: UiRect::axes(px(6.), px(3.)),
+                    ..default()
+                },
+                ChildOf(parent),
+            ))
+            .try_insert((TextLayout::default(), TextColor(color)));
+    }
+}
+
+pub(super) fn build(
+    commands: &mut Commands,
+    parent: Entity,
+    skins: &Skins,
+    draft: &ReferencePreferences,
+    bindings: &[PreferenceBinding],
+    selected: Option<&str>,
+) {
+    let panel = commands
+        .spawn((
+            source::frame(skins.inset.clone(), [1.; 4]),
+            Node {
+                width: percent(100.),
+                height: px(213.),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                padding: UiRect::all(px(2.)),
+                ..default()
+            },
+            ChildOf(parent),
+        ))
+        .id();
+    let header = row(commands, panel, Color::srgb_u8(63, 60, 55));
+    cells(
+        commands,
+        header,
+        skins,
+        [
+            localized("Action", "Akcja"),
+            localized("First Key", "Pierwszy klawisz"),
+            localized("Second Key", "Drugi klawisz"),
+        ],
+        true,
+    );
+    let list = commands
+        .spawn((
+            bevy::ui_widgets::ScrollArea,
+            Node {
+                width: percent(100.),
+                min_height: px(0.),
+                flex_grow: 1.,
+                overflow: Overflow::scroll_y(),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+            ChildOf(panel),
+        ))
+        .id();
+    for (index, binding) in bindings.iter().enumerate() {
+        let picked = selected == Some(binding.id);
+        let fill = if picked {
+            Color::srgb_u8(74, 85, 101)
+        } else if index % 2 == 0 {
+            Color::srgb_u8(34, 34, 34)
+        } else {
+            Color::srgb_u8(42, 42, 42)
+        };
+        let button = row(commands, list, fill);
+        let label = caption(binding);
+        commands
+            .entity(button)
+            .try_insert((
+                bevy::ui_widgets::Button,
+                bevy::input_focus::tab_navigation::TabIndex(0),
+                Name::new(format!("hotkeys.binding.{}", binding.id)),
+                SearchLabel(label.to_lowercase()),
+                Action::Pick(binding.id),
+            ))
+            .observe(activate);
+        if picked {
+            commands.entity(button).try_insert(bevy::ui::Checked);
+        }
+        cells(
+            commands,
+            button,
+            skins,
+            [
+                &label,
+                draft.binding_chord(binding),
+                draft.binding_secondary(binding).unwrap_or_default(),
+            ],
+            picked,
+        );
+    }
+}

@@ -27,7 +27,7 @@ pub(super) fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
         commands,
         parent,
         skins,
-        "Options Transfer: file to export to or import from",
+        widgets::localized("Options Transfer: file to export to or import from"),
     );
     let field = section::field(
         commands,
@@ -48,7 +48,15 @@ pub(super) fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
             "misc.transfer.defaults",
         ),
     ] {
-        let button = section::action(commands, bar, skins, caption, 140., id, false);
+        let button = section::action(
+            commands,
+            bar,
+            skins,
+            widgets::localized(caption),
+            140.,
+            id,
+            false,
+        );
         commands.entity(button).try_insert(action).observe(activate);
     }
 }
@@ -61,7 +69,7 @@ fn activate(
     mut state: ResMut<OptionsState>,
     guard: ModalGuard,
 ) {
-    if !section::editable(&owner, &state, &guard, event.entity, Page::Misc) {
+    if !section::editable(&owner, &state, &guard, event.entity, Page::Help) {
         return;
     }
     let Ok(&action) = actions.get(event.entity) else {
@@ -168,7 +176,7 @@ mod tests {
             let before = std::fs::read(&active)?;
             let backup_before = std::fs::read(&backup)?;
 
-            let mut app = super::super::tests::app(Page::Misc, Some(base))?;
+            let mut app = super::super::tests::app(Page::Help, Some(base))?;
             let mut writer = PlayView::new(oteryn_renderer::TileCoord::new(100, 200), 7, &[])?;
             let mut reader = PlayView::new(oteryn_renderer::TileCoord::new(100, 200), 7, &[])?;
             writer.bind_test_minimap(root.join("maps"));
@@ -263,7 +271,7 @@ mod tests {
                 .ok_or("a directory opened as a writable lock file")?;
             let expected = format!("Minimap storage is read-only: {error}");
 
-            let mut app = super::super::tests::app(Page::Misc, Some(root.join("settings.json")))?;
+            let mut app = super::super::tests::app(Page::Help, Some(root.join("settings.json")))?;
             let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 200), -7, &[])?;
             view.bind_test_minimap(maps);
             let (link, _, _) = play_channel();
@@ -294,7 +302,7 @@ mod tests {
         let path = fixture.path().join("preferences.json");
         let export = fixture.path().join("export.json");
         let result = (|| -> TestResult {
-            let mut app = super::super::tests::app(Page::Misc, Some(path.clone()))?;
+            let mut app = super::super::tests::app(Page::Help, Some(path.clone()))?;
             app.world_mut()
                 .non_send_mut::<HostOwner>()
                 .edit_preferences(|draft| draft.audio_device = "Pending".into());
@@ -333,7 +341,7 @@ mod tests {
         let path = fixture.path().join("preferences.json");
         let export = fixture.path().join("export.json");
         let result = (|| -> TestResult {
-            let mut app = super::super::tests::app(Page::Misc, Some(path.clone()))?;
+            let mut app = super::super::tests::app(Page::Help, Some(path.clone()))?;
             app.world_mut()
                 .non_send_mut::<HostOwner>()
                 .edit_preferences(|draft| draft.audio_device = "Headset".into());

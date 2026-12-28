@@ -10,7 +10,7 @@
   "capability": 93,
   "entry_owner": "native",
   "entry": "bevy_shell/game_ui/minimap/subarea.rs::request",
-  "test": "bevy_shell/game_ui/minimap/tests.rs::current_subarea_minimap_action_sends_query_and_shows_reply",
+  "test": "bevy_shell/game_ui/minimap/tests/subarea_action.rs::current_subarea_minimap_action_sends_query_and_shows_reply",
   "not_applicable": {
     "settings": "The World selects this optional query during admission.",
     "state": "The admitted native mailbox holds the pending query and feedback.",

@@ -10,7 +10,7 @@ use bevy::{
 };
 
 mod frames;
-pub use frames::{Frame, frame};
+pub use frames::{Frame, FrameFill, FramePalette, frame};
 mod presentation;
 pub use presentation::{DialogCaption, dialog_caption, layout_child};
 
@@ -32,9 +32,70 @@ pub fn font(bold_face: Handle<Font>, small: bool) -> TextFont {
     }
 }
 
+/// The two logical text sizes shared by HUD panes, lists and dialogs.
+#[derive(Component)]
+struct UiFace(bool);
+
+#[derive(Resource, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Typography {
+    pub delta: i8,
+    pub smooth: bool,
+    pub bright: bool,
+}
+
+fn apply_face(font: &mut TextFont, small: bool, look: Typography) {
+    font.font_size =
+        FontSize::Px((if small { 8. } else { 11. }) + f32::from(look.delta.clamp(-1, 2)));
+    font.font_smoothing = if small || look.smooth {
+        FontSmoothing::AntiAliased
+    } else {
+        FontSmoothing::None
+    };
+}
+/// Module-specific scaling must run after the editor has applied its font settings.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TypographyApplied;
+
+fn typography(
+    theme: Option<Res<Typography>>,
+    mut faces: Query<(&UiFace, &mut TextFont, &mut TextColor), Without<ButtonCaption>>,
+    mut buttons: Query<(&UiFace, &mut TextFont), With<ButtonCaption>>,
+    fresh: Query<Entity, Added<UiFace>>,
+) {
+    let Some(theme) = theme else { return };
+    if theme.is_added() && *theme == Typography::default() {
+        return;
+    }
+    let all = theme.is_changed();
+    let paint = |face: &UiFace, mut font: Mut<TextFont>, mut color: Mut<TextColor>| {
+        apply_face(&mut font, face.0, *theme);
+        let light = Color::srgb_u8(231, 231, 231);
+        if color.0 == TEXT_COLOR || color.0 == light {
+            color.0 = if theme.bright { light } else { TEXT_COLOR };
+        }
+    };
+    if all {
+        for (face, font, color) in &mut faces {
+            paint(face, font, color);
+        }
+        for (face, mut font) in &mut buttons {
+            apply_face(&mut font, face.0, *theme);
+        }
+    } else if *theme != Typography::default() {
+        for entity in &fresh {
+            if let Ok((face, font, color)) = faces.get_mut(entity) {
+                paint(face, font, color);
+            } else if let Ok((face, mut font)) = buttons.get_mut(entity) {
+                apply_face(&mut font, face.0, *theme);
+            }
+        }
+    }
+}
+
 pub fn text(value: impl Into<String>, font: TextFont) -> impl Bundle {
     let small = font.font_size == FontSize::Px(8.);
     (
+        UiFace(small),
         Text::new(value),
         font,
         FontHinting::Enabled,
@@ -57,13 +118,19 @@ pub struct ButtonImages {
 
 /// Native Activate events are routed by the caller; Checked is projection state.
 pub fn button(images: ButtonImages, width: f32) -> impl Bundle {
+    button_width(images, px(width))
+}
+
+/// Button that can follow a parent or scroll area's available width.
+pub fn button_width(images: ButtonImages, width: Val) -> impl Bundle {
     (
         Button,
+        bevy::picking::hover::Hovered::default(),
         TabIndex(0),
         frame(images.up.clone(), [1.; 4]),
         images,
         Node {
-            width: px(width),
+            width,
             height: px(20.),
             border: px(1.).all(),
             flex_shrink: 0.,
@@ -185,6 +252,12 @@ impl Plugin for GlobalUiPlugin {
             .add_systems(PostUpdate, (button_skins, button_captions, button_icons))
             .add_systems(
                 PostUpdate,
+                typography
+                    .in_set(TypographyApplied)
+                    .before(UiSystems::Layout),
+            )
+            .add_systems(
+                PostUpdate,
                 frames::project
                     .after(button_skins)
                     .after(UiSystems::Layout)
@@ -229,14 +302,75 @@ fn button_skins(mut buttons: Query<(&ButtonImages, Has<Pressed>, Has<Checked>, &
     }
 }
 
-type ButtonState = (Has<Pressed>, Has<Checked>, Has<InteractionDisabled>);
+/// Captions owned by a specialist widget (e.g. active or unread chat tabs).
+#[derive(Component)]
+pub struct CustomCaption;
+
+pub type CaptionTable = [([u8; 4], [i8; 2]); 32];
+
+#[derive(Resource)]
+pub struct OtuiCaptions(pub CaptionTable);
+
+/// Same bit ordering as build_support/import_otui.py.
+pub fn caption_state(
+    table: &CaptionTable,
+    hover: bool,
+    pressed: bool,
+    checked: bool,
+    disabled: bool,
+    on: bool,
+) -> (Color, [i8; 2]) {
+    let index = hover as usize
+        | (pressed as usize) << 1
+        | (checked as usize) << 2
+        | (disabled as usize) << 3
+        | (on as usize) << 4;
+    let ([r, g, b, a], offset) = table[index];
+    (Color::srgba_u8(r, g, b, a), offset)
+}
+
+type ButtonState = (
+    Option<&'static bevy::picking::hover::Hovered>,
+    Has<Pressed>,
+    Has<Checked>,
+    Has<InteractionDisabled>,
+    Option<&'static FramePalette>,
+);
+
+type StyledCaption = (With<ButtonCaption>, Without<CustomCaption>);
 
 fn button_captions(
+    theme: Option<Res<Typography>>,
+    style: Option<Res<OtuiCaptions>>,
     buttons: Query<ButtonState, With<ButtonImages>>,
-    mut captions: Query<(&ChildOf, &mut Node, &mut TextColor), With<ButtonCaption>>,
+    mut captions: Query<(&ChildOf, &mut Node, &mut TextColor), StyledCaption>,
 ) {
     for (parent, mut node, mut color) in &mut captions {
-        if let Ok((pressed, checked, disabled)) = buttons.get(parent.parent()) {
+        if let Ok((interaction, pressed, checked, disabled, palette)) = buttons.get(parent.parent())
+        {
+            if let Some(style) = &style
+                && palette.is_none()
+            {
+                let (ink, [x, y]) = caption_state(
+                    &style.0,
+                    interaction.is_some_and(|hover| hover.get()),
+                    pressed,
+                    checked,
+                    disabled,
+                    false,
+                );
+                let (left, top) = (px(x as f32), px(y as f32));
+                if node.left != left {
+                    node.left = left;
+                }
+                if node.top != top {
+                    node.top = top;
+                }
+                if color.0 != ink {
+                    color.0 = ink;
+                }
+                continue;
+            }
             // Qt's 2px left/top pressed padding moves a centered caption by 1px.
             let offset = px(if pressed || checked { 1. } else { 0. });
             if node.left != offset {
@@ -246,13 +380,82 @@ fn button_captions(
                 node.top = offset;
             }
             let next = if disabled {
-                DISABLED_TEXT_COLOR
+                palette.map_or(DISABLED_TEXT_COLOR, |p| p.muted_ink)
             } else {
-                TEXT_COLOR
+                palette.map_or_else(
+                    || {
+                        if theme.as_ref().is_some_and(|t| t.bright) {
+                            Color::WHITE
+                        } else {
+                            TEXT_COLOR
+                        }
+                    },
+                    |p| p.ink,
+                )
             };
             if color.0 != next {
                 color.0 = next;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod caption_tests {
+    use super::*;
+    #[test]
+    fn frame_preserves_tab_ink_and_resets_pressed_button() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let mut app = App::new();
+        let mut table = [([200, 201, 202, 255], [0, 0]); 32];
+        table[2] = ([230, 231, 232, 255], [1, 1]);
+        app.insert_resource(OtuiCaptions(table))
+            .add_systems(PostUpdate, button_captions);
+        let parent = app
+            .world_mut()
+            .spawn((
+                ButtonImages {
+                    up: default(),
+                    down: default(),
+                },
+                Pressed,
+            ))
+            .id();
+        let normal = app
+            .world_mut()
+            .spawn((ButtonCaption, Node::default(), TextColor(Color::BLACK)))
+            .id();
+        let tab = app
+            .world_mut()
+            .spawn((
+                ButtonCaption,
+                CustomCaption,
+                Node::default(),
+                TextColor(Color::WHITE),
+            ))
+            .id();
+        app.world_mut()
+            .entity_mut(parent)
+            .add_children(&[normal, tab]);
+        app.update();
+        assert_eq!(
+            app.world().get::<TextColor>(normal).ok_or("caption")?.0,
+            Color::srgb_u8(230, 231, 232)
+        );
+        assert_eq!(
+            app.world().get::<Node>(normal).ok_or("caption node")?.left,
+            px(1.)
+        );
+        app.world_mut().entity_mut(parent).remove::<Pressed>();
+        app.update();
+        assert_eq!(
+            app.world().get::<Node>(normal).ok_or("caption node")?.left,
+            px(0.)
+        );
+        assert_eq!(
+            app.world().get::<TextColor>(tab).ok_or("tab")?.0,
+            Color::WHITE
+        );
+        Ok(())
     }
 }

@@ -4,6 +4,9 @@ use oteryn_session::test_support::wire::{
     self, DomainSnapshot, world_map, world_spatial_entities as entities,
 };
 
+#[path = "admission_draw_test.rs"]
+mod draw;
+
 fn id(value: u8) -> [u8; 16] {
     let mut bytes = [value; 16];
     bytes[6] = 0x70;
@@ -12,6 +15,14 @@ fn id(value: u8) -> [u8; 16] {
 }
 
 fn frames(world: [u8; 16], channel: [u8; 16]) -> Result<Vec<Vec<u8>>, Box<dyn std::error::Error>> {
+    frames_with(world, channel, Vec::new())
+}
+
+fn frames_with(
+    world: [u8; 16],
+    channel: [u8; 16],
+    tiles: Vec<world_map::MapTile>,
+) -> Result<Vec<Vec<u8>>, Box<dyn std::error::Error>> {
     use entities::*;
     let caps = [4, 6, 18, 286];
     let own = WorldSpatialEntity {
@@ -71,7 +82,7 @@ fn frames(world: [u8; 16], channel: [u8; 16]) -> Result<Vec<Vec<u8>>, Box<dyn st
             bundle_digest: [3; 32],
             reset_epoch: 1,
         },
-        tiles: Vec::new(),
+        tiles,
     })
     .map_err(|error| format!("{error:?}"))?;
     let inventory = wire::item_view::encode_character_inventory(&Default::default())

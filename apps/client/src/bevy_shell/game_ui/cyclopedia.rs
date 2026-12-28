@@ -71,21 +71,34 @@ impl Tab {
     }
 
     fn label(self) -> &'static str {
+        use crate::bevy_shell::gameplay_dialogs::popup::context_caption as localized;
         match self {
-            Self::General | Self::Character(CharacterTab::GeneralStats) => "General stats",
-            Self::Character(CharacterTab::Offence) => "Offence",
-            Self::Character(CharacterTab::Defence) => "Defence",
-            Self::Character(CharacterTab::Misc) => "Miscellaneous",
-            Self::Character(CharacterTab::RecentDeaths) => "Recent deaths",
-            Self::Character(CharacterTab::RecentPvpKills) => "Recent PvP kills",
+            Self::General | Self::Character(CharacterTab::GeneralStats) => {
+                localized("General stats", "Statystyki ogólne")
+            }
+            Self::Character(CharacterTab::Offence) => localized("Offence", "Atak"),
+            Self::Character(CharacterTab::Defence) => localized("Defence", "Obrona"),
+            Self::Character(CharacterTab::Misc) => localized("Miscellaneous", "Pozostałe"),
+            Self::Character(CharacterTab::RecentDeaths) => {
+                localized("Recent deaths", "Ostatnie zgony")
+            }
+            Self::Character(CharacterTab::RecentPvpKills) => {
+                localized("Recent PvP kills", "Ostatnie zabójstwa PvP")
+            }
             Self::Character(CharacterTab::Achievements) => tr!("Achievements"),
-            Self::Character(CharacterTab::Appearances) => "All appearances",
-            Self::Character(CharacterTab::StoreSummary) => "Store summary",
-            Self::Character(CharacterTab::Inspection) => "Character profile",
-            Self::Items => "Item summary",
-            Self::KillCredits => "Player kill credits",
-            Self::Familiars => "Familiars",
-            Self::Badges => "Badges",
+            Self::Character(CharacterTab::Appearances) => {
+                localized("All appearances", "Wszystkie wyglądy")
+            }
+            Self::Character(CharacterTab::StoreSummary) => {
+                localized("Store summary", "Podsumowanie sklepu")
+            }
+            Self::Character(CharacterTab::Inspection) => {
+                localized("Character profile", "Profil postaci")
+            }
+            Self::Items => localized("Item summary", "Zestawienie przedmiotów"),
+            Self::KillCredits => localized("Player kill credits", "Punkty za zabójstwa graczy"),
+            Self::Familiars => localized("Familiars", "Chowańce"),
+            Self::Badges => localized("Badges", "Odznaki"),
             Self::Titles => tr!("Titles"),
         }
     }
@@ -222,6 +235,7 @@ struct State {
     initial_request_pending: bool,
     grid: bool,
     projection_dirty: bool,
+    language: Option<oteryn_client_ui::localization::Language>,
     snapshot: Option<CyclopediaCharacterPanel>,
     holdings_input: (String, Option<Location>),
     draft: HoldingsDraft,
@@ -279,7 +293,8 @@ pub(super) struct Projection;
 
 pub(super) fn install(app: &mut App) {
     artwork::install(app);
-    app.init_resource::<super::cyclopedia_navigation::History>()
+    app.init_resource::<super::cyclopedia_navigation::CharmPage>()
+        .init_resource::<super::cyclopedia_navigation::History>()
         .add_systems(Last, super::cyclopedia_navigation::update_history)
         .init_resource::<State>()
         .add_message::<bevy::input::keyboard::KeyboardInput>()
@@ -394,7 +409,9 @@ fn project(
     if state.pending_filter.is_some() {
         return;
     }
+    let language = oteryn_client_ui::localization::current();
     if !state.projection_dirty
+        && state.language == Some(language)
         && state.snapshot.as_ref() == Some(&panel)
         && state.holdings_input == holdings_input
     {
@@ -466,9 +483,13 @@ fn project(
             &mut commands,
             &skins,
             content,
-            "XP boosts are unavailable in the current Store catalogue.",
+            crate::bevy_shell::gameplay_dialogs::popup::context_caption(
+                "XP boosts are unavailable in the current Store catalogue.",
+                "Premie PD są niedostępne w bieżącej ofercie sklepu.",
+            ),
         );
     }
+    state.language = Some(language);
     state.snapshot = Some(panel);
     state.displayed_tab = tab;
     state.projection_dirty = false;

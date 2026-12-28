@@ -175,10 +175,7 @@ pub(super) fn apply(
                 return REFUSED.into();
             };
             let chord = values[3].trim().to_ascii_uppercase();
-            if matches!(
-                chord.as_str(),
-                "ESCAPE" | "ENTER" | "KEYPADENTER" | "NUMPADENTER"
-            ) {
+            if capture::reserved(&chord) {
                 return REFUSED.into();
             }
             let chord = if chord.is_empty() {
@@ -548,6 +545,9 @@ mod gift_of_life_replacement_tests {
                 .ok_or_else(|| format!("missing {name}"))
         };
         // Mount the advanced navigation before dispatching its page action.
+        app.update();
+        let interface = named(&mut app, "options.page.Interface")?;
+        app.world_mut().trigger(Activate { entity: interface });
         app.update();
         let action_bars = named(&mut app, "options.page.ActionBars")?;
         app.world_mut().trigger(Activate {

@@ -38,7 +38,7 @@ fn manage_buttons_persists_visibility_order_and_restores_defaults() -> TestResul
     // While playing, the manager opens from the sidebar control buttons (grid.rs).
     app.world_mut().resource_mut::<Manager>().open = true;
     app.update();
-    // The default set is the Tibia control-button set (ending with the reward wall); Market is
+    // The default set is the Tibia control-button set (ending with Task Board); Market is
     // added and moved up and the battle list button is removed.
     assert_eq!(
         order(app.world().non_send::<HostOwner>()),
@@ -80,7 +80,12 @@ fn manage_buttons_persists_visibility_order_and_restores_defaults() -> TestResul
     assert!(!expected.iter().any(|id| id == "battle"));
     assert_eq!(
         expected.iter().rev().take(2).collect::<Vec<_>>(),
-        ["rewards", "shell.market"]
+        ["tibia.prey_widget", "tibia.friends"]
+    );
+    assert!(
+        expected
+            .windows(2)
+            .any(|pair| pair[0] == "shell.market" && pair[1] == "tasks")
     );
     let restored = HostOwner::new(Some(path))?;
     assert_eq!(

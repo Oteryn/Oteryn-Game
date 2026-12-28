@@ -1,0 +1,364 @@
+//! The `survey` step: opens and closes every toolbar window, attacks the nearest monster, speaks,
+//! casts, moves an item, trades with an NPC and watches the actors around, then says for each check whether it works. Buttons are activated
+//! like in the other steps, so a check does not prove that the mouse reaches the button.
+use super::{Controls, HostOwner};
+use crate::{
+    automation::survey::{Finding, Motion, Verdict, distance, health, nearest_monster},
+    bevy_shell::ui::toolbar::grid::ControlButton,
+};
+use bevy::{
+    input::{
+        ButtonState,
+        keyboard::{Key, KeyCode, KeyboardInput},
+    },
+    prelude::*,
+    ui_widgets::Activate,
+};
+use oteryn_session::EntityRef;
+use std::time::{Duration, Instant};
+
+mod deeds;
+mod screen;
+pub(super) use screen::Screen;
+use screen::{Shown, id};
+
+/// How long a window gets to appear or to go away.
+pub(super) const SETTLE: Duration = Duration::from_millis(1_500);
+/// How long the server gets to confirm an attack.
+const TARGET: Duration = Duration::from_secs(5);
+/// How long an attacked monster next to the character may stay unhurt.
+const HURT: Duration = Duration::from_secs(15);
+/// How long the character may take to get next to the attacked monster.
+const REACH: Duration = Duration::from_secs(30);
+/// How long the actors around are deeds_over after the last check, and how long the survey waits
+/// for a monster when there was none.
+const WATCH: Duration = Duration::from_secs(20);
+
+enum Stage {
+    Press,
+    /// Something covers the next button: Escape gets one chance to close it.
+    Covered {
+        since: Instant,
+    },
+    Opening {
+        since: Instant,
+    },
+    Closing {
+        since: Instant,
+        escaped: bool,
+    },
+    Attack {
+        since: Instant,
+        target: EntityRef,
+    },
+    Fight {
+        since: Instant,
+        target: EntityRef,
+        adjacent: Option<Instant>,
+        health: Option<u8>,
+    },
+    Deeds,
+    Watch {
+        since: Instant,
+    },
+    Done,
+}
+
+pub(super) struct Survey {
+    windows: Vec<&'static str>,
+    next: usize,
+    /// What was open before the current button was pressed, and what the press changed.
+    base: Shown,
+    opened: Option<String>,
+    stage: Stage,
+    /// The attack was tried, so the survey looks for no other monster.
+    fought: bool,
+    /// The deeds are over; only the watching is left.
+    deeds_over: bool,
+    motion: Motion,
+    deeds: deeds::Deeds,
+    findings: Vec<Finding>,
+}
+
+pub(super) fn press_escape(controls: &mut Controls<'_, '_>) {
+    let Some(window) = controls.windows.iter().next() else {
+        return;
+    };
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        controls.keys.write(KeyboardInput {
+            key_code: KeyCode::Escape,
+            logical_key: Key::Escape,
+            state,
+            text: None,
+            repeat: false,
+            window,
+        });
+    }
+}
+
+impl Survey {
+    pub fn new(controls: &Controls<'_, '_>) -> Self {
+        let mut windows = controls
+            .toolbar
+            .iter()
+            .filter_map(|(_, button)| id(*button))
+            .collect::<Vec<_>>();
+        windows.sort_unstable();
+        windows.dedup();
+        Self {
+            windows,
+            next: 0,
+            base: Shown::default(),
+            opened: None,
+            stage: Stage::Press,
+            fought: false,
+            deeds_over: false,
+            motion: Motion::default(),
+            deeds: deeds::Deeds::default(),
+            findings: Vec::new(),
+        }
+    }
+
+    fn button(&self, controls: &Controls<'_, '_>) -> Option<Entity> {
+        let wanted = self.windows.get(self.next)?;
+        let named = |name| {
+            controls
+                .toolbar
+                .iter()
+                .filter_map(move |(entity, button)| (id(*button) == Some(name)).then_some(entity))
+        };
+        controls.available(named(*wanted)).or_else(|| {
+            // The player may leave a button out of the toolbar; its window must work anyway.
+            controls.available(named(id(ControlButton::Options)?))?;
+            named(*wanted).find(|&entity| !controls.screen.drawn(entity))
+        })
+    }
+
+    fn window(&mut self, result: Verdict, detail: impl Into<String>) {
+        if let Some(name) = self.windows.get(self.next) {
+            self.findings
+                .push(Finding::new(format!("window:{name}"), result, detail));
+        }
+        self.next += 1;
+        self.stage = Stage::Press;
+    }
+
+    pub fn advance(
+        &mut self,
+        now: Instant,
+        owner: &HostOwner,
+        controls: &mut Controls<'_, '_>,
+        commands: &mut Commands<'_, '_>,
+    ) {
+        let Some(play) = owner.play.as_ref() else {
+            return;
+        };
+        let entities = play.view.visible_entities();
+        self.motion.observe(entities);
+        // Monsters come and go, so the first one in view is attacked between two windows.
+        if !self.fought
+            && matches!(self.stage, Stage::Press | Stage::Watch { .. })
+            && self.attack(now, play)
+        {
+            return;
+        }
+        match self.stage {
+            Stage::Press if self.next >= self.windows.len() => {
+                self.stage = if self.deeds_over {
+                    Stage::Watch { since: now }
+                } else {
+                    Stage::Deeds
+                };
+            }
+            Stage::Deeds => {
+                if self.deeds.advance(now, play) {
+                    self.deeds_over = true;
+                    self.stage = Stage::Watch { since: now };
+                }
+            }
+            Stage::Press => {
+                if let Some(entity) = self.button(controls) {
+                    self.base = controls.screen.shown();
+                    commands.trigger(Activate { entity });
+                    self.stage = Stage::Opening { since: now };
+                } else {
+                    press_escape(controls);
+                    self.stage = Stage::Covered { since: now };
+                }
+            }
+            Stage::Covered { since } => {
+                if now.duration_since(since) < SETTLE {
+                    return;
+                }
+                if self.button(controls).is_some() {
+                    self.stage = Stage::Press;
+                } else {
+                    self.window(Verdict::NotTested, "its button is covered or missing");
+                }
+            }
+            Stage::Opening { since } => {
+                // A panel that was already open closes on the first press.
+                if now.duration_since(since) >= SETTLE {
+                    self.opened = controls.screen.shown().change(&self.base);
+                    if let Some(entity) = self.button(controls) {
+                        commands.trigger(Activate { entity });
+                    } else {
+                        press_escape(controls);
+                    }
+                    self.stage = Stage::Closing {
+                        since: now,
+                        escaped: false,
+                    };
+                }
+            }
+            Stage::Closing { since, escaped } => {
+                if now.duration_since(since) < SETTLE {
+                    return;
+                }
+                let left = controls.screen.shown().change(&self.base);
+                if left.is_some() && !escaped {
+                    press_escape(controls);
+                    self.stage = Stage::Closing {
+                        since: now,
+                        escaped: true,
+                    };
+                } else {
+                    match (self.opened.take(), left) {
+                        (None, _) => self.window(Verdict::Broken, "nothing opened"),
+                        (Some(opened), Some(left)) => self.window(
+                            Verdict::Broken,
+                            format!("{opened} after the first press, stays: {left}"),
+                        ),
+                        (Some(opened), None) => self.window(Verdict::Works, opened),
+                    }
+                }
+            }
+            Stage::Attack { since, target } => {
+                match play.view.row_attack_target(target, &play.link) {
+                    Some((_, true)) => {
+                        self.findings.push(Finding::new(
+                            "attack_target",
+                            Verdict::Works,
+                            "the server confirmed the target",
+                        ));
+                        self.stage = Stage::Fight {
+                            since: now,
+                            target,
+                            adjacent: None,
+                            health: None,
+                        };
+                    }
+                    // The monster left the view: this says nothing about the attack.
+                    None => {
+                        self.fought = false;
+                        self.stage = Stage::Press;
+                    }
+                    Some((_, false)) if now.duration_since(since) >= TARGET => {
+                        self.findings.push(Finding::new(
+                            "attack_target",
+                            Verdict::Broken,
+                            format!(
+                                "no confirmed target after 5 s: {}",
+                                play.view.combat_answer()
+                            ),
+                        ));
+                        self.stage = Stage::Press;
+                    }
+                    Some(_) => {}
+                }
+            }
+            Stage::Fight {
+                since,
+                target,
+                mut adjacent,
+                health: first,
+            } => {
+                let Some(row) = entities.iter().find(|row| row.entity == target) else {
+                    self.stage = Stage::Press;
+                    return;
+                };
+                let current = health(row);
+                let first = first.or(current);
+                let hurt = current < first;
+                if distance(row.position, play.view.own_position()) <= 1 {
+                    adjacent.get_or_insert(now);
+                }
+                let unhurt = adjacent.is_some_and(|since| now.duration_since(since) >= HURT);
+                let unreached = adjacent.is_none() && now.duration_since(since) >= REACH;
+                if hurt || unhurt || unreached {
+                    self.findings.push(Finding::new(
+                        "attack_hurts",
+                        if hurt {
+                            Verdict::Works
+                        } else if current.is_none() || unreached {
+                            Verdict::NotTested
+                        } else {
+                            Verdict::Broken
+                        },
+                        if unreached {
+                            "the character did not get next to the monster".into()
+                        } else {
+                            format!("health {first:?} -> {current:?}")
+                        },
+                    ));
+                    play.link.request_context_combat(target, true);
+                    self.stage = Stage::Press;
+                } else {
+                    self.stage = Stage::Fight {
+                        since,
+                        target,
+                        adjacent,
+                        health: first,
+                    };
+                }
+            }
+            Stage::Watch { since } => {
+                if now.duration_since(since) >= WATCH {
+                    self.stage = Stage::Done;
+                }
+            }
+            Stage::Done => {}
+        }
+    }
+
+    /// Attacks the nearest monster that the client offers as a target.
+    fn attack(&mut self, now: Instant, play: &crate::bevy_shell::owner::ActivePlay) -> bool {
+        let own = play.view.own_position();
+        if let Some(target) = nearest_monster(play.view.visible_entities(), own)
+            && let Some((_, false)) = play.view.row_attack_target(target, &play.link)
+            && play.link.request_context_combat(target, false)
+        {
+            self.fought = true;
+            self.stage = Stage::Attack { since: now, target };
+        }
+        matches!(self.stage, Stage::Attack { .. })
+    }
+
+    pub fn done(&self) -> bool {
+        matches!(self.stage, Stage::Done)
+    }
+
+    /// An item is off its slot until the server confirms it back on.
+    pub fn restoring(&self) -> bool {
+        matches!(self.stage, Stage::Deeds) && self.deeds.restoring()
+    }
+
+    /// Every check with its result; a check that the step had no time for is `not_tested`.
+    pub fn finish(mut self) -> Vec<Finding> {
+        while self.next < self.windows.len() {
+            self.window(Verdict::NotTested, "no time left");
+        }
+        for name in ["attack_target", "attack_hurts"] {
+            if !self.findings.iter().any(|row| row.check == name) {
+                self.findings.push(Finding::new(
+                    name,
+                    Verdict::NotTested,
+                    "no monster to attack, or it left the view",
+                ));
+            }
+        }
+        self.findings.extend(self.deeds.finish());
+        self.findings.extend(self.motion.findings());
+        self.findings
+    }
+}

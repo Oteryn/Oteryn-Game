@@ -12,24 +12,18 @@ pub(super) fn project(play: &PlayView, frames: &[Option<Vec<crate::map::Draw>>],
         if !visibility.visible(&cue.kind) {
             continue;
         }
-        let (floor, source) = match cue.kind {
-            PresentationEventKind::MagicEffect {
-                position, source, ..
-            } => (position.floor, source),
-            PresentationEventKind::Missile {
-                from, to, source, ..
-            } if from.floor == to.floor => (from.floor, source),
+        let floor = match cue.kind {
+            PresentationEventKind::MagicEffect { position, .. } => position.floor,
+            PresentationEventKind::Missile { from, to, .. } if from.floor == to.floor => from.floor,
             _ => continue,
         };
         if floor == play.floor || !floors.contains(&floor) { continue; }
         let Some(frame) = frame else { continue; };
-        let opacity = play.preferences().effect_opacity;
-        let alpha = if matches!(cue.kind, PresentationEventKind::MagicEffect { effect_id, .. } if play.local.world().effects().is_boss_area(effect_id)) { play.preferences().boss_area_opacity } else { match source {
-            oteryn_session::PresentationSource::Own => opacity[0],
-            oteryn_session::PresentationSource::Others => opacity[1],
-            oteryn_session::PresentationSource::Creatures => opacity[2],
-            oteryn_session::PresentationSource::Global => 100,
-        } };
+        let alpha = cue.effect_alpha(
+            play.preferences().effect_opacity,
+            play.preferences().boss_area_opacity,
+            play.local.world().effects(),
+        );
         if alpha == 0 { continue; }
         let shift = i32::from(play.floor) - i32::from(floor);
         let project = |mut at: oteryn_session::ActorPosition| { at.x = at.x.saturating_sub(shift); at.y = at.y.saturating_sub(shift); at };

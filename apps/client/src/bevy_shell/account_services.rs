@@ -67,7 +67,9 @@ fn project(
             focus.clear();
         }
         for (root, mut node, mut rendered) in &mut roots {
-            node.display = Display::None;
+            if node.display != Display::None {
+                node.display = Display::None;
+            }
             if rendered.0.is_some() {
                 commands.entity(root).despawn_children();
             }
@@ -87,7 +89,9 @@ fn project(
         }
     }
     for (root, mut node, mut rendered) in &mut roots {
-        node.display = Display::Flex;
+        if node.display != Display::Flex {
+            node.display = Display::Flex;
+        }
         if rendered.0 == Some(request.id) {
             continue;
         }

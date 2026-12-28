@@ -313,6 +313,18 @@ fn terminal_refusal_is_its_public_class_without_retry() -> TestResult {
 }
 
 #[test]
+fn account_character_conflict_preserves_the_public_class_without_retry() -> TestResult {
+    let stack = Stack::start(vec![1113])?;
+    let error = stack.entry(stack.config())?;
+    assert_eq!(error, GameplayEntryError::AccountCharacterConflict);
+    assert_eq!(error.class(), "rejected_session_unavailable");
+    assert_eq!(super::entry_log_class(&error), "play_unavailable");
+    assert_eq!(stack.admissions.load(Ordering::SeqCst), 1);
+    stack.finish();
+    Ok(())
+}
+
+#[test]
 fn not_yet_valid_retries_the_same_grant_three_times() -> TestResult {
     let stack = Stack::start(vec![1103])?;
     assert_eq!(
@@ -651,6 +663,42 @@ fn c2d_picker_cancel_persists_opt_out_after_lock_timeout() -> TestResult {
     assert!(!MiscellaneousPreferences::read(&sidecar)?.remember_device);
     stack.finish();
     Ok(())
+}
+
+#[test]
+fn refused_admission_closes_world_updates_without_a_probe() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), String> {
+            let run = || -> TestResult {
+                let stack = Stack::start(vec![1115])?;
+                let config = stack.config();
+                let runtime = oteryn_client_runtime::ClientRuntime::new()?;
+                runtime.block_on(async {
+                    let (sender, updates) = tokio::sync::watch::channel(None);
+                    let result = tokio::time::timeout(
+                        std::time::Duration::from_secs(10),
+                        enter_observed(&config, CancellationToken::new(), None, Some(sender)),
+                    )
+                    .await?;
+                    assert_eq!(
+                        result.err(),
+                        Some(GameplayEntryError::Rejected(
+                            PublicClass::TemporarilyUnavailable
+                        ))
+                    );
+                    assert!(updates.has_changed().is_err());
+                    assert!(updates.borrow().is_none());
+                    Ok::<_, Box<dyn std::error::Error>>(())
+                })??;
+                stack.finish();
+                Ok(())
+            };
+            run().map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "refused World probe test thread panicked")?
+        .map_err(Into::into)
 }
 
 #[test]

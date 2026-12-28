@@ -122,6 +122,30 @@ fn change(action: TrackerAction, key: &str) -> Result<Vec<u8>, Box<dyn std::erro
     .ok_or("request")?)
 }
 fn click(app: &mut App, boss: bool, action: &Action) -> TestResult {
+    // Follow the player's path. ModalGuard intentionally blocks hidden controls.
+    if matches!(
+        action,
+        Action::Track
+            | Action::Refresh
+            | Action::Sort(_)
+            | Action::Reverse
+            | Action::HideCompleted(_)
+    ) {
+        let menu = app.world().resource::<State>().shown[usize::from(boss)]
+            .as_ref()
+            .ok_or("tracker closed")?
+            .menu;
+        if app.world().get::<Node>(menu).ok_or("menu missing")?.display == Display::None {
+            activate_control(app, boss, &Action::Menu)?;
+        }
+        assert_eq!(
+            app.world().get::<Node>(menu).ok_or("menu missing")?.display,
+            Display::Flex
+        );
+    }
+    activate_control(app, boss, action)
+}
+fn activate_control(app: &mut App, boss: bool, action: &Action) -> TestResult {
     let entity = app
         .world_mut()
         .query::<(Entity, &Control)>()
@@ -213,6 +237,7 @@ fn tracker_windows_open_from_toolbar_track_stop_and_follow_domain_pushes() -> Te
     )?;
     assert!(shows(&mut app, "rat: 3/250 kills"), "{:?}", texts(&mut app));
 
+    click(&mut app, false, &Action::Menu)?;
     let field = app
         .world_mut()
         .query::<(Entity, &KeyField)>()
@@ -361,6 +386,7 @@ fn bestiary_tracker_key_editor_keeps_focus_and_text_across_domain_pushes() -> Te
         &outbox,
         &tracker(false, &[("oteryn:creature.rat", 3)]),
     )?;
+    click(&mut app, false, &Action::Menu)?;
     let field = app
         .world_mut()
         .query::<(Entity, &KeyField)>()
@@ -569,6 +595,7 @@ fn acquired_bestiary_field_accepts_typed_creature_key_and_tracks_it() -> TestRes
     toolbar(&mut app, "bestiary_tracker")?;
     assert_eq!(command(&mut commands)?.kind, 383);
     reply(&mut app, &outbox, &tracker(false, &[]))?;
+    click(&mut app, false, &Action::Menu)?;
     let world = app.world_mut();
     let field = world
         .query_filtered::<Entity, With<KeyField>>()
@@ -777,5 +804,36 @@ fn recovered_bosstiary_snapshot_keeps_eligible_toggle_and_excludes_zero_kill_bos
         commands.try_recv().is_err(),
         "dropped old-generation toggle was not replayed"
     );
+    Ok(())
+}
+
+#[test]
+fn tracker_options_start_closed_and_toggle_without_network_requests() -> TestResult {
+    let (mut app, mut commands, outbox) = fixture()?;
+    toolbar(&mut app, "bestiary_tracker")?;
+    assert_eq!(command(&mut commands)?.kind, 383);
+    reply(&mut app, &outbox, &tracker(false, &[]))?;
+    assert!(!control_disabled(&mut app, false, &Action::Refresh)?);
+    let menu = app.world().resource::<State>().shown[0]
+        .as_ref()
+        .ok_or("tracker")?
+        .menu;
+    assert_eq!(
+        app.world().get::<Node>(menu).ok_or("menu")?.display,
+        Display::None
+    );
+    activate_control(&mut app, false, &Action::Refresh)?;
+    assert!(
+        commands.try_recv().is_err(),
+        "hidden refresh submitted a request"
+    );
+    for expected in [Display::Flex, Display::None] {
+        click(&mut app, false, &Action::Menu)?;
+        assert_eq!(
+            app.world().get::<Node>(menu).ok_or("menu")?.display,
+            expected
+        );
+        assert!(commands.try_recv().is_err());
+    }
     Ok(())
 }

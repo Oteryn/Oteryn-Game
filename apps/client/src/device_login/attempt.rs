@@ -20,6 +20,39 @@ fn last_character(folder: &std::path::Path) -> Option<LastCharacter> {
     }
     serde_json::from_slice(&bytes).ok()
 }
+#[cfg(bevy_shell)]
+fn saved_selection(
+    folder: &std::path::Path,
+    rows: &[crate::character_selection::CharacterRow],
+) -> Option<crate::character_selection::SelectionAction> {
+    let saved = last_character(folder)?;
+    let row = rows
+        .iter()
+        .find(|row| row.available && row.character.character_id == saved.character)?;
+    if saved
+        .channel
+        .as_ref()
+        .is_some_and(|id| !row.channels.iter().any(|c| &c.id == id))
+    {
+        return None;
+    }
+    Some(crate::character_selection::SelectionAction::Play {
+        character_id: saved.character,
+        channel_id: saved.channel,
+    })
+}
+
+#[cfg(bevy_shell)]
+impl DeviceLogin {
+    /// This hint is usable only with the current account's authenticated directory.
+    pub(crate) fn returning_choice(
+        &self,
+        rows: &[crate::character_selection::CharacterRow],
+    ) -> Option<crate::character_selection::SelectionAction> {
+        saved_selection(self.folder.as_deref()?, rows)
+    }
+}
+
 fn remember(
     folder: Option<&std::path::Path>,
     character: &str,

@@ -1,9 +1,31 @@
 //! oteryn-choice: native local view of confirmed server facts, with no gameplay authority.
+
+macro_rules! analyser_local {
+    ($en:expr, $pl:expr) => {
+        if $crate::localization::current() == $crate::localization::Language::Pl {
+            $pl
+        } else {
+            $en
+        }
+    };
+}
+macro_rules! analyser_format {
+    ($en:literal, $pl:literal $($args:tt)*) => {analyser_local!(format!($en $($args)*), format!($pl $($args)*))};
+}
+macro_rules! analyser_write {
+    ($out:expr, $en:literal, $pl:literal $($args:tt)*) => {analyser_local!(write!($out, $en $($args)*), write!($out, $pl $($args)*))};
+}
+macro_rules! analyser_writeln {
+    ($out:expr, $en:literal, $pl:literal $($args:tt)*) => {analyser_local!(writeln!($out, $en $($args)*), writeln!($out, $pl $($args)*))};
+}
 #[path = "state/bosses.rs"]
 pub mod bosses;
+#[path = "view/compact.rs"]
+mod compact;
 #[path = "state/display.rs"]
 pub mod display;
 mod input;
+pub use compact::{compact_rows, compact_with_history};
 #[path = "state/kills.rs"]
 pub mod kills;
 #[path = "state/party.rs"]

@@ -2,7 +2,41 @@
 use super::*;
 use oteryn_session::{EntityDetail, VisibleAppearance};
 
+// Resolve only published NPC names when the session lacks a lookup. An
+// explicit wire look always wins, including invisibility and disguises.
+type NpcLook = (&'static str, (u32, [u16; 4], u8));
+static NPC_LOOKS: &[NpcLook] = include!(concat!(env!("OUT_DIR"), "/npc_looks.rs"));
+
+fn npc_look(name: &str) -> Option<oteryn_session::Look> {
+    let mut key = String::with_capacity(name.len());
+    let mut separator = false;
+    for c in name.bytes() {
+        if c.is_ascii_alphanumeric() {
+            if separator && !key.is_empty() {
+                key.push('_');
+            }
+            separator = false;
+            key.push(char::from(c.to_ascii_lowercase()));
+        } else {
+            separator = true;
+        }
+    }
+    let i = NPC_LOOKS
+        .binary_search_by(|(name, _)| name.cmp(&key.as_str()))
+        .ok()?;
+    let (look_type, colours, addons) = NPC_LOOKS[i].1;
+    Some(oteryn_session::Look::Outfit {
+        look_type,
+        colours,
+        addons,
+    })
+}
+
 impl Scene {
+    pub(crate) fn set_starter_colours(&mut self, starter: bool) -> bool {
+        std::mem::replace(&mut self.cache.starter_colours, starter) != starter
+    }
+
     #[cfg(bevy_shell)]
     pub(crate) fn container_flag(&self, appearance: u16) -> Option<bool> {
         self.cache.container_flag(appearance)
@@ -160,10 +194,45 @@ impl Scene {
         floor: i16,
         root: Option<std::path::PathBuf>,
     ) -> Result<(), BatchError> {
+        self.sample_appearances(entries, floor, root)?;
+        self.tiles = TileBatch::from_cells(
+            &self.view,
+            self.atlas(),
+            &vec![BLACK_CELL; (SCENE_COLUMNS * SCENE_ROWS) as usize],
+        )?;
+        self.rebuild_sprites()
+    }
+
+    /// Resample animation without rebuilding the tile window or painting sprites twice.
+    /// The caller refreshes weather after an atlas change and then composes the frame.
+    pub(crate) fn sample_actor_frame(
+        &mut self,
+        entries: &[VisibleAppearance],
+        floor: i16,
+    ) -> Result<bool, BatchError> {
+        let root = std::env::var_os(crate::map::ASSET_DIR_ENV).map(std::path::PathBuf::from);
+        let changed = self.sample_appearances(entries, floor, root)?;
+        if changed {
+            self.tiles = TileBatch::from_cells(
+                &self.view,
+                self.atlas(),
+                &vec![BLACK_CELL; (SCENE_COLUMNS * SCENE_ROWS) as usize],
+            )?;
+        }
+        Ok(changed)
+    }
+
+    fn sample_appearances(
+        &mut self,
+        entries: &[VisibleAppearance],
+        floor: i16,
+        root: Option<std::path::PathBuf>,
+    ) -> Result<bool, BatchError> {
         self.actor_draws.clear();
         self.object_draws.clear();
         self.own_draws = None;
         self.names.clear();
+        self.name_slots.clear();
         self.name_entities.clear();
         if !entries.is_empty() {
             self.cache.begin(self.world.atlas(), root);
@@ -255,7 +324,9 @@ impl Scene {
                     EntityDetail::Actor { direction, .. }
                     | EntityDetail::ActorWithIcons { direction, .. } => match direction {
                         oteryn_session::StepDirection::North => 0,
-                        oteryn_session::StepDirection::East => 1,
+                        oteryn_session::StepDirection::East
+                        | oteryn_session::StepDirection::NorthEast
+                        | oteryn_session::StepDirection::SouthEast => 1,
                         oteryn_session::StepDirection::South => 2,
                         _ => 3,
                     },
@@ -263,9 +334,37 @@ impl Scene {
                 }
             };
             let (gait, offset) = self.actor_clocks.sample(entity, is_own);
+            let direction = if entity.kind == oteryn_session::EntityKind::Npc {
+                self.actor_clocks
+                    .entries
+                    .get(&entity.entity)
+                    .and_then(|clock| clock.heading)
+                    .unwrap_or(direction)
+            } else {
+                direction
+            };
             let mount = entity.motion.map_or(0, |motion| motion.mount_look_type);
+            let fallback = match entry.look.as_ref() {
+                None if entity.kind == oteryn_session::EntityKind::Npc => entity
+                    .display_name
+                    .as_ref()
+                    .and_then(|n| n.as_str().ok())
+                    .and_then(npc_look),
+                Some(oteryn_session::Look::Outfit {
+                    look_type: id @ (128 | 136),
+                    colours,
+                    addons: 0,
+                }) if is_own && self.cache.starter_colours && *colours == [0; 4] => {
+                    Some(oteryn_session::Look::Outfit {
+                        look_type: *id,
+                        colours: [95, 39, 49, 116],
+                        addons: 0,
+                    })
+                }
+                _ => None,
+            };
             let mut draws = self.cache.animated_outfit(
-                entry.look.as_ref(),
+                fallback.as_ref().or(entry.look.as_ref()),
                 direction,
                 gait,
                 mount,
@@ -281,6 +380,7 @@ impl Scene {
                 self.own_draws = Some(draws);
             } else {
                 self.actor_draws.push(ActorDraw {
+                    residual: offset.map(|x| x - x.round()),
                     #[cfg(bevy_shell)]
                     entity: entity.entity,
                     floor: draw_floor,
@@ -289,6 +389,22 @@ impl Scene {
                 });
             }
             if entity.position.floor != floor {
+                continue;
+            }
+            // The death pose can precede the removal delta. Keep its artwork,
+            // but retire the label with the corresponding world health bar.
+            if entity.kind == oteryn_session::EntityKind::Creature
+                && matches!(
+                    entity.detail,
+                    EntityDetail::Actor {
+                        health_percent: 0,
+                        ..
+                    } | EntityDetail::ActorWithIcons {
+                        health_percent: 0,
+                        ..
+                    }
+                )
+            {
                 continue;
             }
             let name_group = if is_own {
@@ -311,16 +427,16 @@ impl Scene {
                     entry.forge_stacks,
                 );
                 let name = if name_visible {
-                    entity
-                        .display_name
-                        .as_ref()
-                        .and_then(|name| name.as_str().ok())
+                    oteryn_client_ui::creature_health_hidden::name(entity)
                         .or_else(|| marker.map(|_| tr!("Creature")))
                         .unwrap_or_default()
                 } else {
                     ""
                 };
                 let mut label = oteryn_client_ui::forge_creature::label(name, marker);
+                if name.is_empty() {
+                    label.truncate(label.trim_end().len());
+                }
                 if name_visible {
                     let icons = oteryn_client_ui::native_creature_icons::labels(entity).join(" ");
                     if !icons.is_empty() {
@@ -329,37 +445,36 @@ impl Scene {
                         }
                         label.push_str(&icons);
                     }
-                } else {
-                    label.truncate(label.trim_end().len());
                 }
                 if !label.is_empty() {
-                    self.names.push((
-                        tile,
-                        self.cache.actor_name(
-                            &label,
-                            self.actor_covered(tile),
-                            match entity.detail {
-                                EntityDetail::Actor { health_percent, .. }
-                                | EntityDetail::ActorWithIcons { health_percent, .. } => {
-                                    health_percent
-                                }
-                                _ => 100,
-                            },
-                        ),
-                    ));
+                    let mut name = self.cache.actor_name(
+                        &label,
+                        self.actor_covered(tile),
+                        match entity.detail {
+                            EntityDetail::Actor { health_percent, .. }
+                            | EntityDetail::ActorWithIcons { health_percent, .. } => health_percent,
+                            _ => 100,
+                        },
+                    );
+                    name.npc = entity.kind == oteryn_session::EntityKind::Npc;
+                    self.names.push((tile, name));
                     self.name_entities.push(entity.entity);
                 }
             }
         }
         if !entries.is_empty() {
-            self.presentation_atlas = Some(self.cache.image()?);
+            let image = self.cache.image()?;
+            if self
+                .presentation_atlas
+                .as_ref()
+                .is_none_or(|old| !Arc::ptr_eq(old, &image))
+            {
+                self.presentation_atlas = Some(image);
+                self.lit_atlas = None;
+                return Ok(true);
+            }
         }
-        self.tiles = TileBatch::from_cells(
-            &self.view,
-            self.atlas(),
-            &vec![BLACK_CELL; (SCENE_COLUMNS * SCENE_ROWS) as usize],
-        )?;
-        self.rebuild_sprites()
+        Ok(false)
     }
 }
 

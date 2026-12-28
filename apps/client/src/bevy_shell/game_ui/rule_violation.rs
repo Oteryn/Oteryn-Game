@@ -67,15 +67,23 @@ fn reasons() -> impl ExactSizeIterator<Item = (u8, String)> {
         (id, panel.reason_help())
     })
 }
+fn tr(en: &'static str, pl: &'static str) -> &'static str {
+    use oteryn_client_ui::localization::{Language, current};
+    if current() == Language::Pl { pl } else { en }
+}
 fn actions() -> [(u8, &'static str); 3] {
-    [(0, "Name"), (1, "Statement"), (2, "Bot")]
+    [
+        (0, tr("Name", "Nazwa")),
+        (1, tr("Statement", "Wypowiedź")),
+        (2, "Bot"),
+    ]
 }
 fn suggestions() -> [(wire::SanctionSuggestion, &'static str); 3] {
     use wire::SanctionSuggestion::{AccountBan, Namelock, None};
     [
-        (None, "No suggestion"),
-        (AccountBan, "Suggest account ban"),
-        (Namelock, "Suggest namelock"),
+        (None, tr("No suggestion", "Bez sugestii")),
+        (AccountBan, tr("Suggest account ban", "Blokada konta")),
+        (Namelock, tr("Suggest namelock", "Blokada nazwy")),
     ]
 }
 #[derive(Component)]
@@ -195,170 +203,305 @@ fn project(
         .id();
     let window = commands
         .spawn((
-            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
             Node {
-                width: px(560.),
+                width: px(super::otui::RULEVIOLATION[0]),
+                height: px(super::otui::RULEVIOLATION[1]),
                 max_width: percent(96.),
                 max_height: percent(94.),
                 padding: UiRect {
-                    top: px(24.),
-                    bottom: px(10.),
-                    left: px(12.),
-                    right: px(12.),
+                    top: px(36.),
+                    bottom: px(16.),
+                    left: px(16.),
+                    right: px(16.),
                 },
                 flex_direction: FlexDirection::Column,
-                row_gap: px(6.),
-                overflow: Overflow::scroll_y(),
                 ..default()
             },
-            ScrollArea,
         ))
         .id();
     commands.entity(root).add_child(window);
-    source::dialog_caption(
-        &mut commands,
-        window,
-        "Report rule violation",
-        skins.font.clone(),
-    );
-    label(&mut commands, &skins, window, "Reported character");
-    editor(&mut commands, &skins, window, 2, &panel.fields[2]);
-    label(&mut commands, &skins, window, "Choose a reason");
-    let list = commands
+    commands.entity(window).try_insert((
+        Name::new("ruleViolationWindow"),
+        crate::bevy_shell::window_drag::DraggableDialog,
+    ));
+    let caption = commands
+        .spawn((
+            source::DialogCaption,
+            Pickable::IGNORE,
+            BackgroundColor(Color::srgba_u8(0, 0, 0, 48)),
+            Node {
+                position_type: PositionType::Absolute,
+                top: px(2.),
+                left: px(3.),
+                right: px(3.),
+                height: px(21.),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ))
+        .with_child(source::text(
+            tr("Rule Violation", "Naruszenie zasad"),
+            source::font(skins.font.clone(), false),
+        ))
+        .id();
+    let body = commands
         .spawn((
             ScrollArea,
             Node {
-                height: px(220.),
-                min_height: px(90.),
-                flex_shrink: 1.,
+                min_height: px(0.),
+                flex_grow: 1.,
                 flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
                 overflow: Overflow::scroll_y(),
                 ..default()
             },
         ))
         .id();
-    commands.entity(window).add_child(list);
+    commands.entity(window).add_children(&[caption, body]);
+    let generation = state.generation;
+    label(
+        &mut commands,
+        &skins,
+        body,
+        tr("Name:", "Nazwa postaci:"),
+        0.,
+    );
+    editor(&mut commands, &skins, body, 2, &panel.fields[2]);
+    // The named-report protocol supports a follow-up, not a quoted chat statement.
+    if panel.named_selected {
+        label(
+            &mut commands,
+            &skins,
+            body,
+            tr("Report conversation:", "Rozmowa o zgłoszeniu:"),
+            9.,
+        );
+        let line = row(&mut commands, body, 16., 0.);
+        editor(
+            &mut commands,
+            &skins,
+            line,
+            CONVERSATION_FIELD,
+            &panel.conversation_message,
+        );
+        for (intent, caption) in [
+            (Intent::ContinueConversation, tr("Reply", "Odpowiedz")),
+            (Intent::CloseConversation, tr("End chat", "Zakończ")),
+        ] {
+            button(
+                &mut commands,
+                &skins,
+                line,
+                generation,
+                Kind::Conversation(intent),
+                caption,
+                72.,
+            );
+        }
+    } else {
+        label(
+            &mut commands,
+            &skins,
+            body,
+            tr("Statement:", "Wypowiedź:"),
+            9.,
+        );
+        let field = commands
+            .spawn((
+                input_node(),
+                BackgroundColor(Color::srgba_u8(50, 50, 50, 150)),
+                BorderColor::all(Color::srgb_u8(80, 80, 80)),
+            ))
+            .id();
+        commands.entity(body).add_child(field);
+    }
+    label(&mut commands, &skins, body, tr("Reason:", "Powód:"), 9.);
+    let list = choices(&mut commands, body, "reasonList", 100.);
     for (id, help) in reasons() {
-        let (name, description) = help.split_once("\r\n").unwrap_or((&help, ""));
-        button(
+        let name = help.lines().next().unwrap_or(&help);
+        option(
             &mut commands,
             &skins,
             list,
-            state.generation,
+            generation,
             Kind::Reason(id),
             name,
         );
-        label(&mut commands, &skins, list, description);
     }
     label(
         &mut commands,
         &skins,
-        window,
-        "Choose an action (report type)",
+        body,
+        tr("Action:", "Rodzaj naruszenia:"),
+        9.,
     );
+    let list = choices(&mut commands, body, "actionList", 60.);
     for (id, name) in actions() {
-        button(
+        option(
             &mut commands,
             &skins,
-            window,
-            state.generation,
+            list,
+            generation,
             Kind::Action(id),
             name,
         );
     }
-    label(
-        &mut commands,
-        &skins,
-        window,
-        "Comment (up to 1,024 UTF-8 bytes)",
-    );
-    editor(&mut commands, &skins, window, 4, &panel.fields[4]);
+    // Never offer an IP ban. The wire supports only these three suggestions.
     if panel.named_selected {
-        label(&mut commands, &skins, window, "Suggested sanction");
+        let line = row(&mut commands, body, 20., 5.);
         for (suggestion, name) in suggestions() {
-            button(
+            option(
                 &mut commands,
                 &skins,
-                window,
-                state.generation,
+                line,
+                generation,
                 Kind::Suggestion(suggestion),
                 name,
             );
         }
     }
-    let status = label(&mut commands, &skins, window, "");
-    commands.entity(status).try_insert(Status);
-    button(
+    label(
         &mut commands,
         &skins,
-        window,
-        state.generation,
-        Kind::Send,
-        "Send",
+        body,
+        tr("Comment:", "Komentarz:"),
+        if panel.named_selected { 5. } else { 9. },
     );
-    if panel.named_selected {
-        label(
-            &mut commands,
-            &skins,
-            window,
-            "Report conversation message (up to 1,024 UTF-8 bytes)",
-        );
-        editor(
-            &mut commands,
-            &skins,
-            window,
-            CONVERSATION_FIELD,
-            &panel.conversation_message,
-        );
-        for (intent, caption) in [
-            (Intent::ContinueConversation, "Continue report conversation"),
-            (Intent::CloseConversation, "Close report conversation"),
-        ] {
-            button(
-                &mut commands,
-                &skins,
-                window,
-                state.generation,
-                Kind::Conversation(intent),
-                caption,
-            );
-        }
-    }
-    button(
-        &mut commands,
-        &skins,
-        window,
-        state.generation,
-        Kind::Close,
-        "Cancel",
-    );
-    state.root = Some(root);
-}
-fn label(commands: &mut Commands, skins: &Skins, parent: Entity, value: &str) -> Entity {
-    let entity = commands
-        .spawn(source::text(value, source::font(skins.font.clone(), false)))
-        .try_insert((
-            TextLayout::default(),
+    editor(&mut commands, &skins, body, 4, &panel.fields[4]);
+    let feedback = commands
+        .spawn((
+            ScrollArea,
+            Node {
+                height: px(31.),
+                flex_shrink: 0.,
+                overflow: Overflow::scroll_y(),
+                ..default()
+            },
+        ))
+        .id();
+    commands.entity(body).add_child(feedback);
+    let status = commands
+        .spawn((
+            Status,
+            source::text("", source::font(skins.font.clone(), false)),
             Node {
                 width: percent(100.),
                 flex_shrink: 0.,
                 ..default()
             },
         ))
+        .try_insert(TextLayout::default())
         .id();
-    commands.entity(parent).add_child(entity);
-    entity
+    commands.entity(feedback).add_child(status);
+    let footer = row(&mut commands, window, 20., 0.);
+    button(
+        &mut commands,
+        &skins,
+        footer,
+        generation,
+        Kind::Send,
+        tr("Send", "Wyślij"),
+        64.,
+    );
+    button(
+        &mut commands,
+        &skins,
+        footer,
+        generation,
+        Kind::Close,
+        tr("Cancel", "Anuluj"),
+        64.,
+    );
+    state.root = Some(root);
+}
+fn row(commands: &mut Commands, parent: Entity, height: f32, gap: f32) -> Entity {
+    let line = commands
+        .spawn(Node {
+            height: px(height),
+            column_gap: px(5.),
+            margin: UiRect::top(px(gap)),
+            flex_shrink: 0.,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::End,
+            ..default()
+        })
+        .id();
+    commands.entity(parent).add_child(line);
+    line
+}
+fn choices(commands: &mut Commands, parent: Entity, id: &'static str, height: f32) -> Entity {
+    let outer = commands
+        .spawn((
+            Name::new(id),
+            BackgroundColor(Color::srgb_u8(99, 99, 99)),
+            BorderColor::all(Color::srgb_u8(31, 31, 31)),
+            Node {
+                height: px(height),
+                flex_shrink: 0.,
+                border: px(1.).all(),
+                ..default()
+            },
+        ))
+        .id();
+    let list = commands
+        .spawn((
+            ScrollArea,
+            ScrollPosition::default(),
+            Node {
+                flex_grow: 1.,
+                min_width: px(0.),
+                margin: UiRect::right(px(super::otui::SCROLL_W)),
+                flex_direction: FlexDirection::Column,
+                overflow: Overflow::scroll_y(),
+                ..default()
+            },
+        ))
+        .id();
+    commands.entity(outer).add_child(list);
+    super::hud_panes::scroll::spawn(commands, outer, None, list);
+    commands.entity(parent).add_child(outer);
+    list
+}
+fn label(commands: &mut Commands, skins: &Skins, parent: Entity, value: &str, gap: f32) {
+    let label = commands
+        .spawn((
+            source::text(value, source::font(skins.font.clone(), false)),
+            Node {
+                height: px(15.),
+                margin: UiRect::top(px(gap)),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
+        .id();
+    commands.entity(parent).add_child(label);
+}
+fn input_node() -> Node {
+    Node {
+        height: px(16.),
+        min_width: px(0.),
+        flex_shrink: 0.,
+        border: px(1.).all(),
+        padding: UiRect::horizontal(px(1.)),
+        ..default()
+    }
 }
 fn editor(commands: &mut Commands, skins: &Skins, parent: Entity, index: usize, value: &str) {
     let mut text = EditableText::new(value);
     text.allow_newlines = index == 4;
-    text.visible_lines = Some(if index == 4 { 3. } else { 1. });
+    text.visible_lines = Some(1.);
     text.max_characters = Some(if index == 4 || index == CONVERSATION_FIELD {
         wire::MAX_COMMENT_BYTES
     } else {
         wire::MAX_TARGET_BYTES
     });
+    let mut node = input_node();
+    if index == CONVERSATION_FIELD {
+        node.flex_grow = 1.;
+        node.flex_shrink = 1.;
+        node.flex_basis = px(0.);
+    }
     let entity = commands
         .spawn((
             Field(index),
@@ -368,16 +511,48 @@ fn editor(commands: &mut Commands, skins: &Skins, parent: Entity, index: usize, 
             source::font(skins.font.clone(), false),
             TextColor(source::TEXT_COLOR),
             TextLayout::default(),
-            source::frame(skins.inset.clone(), [1.; 4]),
+            BackgroundColor(Color::srgb_u8(57, 57, 57)),
+            BorderColor {
+                top: Color::srgb_u8(31, 31, 31),
+                left: Color::srgb_u8(31, 31, 31),
+                right: Color::srgb_u8(113, 113, 113),
+                bottom: Color::srgb_u8(113, 113, 113),
+            },
+            node,
+        ))
+        .id();
+    commands.entity(parent).add_child(entity);
+}
+fn option(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    generation: u64,
+    kind: Kind,
+    name: &str,
+) {
+    let suggestion = matches!(kind, Kind::Suggestion(_));
+    let entity = commands
+        .spawn((
+            bevy::ui_widgets::Button,
+            bevy::input_focus::tab_navigation::TabIndex(0),
+            Control { generation, kind },
+            BackgroundColor(Color::NONE),
             Node {
-                width: percent(100.),
-                min_height: px(28.),
+                height: px(if suggestion { 20. } else { 16. }),
                 flex_shrink: 0.,
-                padding: px(4.).all(),
+                flex_grow: if suggestion { 1. } else { 0. },
+                align_items: AlignItems::Center,
+                padding: UiRect::horizontal(px(2.)),
                 ..default()
             },
         ))
+        .observe(activate)
         .id();
+    let caption = commands
+        .spawn((source::text(name, source::font(skins.font.clone(), false)),))
+        .id();
+    commands.entity(entity).add_child(caption);
     commands.entity(parent).add_child(entity);
 }
 fn button(
@@ -387,10 +562,11 @@ fn button(
     generation: u64,
     kind: Kind,
     name: &str,
+    width: f32,
 ) {
     let entity = commands
         .spawn((
-            source::button(skins.buttons.clone(), 510.),
+            source::button(skins.buttons.clone(), width),
             Control { generation, kind },
         ))
         .observe(activate)
@@ -445,6 +621,7 @@ fn activate(
         }
     }
 }
+#[allow(clippy::too_many_arguments)] // Fields, controls, colours and status of one form are separate queries.
 fn sync(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
@@ -452,6 +629,7 @@ fn sync(
     guard: ModalGuard,
     fields: Query<(Entity, &Field, &EditableText)>,
     controls: Query<(Entity, &Control)>,
+    mut colors: Query<&mut BackgroundColor, With<Control>>,
     mut status: Query<&mut Text, With<Status>>,
 ) {
     if state.root.is_none() || state.generation != owner.generation() {
@@ -513,6 +691,24 @@ fn sync(
     }
     let panel = play.link.player_report_panel();
     for (entity, control) in &controls {
+        let selected = match control.kind {
+            Kind::Reason(id) => panel.fields[0].parse::<u8>() == Ok(id),
+            Kind::Action(id) => panel.fields[1].parse::<u8>() == Ok(id),
+            Kind::Suggestion(choice) => {
+                panel.suggestion.unwrap_or(wire::SanctionSuggestion::None) == choice
+            }
+            _ => false,
+        };
+        if let Ok(mut color) = colors.get_mut(entity) {
+            let next = if selected {
+                Color::srgba_u8(255, 255, 255, 34)
+            } else {
+                Color::NONE
+            };
+            if color.0 != next {
+                color.0 = next;
+            }
+        }
         let disabled = match control.kind {
             Kind::Send => editing || !play.link.rule_violation_can_send(),
             Kind::Conversation(intent) => editing || !play.link.rule_violation_can_request(intent),
@@ -526,26 +722,15 @@ fn sync(
         }
     }
     for mut text in &mut status {
-        let action = actions()
+        let help = panel.reason_help();
+        let evidence = help.lines().nth(1).unwrap_or_default();
+        let next = [panel.feedback.as_str(), panel.summary.as_str(), evidence]
             .into_iter()
-            .find(|(id, _)| panel.fields[1] == id.to_string())
-            .map_or("Choose an action", |(_, label)| label);
-        text.0 = format!(
-            "{}\nAction: {}\n{}\n{}",
-            panel.reason_help(),
-            action,
-            panel.feedback,
-            panel.summary
-        );
-        if panel.named_selected {
-            let selected = panel.suggestion.unwrap_or(wire::SanctionSuggestion::None);
-            if let Some((_, name)) = suggestions()
-                .into_iter()
-                .find(|(choice, _)| *choice == selected)
-            {
-                text.0.push('\n');
-                text.0.push_str(name);
-            }
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        if text.0 != next {
+            text.0 = next;
         }
     }
 }

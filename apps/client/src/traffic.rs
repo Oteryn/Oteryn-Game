@@ -1,5 +1,7 @@
 //! Bytes the game session sent and received, counted on the client's own stream wrapper for
 //! the diagnostics overlay. The server and the session crate count nothing.
+#[cfg(bevy_shell)]
+pub(crate) mod monitor;
 use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -35,10 +37,28 @@ impl Traffic {
 pub struct Counting<S> {
     inner: S,
     traffic: Arc<Traffic>,
+    #[cfg(bevy_shell)]
+    monitor: Option<monitor::Observer<S>>,
 }
 impl<S> Counting<S> {
     pub fn new(inner: S, traffic: Arc<Traffic>) -> Self {
-        Self { inner, traffic }
+        Self {
+            inner,
+            traffic,
+            #[cfg(bevy_shell)]
+            monitor: None,
+        }
+    }
+}
+
+impl Counting<oteryn_session_tcp::TcpTlsStream> {
+    pub(crate) fn game(inner: oteryn_session_tcp::TcpTlsStream, traffic: Arc<Traffic>) -> Self {
+        Self {
+            inner,
+            traffic,
+            #[cfg(bevy_shell)]
+            monitor: Some(monitor::Observer::game()),
+        }
     }
 }
 
@@ -62,6 +82,18 @@ impl<S: AsyncRead + Unpin> AsyncRead for Counting<S> {
                     Some(std::time::Instant::now());
             }
             self.traffic.received.fetch_add(read as u64, Relaxed);
+            #[cfg(bevy_shell)]
+            {
+                let this = self.as_mut().get_mut();
+                if let Some(m) = &mut this.monitor {
+                    m.record(&this.inner, true, &buf.filled()[before..]);
+                }
+            }
+        } else if let Poll::Ready(Err(_)) = &result {
+            #[cfg(bevy_shell)]
+            if let Some(m) = &self.monitor {
+                m.error(true);
+            }
         }
         result
     }
@@ -76,6 +108,18 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Counting<S> {
         let result = Pin::new(&mut self.inner).poll_write(cx, buf);
         if let Poll::Ready(Ok(written)) = result {
             self.traffic.sent.fetch_add(written as u64, Relaxed);
+            #[cfg(bevy_shell)]
+            {
+                let this = self.as_mut().get_mut();
+                if let Some(m) = &mut this.monitor {
+                    m.record(&this.inner, false, &buf[..written]);
+                }
+            }
+        } else if let Poll::Ready(Err(_)) = &result {
+            #[cfg(bevy_shell)]
+            if let Some(m) = &self.monitor {
+                m.error(false);
+            }
         }
         result
     }

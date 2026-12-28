@@ -627,9 +627,9 @@ fn named_node(app: &mut App, name: &str) -> Result<(Entity, Node), Box<dyn std::
 fn cyclopedia_window_uses_global_geometry_and_caption() -> TestResult {
     let (mut app, _, _) = fixture()?;
     let (_, window) = named_node(&mut app, "cyclopedia.window")?;
-    assert_eq!((window.width, window.height), (px(700.), px(538.)));
+    assert_eq!((window.width, window.height), (px(700.), px(560.)));
     let (tabs, bar) = named_node(&mut app, "cyclopedia.tabs")?;
-    assert_eq!(bar.height, px(36.));
+    assert_eq!(bar.display, Display::Grid);
     let (_, page) = named_node(&mut app, "cyclopedia.page")?;
     assert_eq!(page.height, px(420.));
     assert!(texts(&mut app).iter().any(|text| text == "Cyclopedia"));
@@ -639,7 +639,7 @@ fn cyclopedia_window_uses_global_geometry_and_caption() -> TestResult {
         .iter(app.world())
         .find_map(|(node, parent)| (parent.parent() == tabs).then_some(node.width))
         .ok_or("active tab absent")?;
-    assert_eq!(active, px(200.));
+    assert_eq!(active, percent(100.));
     Ok(())
 }
 

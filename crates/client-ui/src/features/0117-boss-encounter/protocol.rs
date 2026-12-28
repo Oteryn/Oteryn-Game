@@ -199,6 +199,9 @@ pub fn apply_result(panel: &mut BossEncounterPanel, result: &GatedCommandResult)
         {
             panel.catalogue_history.push(previous.after);
         }
+        if panel.catalogue_query.as_ref() != Some(&query) {
+            panel.filtered_selection = None;
+        }
         panel.catalogue = Some(page);
         panel.catalogue_query = Some(query);
         if !super::catalogue_cards(panel)

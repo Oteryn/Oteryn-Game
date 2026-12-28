@@ -25,14 +25,22 @@ pub(in crate::bevy_shell::game_ui::chat) fn tab_cycle(
 
 /// The selected tab's caption is white and the others grey.
 pub(in crate::bevy_shell::game_ui::chat) fn tab_colors(
-    controls: Query<(&Control, Has<bevy::ui::Checked>, &Children)>,
+    controls: Query<(&Control, Has<bevy::ui::Checked>, Has<UnreadTab>, &Children)>,
     mut captions: Query<&mut TextColor, With<source::ButtonCaption>>,
 ) {
-    for (control, checked, children) in &controls {
+    for (control, checked, unread, children) in &controls {
         if !matches!(control.action, Action::Tab(_)) {
             continue;
         }
-        let color = if checked { ACTIVE_TAB } else { INACTIVE_TAB };
+        let color = if unread && !checked {
+            UNREAD_ARROW
+        } else if let Some(table) = &crate::bevy_shell::game_ui::otui::TAB_CAPTIONS {
+            source::caption_state(table, false, false, checked, false, unread).0
+        } else if checked {
+            ACTIVE_TAB
+        } else {
+            INACTIVE_TAB
+        };
         for child in children {
             if let Ok(mut caption) = captions.get_mut(*child)
                 && caption.0 != color
@@ -55,10 +63,13 @@ pub(in crate::bevy_shell::game_ui::chat) fn placeholder(
         .play
         .as_ref()
         .map_or(ComposerMode::On, |play| play.link.chat_panel().console.mode);
-    let hint = if mode == ComposerMode::Auto {
-        AUTO_PLACEHOLDER
-    } else {
-        PLACEHOLDER
+    let polish =
+        oteryn_client_ui::localization::current() == oteryn_client_ui::localization::Language::Pl;
+    let hint = match (mode == ComposerMode::Auto, polish) {
+        (true, true) => "Kliknij, aby pisać",
+        (false, true) => "Wpisz wiadomość",
+        (true, false) => AUTO_PLACEHOLDER,
+        (false, false) => PLACEHOLDER,
     };
     let shown = mode != ComposerMode::Off
         && fields.iter().any(|(entity, field, text)| {

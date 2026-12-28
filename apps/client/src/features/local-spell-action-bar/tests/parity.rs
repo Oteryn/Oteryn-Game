@@ -67,11 +67,13 @@ fn multi_action_uses_first_ready_spell_through_play_queue_and_persists()
         }
         view.cast(std::num::NonZeroU32::MIN);
         view.tick(&link).map_err(|_| "tick")?;
-        use oteryn_session::SpellCastDisposition::{Cast, CoolingDown};
-        let attempts = (1..=expected.unwrap_or(3))
-            .map(|index| (index, if Some(index) == expected { Cast } else { CoolingDown }))
-            .collect::<Vec<_>>();
-        parity_multiaction::run_spell_multiaction(&outbox, commands.try_recv()?, &attempts)?;
+        if let Some(index) = expected {
+            parity_multiaction::run_spell_multiaction(
+                &outbox,
+                commands.try_recv()?,
+                &[(index, oteryn_session::SpellCastDisposition::Cast)],
+            )?;
+        }
         assert!(commands.try_recv().is_err());
     }
     let fixture = tempfile::tempdir()?;

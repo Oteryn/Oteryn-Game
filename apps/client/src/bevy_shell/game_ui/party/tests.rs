@@ -606,6 +606,7 @@ fn party_combat_rows_show_wire_vitals_summons_and_reachable_filters() -> Result 
     let current = "01900000-0000-7000-8000-000000000001";
     let other = "01900000-0000-7000-8000-000000000002";
     let choice = |id: &str, name: &str| ChannelChoice {
+        ping: Default::default(),
         id: id.into(),
         name: name.into(),
         pvp_type: DirectoryPvpType::OptionalPvp,

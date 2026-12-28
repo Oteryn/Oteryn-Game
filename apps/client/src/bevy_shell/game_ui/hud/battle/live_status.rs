@@ -26,7 +26,7 @@ pub(super) fn spawn(
         .spawn((
             Node {
                 position_type: PositionType::Absolute,
-                left: px(22.),
+                left: px(BAR_LEFT),
                 top: px(22.),
                 column_gap: px(5.),
                 ..default()
@@ -62,7 +62,7 @@ pub(super) fn spawn(
                 bevy::input_focus::tab_navigation::TabIndex(0),
                 Node {
                     position_type: PositionType::Absolute,
-                    right: px(1.),
+                    right: px(5.),
                     height: px(13.),
                     padding: UiRect::horizontal(px(3.)),
                     align_items: AlignItems::Center,
@@ -118,7 +118,7 @@ pub(in crate::bevy_shell::game_ui::hud) fn project(
         let height = px(if status.is_some() || follow.is_some() {
             34.
         } else {
-            22.
+            ROW_HEIGHT
         });
         if node.height != height {
             node.height = height;

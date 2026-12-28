@@ -101,8 +101,11 @@ pub(super) fn project(
             commands.entity(entity).despawn();
             continue;
         }
-        node.display = Display::None;
-        let Some((_, item)) = target.filter(|(entity, _)| *entity == tooltip.0) else {
+        let current = target.filter(|(entity, _)| *entity == tooltip.0);
+        if (!ready || current.is_none()) && node.display != Display::None {
+            node.display = Display::None;
+        }
+        let Some((_, item)) = current else {
             continue;
         };
         let next = summary(
@@ -140,11 +143,21 @@ pub(super) fn project(
             let bound = Vec2::new(width, height.min(viewport.y));
             let pointer = window.cursor_position().unwrap_or_default() / scale.0;
             let position = (pointer + Vec2::new(12., 20.)).min((viewport - bound).max(Vec2::ZERO));
-            node.left = px(position.x);
-            node.top = px(position.y);
-            node.width = px(width);
-            node.max_height = px(viewport.y);
-            node.display = Display::Flex;
+            if node.left != px(position.x) {
+                node.left = px(position.x);
+            }
+            if node.top != px(position.y) {
+                node.top = px(position.y);
+            }
+            if node.width != px(width) {
+                node.width = px(width);
+            }
+            if node.max_height != px(viewport.y) {
+                node.max_height = px(viewport.y);
+            }
+            if node.display != Display::Flex {
+                node.display = Display::Flex;
+            }
         }
     }
 }

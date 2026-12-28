@@ -130,11 +130,11 @@ pub(super) fn catalogue_filters(
             let caption = commands
                 .spawn((
                     source::button_caption(
-                        if filter.depot_only {
+                        term(if filter.depot_only {
                             "[x] Depot only"
                         } else {
                             "[ ] Depot only"
-                        },
+                        }),
                         skin.font.clone(),
                     ),
                     DepotCaption,
@@ -156,7 +156,10 @@ pub(super) fn catalogue_filters(
         .id();
     commands.entity(filters).add_child(apply);
     let caption = commands
-        .spawn(source::button_caption("Apply filters", skin.font.clone()))
+        .spawn(source::button_caption(
+            term("Apply filters"),
+            skin.font.clone(),
+        ))
         .id();
     commands.entity(apply).add_child(caption);
 }
@@ -180,11 +183,11 @@ pub(super) fn change_depot(
             commands.entity(event.source).remove::<bevy::ui::Checked>();
         }
         for mut text in &mut captions {
-            text.0 = if event.value {
+            text.0 = term(if event.value {
                 "[x] Depot only"
             } else {
                 "[ ] Depot only"
-            }
+            })
             .into();
         }
     }

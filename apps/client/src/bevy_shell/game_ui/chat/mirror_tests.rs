@@ -306,7 +306,10 @@ fn copy_speech_after_history_evicts_its_source() -> TestResult {
     );
     app.update();
     choose(&mut app, "Copy Message")?;
-    assert_eq!(app.world().resource::<Copied>().0, displayed);
+    // A row owns its layout line. Copy Message retains the log separator
+    // even after eviction, just like copying a multiline notice.
+    assert!(!displayed.ends_with('\n'));
+    assert_eq!(app.world().resource::<Copied>().0, format!("{displayed}\n"));
     assert!(app.world().resource::<ChatState>().menu.is_none());
     Ok(())
 }
@@ -330,6 +333,46 @@ fn copying_a_chat_link_requires_confirmation() -> TestResult {
             .0
             .contains("https://example.org")
     );
+    Ok(())
+}
+
+#[test]
+fn message_menu_ignore_hides_private_message_until_unignored() -> TestResult {
+    let (mut app, _) = console_app(
+        ChatRoomSet::default(),
+        vec![ChatLine::Private {
+            speaker_name: "Alice".into(),
+            text: "toggle example".into(),
+        }],
+    )?;
+    menu(&mut app, "toggle example", "Ignore Alice")?;
+    with_link(&mut app, |link| {
+        assert!(
+            link.chat_panel()
+                .console
+                .communication
+                .ignored
+                .contains("alice")
+        );
+    })?;
+    assert!(open_menu(&mut app, "toggle example").is_err());
+    with_link(&mut app, |link| {
+        link.chat_communication(
+            Some(oteryn_client_ui::chat::CommunicationList::Ignore),
+            "Alice",
+            false,
+        );
+    })?;
+    with_link(&mut app, |link| {
+        assert!(
+            !link
+                .chat_panel()
+                .console
+                .communication
+                .ignored
+                .contains("alice")
+        );
+    })?;
     Ok(())
 }
 

@@ -74,8 +74,14 @@ pub(super) fn project(
             commands.entity(root).add_child(opt);
         }
         for (caption, page) in [
-            ("Previous creatures", list.page.checked_sub(1)),
-            ("More creatures", matches.peek().map(|_| list.page + 1)),
+            (
+                local("Previous creatures", "Poprzednie stworzenia"),
+                list.page.checked_sub(1),
+            ),
+            (
+                local("More creatures", "Więcej stworzeń"),
+                matches.peek().map(|_| list.page + 1),
+            ),
         ] {
             if let Some(page) = page {
                 let opt = commands

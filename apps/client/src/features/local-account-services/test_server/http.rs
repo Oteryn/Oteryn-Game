@@ -12,11 +12,14 @@ impl MockPlatform {
         }));
         let state = authority.clone();
         runtime.spawn(async move {
-            while let Ok((mut stream,_))=listener.accept().await {
+            'connections: while let Ok((mut stream,_))=listener.accept().await {
                 let mut bytes=Vec::new();let mut chunk=[0;4096];
                 let text=loop {
-                    let Ok(n)=stream.read(&mut chunk).await else {return;}; if n==0 {return;}
-                    bytes.extend_from_slice(&chunk[..n]); if bytes.len()>16384 {return;}
+                    // A picker can close while its optional probe-list request is connecting.
+                    let Ok(n) = stream.read(&mut chunk).await else { continue 'connections };
+                    if n == 0 { continue 'connections; }
+                    bytes.extend_from_slice(&chunk[..n]);
+                    if bytes.len() > 16384 { continue 'connections; }
                     let text=String::from_utf8_lossy(&bytes).into_owned();
                     if let Some((head,body))=text.split_once("\r\n\r\n") {
                         let length=head.lines().find_map(|line|{let(k,v)=line.split_once(':')?;k.eq_ignore_ascii_case("content-length").then(||v.trim().parse::<usize>().ok()).flatten()}).unwrap_or(0);

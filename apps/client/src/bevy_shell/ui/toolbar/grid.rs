@@ -1,7 +1,5 @@
-//! The Tibia Global control buttons at the bottom of the fixed sidebar panel: Store on top of
-//! a five-column grid of 20x20 icon buttons, with Options, Logout and the button manager in a
-//! 42 px column on the right. Every toolbar entry has a grid button; the button manager picks
-//! which are shown.
+//! Store and collapse handle above a configurable five-column toolbar.
+//! The fixed right column keeps options, logout and the shortcut manager available.
 use super::{Control, HostOwner, TOOLBAR, open_toolbar};
 use crate::bevy_shell::{
     game_ui::{
@@ -12,46 +10,53 @@ use crate::bevy_shell::{
 };
 use bevy::{prelude::*, ui_widgets::Activate};
 
-/// Tibia Global control widget geometry (ControlButtons.qml).
-const LEFT_WIDTH: f32 = 108.;
-const RIGHT_WIDTH: f32 = 42.;
-const BUTTON: f32 = 20.;
-const PITCH: f32 = 22.;
+use crate::bevy_shell::game_ui::otui;
+const LEFT_WIDTH: f32 = otui::STORE_W;
+const RIGHT_WIDTH: f32 = otui::MENU_W;
+const HEADER_HEIGHT: f32 = otui::STORE_H;
+const BUTTON: f32 = otui::CELL;
+const PITCH: f32 = BUTTON + otui::GAP;
 const COLUMNS: u16 = 5;
+const SIDE_INSET: f32 = otui::STORE_LEFT - 2.; // The sidebar already supplies 2px per edge.
+const GRID_INSET: f32 = (LEFT_WIDTH - (COLUMNS as f32 * PITCH - (PITCH - BUTTON))) / 2.;
 
-/// The grid buttons shown until the player picks their own set in the button manager: the
-/// Tibia Global `controlButtonsOptions` defaults in their order, each mapped to the Oteryn
-/// feature that serves it (`tibia.*` ids are the [`EXTRA`] buttons with no toolbar entry).
+/// Five-column layout for new profiles. An explicit toolbar_order always wins.
 pub(in crate::bevy_shell) const DEFAULT: &[&str] = &[
-    "shell.skills",            // skillsWidget
-    "battle",                  // battleListWidget
-    "shell.spells",            // spellListWidget
-    "vip",                     // vipWidget
-    "tibia.lens_help",         // lenshelpFunction
-    "shell.quests",            // questDialog
-    "shell.notices",           // compendiumDialog
-    "cyclopedia",              // cyclopediaDialog
-    "highscores",              // highscoresDialog
-    "tibia.player_guide",      // playerGuide
-    "bars",                    // manageShortcuts
-    "wheel",                   // skillWheelDialog
-    "tasks",                   // taskboard
-    "prey",                    // preyDialog
-    "tibia.prey_widget",       // preyWidget
-    "shell.analysers",         // analyticsSelectorWidget
-    "bestiary_tracker",        // bestiaryTrackerWidget
-    "tibia.imbuement_tracker", // imbuementTrackerWidget
-    "forge",                   // exaltationForgeDialog
-    "proficiency",             // weaponProficiency
-    "bosstiary",               // bosstiaryDialog
-    "bosstiary_tracker",       // bosstiaryTrackerWidget
-    "tibia.boss_slots",        // bossslotsDialog
-    "tibia.friends",           // friendsDialog
-    "rewards",                 // rewardWallDialog
+    "shell.skills",
+    "battle",
+    "shell.spells",
+    "vip",
+    "tibia.lens_help",
+    "shell.quests",
+    "shell.notices",
+    "cyclopedia",
+    "highscores",
+    "tibia.player_guide",
+    "tibia.manage_shortcuts",
+    "shell.party",
+    "wheel",
+    "tibia.quest_tracker",
+    "shell.unjustified_points",
+    "prey",
+    "tibia.kill_tracker",
+    "rewards",
+    "shell.analysers",
+    "bosstiary",
+    "tibia.boss_slots",
+    "bosstiary_tracker",
+    "bestiary_tracker",
+    "tibia.imbuement_tracker",
+    "proficiency",
+    "forge",
+    "shell.social",
+    "tasks",
 ];
 /// A Tibia control button with no toolbar entry, opening the Oteryn view that serves it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::bevy_shell) enum Extra {
+    ManageShortcuts,
+    QuestTracker,
+    KillTracker,
     /// Lens help mode (features/local-lens-help).
     LensHelp,
     /// The guide pages in the Notices window (feature_dialogs/guide.rs).
@@ -82,6 +87,13 @@ pub(in crate::bevy_shell) const EXTRA: &[(&str, &str, Extra)] = &[
         "Imbuement Tracker",
         Extra::ImbuementTracker,
     ),
+    ("tibia.kill_tracker", "Kill Tracker", Extra::KillTracker),
+    (
+        "tibia.manage_shortcuts",
+        "Manage Shortcuts",
+        Extra::ManageShortcuts,
+    ),
+    ("tibia.quest_tracker", "Quest Tracker", Extra::QuestTracker),
     ("tibia.lens_help", "Lens Help", Extra::LensHelp),
     ("tibia.player_guide", "Player Guide", Extra::PlayerGuide),
     ("tibia.prey_widget", "Prey Widget", Extra::PreyWidget),
@@ -100,7 +112,8 @@ pub(in crate::bevy_shell) enum ControlButton {
     Manage,
 }
 /// Editable buttons in their catalog order, shared by the sidebar and its editor.
-pub(super) fn entries() -> impl Iterator<Item = (&'static str, &'static str, ControlButton)> {
+pub(in crate::bevy_shell) fn entries()
+-> impl Iterator<Item = (&'static str, &'static str, ControlButton)> {
     TOOLBAR
         .iter()
         .filter(|(_, control)| !FIXED.contains(&control.id()))
@@ -129,7 +142,7 @@ pub(in crate::bevy_shell) fn key(label: &str) -> String {
     format!("control-{}", words.join("-"))
 }
 /// Two-letter text fallback for an entry without its icon.
-fn short(label: &str) -> String {
+pub(in crate::bevy_shell) fn short(label: &str) -> String {
     let mut words = label.split_whitespace();
     match (words.next(), words.next()) {
         (Some(first), Some(second)) => first
@@ -150,18 +163,23 @@ pub(in crate::bevy_shell) fn spawn(commands: &mut Commands, skins: &Skins, regio
             Name::new("Control buttons"),
             Node {
                 width: percent(100.),
+                padding: UiRect::horizontal(px(SIDE_INSET)),
+                margin: UiRect::top(px(otui::GRID_TOP)),
                 flex_shrink: 0.,
                 justify_content: JustifyContent::SpaceBetween,
                 ..default()
             },
         ))
         .id();
-    let left = commands
+    let header = commands
         .spawn(Node {
-            width: px(LEFT_WIDTH),
+            width: percent(100.),
+            padding: UiRect::horizontal(px(SIDE_INSET)),
+            margin: UiRect::top(px(otui::STORE_TOP - 2.)),
             flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            row_gap: px(PITCH - BUTTON),
+            justify_content: JustifyContent::SpaceBetween,
+            height: px(HEADER_HEIGHT),
+            align_items: AlignItems::Center,
             ..default()
         })
         .id();
@@ -171,16 +189,16 @@ pub(in crate::bevy_shell) fn spawn(commands: &mut Commands, skins: &Skins, regio
         ControlButton::Store,
         "control-store",
         "Store",
+        LEFT_WIDTH,
     );
-    commands
-        .entity(store)
-        .entry::<Node>()
-        .and_modify(|mut node| node.width = px(LEFT_WIDTH));
     let grid = commands
         .spawn((
             ControlGrid,
             Node {
                 width: px(LEFT_WIDTH),
+                padding: UiRect::horizontal(px(GRID_INSET)),
+                flex_shrink: 0.,
+                align_content: AlignContent::Start,
                 display: Display::Grid,
                 grid_template_columns: RepeatedGridTrack::px(COLUMNS, BUTTON),
                 grid_auto_rows: vec![GridTrack::px(BUTTON)],
@@ -224,25 +242,57 @@ pub(in crate::bevy_shell) fn spawn(commands: &mut Commands, skins: &Skins, regio
         }
         commands.entity(grid).add_child(button);
     }
-    commands.entity(left).add_children(&[store, grid]);
     let right = commands
         .spawn(Node {
             width: px(RIGHT_WIDTH),
+            align_items: AlignItems::Center,
             flex_shrink: 0.,
             flex_direction: FlexDirection::Column,
             row_gap: px(PITCH - BUTTON),
             ..default()
         })
         .id();
+    let pair = commands
+        .spawn(Node {
+            justify_content: JustifyContent::Center,
+            column_gap: px(PITCH - BUTTON),
+            ..default()
+        })
+        .id();
     for (button, key, text) in [
-        (ControlButton::Options, "control-options", "Options"),
-        (ControlButton::Logout, "control-logout", "Logout"),
-        (ControlButton::Manage, "control-manage", "Edit"),
+        (ControlButton::Options, "control-options", "Op"),
+        (ControlButton::Logout, "control-logout", "Lo"),
     ] {
-        let entity = fixed(commands, skins, button, key, text);
-        commands.entity(right).add_child(entity);
+        let entity = fixed(commands, skins, button, key, text, BUTTON);
+        commands.entity(pair).add_child(entity);
     }
-    commands.entity(widget).add_children(&[left, right]);
+    let manage = fixed(
+        commands,
+        skins,
+        ControlButton::Manage,
+        "control-manage",
+        "Edit",
+        RIGHT_WIDTH,
+    );
+    commands.entity(right).add_children(&[pair, manage]);
+    let divider = commands
+        .spawn((
+            Name::new("Toolbar separator"),
+            Node {
+                width: px(2.),
+                flex_shrink: 0.,
+                align_self: AlignSelf::Stretch,
+                border: UiRect::right(px(1.)),
+                ..default()
+            },
+            BackgroundColor(Color::srgb_u8(33, 33, 32)),
+            BorderColor::all(Color::srgb_u8(95, 95, 93)),
+            Pickable::IGNORE,
+        ))
+        .id();
+    commands
+        .entity(widget)
+        .add_children(&[grid, divider, right]);
     let controls = commands
         .spawn(Node {
             flex_direction: FlexDirection::Row,
@@ -261,7 +311,7 @@ pub(in crate::bevy_shell) fn spawn(commands: &mut Commands, skins: &Skins, regio
                 oteryn_client_ui_bevy::button(
                     skins.buttons.clone(),
                     if matches!(action, MenuAction::Toggle) {
-                        84.
+                        RIGHT_WIDTH
                     } else {
                         30.
                     },
@@ -281,12 +331,29 @@ pub(in crate::bevy_shell) fn spawn(commands: &mut Commands, skins: &Skins, regio
             ))
             .id();
         commands.entity(button).add_child(text);
-        commands.entity(controls).add_child(button);
+        // The toggle sits beside Store; the touch zoom buttons keep their own row.
+        if matches!(action, MenuAction::Toggle) {
+            commands.entity(header).add_children(&[store, button]);
+        } else {
+            commands.entity(controls).add_child(button);
+        }
     }
-    commands.entity(region).add_children(&[controls, widget]);
+    commands
+        .entity(region)
+        .add_children(&[header, widget, controls]);
 }
 #[derive(Component)]
-struct MenuBody;
+pub(in crate::bevy_shell) struct MenuBody;
+
+// OTClient mainpanel.lua budgets 21px per row, though the OTUI grid uses
+// 20px icons with 2px gaps. Keep hit boxes intact and adjust only the gutter.
+fn grid_gutter_adjustment(visible: usize) -> f32 {
+    let rows = visible.div_ceil(COLUMNS as usize).max(2) as f32;
+    let budget = 28. + 20. + rows * 21. - 5.;
+    let grid = rows * PITCH - otui::GAP;
+    let chrome = otui::STORE_TOP + HEADER_HEIGHT + otui::GRID_TOP + 8.;
+    (budget - grid - chrome).max(-6.)
+}
 #[derive(Clone, Copy, Component)]
 pub(in crate::bevy_shell) enum MenuAction {
     Toggle,
@@ -342,14 +409,14 @@ fn fixed(
     button: ControlButton,
     key: &str,
     text: &str,
+    width: f32,
 ) -> Entity {
-    let entity = art::spawn(
-        commands,
-        &skins.font,
-        key,
-        text,
-        Vec2::new(RIGHT_WIDTH, BUTTON),
-    );
+    let height = if matches!(button, ControlButton::Store | ControlButton::Manage) {
+        HEADER_HEIGHT
+    } else {
+        BUTTON
+    };
+    let entity = art::spawn(commands, &skins.font, key, text, Vec2::new(width, height));
     commands
         .entity(entity)
         .insert((button, bevy::ui_widgets::Button))
@@ -357,19 +424,12 @@ fn fixed(
     entity
 }
 
-/// The grid buttons the player has enabled, in their order.
-fn enabled(owner: &HostOwner) -> Vec<String> {
-    owner
-        .settings
-        .preferences
-        .toolbar_order
-        .clone()
-        .unwrap_or_else(|| DEFAULT.iter().map(|id| (*id).to_owned()).collect())
-}
-
+#[allow(clippy::too_many_arguments)] // One observer routes every grid button to its own widget state.
 fn activate(
     event: On<Activate>,
     buttons: Query<&ControlButton>,
+    mut prey_tracker: Option<ResMut<crate::bevy_shell::game_ui::PreyTracker>>,
+    mut spell_dock: Option<ResMut<crate::bevy_shell::game_ui::spell_dock::Dock>>,
     mut owner: NonSendMut<HostOwner>,
     modal: crate::bevy_shell::game_ui::modal::ModalGuard,
     windows: crate::bevy_shell::ui::window_layout::OpenWindows,
@@ -397,9 +457,14 @@ fn activate(
             open_toolbar(&mut owner, Control::Options);
         }
         ControlButton::Logout => owner.request_logout_confirmation(),
-        ControlButton::Manage => manager.open = true,
+        ControlButton::Manage | ControlButton::Extra(Extra::ManageShortcuts) => manager.open = true,
         // The skills and analytics buttons toggle their sidebar widgets; opening the skills
         // widget also asks the server for fresh values.
+        ControlButton::Grid(Control::Spells) if spell_dock.is_some() => {
+            if let Some(dock) = spell_dock.as_deref_mut() {
+                dock.toggle(&owner);
+            }
+        }
         ControlButton::Grid(Control::Skills) => {
             toggle_skills(&mut owner, &mut widgets);
         }
@@ -409,7 +474,7 @@ fn activate(
         ControlButton::Grid(control) => {
             open_toolbar(&mut owner, control);
         }
-        ControlButton::Extra(extra) => open_extra(&mut owner, extra),
+        ControlButton::Extra(extra) => open_extra(&mut owner, extra, prey_tracker.as_deref_mut()),
     }
 }
 
@@ -433,18 +498,49 @@ fn toggle_skills(owner: &mut HostOwner, widgets: &mut SidebarWidgets) {
     }
 }
 
-fn open_extra(owner: &mut HostOwner, extra: Extra) {
+fn open_extra(
+    owner: &mut HostOwner,
+    extra: Extra,
+    tracker: Option<&mut crate::bevy_shell::game_ui::PreyTracker>,
+) {
     match extra {
+        Extra::ManageShortcuts => {} // intercepted in activate
+        Extra::QuestTracker => {
+            if let Some(play) = &owner.play {
+                if play.link.quest_tracker_visible() {
+                    play.link.quest_close_tracker();
+                } else {
+                    play.link.open_quest_tracker();
+                }
+            }
+        }
+        Extra::KillTracker => {
+            if let Some(play) = &owner.play
+                && play.link.analyser_panel().selected
+                && !play.view.gameplay_input_blocked(&play.link)
+            {
+                play.link
+                    .analyser_select(oteryn_client_ui::analyser::Tool::Kills.key());
+                play.link.analyser_open();
+            }
+        }
         Extra::PlayerGuide => {
             open_toolbar(owner, Control::Notices);
         }
         Extra::PreyWidget => {
-            open_toolbar(owner, Control::Shortcut("prey"));
+            if let (Some(play), Some(tracker)) = (&owner.play, tracker) {
+                tracker.toggle(owner.generation());
+                if tracker.visible.is_some() {
+                    play.link
+                        .prey_request(oteryn_client_ui::prey::Intent::Refresh);
+                }
+            }
         }
         Extra::BossSlots => {
             if !owner.settings.preferences.panel_visible("bosstiary") {
                 open_toolbar(owner, Control::Panel("bosstiary"));
             }
+            owner.boss_tab = crate::bevy_shell::owner::BossTab::Slots;
             owner.boss_slots_due = true;
             owner.poll_boss_slots();
         }
@@ -454,19 +550,66 @@ fn open_extra(owner: &mut HostOwner, extra: Extra) {
                 Extra::LensHelp => {
                     play.link.lens_toggle();
                 }
-                Extra::ImbuementTracker => play.link.open_imbue_tracker(),
+                Extra::ImbuementTracker => {
+                    if play.link.imbue_panel().tracker_open {
+                        play.link.imbue_tracker_close();
+                    } else {
+                        play.link.open_imbue_tracker();
+                    }
+                }
                 _ => play.link.account_friends_open(),
             }
         }
     }
 }
 
+#[cfg(test)]
+#[derive(Resource)]
+struct TestPath(std::path::PathBuf);
+
+pub(in crate::bevy_shell) struct GridPreview(super::live::Preview);
+impl FromWorld for GridPreview {
+    fn from_world(_world: &mut World) -> Self {
+        #[cfg(test)]
+        if let Some(path) = _world.get_resource::<TestPath>() {
+            return Self(super::live::Preview::watch(path.0.clone()));
+        }
+        Self(super::live::Live::default().0)
+    }
+}
+
+/// Control grids, disjoint from buttons and menu parts.
+type ControlGrids<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Children,
+        &'static ChildOf,
+        &'static mut Node,
+    ),
+    (
+        With<ControlGrid>,
+        Without<ControlButton>,
+        Without<MenuAction>,
+        Without<MenuBody>,
+    ),
+>;
+
+/// Menu bodies, disjoint from buttons and menu rows.
+type MenuBodies<'w, 's> =
+    Query<'w, 's, &'static mut Node, (With<MenuBody>, Without<ControlButton>, Without<MenuAction>)>;
+
 /// Shows the enabled grid buttons in the player's order.
+#[allow(clippy::too_many_arguments)] // Grids, menu bodies, buttons and menu rows are disjoint queries.
 pub(in crate::bevy_shell) fn project(
     mut commands: Commands,
     mut owner: NonSendMut<HostOwner>,
     mut widgets: ResMut<SidebarWidgets>,
-    grids: Query<(Entity, &Children), With<ControlGrid>>,
+    mut grids: ControlGrids,
+    live: Local<GridPreview>,
+    #[cfg(feature = "live-ui")] editor: Option<Res<super::editor::Editor>>,
+    mut bodies: MenuBodies,
     mut buttons: Query<(&ControlButton, &mut Node), Without<MenuAction>>,
     (touches, mut saw_touch): (Option<Res<Touches>>, Local<bool>),
     mut menu: Query<(&MenuAction, &mut Node), Without<ControlButton>>,
@@ -482,15 +625,33 @@ pub(in crate::bevy_shell) fn project(
         || touches.is_some_and(|touches| touches.iter().next().is_some());
     for (action, mut node) in &mut menu {
         if matches!(action, MenuAction::Zoom(_)) {
-            node.display = if *saw_touch {
+            let display = if *saw_touch {
                 Display::Flex
             } else {
                 Display::None
             };
+            if node.display != display {
+                node.display = display;
+            }
         }
     }
-    let enabled = enabled(owner);
-    for (grid, children) in &grids {
+    let enabled = owner.settings.preferences.toolbar_order.as_ref();
+    let layout = live.0.current();
+    #[cfg(feature = "live-ui")]
+    let layout = editor.as_ref().and_then(|e| e.draft).or(layout);
+    for (grid, children, parent, mut grid_node) in &mut grids {
+        if let Some(layout) = layout {
+            let cell = f32::from(layout.cell);
+            let gap = f32::from(layout.gap);
+            let inset = (LEFT_WIDTH - cell * 5. - gap * 4.) * 0.5;
+            if grid_node.column_gap != px(gap) || grid_node.padding.left != px(inset) {
+                grid_node.padding = UiRect::horizontal(px(inset));
+                grid_node.grid_template_columns = RepeatedGridTrack::px(COLUMNS, cell);
+                grid_node.grid_auto_rows = vec![GridTrack::px(cell)];
+                grid_node.column_gap = px(gap);
+                grid_node.row_gap = px(gap);
+            }
+        }
         let mut order = Vec::new();
         for child in children.iter() {
             let Ok((button, mut node)) = buttons.get_mut(child) else {
@@ -501,7 +662,17 @@ pub(in crate::bevy_shell) fn project(
                 ControlButton::Extra(extra) => extra.id(),
                 _ => continue,
             };
-            let rank = enabled.iter().position(|enabled| enabled == id);
+            if let Some(layout) = layout {
+                let side = px(f32::from(layout.cell));
+                if node.width != side || node.height != side {
+                    node.width = side;
+                    node.height = side;
+                }
+            }
+            let rank = enabled.map_or_else(
+                || DEFAULT.iter().position(|enabled| *enabled == id),
+                |items| items.iter().position(|enabled| enabled == id),
+            );
             let display = if rank.is_some() {
                 Display::Flex
             } else {
@@ -512,9 +683,22 @@ pub(in crate::bevy_shell) fn project(
             }
             order.push((rank.unwrap_or(usize::MAX), child));
         }
-        let current: Vec<Entity> = order.iter().map(|(_, entity)| *entity).collect();
+        let visible = order.iter().filter(|(rank, _)| *rank != usize::MAX).count();
+        let extra = layout.map_or(0., |l| {
+            let rows = visible.div_ceil(COLUMNS as usize).max(2) as f32;
+            rows * (PITCH - f32::from(l.cell + l.gap)) + f32::from(l.gap) - otui::GAP
+        });
+        let bottom = px(grid_gutter_adjustment(visible) + extra);
+        if let Ok(mut body) = bodies.get_mut(parent.parent())
+            && body.margin.bottom != bottom
+        {
+            body.margin.bottom = bottom;
+        }
+        if order.windows(2).all(|pair| pair[0].0 <= pair[1].0) {
+            continue;
+        }
         order.sort_by_key(|(rank, _)| *rank);
-        if order.iter().map(|(_, entity)| *entity).ne(current) {
+        {
             let sorted: Vec<Entity> = order.into_iter().map(|(_, entity)| entity).collect();
             commands.entity(grid).insert_children(0, &sorted);
         }
@@ -524,6 +708,66 @@ pub(in crate::bevy_shell) fn project(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn live_grid_updates_existing_button() -> Result<(), Box<dyn std::error::Error>> {
+        let path = std::env::temp_dir().join(format!("oteryn-grid-{}.otui", std::process::id()));
+        let source = include_str!("../../game_ui/sidebar.otui");
+        std::fs::write(&path, source)?;
+        let mut app = App::new();
+        app.insert_non_send(HostOwner::new(None)?)
+            .init_resource::<SidebarWidgets>()
+            .insert_resource(TestPath(path.clone()))
+            .add_systems(Update, project);
+        let body = app.world_mut().spawn((MenuBody, Node::default())).id();
+        let grid = app
+            .world_mut()
+            .spawn((ControlGrid, Node::default(), ChildOf(body)))
+            .id();
+        let button = app
+            .world_mut()
+            .spawn((
+                ControlButton::Grid(Control::Skills),
+                Node::default(),
+                ChildOf(grid),
+            ))
+            .id();
+        for cell in [20, 16, 20] {
+            std::fs::write(
+                &path,
+                source.replace("cell-size: 20 20", &format!("cell-size: {cell} {cell}")),
+            )?;
+            for _ in 0..80 {
+                app.update();
+                if app.world().get::<Node>(button).ok_or("grid button")?.width == px(cell as f32) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            assert_eq!(
+                app.world().get::<Node>(button).ok_or("grid button")?.width,
+                px(cell as f32)
+            );
+            assert_eq!(
+                app.world()
+                    .get::<Node>(grid)
+                    .ok_or("control grid")?
+                    .column_gap,
+                px(2.)
+            );
+        }
+        drop(app);
+        std::fs::remove_file(path)?;
+        Ok(())
+    }
+
+    #[test]
+    fn grid_reserves_the_native_height_without_hiding_shortcuts() {
+        for (count, rows, expected) in [(7, 2., 85.), (28, 6., 169.)] {
+            let height = 42. + rows * PITCH - otui::GAP + grid_gutter_adjustment(count);
+            assert_eq!(height, expected);
+        }
+    }
+
     #[test]
     fn boss_slots_are_read_after_the_catalogue_reply() -> Result<(), Box<dyn std::error::Error>> {
         use oteryn_client_runtime::boss_encounter::bosstiary_slots::COMMAND_TYPE_BOSSTIARY_SLOTS;
@@ -535,7 +779,7 @@ mod tests {
             link,
         });
         // The hidden panel opens and asks for its catalogue first.
-        open_extra(&mut owner, Extra::BossSlots);
+        open_extra(&mut owner, Extra::BossSlots, None);
         owner.poll_boss_slots();
         assert!(matches!(
             commands.try_recv(),

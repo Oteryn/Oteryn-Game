@@ -1,4 +1,4 @@
-//! The Misc page's local help guide: choose a topic and read it in the options window.
+//! The Help page's local help guide: choose a topic and read it in the options window.
 use super::*;
 use crate::play::help::Topic;
 use bevy::ui_widgets::Activate;
@@ -13,14 +13,23 @@ pub(super) fn build(
     help: Option<&(Topic, String)>,
 ) {
     let selected = help.map(|(topic, _)| *topic);
-    section::label(commands, parent, skins, tr!("Help"));
+    section::label(commands, parent, skins, keys::localized("Help", "Pomoc"));
     let bar = section::bar(commands, parent);
     for topic in Topic::ALL {
         let button = section::action(
             commands,
             bar,
             skins,
-            topic.label(),
+            if keys::polish() {
+                match topic {
+                    Topic::Faq => "Najczęstsze pytania",
+                    Topic::Manual => "Podręcznik gracza",
+                    Topic::Controls => "Sterowanie",
+                    Topic::Support => "Pomoc i zgłoszenia",
+                }
+            } else {
+                topic.label()
+            },
             150.,
             &format!("misc.help.{topic:?}"),
             selected.is_some_and(|chosen| chosen == topic),
@@ -42,7 +51,7 @@ fn pick(
     mut state: ResMut<OptionsState>,
     guard: ModalGuard,
 ) {
-    if !section::editable(&owner, &state, &guard, event.entity, Page::Misc) {
+    if !section::editable(&owner, &state, &guard, event.entity, Page::Help) {
         return;
     }
     let Ok(&Pick(topic)) = picks.get(event.entity) else {
@@ -59,7 +68,7 @@ mod tests {
 
     #[test]
     fn help_topics_navigate_and_show_the_local_guide_text() -> TestResult {
-        let mut app = super::super::tests::app(Page::Misc, None)?;
+        let mut app = super::super::tests::app(Page::Help, None)?;
         for topic in Topic::ALL {
             let button = app.world_mut().spawn(Pick(topic)).observe(pick).id();
             app.world_mut().trigger(Activate { entity: button });

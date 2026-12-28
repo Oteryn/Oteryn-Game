@@ -44,8 +44,56 @@ impl Browser {
         self.feed.news_text()
     }
     pub fn admission_news(&self, now: std::time::SystemTime) -> String {
-        let mut body = self.news();
-        for (offset, heading) in [(0, "Today"), (1, "Tomorrow")] {
+        self.daily_news(
+            now,
+            self.news(),
+            ["Today", "Tomorrow"],
+            "No events published.",
+        )
+    }
+    #[cfg(bevy_shell)]
+    pub(crate) fn admission_news_pl(&self, now: std::time::SystemTime) -> String {
+        let news = if self.feed.news.is_empty() {
+            "Brak aktualności.".into()
+        } else {
+            self.news()
+        };
+        self.daily_news(
+            now,
+            news,
+            ["Dzisiaj", "Jutro"],
+            "Brak zaplanowanych wydarzeń.",
+        )
+    }
+    #[cfg(bevy_shell)]
+    pub(crate) fn month_pl(&self) -> String {
+        let mut body = format!("Wydarzenia  ·  {:04}-{:02}\r\n", self.year, self.month);
+        let mut found = false;
+        for event in self
+            .feed
+            .events
+            .iter()
+            .filter(|e| (e.year, e.month) == (self.year, self.month))
+        {
+            found = true;
+            body.push_str(&format!(
+                "{}: {} — {}\r\n",
+                event.day, event.article.title, event.article.body
+            ));
+        }
+        if !found {
+            body.push_str("W tym miesiącu nie ma zaplanowanych wydarzeń.");
+        }
+        body
+    }
+    fn daily_news(
+        &self,
+        now: std::time::SystemTime,
+        mut body: String,
+        headings: [&str; 2],
+        empty: &str,
+    ) -> String {
+        for (offset, heading) in [0u64, 1].into_iter().zip(headings) {
             let date = utc_date(now, offset);
             body.push_str(&format!(
                 "\n\n{heading} ({:04}-{:02}-{:02} UTC)",
@@ -58,7 +106,8 @@ impl Browser {
                 .filter(|event| (event.year, event.month, event.day) == date)
                 .peekable();
             if events.peek().is_none() {
-                body.push_str("\nNo events published.");
+                body.push('\n');
+                body.push_str(empty);
             }
             for event in events {
                 body.push_str(&format!(

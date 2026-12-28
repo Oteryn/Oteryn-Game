@@ -1,0 +1,7 @@
+{
+  "mechanic": "0803-creature-health-hidden",
+  "kind": "panels",
+  "id": "0803-creature-health-hidden-names",
+  "status": "supported",
+  "entry": "protocol.rs::name"
+}

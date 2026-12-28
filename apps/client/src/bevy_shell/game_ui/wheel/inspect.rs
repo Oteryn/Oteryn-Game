@@ -16,10 +16,20 @@ pub(super) fn render(
     enabled: bool,
 ) {
     // Spatial actor references are opaque and cannot identify a Character for 6378.
-    widgets::label(commands, skins, parent, "Character ID (UUIDv7)");
+    widgets::label(
+        commands,
+        skins,
+        parent,
+        oteryn_client_ui::tr!("Character ID (UUIDv7)"),
+    );
     presets::text_field(commands, skins, parent, Field, value);
-    let button =
-        widgets::action_button(commands, skins, parent, "Inspect Character Wheel", enabled);
+    let button = widgets::action_button(
+        commands,
+        skins,
+        parent,
+        oteryn_client_ui::tr!("Inspect Character Wheel"),
+        enabled,
+    );
     commands
         .entity(button)
         .try_insert(Submit(key))

@@ -5,38 +5,56 @@ impl PlayView {
         now: Instant,
     ) {
         self.visuals
-            .retain(|cue| now.saturating_duration_since(cue.received) < VISUAL_LIFETIME);
+            .retain(|cue| numbers::alive(cue, now));
+        #[cfg(feature = "live-ui")]
+        self.trace_combat(events, false);
         for &kind in events {
-            if !numbers::merge(&mut self.visuals, kind, now) {
-                self.visuals.push(VisualCue { kind, received: now });
+            let strike = strike::confirmed(self, kind, events, now);
+            if strike.is_some() && self.combat_target.current.is_none() {
+                self.combat_target.cleared = None;
+            }
+            #[cfg(feature = "live-ui")]
+            if strike.is_some() && std::env::var_os("OTERYN_TRACE_MOTION").is_some() {
+                eprintln!("motion confirmed adjacent DamageDealt");
+            }
+            if !numbers::merge(&mut self.visuals, kind, now, strike) {
+                self.visuals.push(VisualCue { kind, received: now, strike: strike.map(|axis| (now, axis)) });
             }
         }
         let excess = self.visuals.len().saturating_sub(MAX_VISUAL_CUES);
         self.visuals.drain(..excess);
     }
 
+    #[cfg(test)]
     pub(in crate::play) fn advance_presentation(&mut self, now: Instant) -> Result<(), BatchError> {
+        self.sample_presentation(now)?;
+        self.project_presentation_at(now)
+    }
+
+    /// Structural map changes rebuild the scene. A moving actor only needs a new
+    /// pose and camera offset. The tick composes sprites once, after HUD updates.
+    pub(in crate::play) fn sample_presentation(&mut self, now: Instant) -> Result<(), BatchError> {
         self.scene.actor_animation(now, self.walk);
         self.advance_world_animation(now)?;
-        if self.appearances.iter().any(|entry| entry.entity.motion.is_some()) {
-            self.rebuild()?;
-        }
-        if self.visuals.is_empty() && !self.tutorial_overlay.enabled && self.hit_flash.is_none() {
-            return Ok(());
+        if self.appearances.iter().any(|entry| entry.entity.motion.is_some() || entry.entity.kind == oteryn_session::EntityKind::Npc) {
+            self.scene.scroll = self.camera_offset(now).unwrap_or([0.; 2]);
+            if self.scene.sample_actor_frame(&self.appearances, self.floor)? {
+                self.weather_scene();
+            }
         }
         self.hit_flash = self.hit_flash.filter(|received| {
             now.saturating_duration_since(*received)
                 < oteryn_client_ui::analyser_hit_attribution::HIT_FLASH_LIFETIME
         });
         self.visuals
-            .retain(|cue| now.saturating_duration_since(cue.received) < VISUAL_LIFETIME);
-        self.project_presentation_at(now)
+            .retain(|cue| numbers::alive(cue, now));
+        Ok(())
     }
 
     pub(in crate::play) fn project_presentation(&mut self, now: Instant) -> Result<(), BatchError> {
         self.scene.actor_animation(now, self.walk);
         self.advance_world_animation(now)?;
-        if self.appearances.iter().any(|entry| entry.entity.motion.is_some()) {
+        if self.appearances.iter().any(|entry| entry.entity.motion.is_some() || entry.entity.kind == oteryn_session::EntityKind::Npc) {
             self.rebuild()?;
         }
         self.project_presentation_at(now)
@@ -86,10 +104,10 @@ impl PlayView {
         actor_options.offsets = self
             .entities
             .iter()
-            .filter(|entity| entity.motion.is_some())
+            .filter(|entity| entity.motion.is_some() || entity.kind == oteryn_session::EntityKind::Npc)
             .map(|entity| (entity.entity, self.scene.actor_offset(entity.entity)))
             .collect();
-        let opponent = self.combat_target.and_then(|target| self.entities.iter().find(|held| held.entity == target && held.position.floor == self.floor));
+        let opponent = self.combat_target.current.and_then(|target| self.entities.iter().find(|held| held.entity == target && held.position.floor == self.floor));
         let opponent = opponent.map(|e| (TileCoord::new(e.position.x, e.position.y), self.scene.actor_offset(e.entity)));
         let hit_flash = self.hit_flash;
         let (view, atlas, batch) = self.scene.presentation_base()?;
@@ -105,6 +123,19 @@ impl PlayView {
             if game_window.combat_frames {
                 for (at, size) in [([x,y], [side,2.]), ([x,y+side-2.], [side,2.]), ([x,y], [2.,side]), ([x+side-2.,y], [2.,side])] {
                     pixel(batch, view, atlas, at, size, PresentationColor::Red)?;
+                }
+            }
+        }
+        if effects && game_window.attack_animation && opacity[0] != 0 {
+            for cue in &self.visuals {
+                if let Some((start, axis)) = cue.strike
+                    && let PresentationEventKind::ValueText { position, .. } = cue.kind
+                    && position.floor == self.floor
+                {
+                    let tile = TileCoord::new(position.x, position.y);
+                    if view.contains(tile) {
+                        strike::draw(batch, view, atlas, tile, axis, now.saturating_duration_since(start), opacity[0])?;
+                    }
                 }
             }
         }
@@ -169,15 +200,16 @@ impl PlayView {
                     secondary,
                     perfect_shot,
                     ..
-                } if position.floor == self.floor && progress < 1.0 => {
+                } if position.floor == self.floor && age < numbers::LIFETIME => {
                     let tile = TileCoord::new(position.x, position.y);
                     if !view.contains(tile) {
                         continue;
                     }
                     let [x, y] = view.tile_to_screen(tile);
-                    let center = x + view.tile_px() as f32 / 2.0;
+                    let ([dx, dy], alpha) = numbers::frame(age);
+                    let center = x + dx;
                     let line = lines.entry((position.x, position.y)).or_insert(0_u32);
-                    let top = y - progress * 32.0 - 12.0 * *line as f32;
+                    let top = y + dy - 12.0 * *line as f32;
                     *line += 1 + u32::from(secondary.is_some()) + u32::from(perfect_shot);
                     let start = batch.len();
                     number(batch, view, atlas, font, [center, top], primary)?;
@@ -189,24 +221,16 @@ impl PlayView {
                         let marker = tr!("Perfect Shot");
                         visual::label(batch, view, atlas, font, [center, above], marker, primary.color)?;
                     }
-                    if progress > 1. / 1.2 && batch.len() > start {
-                        let alpha = ((1. - progress) * 6. * 100.).clamp(0., 100.) as u8;
+                    if alpha < 100 && batch.len() > start {
                         batch.lighting.set_opacity(start..batch.len(), alpha)?;
                     }
                 }
                 PresentationEventKind::MagicEffect {
                     position,
                     effect_id,
-                    source,
+                    ..
                 } if position.floor == self.floor => {
-                    let alpha = if world.effects().is_boss_area(effect_id) { boss_opacity } else {
-                        match source {
-                            oteryn_session::PresentationSource::Own => opacity[0],
-                            oteryn_session::PresentationSource::Others => opacity[1],
-                            oteryn_session::PresentationSource::Creatures => opacity[2],
-                            oteryn_session::PresentationSource::Global => 100,
-                        }
-                    };
+                    let alpha = cue.effect_alpha(opacity, boss_opacity, world.effects());
                     if alpha == 0 { continue; }
                     if let Some(draws) = frame {
                         let start = batch.len();
@@ -287,15 +311,10 @@ impl PlayView {
                         visual::words(batch, view, atlas, font, position, words, progress)?;
                     }
                 }
-                PresentationEventKind::Missile { from, to, source, .. }
+                PresentationEventKind::Missile { from, to, .. }
                     if from.floor == self.floor && to.floor == self.floor =>
                 {
-                    let alpha = match source {
-                        oteryn_session::PresentationSource::Own => opacity[0],
-                        oteryn_session::PresentationSource::Others => opacity[1],
-                        oteryn_session::PresentationSource::Creatures => opacity[2],
-                        oteryn_session::PresentationSource::Global => 100,
-                    };
+                    let alpha = cue.effect_alpha(opacity, boss_opacity, world.effects());
                     if alpha == 0 { continue; }
                     let start = batch.len();
                     visual::missile(batch, view, atlas, from, to, progress, frame)?;

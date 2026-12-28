@@ -36,7 +36,6 @@ pub(super) fn open(owner: &mut HostOwner, id: &str) -> bool {
         "rewards" => (7, false, false),
         "forge" => (9, true, false),
         "outfit" => (4, false, true),
-        "prey" => (19, false, false),
         "proficiency" => (19, true, false),
         "wheel" => (26, false, false),
         "npc" => (27, true, false),
@@ -63,7 +62,10 @@ pub(super) fn open(owner: &mut HostOwner, id: &str) -> bool {
         "rewards" => link.daily_reward_input(&events),
         "forge" => link.item_forge_input(&events),
         "outfit" => link.appearance_input(&events),
-        "prey" => link.prey_input(&events),
+        "prey" => {
+            link.open_prey();
+            true
+        }
         "proficiency" => link.weapon_proficiency_input(&events),
         "wheel" => link.wheel_input(&events),
         "npc" => link.npc_dialogue_input(&events, &play.view),
@@ -81,7 +83,7 @@ pub(super) fn open(owner: &mut HostOwner, id: &str) -> bool {
             true
         }
         "store" => {
-            link.store_set_open(true);
+            link.store_toggle_open();
             true
         }
         "tasks" => {

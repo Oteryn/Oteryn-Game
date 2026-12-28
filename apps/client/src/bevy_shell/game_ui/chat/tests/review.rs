@@ -101,17 +101,70 @@ fn line(text: &str) -> ChatLine {
 }
 
 #[test]
-fn private_button_with_an_empty_name_opens_nothing() -> TestResult {
+fn open_button_confirms_selected_channel_without_a_private_name() -> TestResult {
     let (mut app, _commands, _outbox) = fixture()?;
     link(&app)?.chat_channel_dialog_open();
-    link(&app)?.chat_channel_dialog_select(0);
+    let index = link(&app)?
+        .chat_dialog_entries()
+        .len()
+        .checked_sub(1)
+        .ok_or("NPC entry")?;
+    link(&app)?.chat_channel_dialog_select(index);
     app.update();
+    let name = field(&mut app, Field::Recipient)?;
+    assert_eq!(app.world().resource::<InputFocus>().get(), Some(name));
     let button = control(&mut app, |action| matches!(action, Action::Conversation))?;
     app.world_mut().trigger(Activate { entity: button });
     app.update();
     let panel = link(&app)?.chat_panel();
-    assert!(panel.console.dialog.open);
-    assert_eq!(panel.console.current, None);
+    assert!(!panel.console.dialog.open);
+    assert_eq!(panel.console.current, Some(ChannelTab::Npc));
+    Ok(())
+}
+
+/// The server replaces the list of guild chats that this character may visit.
+fn guest_guilds(app: &App, guilds: &[u8]) -> TestResult {
+    use oteryn_client_ui::chat_guild_guest::{GuestRoom, replace_rooms};
+    let rooms = guilds.iter().map(|guild| GuestRoom {
+        guild: [*guild; 16],
+        name: format!("Guild {guild}"),
+    });
+    crate::play::feature_0007_chat::protocol::edit_chat_fixture(link(app)?, |panel| {
+        replace_rooms(&mut panel.console, rooms.collect());
+    });
+    Ok(())
+}
+
+#[test]
+fn a_refreshed_channel_list_never_opens_another_entry_than_the_chosen_one() -> TestResult {
+    let (mut app, _commands, _outbox) = fixture()?;
+    let chosen = ChannelEntry::Local(ChannelTab::GuildGuest([1; 16]));
+    for (refreshed, opens) in [([2, 3], false), ([2, 1], true)] {
+        guest_guilds(&app, &[1])?;
+        link(&app)?.chat_channel_dialog_open();
+        let index = link(&app)?
+            .chat_dialog_entries()
+            .iter()
+            .position(|entry| *entry == chosen)
+            .ok_or("guild row")?;
+        link(&app)?.chat_channel_dialog_select(index);
+        app.update();
+        let button = control(&mut app, |action| matches!(action, Action::Conversation))?;
+        // Once before the dialog draws the new list and once after it.
+        guest_guilds(&app, &refreshed)?;
+        if !opens {
+            app.world_mut().trigger(Activate { entity: button });
+            assert!(link(&app)?.chat_panel().console.dialog.open);
+        }
+        app.update();
+        app.world_mut().trigger(Activate { entity: button });
+        let console = link(&app)?.chat_panel().console;
+        assert_eq!(console.dialog.open, !opens);
+        let opened = opens.then_some(ChannelTab::GuildGuest([1; 16]));
+        assert_eq!(console.current, opened);
+        link(&app)?.chat_channel_dialog_cancel();
+        app.update();
+    }
     Ok(())
 }
 
@@ -253,8 +306,8 @@ fn the_mirrored_tab_follows_new_messages_and_scales_with_the_chat() -> TestResul
     app.insert_resource(scale);
     app.update();
     let node = app.world().get::<Node>(pane).ok_or("pane")?;
-    assert_eq!(node.top, px(widgets::TAB_HEIGHT * 1.5));
-    assert_eq!(node.bottom, px(widgets::INPUT_HEIGHT * 1.5));
+    assert_eq!(node.top, px(widgets::TAB_HEIGHT * 1.5 + 2.));
+    assert_eq!(node.bottom, px(widgets::INPUT_HEIGHT * 1.5 + 3.));
 
     // Another mirrored tab starts at its end, wherever the last one was left.
     long_content(&mut app, pane, 0.);
@@ -293,6 +346,26 @@ fn a_newly_selected_tab_is_scrolled_into_view() -> TestResult {
     app.update();
     // The tab's right edge (230) comes to the strip's right edge (100).
     assert_eq!(scrolled(&app, strip)?.x, 130.);
+
+    // Manually scrolling away must not retrigger reveal on the next frame.
+    app.world_mut()
+        .entity_mut(strip)
+        .insert(ScrollPosition::default());
+    app.update();
+    assert_eq!(scrolled(&app, strip)?.x, 0.);
+
+    // Narrowing the dock reveals the same selected channel again. Its start
+    // (170) stays visible when the tab no longer fits in the 40px viewport.
+    app.world_mut().entity_mut(strip).insert((
+        ComputedNode {
+            size: Vec2::new(40., 18.),
+            inverse_scale_factor: 1.,
+            ..default()
+        },
+        UiGlobalTransform::from_translation(Vec2::new(20., 0.)),
+    ));
+    app.update();
+    assert_eq!(scrolled(&app, strip)?.x, 170.);
     Ok(())
 }
 
