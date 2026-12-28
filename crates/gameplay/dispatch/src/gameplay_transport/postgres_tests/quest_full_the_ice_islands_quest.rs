@@ -122,8 +122,19 @@ async fn play(h: &Harness) -> TestResult {
         "oteryn:npc.lurik",
         "oteryn:npc.nor",
         "oteryn:npc.a_restless_soul",
+        "oteryn:npc.rose",
     ];
-    let [musher, dog, shaman, witch, kennels, society, camp, ghost] = contacts.map(|key| {
+    let [
+        musher,
+        dog,
+        shaman,
+        witch,
+        kennels,
+        society,
+        camp,
+        ghost,
+        florist,
+    ] = contacts.map(|key| {
         npcs.npcs
             .iter()
             .find(|n| n.key == key)
@@ -137,6 +148,7 @@ async fn play(h: &Harness) -> TestResult {
     });
     let (musher, dog, shaman, witch, kennels) = (musher?, dog?, shaman?, witch?, kennels?);
     let (society, camp, ghost) = (society?, camp?, ghost?);
+    let florist = florist?;
     let passage: serde_json::Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../../content/services/travel/crystal-helpers.json"
@@ -177,7 +189,7 @@ async fn play(h: &Harness) -> TestResult {
     for i in 1..=4 {
         obelisks.push(object(&format!("ice-islands/obelisk-{i}"))?);
     }
-    sites.extend([society, camp, ghost, altar.position, note.position]);
+    sites.extend([society, camp, ghost, florist, altar.position, note.position]);
     sites.extend(obelisks.iter().map(|o| o.position));
     sites.extend(targets.values().map(|(_, at)| *at));
     let mut cracks = Vec::new();
@@ -405,6 +417,32 @@ async fn play(h: &Harness) -> TestResult {
         for key in contacts {
             assert!(book.get(key).is_some(), "missing quest speaker {key}");
         }
+        let tyrsung = book
+            .get("oteryn:npc.buddel")
+            .ok_or("Buddel")?
+            .travel_routes
+            .iter()
+            .find(|route| route.route.key == "tyrsung")
+            .ok_or("Buddel to Tyrsung")?;
+        let gates = &tyrsung.route.required_quest_tracks;
+        assert!(gates.iter().any(|r| r.track
+            == "oteryn:quest-progress/quest/u8_0/barbarian_test/questline"
+            && r.minimum == 8));
+        assert!(gates.iter().any(|r| r.track
+            == "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline"
+            && r.minimum == 6
+            && r.maximum.is_none()));
+        let crystal = rewards
+            .iter()
+            .find(|r| r.key == "oteryn:quest-reward/waterskin-of-mead-memory-crystal")
+            .ok_or("Nor's crystal")?;
+        assert!(crystal.matches_keyword("crystal"));
+        let finale = rewards
+            .iter()
+            .find(|r| r.key == "oteryn:quest-reward/l5-norseman-base")
+            .ok_or("Hjaern's finale")?;
+        assert_eq!(finale.reply.len(), 4);
+        assert!(finale.reply[1].contains("frostheart shards"));
         owner.states.chat.install_npc_talk(Arc::new(book));
     }
     // This shared trial also exercises old definition hashes. All stage changes
@@ -418,8 +456,17 @@ async fn play(h: &Harness) -> TestResult {
             runtime.remove_dynamic_npc(key).map_err(debug)?;
         }
     }
-    let [iskan, sniffler, hjaern, siflind, nilsor, lurik, nor, soul] =
-        install_published(owner, admitted, contacts, &npcs).await?;
+    let [
+        iskan,
+        sniffler,
+        hjaern,
+        siflind,
+        nilsor,
+        lurik,
+        nor,
+        soul,
+        rose,
+    ] = install_published(owner, admitted, contacts, &npcs).await?;
     super::nihaka_fixtures::carried_prerequisites(owner, admitted, start, &[3577, 3456]).await?;
     macro_rules! stage {
         ($name:literal,$value:expr) => {{
@@ -648,8 +695,25 @@ async fn play(h: &Harness) -> TestResult {
     speak(owner, admitted, nilsor, &["hi", "mission", "yes"]).await?;
     stage!("mission06", 1);
     stage!("questline", 21);
-    // Rose's hydra tongue and Chephan's spoon and knife were bought in Venore.
-    for item in [7250_u32, 3468, 3469, 3031] {
+    approach!(florist);
+    let purse = Offering {
+        position: florist,
+        item: "oteryn:item.tibia.i3031".into(),
+        count: 100,
+    };
+    world::input_item(owner, fence.item_fence(), &purse, 7250, true).await?;
+    let before = quantity(h, owner, 3031).await?;
+    assert_eq!(quantity(h, owner, 7250).await?, 0);
+    speak(owner, admitted, rose, &["hi", "hydra tongue", "no"]).await?;
+    assert_eq!(quantity(h, owner, 3031).await?, before);
+    assert_eq!(quantity(h, owner, 7250).await?, 0);
+    speak(owner, admitted, rose, &["hi", "hydra tongue", "yes"]).await?;
+    assert_eq!(quantity(h, owner, 3031).await?, before - 100);
+    assert_eq!(quantity(h, owner, 7250).await?, 1);
+    stage!("questline", 21);
+    approach!(kennels);
+    // Prepare Chephan's spoon and knife and the waterskin fee.
+    for item in [3468_u32, 3469, 3031] {
         let offer = Offering {
             position: kennels,
             item: format!("oteryn:item.tibia.i{item}"),
@@ -737,7 +801,7 @@ async fn play(h: &Harness) -> TestResult {
     stage!("questline", 33);
     stage!("mission08", 2);
     approach!(camp);
-    speak(owner, admitted, nor, &["hi", "crystal"]).await?;
+    speak(owner, admitted, nor, &["hi", "memory crystal"]).await?;
     stage!("mission08", 3);
     assert_eq!(quantity(h, owner, 7281).await?, 1);
     approach!(society);
