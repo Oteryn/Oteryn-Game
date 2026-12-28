@@ -488,7 +488,7 @@ async fn play(h: &Harness) -> TestResult {
                     0
                 )
                 .await?,
-                UseDisposition::Rejected
+                UseDisposition::NothingToUse
             );
             stage!("mission02", 2);
         }
@@ -506,6 +506,7 @@ async fn play(h: &Harness) -> TestResult {
     use super::classic_quest_native_fixtures::use_tool;
     use oteryn_gameplay_quests::quest::world_callbacks::Offering;
     // Repeating the confirmation cannot create a second jug.
+    speak(owner, admitted, siflind, &["hi"]).await?;
     super::classic_quests_fixtures::talk_expecting(
         owner,
         admitted,
@@ -744,5 +745,19 @@ async fn play(h: &Harness) -> TestResult {
     assert_eq!(quantity(h, owner, 7289).await?, 0);
     let grants:i64=sqlx::query_scalar("SELECT count(*) FROM game_account_appearance_unlock_receipts WHERE unlock_key='oteryn:outfit.norseman/quest-grant/0'").fetch_one(&h.pool).await?;
     assert_eq!(grants, 1);
+    speak(owner, admitted, hjaern, &["hi"]).await?;
+    super::classic_quests_fixtures::talk_expecting(
+        owner,
+        admitted,
+        hjaern,
+        10_001,
+        "mission",
+        oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
+    )
+    .await?;
+    stage!("questline", 40);
+    stage!("norseman_outfit", 1);
+    let after:i64=sqlx::query_scalar("SELECT count(*) FROM game_account_appearance_unlock_receipts WHERE unlock_key='oteryn:outfit.norseman/quest-grant/0'").fetch_one(&h.pool).await?;
+    assert_eq!(after, grants);
     Ok(())
 }
