@@ -710,9 +710,9 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
                 before.ok_or("blocked rat step")? < peer_due,
                 "fixture requires the refused rat to be first"
             );
-            owner.clock_origin -= std::time::Duration::from_micros(
-                peer_due.saturating_sub(owner.owner_now().get()) + 100,
-            );
+            let now = owner.owner_now().get();
+            owner.clock_origin -=
+                std::time::Duration::from_micros(peer_due.saturating_sub(now) + 100);
             owner.drain_monster_melee().await;
         } else {
             next_pass(&mut owner).await?;

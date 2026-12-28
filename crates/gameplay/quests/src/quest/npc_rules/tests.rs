@@ -1140,9 +1140,10 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
     // Dream Courts, Tamoril, Gnomus, Julius and Citizen scopes remain registered.
     // Oramond adds Doubleday's survey equipment epoch, starting at 0.
     // Andrew adds one absent bait timer and two zero-initialized progress tracks.
+    // Dream Courts registers its main quest line, which Myzzi starts from 0.
     assert_eq!(
         defaults,
-        BTreeMap::from([(-1, 220 + 5 + 2 + 1), (0, 104 + 10 + 3 + 2)])
+        BTreeMap::from([(-1, 220 + 5 + 2 + 1), (0, 104 + 10 + 3 + 2 + 1)])
     );
     let postman = runtime
         .program("oteryn:quest.the_postman_missions_quest")
@@ -1573,9 +1574,10 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
     }
     // Oramond adds Doubleday's survey equipment epoch, starting at 0.
     // Andrew adds one absent bait timer and two zero-initialized progress tracks.
+    // Dream Courts registers its main quest line, which Myzzi starts from 0.
     assert_eq!(
         defaults,
-        BTreeMap::from([(-1, 220 + 5 + 2 + 1), (0, 104 + 10 + 3 + 2)])
+        BTreeMap::from([(-1, 220 + 5 + 2 + 1), (0, 104 + 10 + 3 + 2 + 1)])
     );
     for program in NpcRuleCatalog::embedded()
         .map_err(|e| e.to_string())?

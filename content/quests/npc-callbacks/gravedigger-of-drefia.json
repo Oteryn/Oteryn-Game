@@ -908,13 +908,17 @@
           "count": 1
         }
       ],
-      "give": null,
+      "give": {
+        "item": "oteryn:item.tibia.i3032",
+        "count": 2
+      },
       "outfit": null,
       "achievement": null,
       "reply": [
         "Ah... <sighs> Very good. Just say the word when you are ready for the next {mission}."
       ],
       "sources": [
+        "https://tibia.fandom.com/?curid=64410",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:268"
       ],
       "failure_reply": [
@@ -1295,6 +1299,7 @@
       ],
       "take": [],
       "give": null,
+      "experience": 1500,
       "outfit": null,
       "achievement": null,
       "reply": [
@@ -1302,6 +1307,7 @@
         "Now, the next mission awaits, {yes}?"
       ],
       "sources": [
+        "https://tibia.fandom.com/?curid=64410",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:152"
       ]
     },
@@ -1614,13 +1620,17 @@
           "count": 1
         }
       ],
-      "give": null,
+      "give": {
+        "item": "oteryn:item.tibia.i3030",
+        "count": 1
+      },
       "outfit": null,
       "achievement": null,
       "reply": [
         "Indeed it is! The second scroll piece! Splendid! Here you go - for your trouble. And now, on to the {next} scroll piece, {yes}? "
       ],
       "sources": [
+        "https://tibia.fandom.com/?curid=64410",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:330"
       ],
       "failure_reply": [
@@ -1702,7 +1712,10 @@
           "count": 1
         }
       ],
-      "give": null,
+      "give": {
+        "item": "oteryn:item.tibia.i3027",
+        "count": 3
+      },
       "outfit": null,
       "achievement": null,
       "reply": [
@@ -1710,6 +1723,7 @@
         "Ahh, that feels GOOD. Now, only two pieces left to hunt down! On to the {next} scroll piece, yes?"
       ],
       "sources": [
+        "https://tibia.fandom.com/?curid=64410",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:348"
       ],
       "failure_reply": [
@@ -2389,6 +2403,28 @@
           "set": 1
         }
       ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission62",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission63",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission64",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission65",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
       "take": [
         {
           "item": "oteryn:item.tibia.i18932",
@@ -2403,6 +2439,7 @@
         "I will take the flute back. Our bargain stands. You may take the scroll."
       ],
       "sources": [
+        "https://tibia.fandom.com/?curid=64410",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/elyen_ravenlock.lua:92"
       ]
     },

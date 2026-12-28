@@ -9,6 +9,8 @@ pub enum Target {
     #[default]
     Player,
     Npc,
+    /// The living creature that a carried item drives out.
+    Creature,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]

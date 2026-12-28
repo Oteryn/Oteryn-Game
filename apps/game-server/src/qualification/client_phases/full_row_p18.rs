@@ -219,6 +219,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         } else {
             None
         };
+        let prior_chests = if operation == Operation::Fusion {
+            fusion_chests(&client)?
+        } else {
+            Vec::new()
+        };
         let observed = command(
             &mut client,
             operation,
@@ -228,6 +233,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .await?;
         if validate(&observed)? {
+            if operation == Operation::Fusion && observed.body["succeeded"] == true {
+                inspect_fused_tier(&mut client, pair_ref, &prior_chests).await?;
+            }
             applied.push(operation);
         }
         observations.push(observed);
@@ -271,6 +279,51 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     Ok(())
 }
 
+fn fusion_chests(client: &DevClientSession) -> TestResult<Vec<NonZeroU64>> {
+    // content/items/custody.json identifies the Exaltation Chest.
+    let chest = provisioning::item_reference(&provisioning::item_index()?, 37561)?;
+    Ok(client.inventory().ok_or("forge chest inventory absent")?.entries.iter()
+        .filter(|item| item.item_definition_ref == chest)
+        .map(|item| item.handle).collect())
+}
+
+async fn inspect_fused_tier(
+    client: &mut DevClientSession,
+    definition: std::num::NonZeroU32,
+    prior_chests: &[NonZeroU64],
+) -> TestResult {
+    let mut chests = fusion_chests(client)?.into_iter().filter(|handle| !prior_chests.contains(handle));
+    let chest = chests.next().ok_or("successful fusion did not publish a new chest")?;
+    if chests.next().is_some() {
+        return Err("successful fusion published more than one chest".into());
+    }
+    let view = full_e2ef3::e2ei_a::open_container(client, chest).await?;
+    // The Forge places the target in durable ordinal 1 and any retained donor in
+    // ordinal 2. Container views show newest first. This tier-zero class-one pair
+    // always upgrades the target to tier 1 on success, regardless of the bonus.
+    let target = view.entries.last().copied().ok_or("fusion chest has no target")?;
+    if target.item_definition_ref != definition || target.count.get() != 1 {
+        return Err(format!("fusion chest target was {target:?}, expected one {definition}").into());
+    }
+    use oteryn_protocol_oteryn::inspection as wire;
+    let payload = wire::encode_request(wire::Request::Item(target.handle))
+        .map_err(|error| format!("fused target inspection: {error:?}"))?;
+    let result = character_prep::command_unless_busy(client, wire::CAPABILITY_INSPECTION_V1, wire::COMMAND_TYPE_INSPECTION, &payload).await?;
+    let observed = wire::decode_reply(&result.payload).map_err(|error| format!("{error:?}"))?;
+    let [inspected] = observed.items.as_slice() else {
+        return Err(format!("expected one fused target inspection, observed {observed:?}").into());
+    };
+    if result.status != CommandStatus::Accepted || observed.status != 1
+        || inspected.definition_ref != definition.get() || inspected.count != 1
+    {
+        return Err(format!("fused target inspection mismatch: {result:?}/{observed:?}").into());
+    }
+    if inspected.tier != 1 {
+        return Err(format!("fused target expected tier 1, observed {}", inspected.tier).into());
+    }
+    Ok(())
+}
+
 fn eligible_pair(operation: Operation, first: &preview::Item, second: &preview::Item) -> bool {
     if first.handle == second.handle
         || first.classification == 0
@@ -284,6 +337,7 @@ fn eligible_pair(operation: Operation, first: &preview::Item, second: &preview::
         Operation::Fusion => {
             first.definition_ref == second.definition_ref
                 && first.tier == second.tier
+                && first.tier == 0
                 && first.tier < first.maximum_tier
         }
         Operation::ConvergenceFusion => {
