@@ -1,11 +1,14 @@
 //! Real node sweep over every carried Item. Select explicitly with NODE_BOOT_E2E_ONLY=item_sweep.
 //! One character of the vocation in OTERYN_E2E_ITEM_SWEEP_VOCATION gets the Items of the batch,
 //! eight in one login, and does with each of them what a player does:
-//! 1. LOOK: the text names the Item and shows its attack, defence, armour, volume and weight.
+//! 1. LOOK: the text names the Item and shows its attack, defence, armour, volume, weight,
+//!    charges and duration.
 //! 2. Open it, when it is a container: the view has the authored size.
 //! 3. Wear it: it goes into its own slot, the combat pages of the Cyclopedia show exactly its
 //!    armour, attack, defence and protection, the skills, the speed and the other pages exactly
-//!    its bonuses, and taking it off gives the old values back.
+//!    its bonuses, the status bar shows its invisibility or regeneration with the time that is
+//!    left, a regeneration restores more than the character does alone, and taking it off gives
+//!    the old values back.
 //! 4. USE it: food and potions are consumed and a potion restores what its data says; an Item
 //!    with an action or a rune spell in Crystal does something.
 //! 5. Drop it on the ground.
@@ -32,7 +35,8 @@ const CHARACTER: usize = 0;
 const LEVEL: u32 = 1000;
 /// The most Items one fixture request grants.
 const LOGIN: usize = 8;
-const STEP: Duration = Duration::from_secs(30);
+/// Two measured regenerations take 25 s of it.
+const STEP: Duration = Duration::from_secs(60);
 /// Crystal's Item list with the ids that an Action script or a rune spell registers.
 const CRYSTAL: &str =
     include_str!("../../../../../tools/qualification/item_audit/crystal_items.tsv");
@@ -68,6 +72,12 @@ struct Item {
     absorb: BTreeMap<u8, i64>,
     /// What the worn form adds, by the name of its modifier.
     bonuses: BTreeMap<&'static str, i64>,
+    invisible: bool,
+    /// Health and mana that the worn form gives back in one tick, and its ticks.
+    regeneration: [Option<(u64, u64)>; 2],
+    charges: u64,
+    /// Milliseconds until it decays.
+    duration: u64,
     capacity: u64,
     food: bool,
     /// Lowest and highest restored amount of health and of mana.
@@ -154,6 +164,9 @@ const SKILL_BONUSES: [&str; 7] = [
 ];
 
 const SPEED: &str = "SPEED";
+/// Status bar entries of the condition catalogue: invisible, and regeneration.
+const INVISIBLE: u8 = 9;
+const REGENERATING: u8 = 21;
 const PERFECT_SHOT_RANGE: &str = "PERFECT_SHOT_RANGE";
 
 /// The readable modifiers of one definition: points as they are, percent in millionths.
@@ -185,6 +198,19 @@ fn bonuses(semantics: &Value) -> BTreeMap<&'static str, i64> {
     }
     found.retain(|_, value| *value != 0);
     found
+}
+
+/// The number or the truth of one modifier.
+fn modifier(semantics: &Value, kind: &str) -> Option<u64> {
+    let modifiers = at(semantics, &["skill_modifiers", "modifiers"])?.as_array()?;
+    let found = modifiers
+        .iter()
+        .find(|modifier| modifier["kind"].as_str() == Some(kind))?;
+    let value = &found["parameter"]["value"]["value"];
+    value
+        .as_u64()
+        .or_else(|| value.as_bool().map(u64::from))
+        .filter(|value| *value != 0)
 }
 
 /// One served definition; `None` for an Item that nobody can carry.
@@ -259,6 +285,11 @@ fn item(id: u32, semantics: &Value, uses: &BTreeMap<u32, &str>) -> Option<Item> 
         armor: number(&["protection", "armor"]),
         absorb,
         bonuses: bonuses(semantics),
+        invisible: modifier(semantics, "INVISIBILITY").is_some(),
+        regeneration: [["HEALTH_GAIN", "HEALTH_TICKS"], ["MANA_GAIN", "MANA_TICKS"]]
+            .map(|[gain, ticks]| modifier(semantics, gain).zip(modifier(semantics, ticks))),
+        charges: size(&["charges", "count"]),
+        duration: size(&["temporal", "duration"]),
         capacity: size(&["container", "capacity"]),
         food: kind == Some("FOOD"),
         potion,
@@ -298,6 +329,12 @@ impl Item {
         }
         if self.capacity != 0 {
             parts.push(format!("Vol:{}", self.capacity));
+        }
+        if self.charges != 0 {
+            parts.push(format!("Maximum charges: {}.", self.charges));
+        }
+        if self.duration != 0 {
+            parts.push(format!("Full duration: {} seconds.", self.duration / 1_000));
         }
         let weight = self.weight * u64::from(count);
         if weight != 0 {
@@ -821,6 +858,37 @@ async fn readable(client: &mut DevClientSession) -> TestResult<BTreeMap<&'static
     Ok(page)
 }
 
+/// The status bar entries of worn Items, with the milliseconds they have left.
+async fn worn_status(client: &mut DevClientSession) -> TestResult<BTreeMap<u8, i64>> {
+    use oteryn_protocol_oteryn::condition_status as wire;
+    let reply = client
+        .session_mut()
+        .settled_reply(
+            wire::CAPABILITY_CONDITION_STATUS_V1,
+            wire::COMMAND_TYPE_CONDITION_STATUS_QUERY,
+            &[],
+        )
+        .await?;
+    let status = wire::ConditionStatus::decode(&reply.payload)
+        .ok_or_else(|| format!("no status bar: {:?}", reply.status))?;
+    Ok(status
+        .conditions
+        .into_iter()
+        .filter(|entry| matches!(entry.icon, INVISIBLE | REGENERATING) && entry.sub_id == 0)
+        .map(|entry| (entry.icon, entry.remaining_ms))
+        .collect())
+}
+
+/// Health and mana that come back during two ticks of the worn Item.
+async fn restored(client: &mut DevClientSession, ticks: u64) -> TestResult<[u64; 2]> {
+    let before = pool(client)?;
+    client
+        .service_liveness(Duration::from_millis(2 * ticks + 500))
+        .await?;
+    let after = pool(client)?;
+    Ok([0, 1].map(|resource| after[resource].saturating_sub(before[resource])))
+}
+
 async fn wear(
     client: &mut DevClientSession,
     item: &Item,
@@ -852,6 +920,14 @@ async fn wear(
     let (worn, form) = worn;
     let dressed = combat(client).await;
     let gained = readable(client).await;
+    let form = forms.get(&form).copied().unwrap_or(item);
+    let status = worn_status(client).await;
+    let ticks = form.regeneration.iter().flatten().map(|(_, ticks)| *ticks);
+    let ticks = ticks.max().filter(|ticks| *ticks <= 10_000);
+    let restoring = match ticks {
+        Some(ticks) => Some(restored(client, ticks).await),
+        None => None,
+    };
     let outcome = put(client, worn, ItemMoveDestination::MainBackpack).await?;
     full_row_a17::require(outcome == ItemMoveOutcome::Moved, ("take off", outcome))?;
     character_prep::await_state(client, "item back in the backpack", |client, _| {
@@ -883,7 +959,43 @@ async fn wear(
     full_row_a17::require(values.is_empty(), ("stat, shown, authored", &values))?;
     let after = combat(client).await?;
     full_row_a17::require(after == bare, ("stats stay after taking off", bare, after))?;
-    let (gained, form) = (gained?, forms.get(&form).copied().unwrap_or(item));
+    let mut expected = BTreeSet::new();
+    if form.invisible {
+        expected.insert(INVISIBLE);
+    }
+    if form.regeneration != [None, None] {
+        expected.insert(REGENERATING);
+    }
+    let status = status?;
+    full_row_a17::require(
+        status.keys().copied().collect::<BTreeSet<_>>() == expected,
+        ("status bar", &status, &expected),
+    )?;
+    for left in status.into_values() {
+        // The step itself takes less than its budget.
+        let full = i64::try_from(form.duration)?;
+        let least = full - i64::try_from(STEP.as_millis())?;
+        full_row_a17::require(
+            if full == 0 {
+                left == -1
+            } else {
+                (least..=full).contains(&left)
+            },
+            ("time left", left, full),
+        )?;
+    }
+    if let (Some(worn), Some(ticks)) = (restoring, ticks) {
+        let (worn, alone) = (worn?, restored(client, ticks).await?);
+        for ((gain, worn), alone) in form.regeneration.iter().zip(worn).zip(alone) {
+            // Two ticks were due; the first can have come before the measurement.
+            let gain = gain.map_or(0, |(gain, _)| gain);
+            full_row_a17::require(
+                worn >= alone + gain,
+                ("regeneration", gain, worn, "alone", alone),
+            )?;
+        }
+    }
+    let gained = gained?;
     let wrong: Vec<_> = gained
         .iter()
         .map(|(kind, value)| {
@@ -903,6 +1015,13 @@ async fn wear(
     )
 }
 
+fn pool(client: &DevClientSession) -> TestResult<[u64; 2]> {
+    Ok(client
+        .actor_vitals()
+        .map(|vitals| [u64::from(vitals.health), u64::from(vitals.mana)])
+        .ok_or("no vitals")?)
+}
+
 /// The own natural regeneration while one potion is drunk.
 const REGENERATION: u64 = 60;
 
@@ -912,12 +1031,6 @@ async fn use_it(
     key: NonZeroU32,
     handle: ItemHandle,
 ) -> TestResult {
-    let pool = |client: &DevClientSession| {
-        client
-            .actor_vitals()
-            .map(|vitals| [u64::from(vitals.health), u64::from(vitals.mana)])
-            .ok_or("no vitals")
-    };
     let before = pool(client)?;
     let (reply, mut disposition, _) =
         character_prep::use_item_unless_busy(client, handle, Duration::from_secs(10)).await?;
@@ -986,6 +1099,9 @@ mod tests {
         assert!(items[&2920].action, "Crystal lights a torch on USE");
         assert!(items[&3577].food);
         assert!(items[&3155].rune, "sudden death rune");
+        // The worn forms of the ring of healing and of the stealth ring.
+        assert_eq!(items[&3100].regeneration[0], Some((6, 6_000)));
+        assert!(items[&3086].invisible && items[&3086].duration != 0);
         Ok(())
     }
 
