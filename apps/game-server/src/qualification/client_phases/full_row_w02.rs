@@ -192,35 +192,12 @@ async fn journey(
             format!("step-5-cooldown-refusal:observed-USE={repeated:?};need=Rejected").into(),
         );
     }
-    // The refusal names the boss and the time that is left.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    let mut shown = Vec::new();
-    while !shown.iter().any(|line: &String| {
-        line.contains("You have to wait") && line.contains("to face Faceless Bane again!")
-    }) {
-        if tokio::time::Instant::now() >= deadline {
-            return Err(format!(
-                "step-5-cooldown-words:observed={shown:?};need=You-have-to-wait-to-face-Faceless-Bane"
-            )
-            .into());
-        }
-        client.service_liveness(Duration::from_millis(50)).await?;
-        shown.extend(client.take_events().into_iter().filter_map(|event| {
-            matches!(
-                event,
-                oteryn_dev_client::SessionEvent::ServerMessage(_)
-                    | oteryn_dev_client::SessionEvent::ChatLine(_)
-            )
-            .then(|| format!("{event:?}"))
-        }));
-    }
+    let words = refusal_words(&mut client).await;
     let position = client.world_spatial().actor_position;
     if tile(position)? != LEVERS[0] {
         return Err(format!("step-5-no-second-entry:observed-position={position:?}").into());
     }
-    evidence(
-        "W02_CHECK step=5 status=PASS observed=cooldown-refusal-with-its-words-and-no-second-entry",
-    );
+    evidence("W02_CHECK step=5 status=PASS observed=cooldown-refusal-and-no-second-entry");
 
     let old_session = client.join_snapshot().game_session_id;
     let logout = client.session_mut().logout().await?;
@@ -243,6 +220,33 @@ async fn journey(
         return Err(format!("step-6-durable-recheck:observed-cooldown-match={},reward-match={},chest-status={:?};need=same-deadline-and-personal-reward-group", durable_cooldown.as_ref() == Some(&settled_cooldown), durable_reward.as_ref() == Some(&settled_reward), durable_chest.status).into());
     }
     evidence("W02_CHECK step=6 status=PASS observed=durable-state-after-fresh-admission");
+    // Asked last, so that missing words do not hide the durable checks.
+    words
+}
+
+/// The refused USE names the boss and the time that is left.
+async fn refusal_words(client: &mut DevClientSession) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let mut shown = Vec::new();
+    while !shown.iter().any(|line: &String| {
+        line.contains("You have to wait") && line.contains("to face Faceless Bane again!")
+    }) {
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "step-5-cooldown-words:observed={shown:?};need=You-have-to-wait-to-face-Faceless-Bane"
+            )
+            .into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+        shown.extend(client.take_events().into_iter().filter_map(|event| {
+            matches!(
+                event,
+                oteryn_dev_client::SessionEvent::ServerMessage(_)
+                    | oteryn_dev_client::SessionEvent::ChatLine(_)
+            )
+            .then(|| format!("{event:?}"))
+        }));
+    }
     Ok(())
 }
 
