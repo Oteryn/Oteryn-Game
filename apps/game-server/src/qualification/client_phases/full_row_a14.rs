@@ -305,9 +305,12 @@ async fn auction_journey(steps: &mut Steps, clients: &SeamClients<'_>) {
         .check("loser-is-refunded", 60, async {
             require(settled.is_some(), "the auction did not settle")?;
             // The auction worker refunds the losers in passes after the one that picks the winner.
-            until(&mut rival, 40, "refund of the losing bid", async |rival| {
-                Ok((a10::bank_gold(rival).await? != 0).then_some(()))
-            })
+            full_e2ef4::keep_alive(
+                &mut winner,
+                until(&mut rival, 40, "refund of the losing bid", async |rival| {
+                    Ok((a10::bank_gold(rival).await? != 0).then_some(()))
+                }),
+            )
             .await?;
             let row = lot_row(&mut rival, clients.world, &lot.house).await?;
             let left = a10::bank_gold(&mut rival).await?;

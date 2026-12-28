@@ -315,7 +315,8 @@ async fn quest_door(
         .await?;
     let iriana = npc_lookup::live_npc(client, world, iriana).await?;
     for text in ["hi", "quest"] {
-        full_row_a15::ask(client, iriana, text).await?;
+        let lines = full_row_a15::ask(client, iriana, text).await?;
+        evidence(&format!("A01_TALK said={text:?} heard={lines:?}"));
     }
 
     // Follow the correct bridge lanes from the published quest route. Visiting the wrong lane
@@ -411,7 +412,24 @@ async fn quest_door(
     })?;
     let (ordinal, closed, open) = door.ok_or("authored Jimmy quest door missing")?;
     client_row_m05::expect_map_pose(client, at, ordinal, closed, 0).await?;
-    open_and_enter(client, world, at, ordinal, open).await
+    let entered = open_and_enter(client, world, at, ordinal, open).await;
+    if entered.is_err() {
+        // Names the lane the pursuit was lost on; the check above keeps its own verdict.
+        let read = async {
+            let mut db = sqlx::PgConnection::connect(clients.url).await?;
+            sqlx::query_as::<_, (String, i64)>(
+                "SELECT track_key,value FROM game_character_quest_tracks
+                 WHERE character_id=encode($1,'hex')::uuid
+                   AND track_key LIKE '%top-of-the-city%' ORDER BY track_key LIMIT 8",
+            )
+            .bind(clients.characters[1].as_slice())
+            .fetch_all(&mut db)
+            .await
+        };
+        let tracks = within_fixture_database("A01 quest tracks", read).await?;
+        evidence(&format!("A01_TRACKS {tracks:?}"));
+    }
+    entered
 }
 
 async fn journey(

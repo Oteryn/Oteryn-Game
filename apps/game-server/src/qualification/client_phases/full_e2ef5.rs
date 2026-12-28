@@ -4984,6 +4984,48 @@ async fn walk_rat_site(
     Ok(true)
 }
 
+/// Walk to a tile whose four neighbours are free: a second summon needs a free tile beside its
+/// owner, and Rats live in narrow passages.
+async fn open_ground(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    companions: &[oteryn_dev_client::EntityRef],
+) -> TestResult {
+    use oteryn_dev_client::EntityKind;
+    for _ in 0..5 {
+        let here = tile(client.world_spatial().actor_position)?;
+        let occupied: BTreeSet<_> = client
+            .world_entities()
+            .into_iter()
+            .flat_map(|entities| entities.iter())
+            .filter(|entry| entry.kind == EntityKind::Creature)
+            .filter_map(|entry| tile(entry.position).ok())
+            .collect();
+        let free = |at: TilePos| at.floor == here.floor && !occupied.contains(&at);
+        let roomy = |at: TilePos| {
+            world
+                .base()
+                .tile(at.x, at.y, at.floor)
+                .is_some_and(|tile| !tile.protection_zone())
+                && [
+                    StepDirection::North,
+                    StepDirection::East,
+                    StepDirection::South,
+                    StepDirection::West,
+                ]
+                .into_iter()
+                .all(|direction| destination(world, at, direction).is_some_and(free))
+        };
+        let path = route_avoiding(world, here, roomy, free)
+            .ok_or_else(|| format!("companion: no open ground on this floor from {here:?}"))?;
+        if walk_rat_site(client, world, &path, companions).await? {
+            return Ok(());
+        }
+        client.service_liveness(Duration::from_millis(500)).await?;
+    }
+    Err("companion: creatures kept the way to open ground blocked".into())
+}
+
 /// A companion walks slower than its owner. The owner waits, as a player does, before it is lost.
 async fn companions_beside(
     client: &mut DevClientSession,
@@ -5125,6 +5167,31 @@ async fn rat_hunt(
             }
         }
         if reachable == 0 {
+            // A creature can hold a narrow passage for a while. A Rat that does so is the prey.
+            let here = client.world_spatial().actor_position;
+            if let Some(target) = client
+                .world_entities()
+                .and_then(|entities| nearest_named_rat(entities.iter(), here, excluded))
+            {
+                return Ok(target);
+            }
+            let from = tile(here)?;
+            let ever = sites.iter().any(|(floor, point)| {
+                town_action_route(world, from, |at| {
+                    at.floor == *floor
+                        && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) == 1
+                        && world
+                            .base()
+                            .tile(at.x, at.y, at.floor)
+                            .is_some_and(|tile| !tile.protection_zone())
+                }, true)
+                .is_some()
+            });
+            if ever && tokio::time::Instant::now() < deadline {
+                evidence(&format!("E2EF5_HUNT passage-held from={here:?}"));
+                client.service_liveness(Duration::from_secs(1)).await?;
+                continue;
+            }
             return Err("earned hunt requires a reachable compiled Rat spawn outside PZ".into());
         }
     }
@@ -5312,6 +5379,7 @@ async fn summons(
         "invalid-name-no-cost",
         companion_speech_refusal(client, "utevo res \"E2EF5 nonexistent creature\"").await?,
     );
+    open_ground(client, world, &[rat]).await?;
     let (second, _) = summon_rat(client, world, book, mana, false).await?;
     spell_ready(client, spell).await?;
     if client.actor_vitals().is_none_or(|v| v.mana < mana) {
