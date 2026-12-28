@@ -371,6 +371,42 @@ async fn play(h: &Harness) -> TestResult {
         admitted,
         &[oteryn_protocol_oteryn::world_spatial::CAPABILITY_PACED_MOVEMENT_V1],
     )?;
+    // Chat accepts its book once. Install the server's reward speakers before
+    // Sven's smaller two-NPC fixture, or Nor cannot open a conversation.
+    {
+        use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
+        use crate::gameplay_transport::npc_talk::NpcTalkBook;
+        use oteryn_gameplay_quests::quest::{authored_bindings, npc_rules, reward_callbacks};
+        let catalogue = NpcDataCatalogue::load(
+            std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content")),
+            std::ffi::OsStr::new("world"),
+            npc_catalogue_preproduction_limits(),
+        )
+        .map_err(debug)?;
+        let model = catalogue.service_model_for_project().map_err(debug)?;
+        let programs = npc_rules::NpcRuleCatalog::runtime().map_err(debug)?;
+        let authored = authored_bindings::native_dialogue_npcs().map_err(debug)?;
+        let rewards = reward_callbacks::load().map_err(debug)?;
+        let speakers = programs
+            .programs()
+            .iter()
+            .flat_map(|p| p.document.rules.iter().map(|r| r.npc.as_str()))
+            .chain(
+                rewards
+                    .iter()
+                    .filter(|r| r.carried_item.is_none())
+                    .map(|r| r.npc.as_str()),
+            )
+            .chain(authored.iter().map(String::as_str))
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>();
+        let book = NpcTalkBook::from_model_with_native_quests(&model, &speakers);
+        for key in contacts {
+            assert!(book.get(key).is_some(), "missing quest speaker {key}");
+        }
+        owner.states.chat.install_npc_talk(Arc::new(book));
+    }
     // This shared trial also exercises old definition hashes. All stage changes
     // are earned by talk, shop, drink and map use, including the mammoth report.
     Box::pin(trials::journey(owner, admitted, h))
