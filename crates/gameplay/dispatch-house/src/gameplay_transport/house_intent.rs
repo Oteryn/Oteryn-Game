@@ -250,6 +250,16 @@ impl<H: HouseHost> HouseOwner<'_, '_, '_, '_, H> {
                 return refuse(Reason::InvalidRequest);
             }
         };
+        // Door lists decide about doors only; the other lists decide who may stay inside.
+        let resident_scope = match &action {
+            HouseManagementAction::ReplaceAcl { list, .. }
+            | HouseManagementAction::ReplaceGuildAcl { list, .. }
+                if !matches!(list, HouseManagementList::Door { .. }) =>
+            {
+                house.runtime_scope().ok()
+            }
+            _ => None,
+        };
         let command_id = CommandId::new(command.command_id).ok()?;
         let request = HouseManagementRequest {
             house,
@@ -262,15 +272,19 @@ impl<H: HouseHost> HouseOwner<'_, '_, '_, '_, H> {
             fence,
             super::house_query::host::HouseGuildCommandReceipt::Management(request.clone()),
         );
-        reply_selected(
-            retry_management(self.root, async || {
-                self.root
-                    .commit_house_management(self.character, self.holder, fence, request.clone())
-                    .await
-            })
-            .await,
-            selected,
-        )
+        let result = retry_management(self.root, async || {
+            self.root
+                .commit_house_management(self.character, self.holder, fence, request.clone())
+                .await
+        })
+        .await;
+        // An unknown outcome may have committed; a needless mark costs each resident one read.
+        if let Some(scope) = resident_scope
+            && matches!(&result, Ok(_) | Err(HouseManagementError::Unavailable(_)))
+        {
+            self.states.house_access.changed(scope);
+        }
+        reply_selected(result, selected)
     }
 }
 pub async fn retry_management<T>(

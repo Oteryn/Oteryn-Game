@@ -19,6 +19,17 @@
       "note": "A retained move into or out of an activity stayed unanswered for the whole recovery window; the connection ends."
     },
     {
+      "event": "activity_source_room_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "room",
+        "reason"
+      ],
+      "codes": [],
+      "note": "At boot, a pinned boss room that the running content cannot serve, so its lever stays closed. Room name and refusal name only."
+    },
+    {
       "event": "admission_entry_decision",
       "level": "info",
       "span": false,
@@ -1051,6 +1062,14 @@
       "note": "House NPC trade receipt reconciliation could not classify the original trade."
     },
     {
+      "event": "house_resident_evicted",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "A player inside a House whose access ended was moved out through the ordinary exit."
+    },
+    {
       "event": "house_transfer_recovery_fence_failed",
       "level": "warn",
       "span": false,
@@ -2010,6 +2029,17 @@
       ],
       "codes": [],
       "note": "A USE did not become a skinning and falls through to the other USE owners. The stage is the closed set inventory, tool, ground or commit."
+    },
+    {
+      "event": "soul_war_room_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "room",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A Soul War lever was refused because the running content does not qualify its room. Room name and refusal name only."
     },
     {
       "event": "soulpit_owner_pass_failed",
