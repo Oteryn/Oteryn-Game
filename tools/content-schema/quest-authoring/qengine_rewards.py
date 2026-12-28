@@ -54,9 +54,8 @@ REWARD_GREETING_OWNERS = {
 }
 
 
-# Sven opens through the native Dialogue fallback, which also admits its
-# conditional greeting handling. Do not assign him a shared reward greeting.
-NATIVE_DIALOGUE_GREETING_NPCS = frozenset({"oteryn:npc.sven"})
+# Preserve native dialogue keywords for Elathriel and conditional greetings for Sven.
+NATIVE_DIALOGUE_GREETING_NPCS = frozenset({"oteryn:npc.elathriel", "oteryn:npc.sven"})
 
 
 def reward_greetings(callbacks, inputs, *, root=None):
@@ -5739,7 +5738,11 @@ def build():
             ROOT / "tools/content-schema/quest-authoring/cwdoor-npc-keys.json"
         ).read_bytes()
     )
-    offers.extend(numbered_keys["offers"])
+    # Offer denies unknown fields. Keep citations in the authoring rows.
+    offers.extend(
+        {k: v for k, v in row.items() if k != "sources"}
+        for row in numbered_keys["offers"]
+    )
     callbacks.sort(key=lambda c: c["key"])
     free_glove_offers.sort(key=lambda offer: (offer["npc"], offer["topic"]))
     # Cledwyn's and Gnomally's overlapping early replies retain source order.
