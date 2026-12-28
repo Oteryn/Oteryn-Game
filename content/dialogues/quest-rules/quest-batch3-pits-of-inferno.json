@@ -1,0 +1,1179 @@
+{
+  "schema": 1,
+  "program_key": "oteryn:quest-npc-program.pits-of-inferno",
+  "quest": "oteryn:quest.the_pits_of_inferno_quest",
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 10,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat1.lua:80-121",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_throne.lua:38-62"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-1-a-visit",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_1",
+      "trigger": "say",
+      "keywords": [
+        "pumin"
+      ],
+      "topics": [
+        0
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Sure, where else. Everyone likes to meet my master, he is a great demon, isn't he? Your name is ...?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat1.lua:80-83"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-1-b-name",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_1",
+      "trigger": "say",
+      "match_player_name": true,
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Alright |PLAYERNAME|. Vocation?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 2
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat1.lua:89-92"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-1-c-druid",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_1",
+      "trigger": "say",
+      "keywords": [
+        "druid"
+      ],
+      "topics": [
+        2
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "vocation",
+          "value": "oteryn:vocation.druid"
+        }
+      ],
+      "reply": [
+        "Huhu, please don't hurt me with your rod! Reason of your visit?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat1.lua:55-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat1.lua:94-97"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-1-c-knight",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_1",
+      "trigger": "say",
+      "keywords": [
+        "knight"
+      ],
+      "topics": [
+        2
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "vocation",
+          "value": "oteryn:vocation.knight"
+        }
+      ],
+      "reply": [
+        "Huhu, please don't hurt me with your sword! Reason of your visit?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat1.lua:55-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat1.lua:94-97"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-1-c-paladin",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_1",
+      "trigger": "say",
+      "keywords": [
+        "paladin"
+      ],
+      "topics": [
+        2
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "vocation",
+          "value": "oteryn:vocation.paladin"
+        }
+      ],
+      "reply": [
+        "Huhu, please don't hurt me with your bow! Reason of your visit?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat1.lua:55-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat1.lua:94-97"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-1-c-sorcerer",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_1",
+      "trigger": "say",
+      "keywords": [
+        "sorcerer"
+      ],
+      "topics": [
+        2
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "vocation",
+          "value": "oteryn:vocation.sorcerer"
+        }
+      ],
+      "reply": [
+        "Huhu, please don't hurt me with your wand! Reason of your visit?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat1.lua:55-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat1.lua:94-97"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-1-d-pumin",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_1",
+      "trigger": "say",
+      "keywords": [
+        "pumin"
+      ],
+      "topics": [
+        3
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "How very interesting. I need to tell that to my master immediately. Please go to my colleagues and ask for Form 356. You will need it in order to proceed."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat1.lua:84-87"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-2-a-visit",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_4",
+      "trigger": "say",
+      "keywords": [
+        "pumin"
+      ],
+      "topics": [
+        0
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "I'm not sure if you know what you are doing but anyway. Your name is?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat4.lua:81-84"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-2-b-name",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_4",
+      "trigger": "say",
+      "match_player_name": true,
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Alright |PLAYERNAME|. Vocation?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 2
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat4.lua:86-89"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-2-c-druid",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_4",
+      "trigger": "say",
+      "keywords": [
+        "druid"
+      ],
+      "topics": [
+        2
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "vocation",
+          "value": "oteryn:vocation.druid"
+        }
+      ],
+      "reply": [
+        "D R U I D, is that right?! What do you want from me?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat4.lua:55-62",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat4.lua:91-94"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-2-c-knight",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_4",
+      "trigger": "say",
+      "keywords": [
+        "knight"
+      ],
+      "topics": [
+        2
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "vocation",
+          "value": "oteryn:vocation.knight"
+        }
+      ],
+      "reply": [
+        "K N I G H T, is that right?! What do you want from me?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat4.lua:55-62",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat4.lua:91-94"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-2-c-monk",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_4",
+      "trigger": "say",
+      "keywords": [
+        "monk"
+      ],
+      "topics": [
+        2
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "vocation",
+          "value": "oteryn:vocation.monk"
+        }
+      ],
+      "reply": [
+        "M O N K, is that right?! What do you want from me?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat4.lua:55-62",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat4.lua:91-94"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-2-c-paladin",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_4",
+      "trigger": "say",
+      "keywords": [
+        "paladin"
+      ],
+      "topics": [
+        2
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "vocation",
+          "value": "oteryn:vocation.paladin"
+        }
+      ],
+      "reply": [
+        "P A L A D I N, is that right?! What do you want from me?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat4.lua:55-62",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat4.lua:91-94"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-2-c-sorcerer",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_4",
+      "trigger": "say",
+      "keywords": [
+        "sorcerer"
+      ],
+      "topics": [
+        2
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "vocation",
+          "value": "oteryn:vocation.sorcerer"
+        }
+      ],
+      "reply": [
+        "S O R C E R E R, is that right?! What do you want from me?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat4.lua:55-62",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat4.lua:91-94"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-2-d-356",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_4",
+      "trigger": "say",
+      "keywords": [
+        "356"
+      ],
+      "topics": [
+        3
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Sorry, you need Form 145 to get Form 356. Come back when you have it"
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "value": 2
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat4.lua:97-100"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-3-a-visit",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_3",
+      "trigger": "say",
+      "keywords": [
+        "pumin"
+      ],
+      "topics": [
+        0
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Tell me if you liked it when you come back. What is your name?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat3.lua:71-74"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-3-b-name",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_3",
+      "trigger": "say",
+      "match_player_name": true,
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Alright |PLAYERNAME|. Vocation?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 2
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat3.lua:76-79"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-3-c-druid",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_3",
+      "trigger": "say",
+      "keywords": [
+        "druid"
+      ],
+      "topics": [
+        2
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "vocation",
+          "value": "oteryn:vocation.druid"
+        }
+      ],
+      "reply": [
+        "I was a Druid, too, before I died!! What do you want from me?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat3.lua:81-84"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-3-c-knight",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_3",
+      "trigger": "say",
+      "keywords": [
+        "knight"
+      ],
+      "topics": [
+        2
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "vocation",
+          "value": "oteryn:vocation.knight"
+        }
+      ],
+      "reply": [
+        "I was a Knight, too, before I died!! What do you want from me?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat3.lua:81-84"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-3-c-monk",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_3",
+      "trigger": "say",
+      "keywords": [
+        "monk"
+      ],
+      "topics": [
+        2
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "vocation",
+          "value": "oteryn:vocation.monk"
+        }
+      ],
+      "reply": [
+        "I was a Monk, too, before I died!! What do you want from me?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat3.lua:81-84"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-3-c-paladin",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_3",
+      "trigger": "say",
+      "keywords": [
+        "paladin"
+      ],
+      "topics": [
+        2
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "vocation",
+          "value": "oteryn:vocation.paladin"
+        }
+      ],
+      "reply": [
+        "I was a Paladin, too, before I died!! What do you want from me?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat3.lua:81-84"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-3-c-sorcerer",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_3",
+      "trigger": "say",
+      "keywords": [
+        "sorcerer"
+      ],
+      "topics": [
+        2
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "vocation",
+          "value": "oteryn:vocation.sorcerer"
+        }
+      ],
+      "reply": [
+        "I was a Sorcerer, too, before I died!! What do you want from me?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat3.lua:81-84"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-3-d-145",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_3",
+      "trigger": "say",
+      "keywords": [
+        "145"
+      ],
+      "topics": [
+        3
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "That's right, you can get Form 145 from me. However, I need Form 411 first. Come back when you have it."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "value": 3
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat3.lua:87-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-4-a-411",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_1",
+      "trigger": "say",
+      "keywords": [
+        "411"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "eq",
+          "value": 3
+        }
+      ],
+      "reply": [
+        "Form 411? You need Form 287 to get that! Do you have it?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 4
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat1.lua:99-102"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-4-b-no",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_1",
+      "trigger": "say",
+      "keywords": [
+        "no"
+      ],
+      "topics": [
+        4
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "eq",
+          "value": 3
+        }
+      ],
+      "reply": [
+        "Oh, what a pity. Go see one of my colleagues. I give you the permission to get Form 287. Bye!"
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "value": 4
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat1.lua:107-110"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-5-287",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_2",
+      "trigger": "say",
+      "keywords": [
+        "287"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "eq",
+          "value": 4
+        }
+      ],
+      "reply": [
+        "Sure, you can get it from me. Here you are. Bye"
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "value": 5
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat2.lua:70-73"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-6-a-411",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_1",
+      "trigger": "say",
+      "keywords": [
+        "411"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "eq",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "Form 411? You need Form 287 to get that! Do you have it?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 5
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat1.lua:99-105"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-6-b-yes",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_1",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        5
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "eq",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "Great. Here you are. Form 411. Come back anytime you want to talk. Bye."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "value": 6
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat1.lua:112-115"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-7-145",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_3",
+      "trigger": "say",
+      "keywords": [
+        "145"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "eq",
+          "value": 6
+        }
+      ],
+      "reply": [
+        "Well done! You have form 411!! Here is Form 145. Have fun with it."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "value": 7
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat3.lua:90-93"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-8-356",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_4",
+      "trigger": "say",
+      "keywords": [
+        "356"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "eq",
+          "value": 7
+        }
+      ],
+      "reply": [
+        "You are better than I thought! Congratulations, here you are: Form 356!"
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "value": 8
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat4.lua:100-103"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/pumin-9-356",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_dead_bureaucrat_1",
+      "trigger": "say",
+      "keywords": [
+        "356"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "op": "eq",
+          "value": 8
+        }
+      ],
+      "reply": [
+        "INCREDIBLE, you did it!! Have fun at Pumin's Domain!"
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "value": 9
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dead_bureaucrat1.lua:117-120"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/sage-help",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_ghostly_sage",
+      "trigger": "say",
+      "keywords": [
+        "help"
+      ],
+      "guards": [],
+      "reply": [
+        "You will now be travelled out of here. Are you sure that you want to face that teleport?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_ghostly_sage.lua:53"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/sage-no",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_ghostly_sage",
+      "trigger": "say",
+      "keywords": [
+        "no"
+      ],
+      "topics": [
+        1
+      ],
+      "guards": [],
+      "reply": [
+        "Then stay here in these ghostly halls."
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_ghostly_sage.lua:53-55"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc-rule/pits-of-inferno/sage-yes",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "npc": "oteryn:npc.a_ghostly_sage",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        1
+      ],
+      "guards": [],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        },
+        {
+          "kind": "teleport",
+          "position": {
+            "x": 32834,
+            "y": 32275,
+            "floor": -9
+          }
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_ghostly_sage.lua:53-54"
+      ]
+    }
+  ],
+  "source_files": [
+    {
+      "path": "data-global/npc/a_dead_bureaucrat1.lua",
+      "sha256": "091bb1eab8384e47d7f8bd22255054177dd7871f08ea7af40cc80f9e6f3fd329",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8"
+    },
+    {
+      "path": "data-global/npc/a_dead_bureaucrat2.lua",
+      "sha256": "1aa6a35b0e5440d192a1543425a78f17973c53692bbb65b79733cbfc73d11e84",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8"
+    },
+    {
+      "path": "data-global/npc/a_dead_bureaucrat3.lua",
+      "sha256": "2dd641276430375b626c3c6f72f6a8fd16e53776402812f86bb9be4f8328852d",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8"
+    },
+    {
+      "path": "data-global/npc/a_dead_bureaucrat4.lua",
+      "sha256": "7d61c58556cb8740d55d414182ac54d5cdc6dbef7cf2ad11b4f8482f0397946e",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8"
+    },
+    {
+      "path": "data-global/npc/a_ghostly_sage.lua",
+      "sha256": "fcf00c567364b5d00e56ce8b2a63d0a5879731a25a4017c6ffb0c699947122f4",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8"
+    }
+  ]
+}
