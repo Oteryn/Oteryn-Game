@@ -40,6 +40,41 @@ pub fn matches_carried_site(
         .is_none_or(|site| position.is_some_and(|at| site.contains(at.x, at.y, at.floor)))
 }
 
+fn points_at(
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+    callback: &oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback,
+    target: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+) -> bool {
+    if let Some(area) = &callback.self_target {
+        return target.identity == actor.placement_identity()
+            && runtime.read_actor_position(actor).is_ok_and(|at| {
+                let at = at.position();
+                area.contains(at.x, at.y, at.floor)
+            });
+    }
+    let Some(key) = callback.creature_target.as_deref() else {
+        // A row for another player stays with the peer admission.
+        return true;
+    };
+    let visible = runtime.visible_entities();
+    if let Some(npc) = callback.npc_tool_target() {
+        return visible.npcs.iter().any(|c| {
+            c.actor.placement_identity() == target.identity
+                && c.generation == target.generation
+                && runtime.npc_key(c.actor) == Some(npc)
+        });
+    }
+    let summoned = callback.driven_out.as_ref().is_some_and(|out| out.summoned);
+    visible.creatures.iter().any(|c| {
+        c.actor.placement_identity() == target.identity
+            && c.generation == target.generation
+            && runtime
+                .check_quest_capture_subject(c.actor, key, summoned)
+                .is_ok()
+    })
+}
+
 /// What an item says when none of its rows applies now, such as a reward taken before. A corpse
 /// row has an own text only for its closed values, which the commit names.
 pub fn carried_refusal<'a>(
@@ -107,6 +142,27 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .read_actor_position(actor)
             .map(|at| Some(at.position()))
             .map_err(|_| ())
+    }
+
+    /// Rows that share one item are told apart by what the player pointed at: the kind of
+    /// creature, the NPC, or the area a self-use needs. The creature turn proves the target again.
+    #[allow(clippy::result_unit_err)]
+    pub async fn one_carried_callback(
+        &self,
+        actor: ExactActorRef,
+        intent: &UseIntent,
+        mut candidates: Vec<oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback>,
+    ) -> Result<Option<oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback>, ()> {
+        if candidates.len() > 1
+            && let Some(target) = intent.use_with
+        {
+            let runtime = self.runtime.lock().await;
+            candidates.retain(|callback| points_at(&runtime, actor, callback, target));
+        }
+        if candidates.len() > 1 {
+            return Err(());
+        }
+        Ok(candidates.pop())
     }
 
     pub async fn quest_hotkey_source(
@@ -738,7 +794,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         };
         let survey_position = self.carried_survey_position(actor, &bound).await?;
         let refused = carried_refusal(&bound);
-        let callback = {
+        let selected = {
             let sessions = self.states.quest_sessions.lock().map_err(|_| ())?;
             let tracks = sessions
                 .get(&command.game_session_id)
@@ -755,34 +811,37 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                             .is_some_and(|v| (s.minimum..=s.maximum).contains(&v))
                     })
                 };
-            let mut selected = bound.into_iter().filter(|c| {
-                (if let Some(target) = &c.corpse_target {
-                    corpse.is_some()
-                        && (!target.advance_decay || target_appearance == Some(target.appearance))
-                } else {
-                    (c.peer_requires.is_some()
-                        || c.creature_target.is_some()
-                        || c.self_target.is_some())
-                        == intent.use_with.is_some()
-                }) && matches_carried_site(c, survey_position)
-                    && reward_callbacks::fresh_carried_source(c, catalogue, tracks)
-                    && eligible(&c.storage)
-                    && c.requires.iter().all(|r| r.holds(catalogue, tracks))
-                    && c.state_ops
-                        .iter()
-                        .all(|op| op.advisory_holds(catalogue, tracks))
-                    && c.participants.iter().all(|p| {
-                        eligible(&p.storage)
-                            && p.state_ops
-                                .iter()
-                                .all(|op| op.advisory_holds(catalogue, tracks))
-                    })
-            });
-            let callback = selected.next().cloned();
-            if selected.next().is_some() {
-                return Ok(Some(outcome(UseDisposition::Rejected)));
-            }
-            callback
+            bound
+                .into_iter()
+                .filter(|c| {
+                    (if let Some(target) = &c.corpse_target {
+                        corpse.is_some()
+                            && (!target.advance_decay
+                                || target_appearance == Some(target.appearance))
+                    } else {
+                        (c.peer_requires.is_some()
+                            || c.creature_target.is_some()
+                            || c.self_target.is_some())
+                            == intent.use_with.is_some()
+                    }) && matches_carried_site(c, survey_position)
+                        && reward_callbacks::fresh_carried_source(c, catalogue, tracks)
+                        && eligible(&c.storage)
+                        && c.requires.iter().all(|r| r.holds(catalogue, tracks))
+                        && c.state_ops
+                            .iter()
+                            .all(|op| op.advisory_holds(catalogue, tracks))
+                        && c.participants.iter().all(|p| {
+                            eligible(&p.storage)
+                                && p.state_ops
+                                    .iter()
+                                    .all(|op| op.advisory_holds(catalogue, tracks))
+                        })
+                })
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let Ok(callback) = self.one_carried_callback(actor, intent, selected).await else {
+            return Ok(Some(outcome(UseDisposition::Rejected)));
         };
         let Some(callback) = callback else {
             // The same tool's fresh-corpse callback keeps its target owner.
