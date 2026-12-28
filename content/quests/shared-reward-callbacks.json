@@ -4023,10 +4023,10 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Nice work, take your outfit."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ezebeth.lua:sha256:280ef0cf3d3342ed33e7f156a029f096e32e7a593981099e522256fe47c14e82"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ezebeth.lua:80-86:sha256:280ef0cf3d3342ed33e7f156a029f096e32e7a593981099e522256fe47c14e82"
       ],
       "requires": [
         {

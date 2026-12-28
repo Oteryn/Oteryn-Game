@@ -2228,6 +2228,44 @@
           ]
         },
         {
+          "key": "oteryn:quest-reward/l3-glooth-engineer-base",
+          "quest": "oteryn:quest.dark_trails_quest",
+          "npc": "oteryn:npc.ezebeth",
+          "keywords": [
+            "outfit"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/dark_trails/outfit",
+              "minimum": -1,
+              "maximum": 0,
+              "set": 1
+            }
+          ],
+          "take": [],
+          "give": null,
+          "outfit": {
+            "outfit": "oteryn:outfit.glooth_engineer",
+            "addons": 0
+          },
+          "achievement": null,
+          "reply": [
+            "Nice work, take your outfit."
+          ],
+          "sources": [
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ezebeth.lua:80-86:sha256:280ef0cf3d3342ed33e7f156a029f096e32e7a593981099e522256fe47c14e82"
+          ],
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission18",
+              "minimum": 1,
+              "maximum": 1
+            }
+          ]
+        },
+        {
           "key": "oteryn:quest-reward/l3-glooth-engineer-first-high",
           "quest": "oteryn:quest.glooth_engineer_outfits_quest",
           "npc": "oteryn:npc.ezebeth",
