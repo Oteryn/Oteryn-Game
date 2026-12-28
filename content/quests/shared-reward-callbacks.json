@@ -422,7 +422,15 @@
         "Ah! Well done! Now we shall proceed with the seance, yes?"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/barnabas_dee.lua:74-82:sha256:bd1c28a5c34f121a36236902e4d7d3e5c985bfd14f2595b57ab0bd92040253ae"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/barnabas_dee.lua:74-82:sha256:bd1c28a5c34f121a36236902e4d7d3e5c985bfd14f2595b57ab0bd92040253ae",
+        "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/blue_pollen",
+          "minimum": 15,
+          "maximum": 2147483647
+        }
       ],
       "participants": [
         {
