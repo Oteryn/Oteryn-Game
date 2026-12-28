@@ -460,6 +460,187 @@
           "count": 1
         }
       }
+    },
+    {
+      "key": "oteryn:quest-callback/shadows-m11-shower",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32880,
+          "y": 31290,
+          "floor": -11
+        },
+        "appearance": 8647,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32880,
+            "y": 31290,
+            "floor": -11
+          },
+          "ordinal": 1,
+          "appearance": 8647
+        }
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission11",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "passages": [],
+      "reversible": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/shadows_of_yalahar_quest/movements_mission11.lua:18-36",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1011-1017"
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "success_message": "You are showered by strange energy!"
+    },
+    {
+      "key": "oteryn:quest-callback/shadows-m12-fenrock-enter",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32550,
+          "y": 31274,
+          "floor": -9
+        },
+        "appearance": 1949,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32550,
+            "y": 31274,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission12",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "passages": [],
+      "reversible": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/shadows_of_yalahar_quest/movements_mission12.lua:1-49"
+      ],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 32550,
+        "y": 31271,
+        "floor": -9
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/shadows-m12-fenrock-leave",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32550,
+          "y": 31272,
+          "floor": -9
+        },
+        "appearance": 1949,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32550,
+            "y": 31272,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission12",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "passages": [],
+      "reversible": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/shadows_of_yalahar_quest/movements_mission12.lua:1-49"
+      ],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 32550,
+        "y": 31275,
+        "floor": -9
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/shadows-m13-activate",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33269,
+          "y": 31789,
+          "floor": -11
+        },
+        "appearance": 2773,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33269,
+            "y": 31789,
+            "floor": -11
+          },
+          "ordinal": 2,
+          "appearance": 2773
+        }
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission13",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission12_lever",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "passages": [],
+      "reversible": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/shadows_of_yalahar_quest/actions_mission13.lua:11-38",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:408-414"
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "success_message": "The golem comes to life."
     }
   ]
 }
