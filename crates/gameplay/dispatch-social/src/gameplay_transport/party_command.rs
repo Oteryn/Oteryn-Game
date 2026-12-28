@@ -447,7 +447,7 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
             .host
             .observe_appearance(actor, admitted.game_session_id, true, entities)
             .await;
-        let icons = self.observe_party_skull(admitted).await.ok();
+        let icons = self.query_party_skull(admitted).await.ok();
         for row in projected.members.iter_mut().flat_map(|m| &mut m.list) {
             if row.distance <= 30 {
                 row.skull = icons

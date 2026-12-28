@@ -918,7 +918,7 @@ fn run_native_soulpit_scenario(
                                     let global = now >= global_due;
                                     if global { global_due = now.saturating_add(1_000_000); }
                                     let deadline = owner.drive_shared_soulpits(now,global).await
-                                        .map_err(|_| "actual Source completion return")?;
+                                        .map_err(|error| format!("actual Source completion return: {error}"))?;
                                     let current = owner.activity_runtimes.current_connection(source_admission);
                                     if current.game_session_id != source_admission.game_session_id
                                         && current.game_session_id != returning_player.game_session_id

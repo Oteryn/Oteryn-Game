@@ -14,7 +14,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
     ) -> Result<Vec<PartyIcon>, DurabilityError> {
-        self.social().observe_party_skull(admitted).await
+        self.social().query_party_skull(admitted).await
     }
 
     pub(super) async fn query_party_skull(

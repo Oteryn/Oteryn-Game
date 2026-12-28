@@ -2417,6 +2417,17 @@
       ],
       "codes": [],
       "note": "A quest script did not start because its table of waiting steps or triggers is full."
+    },
+    {
+      "event": "house_disposition_deferred",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason",
+        "error"
+      ],
+      "codes": [],
+      "note": "Items of a lost or left house were not delivered in this turn and stay stored; error is the closed error kind. The next turn tries again."
     }
   ]
 }

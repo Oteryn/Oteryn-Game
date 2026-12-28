@@ -340,13 +340,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Capacity is reserved only after every semantic/authentication check,
             // but before the durable GameSession mutation. M+1 therefore rejects
             // without creating a playable/committed session.
-            // A busy holder on the assignment read reserves nothing: retry the round.
             let reservation = match self
                 .reserve_runtime_player(
                     attempt.game_session_id,
                     <sha2::Sha256 as sha2::Digest>::digest(attempt.admission_material).into(),
                     *record.account_id.as_bytes(),
-                    budget.deadline,
+                    &budget,
                 )
                 .await
             {

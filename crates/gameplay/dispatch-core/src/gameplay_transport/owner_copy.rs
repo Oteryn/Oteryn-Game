@@ -249,6 +249,9 @@ pub struct Entry {
     gear_moves: u64,
     pub gear: Option<Gear>,
     pub worn: Option<Worn>,
+    /// The light of the items last known to be worn. A dropped copy leaves it: a light does not
+    /// go out while the gear is read again.
+    glow: Option<(u8, u8)>,
     pub quiver: Option<QuiverCopy>,
     /// Changes of gear that are not saved yet. A dropped copy leaves them.
     worn_moves: unsaved_worn::UnsavedWorn,
@@ -290,6 +293,7 @@ impl Entry {
             gear_moves: drops,
             gear: None,
             worn: None,
+            glow: None,
             quiver: None,
             worn_moves: unsaved_worn::UnsavedWorn::default(),
             taken_off: BTreeMap::new(),
@@ -305,6 +309,22 @@ impl Entry {
             loot_settings: None,
             market_stock: None,
         }
+    }
+
+    /// Takes `worn` as what the player wears now, with its light.
+    fn wear(&mut self, worn: Worn) {
+        self.glow = worn
+            .read
+            .equipment()
+            .items
+            .iter()
+            .filter_map(|item| {
+                oteryn_gameplay_world::item_light::worn_item_light(super::item_view::appearance_of(
+                    &item.definition,
+                ))
+            })
+            .reduce(|best, next| if next.0 > best.0 { next } else { best });
+        self.worn = Some(worn);
     }
 
     fn move_gear(&mut self, moves: u64) {
@@ -630,7 +650,7 @@ impl OwnerCopies {
             {
                 entry.clear(Part::Worn);
             }
-            entry.worn = Some(worn);
+            entry.wear(worn);
         });
     }
 
@@ -661,7 +681,7 @@ impl OwnerCopies {
                 quiver: quiver.clone(),
                 since: Instant::now(),
             });
-            entry.worn = Some(worn);
+            entry.wear(worn);
             entry.quiver = Some(quiver);
             entry.talisman = talisman;
             if proficiency.is_some() {
@@ -793,6 +813,11 @@ impl OwnerCopies {
         let copies = self.proven()?;
         let worn = copies.sessions.get(&session)?.worn.as_ref()?;
         Some(Arc::clone(&worn.read))
+    }
+
+    /// The brightest light of the items that `session` wears. It only draws, so it needs no proof.
+    pub fn glow(&self, session: GameSessionId) -> Option<(u8, u8)> {
+        self.lock()?.sessions.get(&session)?.glow
     }
 
     pub fn loot_settings(&self, session: GameSessionId) -> Option<Arc<DurableQuickLootSettings>> {

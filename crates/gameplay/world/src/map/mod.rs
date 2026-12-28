@@ -419,7 +419,8 @@ impl WorldBase {
             uniques,
         })
     }
-    /// Rebuild a pinned base with its admitted immutable epoch composition.
+    /// The base of a decoded bundle, for tests that edit one before they load it.
+    #[cfg(test)]
     pub(super) fn composed(
         bundle: &bundle::Bundle,
         keys: &[&str],
@@ -619,13 +620,14 @@ pub fn load_with_spawns(
     pins: &BundlePins,
     limits: LoadLimits,
 ) -> Result<(WorldBase, oteryn_world_bundle::spawn::Table), LoadError> {
-    load_daily_spawns(data, pins, limits, None)
+    load_daily_spawns(data, pins, limits, None, None)
 }
 
 fn load_daily_spawns(
     data: &[u8],
     pins: &BundlePins,
     limits: LoadLimits,
+    selection: Option<&oteryn_world_bundle::layers::Selection>,
     daily: Option<&daily::Projection>,
 ) -> Result<(WorldBase, oteryn_world_bundle::spawn::Table), LoadError> {
     // The trailer is the digest the reader then verifies; a bundle that does not claim the
@@ -640,7 +642,7 @@ fn load_daily_spawns(
     }
     let mut builder = Builder::default();
     let mut refused = None;
-    let visited = daily::visit(data, limits, daily, |manifest, sector| {
+    let visited = daily::visit(data, limits, selection, daily, |manifest, sector| {
         if builder.palette.is_none() {
             if let Err(error) = check_pins(manifest, pins) {
                 refused = Some(error);
@@ -729,10 +731,15 @@ fn palette(manifest: &Manifest) -> Vec<PaletteGround> {
                         .then_some((terrain.walkable?, terrain.ground_speed?))
                 })
                 // Shovel covers and walkable banks shipped under Item keys.
-.or_else(|| {
- if entry.family != oteryn_world_bundle::bundle::Family::Item { return None; }
- FACTS.item_ground.iter().find_map(|&(key,speed)| (entry.key==key).then_some((true,speed)))
-}),
+                .or_else(|| {
+                    if entry.family != oteryn_world_bundle::bundle::Family::Item {
+                        return None;
+                    }
+                    FACTS
+                        .item_ground
+                        .iter()
+                        .find_map(|&(key, speed)| (entry.key == key).then_some((true, speed)))
+                }),
         })
         .collect()
 }
