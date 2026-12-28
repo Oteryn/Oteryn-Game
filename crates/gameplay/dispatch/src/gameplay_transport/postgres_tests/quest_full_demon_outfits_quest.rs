@@ -16,7 +16,10 @@ use crate::gameplay_transport::{
 };
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_quests::quest::{reward_callbacks, world_callbacks::Position};
-use oteryn_protocol_oteryn::world_object::UseDisposition;
+use oteryn_protocol_oteryn::{
+    tutorial_notices::CAPABILITY_TUTORIAL_NOTICES_V1,
+    world_object::{CAPABILITY_WORLD_INTERACTION_V1, UseDisposition},
+};
 use std::time::Instant;
 
 #[test]
@@ -180,10 +183,31 @@ async fn play(h: &Harness) -> TestResult {
     let mut admitted = deps.admitted;
     admitted.runtime_actor = Some(deps.actor);
     admitted.first_entry = FirstEntryOutcome::Positioned;
-    let caps = &[4, 6, 13, 15, 16];
+    // The Annihilator achievement text is delivered on the tutorial notice channel.
+    let offered = owner.offered_capabilities();
+    let mut pending = vec![
+        CAPABILITY_WORLD_INTERACTION_V1,
+        CAPABILITY_TUTORIAL_NOTICES_V1,
+    ];
+    let mut supported = std::collections::BTreeSet::new();
+    while let Some(id) = pending.pop() {
+        if supported.insert(id) {
+            let capability = offered
+                .iter()
+                .find(|cap| cap.id == id)
+                .ok_or("missing journey capability")?;
+            pending.extend_from_slice(capability.requires);
+        }
+    }
+    let caps: Vec<_> = supported.into_iter().collect();
     admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(owner.offered_capabilities(), caps)
-            .ok_or("journey capabilities")?;
+        SelectedCapabilities::select(offered, &caps).ok_or("journey capabilities")?;
+    assert!(
+        admitted
+            .continuity
+            .selected_capabilities
+            .contains(CAPABILITY_TUTORIAL_NOTICES_V1)
+    );
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await
@@ -251,7 +275,7 @@ async fn play(h: &Harness) -> TestResult {
             .premium_current()
     );
     super::qengine_outfit_stories_fixtures::earn_level(&owner, &admitted, &authority, 100).await?;
-    let assert_unearned = || async {
+    let assert_stage = async |expected: Option<i64>| -> TestResult {
         let state = h
             .root
             .read_character_quest_state(&authority, fence.character_id)
@@ -259,12 +283,12 @@ async fn play(h: &Harness) -> TestResult {
             .map_err(debug)?;
         assert_eq!(
             state.tracks().get(&gate.track),
-            None,
-            "no Annihilator storage despite the independent claim"
+            expected.as_ref(),
+            "Annihilator claim and outfit handoff"
         );
         TestResult::Ok(())
     };
-    assert_unearned().await?;
+    assert_stage(None).await?;
     assert_eq!(
         use_target_with_achievement_status(
             &mut owner,
@@ -284,63 +308,78 @@ async fn play(h: &Harness) -> TestResult {
     assert_eq!(earned, (1, 1, 1));
     super::explorer_society_journey_fixtures::relocate(&owner, &admitted, approach).await?;
     let [npc] = install_positions(&owner, &admitted, [base.npc.as_str()], [avar]).await?;
-    // Check the Fandom plural separately before using Crystal's singular prompt.
-    assert!(
-        !talk(&mut owner, &admitted, npc, 2600, "hi")
-            .await?
-            .is_empty()
-    );
-    let plural = super::qengine_rewards_fixtures::talk_outcome(
-        &mut owner,
-        &mut admitted,
-        npc,
-        2601,
-        "outfits",
-    )
-    .await?;
-    eprintln!(
-        "outfits {:?} {:?}",
-        plural.disposition,
-        plural.conversation.map(|c| c.lines)
-    );
-    // The chest claim does not advance the NPC's storage. Try base first, then
-    // restart the conversation to exercise both addon gates independently.
-    assert_unearned().await?;
-    for (id, word) in [(2602, "base"), (2607, "shield"), (2612, "helmet")] {
-        talk(&mut owner, &admitted, npc, id, "bye").await?;
-        assert!(
-            !talk(&mut owner, &admitted, npc, id + 1, "hi")
-                .await?
-                .is_empty()
+    assert_stage(Some(gate.minimum)).await?;
+    let explanation = [
+        "Complete the Annihilator Quest for the base Demon outfit.",
+        "Finish the Demon Helmet Quest for the shield.",
+        "For the helmet, hunt down 6666 demons and finish the Demon Oak Quest.",
+        "Are you interested?",
+    ];
+    let outfit = base.outfit.as_ref().ok_or("base outfit")?;
+    assert_eq!(outfit.addons, 0);
+    let base_key = outfit.grant_key(0);
+    for (id, prompt, word) in [
+        (2600, "outfits", "shield"),
+        (2605, "outfit", "base"),
+        (2610, "outfits", "base"),
+        (2615, "outfit", "shield"),
+        (2620, "outfits", "helmet"),
+    ] {
+        assert!(!talk(&mut owner, &admitted, npc, id, "hi").await?.is_empty());
+        assert_eq!(
+            talk(&mut owner, &admitted, npc, id + 1, prompt).await?,
+            explanation
         );
-        for (command, prompt) in [(id + 2, "outfit"), (id + 3, "yes")] {
-            assert_eq!(
-                talk(&mut owner, &admitted, npc, command, prompt).await?,
-                ["Choose the base, shield or helmet."]
-            );
-        }
+        assert_eq!(
+            talk(&mut owner, &admitted, npc, id + 2, "yes").await?,
+            ["Choose the base, shield or helmet."]
+        );
         let reply = super::qengine_rewards_fixtures::talk_outcome(
             &mut owner,
             &mut admitted,
             npc,
-            id + 4,
+            id + 3,
             word,
         )
         .await?;
-        eprintln!(
-            "Avar Tar {word} {:?} {:?}",
-            reply.disposition,
-            reply.conversation.map(|c| c.lines)
-        );
-        assert_eq!(
-            reply.disposition,
-            oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
-            "{word} without prerequisite"
-        );
-        assert!(!reply.inventory_changed);
-        assert_unearned().await?;
-        let grants:(i64,i64) = sqlx::query_as("SELECT (SELECT count(*) FROM game_account_appearance_unlocks WHERE unlock_key LIKE 'oteryn:outfit.demon/quest-grant/%'), (SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/true_dedication')").fetch_one(&h.pool).await?;
-        assert_eq!(grants, (0, 0));
+        use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
+        if id == 2605 {
+            assert_eq!(reply.disposition, NpcIntentDisposition::Ok);
+            assert_eq!(reply.conversation.ok_or("base response")?.lines, base.reply);
+        } else {
+            assert_eq!(
+                reply.disposition,
+                NpcIntentDisposition::Rejected,
+                "{word} prerequisite or replay"
+            );
+            assert!(!reply.inventory_changed);
+        }
+        let owns_base = id >= 2605;
+        assert_stage(Some(if owns_base { gate.set } else { gate.minimum })).await?;
+        let state = h
+            .root
+            .read_character_quest_state(&authority, fence.character_id)
+            .await
+            .map_err(debug)?;
+        let [journey] = base.participants.as_slice() else {
+            return Err("Demon Outfits progress".into());
+        };
+        assert_eq!(journey.quest, "oteryn:quest.demon_outfits_quest");
+        assert_eq!(journey.storage.len(), 2);
+        for stage in &journey.storage {
+            assert_eq!(
+                state.tracks().get(&stage.track).copied(),
+                owns_base.then_some(stage.set)
+            );
+        }
+        let grants: (i64, i64, i64) = sqlx::query_as(
+            "SELECT
+                (SELECT count(*) FROM game_account_appearance_unlocks WHERE unlock_key=$1),
+                (SELECT count(*) FROM game_account_appearance_unlocks WHERE unlock_key LIKE 'oteryn:outfit.demon/quest-grant/%'),
+                (SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/true_dedication')"
+        ).bind(&base_key).fetch_one(&h.pool).await?;
+        assert_eq!(grants, (i64::from(owns_base), i64::from(owns_base), 0));
+        talk(&mut owner, &admitted, npc, id + 4, "bye").await?;
     }
     Ok(())
 }
