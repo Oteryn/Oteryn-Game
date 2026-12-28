@@ -14,9 +14,13 @@ use crate::foundation::{
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row, Transaction};
+mod icon_facts;
 pub mod ingress;
 mod notices;
+mod pvp_status;
+pub use icon_facts::{PartyIconFacts, PartyIconPlayer};
 pub use notices::MembershipNotice;
+pub use pvp_status::{PvpSituationFacts, PvpStatusFacts};
 type Result<T> = std::result::Result<T, SpellItemError>;
 fn reject(s: &'static str) -> SpellItemError {
     SpellItemError::Rejected(s)
@@ -817,9 +821,9 @@ async fn apply_world_party_command_inner(
             }
         }
         PartyAction::TransferLeader { target } => {
-            if snapshot.leader != Some(character)
-                || !snapshot.members.iter().any(|m| m.character == target)
-            {
+            if snapshot.leader.is_some_and(|leader| leader != character) {
+                disposition = "NOT_LEADER"
+            } else if !snapshot.members.iter().any(|m| m.character == target) {
                 disposition = "NOT_MEMBER"
             } else {
                 sqlx::query("UPDATE game_parties SET leader_character_id=encode($1,'hex')::uuid,revision=revision+1 WHERE party_id=encode($2,'hex')::uuid").bind(target.as_slice()).bind(party.ok_or(reject("leader party"))?.as_slice()).execute(&mut **tx).await?;
