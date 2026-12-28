@@ -95,6 +95,10 @@
       "keyword_mode": "exact",
       "guards": [
         {
+          "kind": "premium",
+          "value": true
+        },
+        {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
           "op": "lt",
