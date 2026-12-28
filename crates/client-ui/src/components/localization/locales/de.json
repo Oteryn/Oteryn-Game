@@ -1,4 +1,6 @@
 {
+ "Connection lost. Trying to reconnect in {}s.": "Verbindung verloren. Neuer Verbindungsversuch in {} s.",
+ "Connection lost. Reconnecting…": "Verbindung verloren. Verbindung wird wiederhergestellt…",
  "Account or character conflict (E1113). Check the selected account and character. If another session is open, log out or wait for it to end, then try again.": "Konto- oder Charakterkonflikt (E1113). Prüfe das gewählte Konto und den Charakter. Falls eine andere Sitzung aktiv ist, melde dich dort ab oder warte auf ihr Ende und versuche es erneut.",
  "VIP presence is visible": "VIP-Status sichtbar",
  "VIP presence is hidden": "VIP-Status verborgen",

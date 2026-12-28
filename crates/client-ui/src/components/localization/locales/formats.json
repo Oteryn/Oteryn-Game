@@ -1,4 +1,5 @@
 [
+ "Connection lost. Trying to reconnect in {}s.",
  "Last updated {} minutes ago",
  "Level, task and pilgrimage points: {}",
  "Level points: {}   Task and pilgrimage points: {}",
