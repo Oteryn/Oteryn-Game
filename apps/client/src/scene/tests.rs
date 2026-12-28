@@ -329,7 +329,11 @@ fn a_walking_actor_is_painted_after_the_ground_it_leaves() -> Result<(), BatchEr
                 assert_eq!(drawn.len(), 1, "{step}");
                 let at = drawn[0];
                 if own {
-                    assert_eq!(scene.player_quads(), &[at..at + 1], "{step}");
+                    assert_eq!(
+                        scene.player_quads(),
+                        std::slice::from_ref(&(at..at + 1)),
+                        "{step}"
+                    );
                 }
                 // The own quads stay on the screen while the map slides.
                 let place = |i: usize| {

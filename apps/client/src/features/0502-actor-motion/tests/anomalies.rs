@@ -93,15 +93,16 @@ fn walkers_never_vanish_jump_or_turn_back_at_uneven_frames() -> TestResult {
     const PACE_MS: u32 = 300;
     async fn scenario(mut client: Client, mut remotes: [Remote; 2]) -> TestResult {
         use StepDirection as D;
+        // The wire knows four facings: a diagonal step faces east or west.
         let circle = [
             NORTH,
-            (D::NorthEast, [1, -1]),
+            (D::East, [1, -1]),
             EAST,
-            (D::SouthEast, [1, 1]),
+            (D::East, [1, 1]),
             SOUTH,
-            (D::SouthWest, [-1, 1]),
+            (D::West, [-1, 1]),
             WEST,
-            (D::NorthWest, [-1, -1]),
+            (D::West, [-1, -1]),
         ];
         let mut now = Instant::now();
         client.frame(now)?;

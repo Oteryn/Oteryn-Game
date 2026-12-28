@@ -294,17 +294,18 @@ fn own_steps_in_a_row_flow_without_a_jump_or_a_stop() -> TestResult {
             .entity;
         let mut target = client.own_on_map(&landmark, now)?;
         let mut leg: Option<([f32; 2], Instant)> = None;
-        // Straight, a corner, and then every other direction.
+        // Straight, a corner, and then every other direction. The wire knows four facings: a
+        // diagonal step faces east or west.
         for (step, (direction, [dx, dy])) in [
             WEST,
             WEST,
             SOUTH,
-            (StepDirection::NorthWest, [-1, -1]),
-            (StepDirection::SouthEast, [1, 1]),
+            (StepDirection::West, [-1, -1]),
+            (StepDirection::East, [1, 1]),
             EAST,
             NORTH,
-            (StepDirection::NorthEast, [1, -1]),
-            (StepDirection::SouthWest, [-1, 1]),
+            (StepDirection::East, [1, -1]),
+            (StepDirection::West, [-1, 1]),
         ]
         .into_iter()
         .enumerate()
@@ -342,10 +343,7 @@ fn own_steps_in_a_row_flow_without_a_jump_or_a_stop() -> TestResult {
                 ]
             });
             target = [target[0] + side * dx as f32, target[1] + side * dy as f32];
-            let facing = pattern(match direction {
-                StepDirection::NorthEast | StepDirection::SouthEast => StepDirection::East,
-                other => other,
-            });
+            let facing = pattern(direction);
             for elapsed in (0..PACE_MS).step_by(20) {
                 let now = start + Duration::from_millis(u64::from(elapsed));
                 client.frame(now)?;
