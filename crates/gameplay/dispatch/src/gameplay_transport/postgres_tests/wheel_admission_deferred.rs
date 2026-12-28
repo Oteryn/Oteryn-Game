@@ -110,7 +110,13 @@ fn scenario(initialized: bool) -> TestResult {
                         .get_mut(&session)
                         .ok_or("quest retry entry")?
                         .retry_at = Some(std::time::Instant::now());
-                    owner.refresh_due_quest_sessions().await;
+                    // Other players keep the database busy: the cadence gets no background turn.
+                    let demand = h.root.foreground_demand()?;
+                    crate::durability::DurabilityRoot::with_background_holder(
+                        owner.refresh_due_quest_sessions(),
+                    )
+                    .await;
+                    drop(demand);
                     assert!(
                         owner
                             .states
