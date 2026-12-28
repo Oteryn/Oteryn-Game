@@ -6,7 +6,7 @@
 //! 3. Send `GroupAdd`, then `Edit(entry, comment, icon, notify, [group])`, `GroupRename`, and
 //!    `Query`; expect each accepted code-1 reply and the queried entry/group metadata changes.
 //! 4. Send duplicate `Add(target name)` as the refusal path; expect code 3 (ALREADY_LISTED),
-//!    no revision change, and a following query identical to the pre-refusal view.
+//!    the one revision every settled command takes, and a query identical to the pre-refusal view.
 //! 5. While the target is admitted, consume the native VIP-presence delta and expect ONLINE;
 //!    logout the target and expect OFFLINE, freshly admit it and expect ONLINE plus the login
 //!    notification bit. These are server-pushed deltas, not inferred socket state.
@@ -376,9 +376,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         "duplicate-add-refusal",
     )
     .await?;
-    if duplicate.code != 3 || duplicate.revision != retained.revision {
+    // Every settled command takes one revision, also a refused one: it spends a rate token.
+    if duplicate.code != 3 || Some(duplicate.revision) != retained.revision.checked_add(1) {
         return Err(format!(
-            "step=duplicate-refusal observed=reply:{duplicate:?} need=code-3-no-revision-delta"
+            "step=duplicate-refusal observed=reply:{duplicate:?} need=code-3-one-revision"
         )
         .into());
     }
@@ -440,7 +441,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         "fresh-query",
     )
     .await?;
-    if fresh.revision != retained.revision || view(&fresh, "fresh-query")? != retained_view {
+    if fresh.revision != duplicate.revision || view(&fresh, "fresh-query")? != retained_view {
         return Err(format!(
             "step=fresh-admission-durability observed=reply:{fresh:?} need=identical-durable-view"
         )

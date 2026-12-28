@@ -642,9 +642,7 @@ fn walk_end(world: &BundleWorld, goal: impl Fn(TilePos) -> bool) -> Option<TileP
 }
 
 async fn mail_steps(clients: &SeamClients<'_>, results: &mut Results) {
-    use oteryn_protocol_oteryn::item_view::{
-        ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome, WorldTilePosition,
-    };
+    use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
     let setup = verdict::indexed_timeout(Duration::from_secs(75), async {
         let recipient_name = full_row_g26::character_name(clients, 0).await?;
         let world = full_e2ef7::qualification_world(clients)?;
@@ -715,70 +713,38 @@ async fn mail_steps(clients: &SeamClients<'_>, results: &mut Results) {
         })
         .ok_or("no route to the authored mailbox")?;
         full_e2ef4::keep_alive(&mut recipient, walk(&mut sender, world, &path)).await?;
-        let mailbox_handle = full_row_e09::visible_mailbox_handle(&mut sender, &index, mailbox)?;
         let balance = full_row_e09::units(&sender, letter);
         Ok::<_, Box<dyn std::error::Error>>((
-            sender,
-            recipient,
-            mailbox,
-            initial,
-            first,
-            second,
-            mailbox_handle,
-            text,
-            letter,
-            balance,
+            sender, recipient, mailbox, initial, first, second, text, letter, balance,
         ))
     })
     .await;
-    let (
-        mut sender,
-        mut recipient,
-        mailbox,
-        initial,
-        handle,
-        second,
-        mailbox_handle,
-        text,
-        letter,
-        balance,
-    ) = match setup {
-        Ok(Ok(value)) => value,
-        Ok(Err(error)) => {
-            results.fail("drag-letter-to-mailbox", &error.to_string());
-            results.fail("read-delivered-letter", "mail-setup-failed");
-            results.fail("second-post-exhausted", "mail-setup-failed");
-            return;
-        }
-        Err(_) => {
-            results.fail("drag-letter-to-mailbox", "mail-setup-timed-out");
-            results.fail("read-delivered-letter", "mail-setup-timed-out");
-            results.fail("second-post-exhausted", "mail-setup-timed-out");
-            return;
-        }
-    };
+    let (mut sender, mut recipient, mailbox, initial, handle, second, text, letter, balance) =
+        match setup {
+            Ok(Ok(value)) => value,
+            Ok(Err(error)) => {
+                results.fail("drag-letter-to-mailbox", &error.to_string());
+                results.fail("read-delivered-letter", "mail-setup-failed");
+                results.fail("second-post-exhausted", "mail-setup-failed");
+                return;
+            }
+            Err(_) => {
+                results.fail("drag-letter-to-mailbox", "mail-setup-timed-out");
+                results.fail("read-delivered-letter", "mail-setup-timed-out");
+                results.fail("second-post-exhausted", "mail-setup-timed-out");
+                return;
+            }
+        };
     let mut second_post = None;
     results
         .step("drag-letter-to-mailbox", async {
-            let destination = ItemMoveDestination::Ground(WorldTilePosition {
-                x: mailbox.x.into(),
-                y: mailbox.y.into(),
-                floor: -i16::from(mailbox.floor),
-            });
-            let (moved, _, _) = character_prep::move_item_unless_busy(
-                &mut sender,
-                &ItemMoveIntent {
-                    source: handle,
-                    destination,
-                },
-            )
-            .await?;
-            if moved.outcome != ItemMoveOutcome::Moved {
-                return Err(format!("mailbox drag: {moved:?}").into());
+            let posted = full_row_e09::post(&mut sender, handle, mailbox).await?;
+            if posted != ItemMoveOutcome::Moved {
+                return Err(format!("mailbox drag: {posted:?}").into());
             }
             // Send immediately, before waiting for either client's publication. The
             // mailbox throttle is one second per sender, including a drag-to-post.
-            second_post = Some(full_row_e09::post(&mut sender, second.get(), mailbox_handle).await);
+            second_post = Some(full_row_e09::post(&mut sender, second, mailbox).await);
             character_prep::await_state(&mut sender, "sender letter removed", |client, _| {
                 (full_row_e09::units(client, letter).checked_add(1) == Some(balance)).then_some(())
             })
@@ -796,13 +762,13 @@ async fn mail_steps(clients: &SeamClients<'_>, results: &mut Results) {
     results
         .step("second-post-exhausted", async {
             let outcome = second_post.ok_or("first post did not complete")??;
-            if outcome != oteryn_protocol_oteryn::mail::MailOutcome::Exhausted
+            if outcome != ItemMoveOutcome::Rejected
                 || !sender.inventory().is_some_and(|inventory| {
                     inventory.entries.iter().any(|entry| entry.handle == second)
                 })
             {
                 return Err(format!(
-                    "immediate second post must be exhausted and retain its letter: {outcome:?}"
+                    "immediate second post must be refused and retain its letter: {outcome:?}"
                 )
                 .into());
             }
