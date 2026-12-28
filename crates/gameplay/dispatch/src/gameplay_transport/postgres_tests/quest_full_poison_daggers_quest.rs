@@ -6,7 +6,12 @@ use super::{
     quest_catalogue_chests_fixtures::cases,
     source_map_walk_fixtures::{Place, Walk, tile, walk_premium},
 };
+use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::connection::FreshAdmissionAuthority as _;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
+use oteryn_protocol_oteryn::world_spatial::{
+    CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1,
+};
 use serde_json::Value;
 use std::time::Instant;
 
@@ -63,6 +68,20 @@ async fn journey(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     for tool in ["oteryn:item.tibia.i3457", "oteryn:item.tibia.i3003"] {
         walk.give(tool, tile(33175, 31900, -7)).await?;
     }
+    // The cave route has diagonal steps.
+    walk.admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        walk.owner.offered_capabilities(),
+        &[
+            4,
+            6,
+            11,
+            CAPABILITY_PACED_MOVEMENT_V1,
+            15,
+            18,
+            CAPABILITY_DIAGONAL_MOVEMENT_V1,
+        ],
+    )
+    .ok_or("cave movement capabilities")?;
     // Each waypoint is the landing below a source floor change. The helper
     // sends every intervening STEP and checks the actor after each move.
     for landing in [
