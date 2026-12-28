@@ -310,9 +310,10 @@ async fn play(h: &Harness) -> TestResult {
     let [npc] = install_positions(&owner, &admitted, [base.npc.as_str()], [avar]).await?;
     assert_stage(Some(gate.minimum)).await?;
     let explanation = [
-        "Complete the Annihilator Quest for the base Demon outfit.",
-        "Finish the Demon Helmet Quest for the shield.",
-        "For the helmet, hunt down 6666 demons and finish the Demon Oak Quest.",
+        "I'm tired of all these young unskilled wannabe heroes. Every Tibian can show his skills or actions by wearing a special outfit. To prove oneself worthy of the demon outfit, this is how it goes: ...",
+        "The base outfit will be granted for completing the annihilator quest, which isn't much of a challenge nowadays, in my opinion. Anyway ...",
+        "The shield however will only be granted to those adventurers who have finished the demon helmet quest. ...",
+        "Well, the helmet is for those who really are tenacious and have hunted down all 6666 demons and finished the demon oak as well. ...",
         "Are you interested?",
     ];
     let outfit = base.outfit.as_ref().ok_or("base outfit")?;
@@ -332,7 +333,9 @@ async fn play(h: &Harness) -> TestResult {
         );
         assert_eq!(
             talk(&mut owner, &admitted, npc, id + 2, "yes").await?,
-            ["Choose the base, shield or helmet."]
+            [
+                "So you want to have the demon outfit, hah! Let's have a look first if you really deserve it. Tell me: {base}, {shield} or {helmet}?"
+            ]
         );
         let reply = super::qengine_rewards_fixtures::talk_outcome(
             &mut owner,
