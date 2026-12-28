@@ -1,1 +1,37 @@
-The isolated build succeeded. The missing-bait scenario finished, and the test is now running the catch and replay checks against PostgreSQL.
+**VERDICT COMPLETE** — the playable journey reaches both rewards. Two optional announcement texts are missing.
+
+**Pushed SHA** `bb0c29700232e1956804379b7c21cc5ede92cd08`
+Merged exact base `5ff221e4a865ce864f52b836b0f7a81e86ba7191`. The merged tree matches that base exactly, which already includes the journey test.
+
+### Audit — 4 OK, 0 WRONG, 2 MISSING
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| World Board announces flooding | MISSING | `content/encounters/world-changes/world-board.json:1` |
+| Towncryer announces flooding | MISSING | `content/npcs/towncryer.json:1` |
+| Find the flowing Zao river | OK | `content/encounters/world-changes/layers.json:4218` |
+| Cast Fishing Rod with worm | OK | `dispatch-items/.../item_craft/conversion.rs:683,720` |
+| Catch and keep one Sandfish | OK | `content/encounters/world-changes/river-fishing.json:6–8` |
+| Earn Desert Fisher and complete journal | OK | `durability/.../item_craft.rs:1320–1322`, `content/quests/journals/r4_river_runs_deep.json:13–20` |
+
+Sources checked against Crystal `201189f8` fishing.lua:148–175,203–209 and Fandom revisions [845206](https://tibia.fandom.com/index.php?oldid=845206) and [887153](https://tibia.fandom.com/index.php?oldid=887153).
+Premium, level 0, no prerequisite quest. Northern Fishburger is optional. No mandatory dialogue, lever, door, teleport, kill or chest.
+The accepted reset probability is 269‰ until the next reset. The older personal-daily approximation is inactive.
+
+### PostgreSQL
+`quest_full_river_runs_deep_mini_world_change::river_runs_deep_full_journey`
+**1 passed, 0 failed, 0 ignored — 176.92s** on `1baba6297`, using an isolated test mount after normal shard builds exhausted memory.
+Prepared Premium, adjacent position, flowing reset, rod, bait and deterministic handle history. Verified missing bait, spent terrain, exact fish and achievement, journal completion, duplicate receipt and refused stale recast.
+Merged-base **test not run**. Its existing journey differs only in imports, so I stopped at the audit as instructed.
+Content fixes — none. No quest definition or published pin changed.
+
+### SERVER/JSON
+- **GAP server** — `river_runs_deep` literals in `world-change/src/{announcements.rs:17,owner.rs:314}`, `durability/.../world_event/{changes.rs:120,346,changes/variants.rs:272}`, `dispatch-items/.../conversion.rs:621` belong in `river-fishing.json`.
+- **GAP server** — `world-change/src/daily.rs:193` hard-codes draw purpose `river-runs-deep`. It belongs in `daily-selection.json`.
+- **GAP server** — `durability/.../item_craft/variant_fishing.rs:17` and `quest_state.rs:1028–1031,1046` hard-code the 0→1 completion threshold. It belongs in `river-fishing.json`.
+- **GAP content** — `world-board.json:1` lacks the flowing-day river message from Fandom 887153. Shared announcement content is outside scope.
+- **GAP content** — `towncryer.json:1` lacks the corresponding spoken message from Fandom 887153. Shared NPC content is outside scope.
+- Unread runtime metadata — `owner-catalogue.json:1403–1409` duplicates fishing bindings consumed from `river-fishing.json`. No missing core reward mechanic found.
+
+**Evidence row**
+`oteryn:quest.authored.river_runs_deep_mini_world_change | Journey | quest_full_river_runs_deep_mini_world_change::river_runs_deep_full_journey | Real fishing dispatch verifies missing bait, a flowing-river Sandfish catch, terrain consumption, journal completion, Desert Fisher and replay protection.`

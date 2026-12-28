@@ -1,9 +1,31 @@
-**HARD BLOCKER** — Cloud environment provisioning failed.
+**VERDICT COMPLETE**
 
-```text
-exec-server connection attempt failed: environment unavailable: Environment provisioning failed during container_creation. Cause: caas_session_limit_reached. Details: http_status=429.
-```
+**Pushed SHA** `da6d3379c4e7118463724f5352c8f6c48d9dae40`  
+**Branch** `claude/happy-davinci-ijz3wy-qa-quarry-survey`
 
-No repository or PostgreSQL access was available. The audit and test remain unperformed.
+Merged exact base `5ff221e4a865ce864f52b836b0f7a81e86ba7191`. The new base already contained the identical full journey test. Verified the merged tree matches the new base exactly.
 
-No files changed, no commit created, nothing pushed.
+**Audit — 5 OK, 0 WRONG, 0 MISSING**
+
+| Step | Status | Source under `content/` |
+|---|---|---|
+| Accept from Neris Vale, 0→1 | OK | `quests/npc-callbacks/r4_quarry_survey.json:18` |
+| Warrens traversal and gated entry | OK | `quests/world-callbacks/r4_quarry_survey.json:6` |
+| Inspect fresh spoil, 1→2 | OK | `quests/world-callbacks/r4_quarry_survey.json:44` |
+| Native exit and return | OK | `world/transitions/teleports-00000-00499.json:1` |
+| Report and complete once, 2→3 | OK | `quests/npc-callbacks/r4_quarry_survey.json:49` |
+
+Crystal `201189f8` and Fandom yielded no matching quest. Quarry Survey is an Oteryn original.
+
+**Test** `quest_full_quarry_survey::quarry_survey_full_journey`  
+Previous PostgreSQL execution on `d7fe6e197` passed in **130.96s**, with both premature reporting and replay refused.  
+Merged SHA — test not run, following the existing-journey audit-only rule.
+
+**Content fixes** — none required. Completion is the sole authored reward.
+
+**SERVER/JSON** — clean. No hard-coded production quest facts, missing mechanics or unread runtime callbacks identified.
+
+**GAP** — none in gameplay. The shared coverage ledger still lists this existing test as unmapped.
+
+**Evidence row**  
+`oteryn:quest.authored.quarry_survey | Journey | quest_full_quarry_survey::quarry_survey_full_journey | Accept, refuse premature reporting, traverse the Warrens, inspect, return, complete once and refuse replay.`

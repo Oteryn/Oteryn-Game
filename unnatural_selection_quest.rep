@@ -1,1 +1,38 @@
-I checked the committed map data directly. Both sealed doors have the expected action IDs, and the bone pile, crystal, and Tome chest occupy the expected stack positions. I’m rebuilding the corrected case with one compiler worker to reduce peak memory.
+**VERDICT SLICE** — All six main missions are authored. End-to-end playability remains unverified.
+
+**Pushed SHA** `67ede912d52ee34fc78a8d03666c13604569262e`  
+Merged exact base `5ff221e4a865ce864f52b836b0f7a81e86ba7191` into the requested QA branch. Verified identical trees and remote SHA.
+
+**Audit — 32 OK, 1 WRONG, 5 MISSING**  
+Sources checked against Crystal `201189f8`, Fandom quest and spoiler, and recorded deviations.
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Level 0, Premium, New Frontier M3 | OK | `npc-callbacks/unnatural-selection-journey.json:475` |
+| Lazaran acceptance, sealed door, bones, return | OK ×4 | NPC callbacks `:442,485`, door bindings `:3204`, world callbacks `:5` |
+| Skull loan | OK | NPC callbacks `:403` |
+| Edron, Ab’dendriel, Femor Hills, Darashia, Ankrahmun | OK ×5 | World callbacks `:50,96,142,188,234` |
+| Port Hope, Liberty Bay, Yalahar, Svargrond, Thais, Carlin | OK ×6 | World callbacks `:400,468,514,560,606,652` |
+| Skull return, Lazaran referral, Ulala/Krunus | OK ×3 | NPC callbacks `:359,76,111` |
+| Sixteen dance steps, Talented Dancer | OK ×2 | `native-mechanics/unnatural-selection.json:6`, `earned-achievements.json:5` |
+| Offering request and three five-item debits | OK ×2 | NPC callbacks `:324,272` |
+| Crystal request, door, use, Tome, report | OK ×5 | NPC callbacks `:41,6`, door bindings `:3048`, `world-callbacks.json:17022`, `m39-stories.json:282` |
+| Ulala referral, beer request, Tribal Crest | OK ×3 | NPC callbacks `:152,237,187` |
+
+**Test** `quest_full_unnatural_selection_quest::unnatural_selection_full_journey` already exists on the new base. Per instruction, stopped at audit. **Test not run on the new base.** Earlier version failed after 92.88s at prerequisite scouting. Subsequent builds exceeded memory.
+
+**Content fixes** Premium acceptance fix already incorporated in `w4-rows`. No additional definition or pin changes.
+
+**SERVER/JSON**
+- `quests/src/quest/world_callbacks/native.rs:225,227,234` hard-codes wrong-step, opening and completion speech. Belongs in `content/quests/native-mechanics/unnatural-selection.json`.
+- `durability/src/durability/quest_unnatural_selection.rs:53` hard-codes `oteryn:quest-unnatural-dance`. Belongs in `content/quests/earned-achievements.json`.
+- `dialogues/quest-sources/unnatural_selection.json:4,256,437` is intentionally non-runtime donor evidence. No additional unread gameplay rows identified.
+
+**GAP — server:** Viewpoints advance on entry with the skull (`world-callbacks/unnatural-selection-journey.json:52`), matching Crystal but differing from Fandom’s explicit skull use.
+**GAP — server:** Missing next-leaf plant effects (`world_callbacks/native.rs:166`), required by Crystal dance script and Fandom M3.
+**GAP — content:** Missing optional Thanita skull/Zao conversation (`npc-offers/unnatural-selection-journey.json:3`), Fandom M2.
+**GAP — content:** Missing Colour Me Good daily exchange and 500 XP, Fandom Daily Tasks.
+**GAP — content:** Missing Magic Mushrooms daily harvest and 50 XP per mushroom, maximum ten, Fandom Daily Tasks.
+**GAP — server:** Missing daily orc kill credit, Lazaran report and 10 XP per kill, Fandom Two Orcs with one Stone.
+
+**Evidence row** `unnatural_selection_quest | Slice | quest_full_unnatural_selection_quest::unnatural_selection_full_journey | Authored six-mission route through Tribal Crest, including doors, viewpoints, dance, Tome and replay checks, pending successful PostgreSQL proof.`

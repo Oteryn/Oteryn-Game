@@ -1,1 +1,40 @@
-The first live run took 86.64 seconds. The pillar correctly refused early entry, then Arito’s dialogue returned `Rejected`. I’ll check each spoken line separately and verify Premium and the carried scroll before the conversation, so the next run can pinpoint the refusal.
+**VERDICT SLICE** — The playable journey reaches the thieves’ cellar. Stage 3 remains unimplemented.
+
+**Pushed SHA** `ab70a7598b06dcdfa7300ce8e732a362c309e9a1`  
+Branch `claude/happy-davinci-ijz3wy-qa-nomads-land-quest` · merged exact base `5ff221e4` · clean checkout.
+
+**Audit — 17 steps: 9 OK, 2 WRONG, 6 MISSING**  
+Sources: Crystal `201189f8` (`arito.lua`, `muhad.lua`, `nomad_entrance.lua`, `door_quest.lua`, `container_misc.lua`) and [Fandom walkthrough](https://tibia.fandom.com/wiki/Nomads_Land_Quest/Spoiler).
+Paths below are relative to `content/quests/`. N = `npc-callbacks/nomads-land.json`, W = `world-callbacks/nomads-land.json`, D = `definitions/quests-00300-00351.json:1`, record 20.
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Premium, no minimum level | OK | D requirements, N:113,141 |
+| Arito’s list and referral | OK | N:251 |
+| Scimitar, water and entrance timers | WRONG | W:99–201 |
+| Cave teleport and door access | OK | W:50, N:101 |
+| Muhad’s assignment and dialogue | OK | `npc-offers/nomads-land.json:5–61`, N:85 |
+| Arito’s acquittal and separate payout | OK | N:294–323, recorded Crystal choice of 100 platinum |
+| Sandstone pillar and prerequisite | WRONG | W:206–265 |
+| Detection, expulsion and cooldown | MISSING | D adaptations |
+| Tiger switch and locked-door teleport | MISSING | D s3 |
+| Wall light | MISSING | D s3 |
+| Optional two-sapphire box | MISSING | D adaptations |
+| Bedroom tapestry lever | MISSING | D s3 |
+| Window arrangement | OK | `nomads-land-window.json:5`, `native-mechanics/nomads-window.json:5` |
+| Bag, jewel case and written parchment | OK | `world-callbacks/questpc5-nomads-cabinet.json:5–68` |
+| Timed escape and three thieves | MISSING | D s5–s6 |
+| Bamboo exit teleport | OK | W:5 |
+| Muhad’s 50 platinum, both inventory variants | OK | N:122–248 |
+
+**PostgreSQL** `quest_full_nomads_land_quest::nomads_land_referral_to_cellar_postgres`  
+`test result: ok. 1 passed; 0 failed; 0 ignored; finished in 122.65s` (case 119.433s). Prepared Premium, positions, list, scimitar and water. No SQL quest progress. Verified premature refusals and one Arito payout receipt after replay.
+**Content fixes** The new base already contains Muhad’s restored prompt. Only the test changed against that base. No definition or pin changes.
+**SERVER/JSON** No remaining hard-coded production quest facts found. D is runtime-disabled. Its s3 controls have no executable bindings. Door action 41479 still comes from `tools/content-schema/world-authoring/samples/quest-door-bindings.json:3970` through `quest_state.rs:502`, outside `content/**`.
+**GAP — server** W:99–201 combines the offering and pour, omitting Crystal’s independent two-minute scimitar transformation.
+**GAP — content** W:239 admits Arito stage 2 before completion at 3, contrary to Fandom’s prerequisite.
+**GAP — server** D s3 lacks detection, five-minute lockout, tiger teleport, light and tapestry mechanics described by Fandom.
+**GAP — content** D adaptations omit the optional sapphire box binding. Its exact placement needs source confirmation.
+**GAP — server** D s5–s6 lacks Fandom’s timed three-thief escape failure.
+**GAP — content** `qc_pinned_world.rs:54` rejected the current world build. The successful run used the exact published digest rebuilt from its originating commit `377fbe61a`.
+**Evidence** `oteryn:quest.authored.nomads_land_quest | Slice | quest_full_nomads_land_quest::nomads_land_referral_to_cellar_postgres | Earns referral, entrance, assignment and acquittal, rejects premature claims and verifies cellar entry; stops before missing stealth controls.`

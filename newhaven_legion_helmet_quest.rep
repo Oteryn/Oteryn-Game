@@ -1,1 +1,40 @@
-Continue the original packet unchanged; no reply to this message is needed.
+**VERDICT SLICE** — Both prerequisite missions work. The documented climb is blocked, and the Newhaven helmet reward is unbound.
+
+**Pushed SHA** `ad96f0f735a01cb42d2ad88362652b0399598c5f`  
+Branch `claude/happy-davinci-ijz3wy-qa-newhaven-legion-helmet-quest`  
+Merged exact base `5ff221e4a865ce864f52b836b0f7a81e86ba7191`. Its existing test was identical to the QA branch’s test.
+
+**Audit — 5 OK, 2 WRONG, 3 MISSING**
+
+| Step | Status | Evidence |
+|---|---|---|
+| Free account, no mandatory level | OK | `content/quests/definitions/quests-00000-00099.json:1` — chosen minimum 0 |
+| Gustavo accepts Protect the Village | OK | `content/quests/npc-offers/newhaven-gustavo.json:7` |
+| Kill 20 Muglex, receive Guardian Ring and 800 XP | OK | `content/quests/npc-callbacks/newhaven-gustavo.json:89–107` |
+| Viola, retrieve book, receive Scarf and 800 XP | OK | `content/quests/viola-book.json:2`, `content/items/tutorial-viola.json:2–6` |
+| Enforce both completed missions | MISSING | `content/quests/definitions/quests-00000-00099.json:1` |
+| Ascend Corrupted Mines stairs | OK | `quest_full_newhaven_legion_helmet_quest.rs:163–169` |
+| Rope or Magic Rope climb | WRONG | `quest_full_newhaven_legion_helmet_quest.rs:171–177` |
+| Eastern passage through Poison Gas | MISSING | `content/world/placements/region-z05-x127-y126.b3` |
+| Dead Human awards one Legion Helmet | WRONG | `content/interactions/reward_claims/reward-claims-00000-00099.json:1` |
+| Return through Magic Forcefield | MISSING | `content/quests/missions/completion-binding-plan.json:1` |
+
+Sources checked — Crystal `201189f8`, `npc/gustavo_the_guard.lua:74–99`, `npc/viola.lua:134–168`, `startup/tables/chest.lua:621–629`, Dawnport action and movement scripts, [Fandom quest](https://tibia.fandom.com/wiki/Newhaven_Legion_Helmet_Quest/Spoiler) and [prerequisites](https://tibia.fandom.com/wiki/Newhaven_Quest/Spoiler). No applicable global deviation found. Fandom supports the existing prerequisite rewards.
+
+**PostgreSQL** `quest_full_newhaven_legion_helmet_quest::newhaven_legion_helmet_prerequisites`  
+`POSTGRES_CASE_COMPLETED newhaven_legion_helmet_prerequisites duration=157.757859966s success=true`  
+`test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1350 filtered out; finished in 157.76s`  
+Prepared travel positions and a carried rope. Verified premature turn-in refusal, individual kill credits, exact prerequisite rewards, replay prevention, stairs, refused climb and zero helmets. No SQL progress writes.
+
+**Content fixes** None. No definition or pin changes. The new base already contains the permitted test.
+
+**SERVER/JSON**
+- Helmet-specific production Rust facts — clean. Shared Viola prerequisite has hard-coded keywords in `dispatch-npc/.../npc_command/viola.rs:50–79` → `content/npcs/quests-dialogue.json`, stages 0/1/2 and exchange counts in `durability/.../tutorial_viola.rs:135–154,279,305,317` → `content/items/tutorial-viola.json`, and claim/count in `durability/.../reward_claim_mint/viola_book.rs:4,120` and `dispatch-items/.../viola_book.rs:174` → `content/quests/viola-book.json`.
+- Generic rope, reward and movement mechanics exist. Helmet stages s1–s4 have null dispatch bindings and disabled runtime entries in `content/quests/missions/completion-binding-plan.json:1`.
+
+**GAP — server** `completion-binding-plan.json:1` lacks the two-mission gate and executable Newhaven stages required by Fandom.
+**GAP — content** `terrain-06000-06499.json:1` defines blocking 26998 at `(32580,32445,6)` instead of the Fandom rope spot. The upper cave and gas passage need map work.
+**GAP — content** `claim-sets.json:367–373` assigns `legiondawnport` to Sanctuary, consistent with Crystal. Newhaven requires its own once-only Dead Human reward and return forcefield per Fandom.
+
+**Evidence row**  
+`oteryn:quest.newhaven_legion_helmet_quest | Slice | quest_full_newhaven_legion_helmet_quest::newhaven_legion_helmet_prerequisites | Completes both prerequisites through dispatch, ascends the mine stairs and proves the documented rope climb is blocked before the helmet reward.`

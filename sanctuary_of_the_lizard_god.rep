@@ -1,1 +1,38 @@
-Continue the original packet unchanged; no reply to this message is needed.
+**VERDICT SLICE** — Beach entry is missing. PostgreSQL verification is blocked by the published world pin.
+
+**Pushed SHA** `b0f501e9244ec80c3758b701a0dd96834dbb005c`  
+Merged the existing QA branch with exact base `5ff221e4`. Remote delivery verified.
+
+### Audit — 7 OK, 0 WRONG, 1 MISSING
+
+Crystal `201189f8` and [Fandom walkthrough](https://tibia.fandom.com/wiki/Sanctuary_of_the_Lizard_God_Quest/Spoiler) cross-checked. OK denotes source inspection.
+
+| Step | Result | Oteryn evidence |
+|---|---|---|
+| Dawnport, level 2–20, free account | OK* | `quests/definitions/quests-00100-00199.json:1`, record 97 |
+| Beach cracks and pick teleport | MISSING | `interactions/terrain-tools.json:15` |
+| Cut jungle grass | OK | `interactions/terrain-tools.json:29` |
+| Kill Sacred Snake and loot eggs | OK | `loot/loot-01000-01360.json:1`, record 27 |
+| Sacrifice one egg on either altar | OK | `world-callbacks/qc-lizard-sanctuary.json:5,79` |
+| Refuse premature entry, teleport after sacrifice | OK | Same file, lines 153–192 |
+| Cross poison gas and cut grass | OK | `field_condition.rs:76`, mapped terrain |
+| Search corpse, receive one Legion Helmet once | OK | `reward-claims-00000-00099.json:1`, record 61, `claim-sets.json:367` |
+
+No required NPC dialogue, lever, door, prerequisite quest or quest-specific timer.
+
+### PostgreSQL
+`quest_full_sanctuary_of_the_lizard_god::sanctuary_of_the_lizard_god_slice`  
+**FAILED — 337.05s**, 0 passed, 1 failed. Database setup executed.
+`Error: "compiled World differs from the published pin"`
+The case stopped before player commands. Formatting passed.
+
+**Content fixes** — None. Preserved existing repairs and strengthened the test with continuous cave walking, four mapped grass cuts and exact offering/reward counts. Prepared level 4, pick, machete and beach position. Cave relocation remains conditional on refused entry.
+
+### SERVER/JSON
+Production Rust quest facts — clean. No unread quest callback rows found.
+**GAP [server]** `dispatch-items/.../item_craft/terrain.rs:646–654` lacks pick-on-6298 teleport to `(32099,31930,8)`. Crystal `register_actions.lua:599–609` and Fandom require it.
+**GAP [server]** *Level range 2–20 is retained as source metadata, but the recipe reader only extracts the minimum (`authored_bindings/embedded.rs:228–234`). Island-level enforcement remains unverified.
+**GAP [content]** `support/qc_pinned_world.rs:53–54` rejects the compiled world against `content/world/pins/oteryn.json:3`. Shared world placements changed after the published pin. Pin refresh is outside scope.
+
+**Evidence row**  
+`oteryn:quest.sanctuary_of_the_lizard_god | Slice | quest_full_sanctuary_of_the_lizard_god::sanctuary_of_the_lizard_god_slice | Attempts beach entry, cave traversal, snake loot, altar, portal refusal and helmet replay; PostgreSQL execution blocked by world-pin mismatch.`

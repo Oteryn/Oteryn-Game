@@ -1,1 +1,39 @@
-The smaller shard also exceeded 16 GiB while compiling unrelated cases. I’ll use the repository’s mount helper in a temporary build directory to select just this test. The production code, fixtures, PostgreSQL route, and repository files will stay unchanged.
+**VERDICT SLICE** — The three rewards are playable together, but the journey is incomplete.
+
+**Pushed SHA** `00cddbb86f270126577a8eb783b622ed2afb1e4b`  
+Merged exact base `5ff221e4`. It already contained my pushed test. No additional content changes or PR.
+
+**Audit — 11 OK, 3 WRONG, 5 MISSING**  
+Sources checked against Crystal `201189f8`, Fandom Demon Helmet Quest and Demon Outfits Quest.
+
+| Step | Status | Evidence |
+|---|---|---|
+| Premium, level-100 gate | MISSING ×2 | `quests-00000-00099.json:1` declares both, access enforcement unconfirmed |
+| Obtain Key 6010 | OK | `reward-claims-00000-00099.json:1` |
+| Unlock golden door | MISSING | `map_door.rs:260` supports keys, matching map action absent |
+| Two plates, wall restoration | OK ×2 | `world-callbacks.json:3371,3249` |
+| Fire Elementals, approach demons | OK ×2 | `spawns-44000-45999.json:1`, `spawns-48000-49999.json:1` |
+| Approach portal and descent | MISSING | `teleports-00500-00885.json:1` |
+| Enter reward chamber | WRONG | `quest_full_demon_helmet_quest.rs:325` |
+| Chamber defenders | WRONG | `spawns-52000-53999.json:1` |
+| Open and reset lever | OK ×2 | `world-callbacks.json:3149,3202` |
+| Boots, helmet, shield | OK ×3 | `reward-claims-00100-00199.json:1` |
+| Exit portal | OK | `world-callbacks.json:3178` |
+| Avar Tar dialogue | WRONG | `shared-reward-offers.json:694` |
+| Shield outfit addon | MISSING | `shared-reward-callbacks.json:3969` |
+
+**PostgreSQL** `quest_full_demon_helmet_quest::demon_helmet_access_and_three_rewards`  
+`test result: ok. 1 passed; 0 failed; 0 ignored; 1355 filtered out; finished in 202.04s`  
+Prepared level 100, Premium, backpack, helpers and distant positions, including chamber bypass. Verified solo refusal, gate crossing, lever, all three exact rewards, refused replays and exit. No SQL quest-progress writes.
+
+**SERVER/JSON** — `demon_helmet_plates.rs:79–92,177–182` hard-codes two plates, three walls, two states and placement ordinals 0/1. These belong in `demon-helmet-walls.json`. The chosen recipe’s sequential switches and four-kill progression lack active bindings. No missing generic lever or reward engine.
+
+**GAP [content]** `quests-00000-00099.json:1` — Bind Premium, level 100 and Key 6010 access per Fandom.  
+**GAP [content]** `teleports-00500-00885.json:1` — Restore approach and chamber transitions. STEP at `(33324,31592,14)` stayed there.  
+**GAP [content]** `spawns-52000-53999.json:1` — Seven Banshees instead of Fandom’s eight.  
+**GAP [content]** `shared-reward-offers.json:694` — Restore Avar Tar’s actual outfit explanation and replies.  
+**GAP [server]** `native_claim_reward.rs:139` — Helmet claim leaves addon track at zero. Crystal `avar_tar.lua:111` requires one.  
+**GAP [content]** `qc_pinned_world.rs:54` — Current world compilation differs from published pin. Test passed using the exact digest-verified artifact rebuilt from `377fbe61a`. Pins untouched.
+
+**Evidence row**  
+`oteryn:quest.demon_helmet_quest | Slice | quest_full_demon_helmet_quest::demon_helmet_access_and_three_rewards | One character crosses the gate, probes the broken entrance, claims all three rewards once after chamber repositioning, and exits.`

@@ -1,1 +1,49 @@
-Continue the original packet unchanged; no reply to this message is needed.
+**VERDICT SLICE** — Visitor is playable through the Fiehonja shortcut. The full Liquid Black reward journey remains incomplete.
+**Pushed SHA** `3b6dfb85a1af96709999f88246813e0a19d53e4d`
+Branch `claude/happy-davinci-ijz3wy-qa-liquid-black-quest`, merged with the requested W4 base. Delivery verified.
+
+**PostgreSQL** `quest_full_liquid_black_quest::liquid_black_visitor_unlocks_the_fiehonja_shortcut`
+`test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1293 filtered out; finished in 99.11s`
+Database scenario duration `68.439200385s`. Premium and inter-region positioning prepared. No SQL quest-progress writes.
+The test checks Visitor 1–5, notes, refused replay, premature chair and stairs, Spectulus, both teleports and the wire journal.
+The base has stale world pins. Used the exact published artifact rebuilt from `377fbe61a`, with its digest verified. No pin edits.
+Formatting, cargo check and Clippy passed with existing shard warnings.
+
+**Content fix** — Restored Crystal’s success and empty-chest messages in `content/quests/world-callbacks.json:12489`. Quest callback content changed. Published pins untouched.
+
+**Audit — 12 OK, 3 WRONG, 9 MISSING** · Crystal `201189f8` and [Fandom walkthrough](https://tibia.fandom.com/wiki/Liquid_Black_Quest/Spoiler). Paths below are relative to `content/quests/` unless specified.
+| Status | Step | Evidence |
+|---|---|---|
+| OK | Premium travel, level 0, no prerequisite | `travel_routes.json:439,928,1043,3190`, `definitions/quests-00100-00199.json:1` |
+| OK | Scrutinon acceptance | `liquid-black-npc-state.json:92` |
+| OK | Notes chest | `world-callbacks.json:12457` |
+| OK | Chair teleport | `world-callbacks.json:12664` |
+| OK | Spectulus machine dialogue and access | `liquid-black-npc-state.json:137` |
+| OK | Three gated stairs | `world-callbacks.json:12709,12756,12803` |
+| OK | Shortcut and quick return | `world-callbacks.json:12576,12620`, `authored-world-callbacks.json:8843` |
+| OK | Key loot and seashell draw | `content/loot/loot-00000-00499.json:1`, `world-callbacks.json:12503` |
+| OK | Guardian kill credit | `native-death-bindings/liquid-black.json:29` |
+| OK | Rock Steady collection and addon 1 | `shared-reward-callbacks.json:9649–9807` |
+| OK | Navigator dialogue | `shared-reward-offers.json:7799–7948` |
+| OK | Three Deepling kill achievements | `content/achievements/bestiary.json:13–16` |
+
+**SERVER/JSON**
+Rust facts — `dispatch-npc/.../liquid_black.rs:135–136` defaults −1/0 belong in `liquid-black-npc-state.json`. `quests/src/quest/liquid_black.rs:141–153` topic sequence 21–24 belongs in `mechanic-facts/liquid-black.json`.
+Shared Rust facts — `deepling_boss_access.rs:93–95` Crystal 13 belongs in `world-callbacks.json`. `world-change/src/counter.rs:445–455,600–608` weights 2/5 and five-day reset belong in `content/encounters/world-changes/counter-goals.json`.
+Unread gameplay JSON — disabled journey recipe `definitions/quests-00100-00199.json:1`, disabled `missions/completion-binding-plan.json:1`, unreachable returned greeting `content/dialogues/liquid-black.json:127`.
+
+**GAP — owner / status / current → expected**
+- content · MISSING · `items-04000-04499.json:1` notes description only → readable coordinates message, Fandom First Visitor.
+- server · MISSING · `liquid-black-npc-state.json:137` grants access only → 150 gp passage money, Fandom First Visitor.
+- server · MISSING · `world-callbacks.json:12503` draw ends at books → read and surrender all three to Spectulus for outfit, Fandom Lagatos.
+- server · MISSING · `shared-progress/r4_hive_deeplings.json:119` heart counter only → timed mining, vortex, five offerings and Gem Cutter, Fandom Heart.
+- server · MISSING · `shared-progress/r4_hive_deeplings.json:132` net counter only → Alternative Rock, purification timers and anchor drop, Fandom Soul Net.
+- content · MISSING · `missions/quest-state.json:1` unbound reward → five-heart room, ten platinum and random hoards, Fandom Heart rewards.
+- server · WRONG · `shared-progress/r4_hive_deeplings.json:145` simplified coral/stair credit → personal mining and ramp access, Fandom Coral Mine.
+- server · WRONG · `world-callbacks.json:3047` Crystal 13 portals lack playable acquisition and daily boss restrictions → Fandom Guardian access.
+- server · MISSING · `native-death-bindings/liquid-black.json:29` flags only → expiring encounters, guardian chests and access revocation, Crystal `bosses_reward.lua`.
+- content · MISSING · `shared-reward-offers.json:7799` Navigator dialogue lacks anchor teleport → Crystal `actions_golden_anchor.lua`.
+- content · WRONG · `shared-reward-callbacks.json:800` helmet takes nothing → consume anchor and award addon 2, Fandom Anchor.
+- server · MISSING · `journals/r4_liquid_black.json:14` Visitor alone finishes → remaining rewards and achievement bindings, including Spolium Profundis and Navigational Error.
+
+**Evidence row** `liquid_black_quest | Slice | quest_full_liquid_black_quest::liquid_black_visitor_unlocks_the_fiehonja_shortcut | Proves Visitor through both shortcut directions, with staged refusals and reward replay protection.`

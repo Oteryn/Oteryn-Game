@@ -1,1 +1,35 @@
-Continue the original packet unchanged; no reply to this message is needed.
+**VERDICT COMPLETE** — the full reward journey is playable. One non-blocking dialogue omission remains.
+**Pushed SHA** `84fdf464200f99eb5c36bbbe720d614c61e36f9c`
+Branch `claude/happy-davinci-ijz3wy-qa-present-quest` — remote verified against the requested new base.
+
+**Audit — 8 OK, 0 WRONG, 1 MISSING**
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| No level, Premium or prerequisite gate | OK | `quests/definitions/quests-00000-00099.json:1` |
+| Optional level-4 mission hint | OK | `quests/npc-offers/classic-quests.json:102-117` |
+| Reach chest near Bear Room switch | OK | `interactions/reward_claims/reward-claim-variants-00000-00099.json:1` |
+| Claim backpack with Jug, Present, Cup and Plate | OK | Same file, UID 6113 |
+| Preserve water subtypes and refuse repeat claim | OK | `interactions/native-state-choices.json:39-55` |
+| Greet Seymour and say goodbye | OK | `npcs/talk/r4_ordinary.json:270` |
+| Greeting fallback for unrelated words | MISSING | `npcs/talk/r4_ordinary.json:270` |
+| Ask for “box” or “present box” | OK | `npcs/item-exchanges.json:21-25` |
+| Confirm, consume Present, receive Legion Helmet | OK | `npcs/item-exchanges.json:26-28`, `services/trade/exchanges.json:10-11` |
+
+Sources checked — Crystal `201189f8` `chest.lua:1448-1455`, `seymour.lua:64-67,100-114`, [Fandom quest](https://tibia.fandom.com/wiki/Present_Quest) and [spoiler](https://tibia.fandom.com/wiki/Present_Quest/Spoiler). No required lever, door, teleport, kill credit or timer.
+
+**PostgreSQL 18.6** — `quest_full_present_quest::present_quest_full_journey`
+```text
+POSTGRES_CASE_COMPLETED present_quest_full_journey
+test result: ok. 1 passed; 0 failed; 0 ignored; finished in 127.17s
+```
+Prepared an empty starter backpack and the two approaches. No quest progress or reward items seeded. Verified exact contents, production unpacking, premature confirmation, helmet exchange and both replay refusals.
+Formatting passed. Only the new test file changed. No content fixes or pin changes.
+
+**SERVER/JSON**
+- GAP (server) — `npc_trade.rs:1367`, `npc_trade/present_exchange.rs:30-32`, `npc_item_exchanges.rs:347-349` hard-code the 1-for-1, zero-price exchange. Its counts belong in `content/services/trade/exchanges.json` per Crystal `seymour.lua:102-105`.
+- GAP (content/server) — `content/npcs/talk/r4_ordinary.json:270` lacks “Only nonsense on your mind, eh?” after unrelated greeting input. Crystal `seymour.lua:67` and Fandom agree. Shared dialogue left untouched.
+- No missing reward mechanic or unread executable quest row found. The authored recipe selects the helmet route deliberately.
+
+**Evidence row**
+`oteryn:quest.present_quest | Journey | quest_full_present_quest::present_quest_full_journey | Claims the real Bear Room backpack, unpacks its Present, exchanges it with Seymour and verifies wrong-order and replay refusals.`

@@ -1,1 +1,44 @@
-The first database run reached world setup and failed after 65.97 seconds. The tile north of Arkulius is blocked. I pushed a fix that checks adjacent tiles against the published map and uses one the server admits.
+**VERDICT SLICE** — The quest cannot be completed legitimately. The final encounter lacks required mechanics.
+**Pushed** `8a438a37794957ec5b16e42235e2c764fc9e2ff5` to `claude/happy-davinci-ijz3wy-qa-elemental-spheres-quest`. Merged exact base `5ff221e4`.
+**Audit** — 25 grouped steps, **17 OK · 3 WRONG · 5 MISSING**. Sources [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/elemental_spheres) and [Tibia Fandom](https://tibia.fandom.com/wiki/Elemental_Spheres_Quest/Spoiler).
+
+`N` = `content/dialogues/quest-rules/quest-batch3-a-elemental_spheres.json`
+`W` = `content/quests/world-callbacks.json`, `A` = `content/quests/mechanic-tables/r4_elemental_spheres.json`, `D` = `content/quests/native-death-bindings/elemental-spheres.json`
+
+| Steps | Result | Evidence |
+|---|---|---|
+| Level 80, Premium, no prerequisite quest | OK | N:130–157 |
+| Arkulius information, mission acceptance | 2 OK | N:18–95,236,569,902,1235 |
+| Pre-carried soil or boss-item refusal text | MISSING | N:130 |
+| Machine off, individual gems, teleport and recharge | 3 OK | W:4408–5634 |
+| Excess-gem message, Monk route | 2 MISSING | W:4408–4947, A:171 |
+| Hunt eight soils, activate pillars | 2 OK | `content/loot/loot-*.json:1`, `content/items/elemental-soils.json:2` |
+| First-soil deadline | WRONG | `elemental-soils.json:8` |
+| Corpse summon, Overlord drops | 2 OK | A:6,61,116,171, `content/loot/loot-*.json:1` |
+| Kill attribution | WRONG | D:6–17 |
+| Realm exit, report, team admission | 3 OK | W:6960–7077, N:346/679/1012/1345, W:5692 |
+| Hallway offerings, synchronized switches | MISSING / WRONG | W:6760/6860/7116,5844–6492 |
+| Lord spawn and timed ejection, death and ashes | 2 OK | W:5948, `spell-native-profiles.json:1` |
+| Knife extraction | MISSING | `items/src/fishing.rs:451` |
+| Exit and final exchange | 2 OK | W:6708, N:404/737/1070/1403 |
+
+**PostgreSQL** — `quest_full_elemental_spheres_quest::arkulius_to_earth_sphere` **PASS — 140.24s**, 1 passed, 0 failed. Isolated test compilation used unchanged production code and shared fixtures.
+Prepared Premium level-80 Druid, backpack, 21 purchased emeralds, travel positions and deterministic native loot rolls. Verified mission progression, premature report refusal, 20 charges, refused excess gem, teleport, eight hunted soils and first altar charge. No SQL quest progress. Final reward and replay remain untested.
+**Content fixes** — Earlier dialogue, admission, charge-cap and completion repairs were already integrated into the new base. No additional content or pin changes.
+
+**SERVER/JSON** — Production Rust facts requiring JSON ownership, paths relative to `crates/gameplay/`.
+- Eight altar cells → A. `quests/src/quest/{elemental_spheres.rs:23,38,elemental_arrival.rs:11}`, `durability/src/durability/item_loop_move/{altar_arrival.rs:40,51,altar_arrival/fields.rs:32}`. Stale donor revision `9f5a72c` at `elemental_arrival.rs:15`.
+- Four altars → A. `entities/src/carrier/elemental_boss_spawns.rs:6`, `dispatch-movement/src/gameplay_transport/loop_move/elemental_arrival.rs:194`, `dispatch-quests/src/gameplay_transport/world_respawns/elemental.rs:42`, `durability/src/durability/item_loop_move/{elemental_summons.rs:128,elemental_recovery.rs:138}`.
+- Four corpse keys → `content/items/elemental-corpses.json`, `dispatch-core/src/gameplay_transport/loop_move.rs:66,77` and `dispatch-quests/.../elemental.rs:196`. Three soil transforms plus Energy → `elemental-soils.json`, `items/src/elemental_soil.rs:4,28`. One boss flag → D, `quests/src/quest/source_deaths.rs:716`.
+- No unread active quest rows found. `completion-binding-plan.json:1` and `quest-sources/elemental_spheres.json:10` are offline metadata.
+
+**GAP [no certain source]** N:130 refuses pre-carried items silently. Fandom describes a “fake” reply without its exact transcript.
+**GAP [server]** W:4453 lacks Fandom’s overcharge-only “Turn on the machine now!!” response.
+**GAP [content]** N:130, W:4408, A:171 lack Fandom’s Monk route, five gems of each kind, Spirit Overlord, Reality Splinter and Spirit Bind.
+**GAP [server]** `elemental-soils.json:8` uses independent 120-second decay. Fandom requires a shared 100-second kill window starting at first charge.
+**GAP [content]** D:6 explicitly credits every damaging player per Crystal. Fandom credits only the highest damage dealer. Recorded behavior preserved.
+**GAP [server]** W:6760/6860/7116 lacks mandatory boss-item consumption and shared machine charges required by Fandom and Crystal `actions_soils2.lua:15–38`.
+**GAP [server]** W:5844–6492 allows sequential individual activation instead of Fandom’s synchronized four-player switches.
+**GAP [server]** `items/src/fishing.rs:451` lacks Obsidian Knife 3483 on ashes 8181/8182 granting Neutral Matter 954 per player, required by Crystal `skinning.lua:259–268` and Fandom. This blocks the four armor rewards and achievement.
+
+**Evidence** `oteryn:quest.elemental_spheres_quest | Slice | quest_full_elemental_spheres_quest::arkulius_to_earth_sphere | Arkulius through twenty emerald charges, Earth teleport, eight native soil drops and first altar activation, including two refusals.`

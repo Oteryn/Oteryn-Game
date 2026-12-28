@@ -1,1 +1,43 @@
-Continue the original packet unchanged; no reply to this message is needed.
+**VERDICT COMPLETE — source audit. PostgreSQL execution unverified.**
+
+Pushed `9f2d0ff0c8de5cd3ec93375b5468d179df05620f`  
+Branch `claude/happy-davinci-ijz3wy-qa-decaying-defender-outfits-quest`
+
+Merged the requested base `5ff221e4` into the existing QA branch. Verified identical file trees and remote SHA.
+
+**AUDIT — 9 OK, 0 WRONG, 0 MISSING**
+
+| Step | Result | Oteryn evidence |
+|---|---|---|
+| Level 250 and Premium | OK | `qmech-m01c-decaying-defender.json:1`, `l13-outfits.json:34–35` |
+| Torkada mission and door access | OK | `npc_command/endgame.rs:134–147` |
+| Bloodshade sacrifice or 5,000,000 gold detour | OK | `rotten_blood.rs:87–110,478`, `endgame.rs:150–164` |
+| Bloodshade campaign acknowledgement | OK | `endgame.rs:111–112` |
+| Ichgahal, Murcion, Vemiath, Chagorz | OK | `quests/src/quest/rotten_blood.rs:284,486–516` |
+| Bakragore and base outfit | OK | `rotten_blood.rs:520–538`, `quest_state/rotten_blood.rs:828–835` |
+| Cursed Wood ×1, first addon | OK | `l13-outfits.json:5–45` |
+| Darklight Geode ×1, second addon | OK | `l13-outfits.json:47–93` |
+| Fully Decayed achievement and replay protection | OK | `l13-outfits.json:67–93`, `reward_claim_mint/quest.rs:370–460,858–866` |
+
+Sources checked against Crystal `201189f8`, including `usable_outfit_items.lua:30–31,58–105`, campaign NPCs and entrance scripts, plus archived Fandom quest and spoiler pages. The ordered addons follow Fandom. PR2784 records the first-victory base-only decision.
+
+**TEST**
+
+`quest_full_decaying_defender_outfits_quest::decaying_defender_outfits_full_journey` already exists on the new base, repaired in `e209e6246`.
+
+**Test not run.** Duration unavailable. The existing-journey instruction required stopping at the audit. PostgreSQL preflight passed.
+
+The case prepares level, Premium, NPC proximity, spending money and accessories. It exercises campaign entry, five native deaths, exact unlocks, wrong order, Premium refusal and replay.
+
+**CONTENT FIXES** — None. No quest definitions or published pins changed relative to the new base.
+
+**SERVER/JSON**
+
+- GAP — server — `quest_state/rotten_blood.rs:833` and `character_appearance/quest_grants.rs:220,236,247` hard-code the Defender reward selection and `owner-pr2784-decaying-defender-base-v1` provenance. Move the association into `content/cosmetics/quest-grants.json` and the campaign facts. Source PR2784.
+- GAP — server — `npc_command/endgame.rs:111–164` hard-codes campaign keywords and topic sequences. These belong in `content/dialogues/quest-sources/rotten_blood_quest.json`. Source Crystal campaign NPC scripts.
+- GAP — server — `quests/src/quest/rotten_blood.rs:284` hard-codes the four-child membership. This belongs in `content/quests/native-facts/rotten-blood.json`. Source Fandom Rotten Blood spoiler.
+- Missing reward mechanics or unread executable outfit rows — none identified.
+
+**EVIDENCE ROW**
+
+`oteryn:quest.decaying_defender_outfits_quest` | Journey | `quest_full_decaying_defender_outfits_quest::decaying_defender_outfits_full_journey` | Torkada through paid campaign access, four children, Bakragore, ordered carried addons, Fully Decayed and refusal checks.

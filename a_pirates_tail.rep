@@ -1,1 +1,40 @@
-`cargo fmt --check` and `cargo check` passed for dispatch. Clippy is still running. The branch contains only the new test and Eustacio’s dialogue rule. Quest definitions and published pins are unchanged.
+**VERDICT SLICE** — The quest cannot progress beyond Eustacio’s greeting.
+**Pushed SHA** `8f7c12df0b4eb260daad5ca1eaaa6006633c3586` — merged the requested new base, verified identical trees and remote HEAD.
+**Audit** — 31 steps · 8 OK · 5 WRONG · 18 MISSING.
+**Sources** — [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f8/data-global/scripts/quests/a_pirates_tail_quest), [Fandom walkthrough](https://tibia.fandom.com/wiki/A_Pirate%27s_Tail_Quest/Spoiler), authored adaptation notes and global deviations.
+**References** — Under `content/`, D = `quests/definitions/quests-00100-00199.json`, N = `dialogues/quest-rules/quest-batch3-b-a_pirates_tail_quest.json`, B = `quests/world-callbacks/r4_boss_fights.json`, H = `quests/world-callbacks-held/batch3-b-a_pirates_tail_quest.json`, K = `quests/native-death-bindings/quest-batch3-c-rascoohan_outfits_quest.json`.
+
+| Step | Finding |
+|---|---|
+| 01 Requirements | OK D:1 N:28–73 Premium, level 0, no prerequisite quest. |
+| 02 Raid acceptance | MISSING · content · N:73 D:1 — mission/yes, Orb, Flintstone, status, location and quest log. |
+| 03 Raids | MISSING · server · D:1 — neither authored 20-kill adaptation nor Fandom’s rotating five-location raids, Spyrat, catapult and land scoring. |
+| 04 Pied Piper | MISSING · content · N:73 — 5,000-point greeting achievement. |
+| 05 Rascacoon entry | MISSING · content · D:1 — progression unlock and Issavi shell passage. |
+| 06 Tik’hi Tak’he | MISSING · content · `dialogues/definitions/dialogues-00500-00858.json:1` — help, trust and shortcut unlock. |
+| 07 Shortcut | WRONG · server · N:154–200 — unset access flag, refused teleport and missing return boat action. |
+| 08 Memory | MISSING · server · D:1 — ten rounds, five trust each, two-hour cooldown. |
+| 09 Spy Rat | OK `npcs/six-region-talk.json:761` — advantage instructions. |
+| 10 Stealth | MISSING · server · D:1 — guards, lamps, five-minute timer, 200 trust and 20-hour cooldown. |
+| 11 Supply | MISSING · server · D:1 — Om’Wake, lever, cheese traps, 200 trust and 20-hour cooldown. |
+| 12 Trust exchange | MISSING · content · D:1 — deduct 1,200, permanent access and 15-minute disguise. |
+| 13 Captain Jack Rat | WRONG · server · N:223–332 — initial voyage absent, dialogue teleport refused despite separate return route. |
+| 14 Boss levers | OK B:4239–4491,7594–7726 — level 150, five slots, 20-hour cooldowns. |
+| 15 Tentugly timer | WRONG · content · B:7726 — Crystal’s 20 minutes versus Fandom’s eight. |
+| 16 Tentugly phases | OK B:7765–10660 — retreat, tentacles and return. |
+| 17 Tentugly encounter | MISSING · content · B:7765 — Servant summons and verified Wreckoning progression. |
+| 18 Tentugly rewards | OK K:1 `loot/loot-01000-01360.json:1` — Krakoloss, Release the Kraken and Cheesy Key loot. |
+| 19 Ratmiral phases | OK B:4521–4771,19299 — crew, ladder, Weak Spot and six water charges. |
+| 20 Ratmiral spawns | MISSING · content · B:4521 — barrel, Artillerist and Elite encounter spawns. |
+| 21 Bath refill | WRONG · no certain source · B:19299 — Fandom requires proximity refusal, exact radius unconfirmed. |
+| 22 Ratmiral rewards | OK K:1 `loot/loot-00500-00999.json:1` — damager credit, Soap and Scrubbing Brush loot. |
+| 23 Outfit report | WRONG · content · K:1 — immediate outfit instead of Tik’hi report, missing 100 trust per victory. |
+| 24–26 Treasure clues | MISSING ×3 · content/server · D:1 — Rita chest/Larry, Sniff shark route and bag exchange, Ra’Clette handkerchief and Queso inscription. |
+| 27 Journey | MISSING · server · D:1 — Queso-gated raft, ten-minute hazards, survival and 200 trust. |
+| 28–29 Treasure | MISSING ×2 · server · H:7,49,79 D:1 — disabled rhyme gates, Cheesy Key chest and one-time vocation familiar plus figurine. |
+| 30–31 Return/report | OK `quests/world-callbacks.json:14406` boat exit. MISSING · content · D:1 N:73 — authored final Eustacio report. |
+
+**SERVER/JSON** — No production Rust quest facts found. Missing mechanics listed above. `crates/gameplay/dispatch-npc/src/gameplay_transport/npc_command/catalogue.rs:501–513` rejects N’s teleports. D:1 is runtime-disabled and H:4–79 remains inactive.
+**Content fix** — Premium greeting guard N:28–50, already incorporated into the new base. No quest definition or pins changed.
+**PostgreSQL** `quest_full_a_pirates_tail::eustacio_raid_opening_slice` — **1 passed, 0 failed, 211.81s**. Prepared Premium/free accounts and published NPC positioning only. Verified refusal and unchanged progress. Rewards and replay remain unreachable.
+**Evidence** `oteryn:quest.a_pirates_tail | Slice | quest_full_a_pirates_tail::eustacio_raid_opening_slice | Premium greeting and free-account refusal work, but raid acceptance, equipment and progression are absent.`

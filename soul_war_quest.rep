@@ -1,1 +1,41 @@
-Continue the original packet unchanged; no reply to this message is needed.
+**VERDICT BROKEN** — Soul War cannot be demonstrated playable from start to reward.
+
+**Pushed SHA** `beba88ff0863a2557467fd6b765cae2e15988edc`  
+Branch `claude/happy-davinci-ijz3wy-qa-soul-war-quest`. Merged the requested base, preserving the identical existing quest test.
+
+**Audit — 21 grouped steps | 10 OK | 2 WRONG | 9 MISSING**  
+Sources: [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f8/data-global/scripts/quests/soul_war), [Fandom walkthrough](https://tibia.fandom.com/wiki/Soul_War_Quest/Spoiler), [Taints](https://tibia.fandom.com/wiki/Goshnar%27s_Taints). OK denotes implementation found, without end-to-end verification.
+
+| Step | Status | Evidence |
+|---|---|---|
+| Premium and Feaster prerequisite | MISSING | `soul_war_world.rs:155` |
+| Flickering Soul task acceptance | OK | `npc_command/endgame.rs:93–101` |
+| Level 250 and task gate | OK | `soul_war_world.rs:155–164` |
+| Ebb and Flow portal | WRONG | `quest_full_soul_war_quest.rs:124` |
+| Inferno three raids | OK | `source_claustrophobic.rs:294` |
+| Inferno final teleport | MISSING | `soul_war_world.rs:99–105` |
+| Mirror activation and 25 kills per vocation | MISSING | `source_death/soul_war.rs:49–58` |
+| Flood cycle, boats and doors | MISSING | `soul-war-ebb-source-maps/ebb-flow.json:1` |
+| 20 Hazardous Phantoms and Spite access | MISSING | `source_death/soul_war.rs:49–58` |
+| Energy drops | MISSING | `soul_war_source/step.rs:188` |
+| Energy collection 40/55/70 | OK | `soul_war/source_items.rs:68–83` |
+| Three energy floor teleports | MISSING | `soul_war_world.rs:99–105` |
+| Four shrines and Hatred access | MISSING | `soul_war_world.rs:99–105` |
+| Five boss levers and cooldowns | OK | `endgame-entry.json:8–37`, `endgame-policy.json:2–8` |
+| Five distinct boss credits | OK | `soul_war.rs:170–186` |
+| Taint cleansing timer | WRONG | `soul_war.rs:129–150,187–190` |
+| Megalomania hub portal | MISSING | `soul_war_world.rs:99–105` |
+| Final battle and completion | OK | `goshnars_megalomania.rs:51`, `soul_war.rs:174–181` |
+| Revenant outfit | OK | `quest_state/soul_war.rs:203` |
+| Reward-room admission | OK | `soul_war_world.rs:165–172` |
+| One random item, IDs 34082–34099, replay refusal | OK | `soul-war-rewards.json:3–22`, `soul_war.rs:203–210` |
+
+**PostgreSQL** `quest_full_soul_war_quest::soul_war_task_to_ebb_and_flow_postgres` — **FAILED**, 0 passed, 1 failed, **249.86s**. Prepared level 250, position and NPC. No quest-progress SQL. First STEP returned `Blocked`, expected `Moved`, diagnostic `solid_tile`. Reward assertions unreachable.
+**Content fixes** None. No definition or pin changes.
+**SERVER/JSON** `soul_war.rs:12–14,238–248` level, duration, XP multiplier and boss masks → `soul-war-rewards.json`. `soul_war_dialogue.rs:57–85,177–181` keywords and greeting → `dialogues/soul-war.json`. `soul_war_entry.rs:135–140` roster, level and timers → `endgame-policy.json`. `soul_war/reward.rs:5–7` claim identifiers → `soul-war-chest.json`.
+**GAP content** `qc_pinned_world.rs:54` current World differs from published pin. Initial run failed in 75.33s. Reconstructed and digest-verified the published bundle for the PostgreSQL rerun.
+**GAP content** `boss-movement.json:16` covers 33004 but omits Ebb portal 33005. `palette.rs:253` blocks unknown solidity. Crystal requires walkable entry.
+**GAP server** All nine MISSING rows above need production consumers. Ebb map JSON has no runtime phase reader. Fandom also requires conditional Soul Mender credit.
+**GAP server** `soul_war.rs:129–150,187–190` automatically expires taints and permits immediate cleansing. Fandom requires two weeks after the latest change.
+**GAP no certain source** `claustrophobic-inferno.json:314` raid-two phantom slot eight remains unresolved in Crystal.
+**Evidence** `oteryn:quest.soul_war_quest | Slice | quest_full_soul_war_quest::soul_war_task_to_ebb_and_flow_postgres | Tests task acceptance and Ebb access, currently blocked by portal collision before acceptance.`

@@ -1,1 +1,43 @@
-The run passed 300 credited kills, both Timira chests and replay refusals, the peaceful return and one Lily. The runtime then rejected a second NPC placement with `AlreadyPlaced`. I’ll place all eleven NPCs together at admission and rerun the journey.
+**VERDICT SLICE** — The complete reward journey passed PostgreSQL. Source-parity gaps remain.
+**Pushed SHA** `308857bed29cc0ec22b463a835ecc88ad2e9a4ca`
+Branch `claude/happy-davinci-ijz3wy-qa-within-the-tides-quest`
+Merged exact base `5ff221e4a`. It already contained my test and Gilmak fix, so the resulting tree matches the base. Remote SHA verified.
+
+**PostgreSQL** `quest_full_within_the_tides_quest::within_the_tides_from_tarun_to_saraki`
+`test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 910 filtered out; finished in 523.17s`
+Prepared Premium, level 250, travel, borrowed feathers, diving helmet and external crafting supplies. No quest progress seeded.
+Used isolated test compilation and the verified published world artifact from `377fbe61a`. Cargo fmt passed.
+
+**Audit — 126 authored stages, grouped into 23 checks. 12 OK, 7 WRONG, 4 MISSING.**
+Sources [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f8) and [Fandom walkthrough and transcripts](https://tibia.fandom.com/wiki/Within_the_Tides_Quest/Spoiler).
+`J` = `content/quests/authored-bindings/within_the_tides_journey.json`
+| Step | Result | Evidence |
+|---|---|---|
+| Premium, Lost Brother, Tarun acceptance | OK | npc-offers/within-the-tides.json:5, J389 |
+| Three miniboss hunting routes and feathers | OK | engenc-asura-palace.json:896, J623/2937, authored-death-loot.json:394–412 |
+| Ornate Case and Gilmak clues | OK | J446/564 |
+| Three flower chambers, doors, chests and coffin | OK | J2234–2936 |
+| Talisman assembly and Marapur portals | OK | craft/asuri-talisman.json:1, J1123/1196 |
+| Mint, diving, coral, mortar, refining and cure | OK | J1437–2009 |
+| 300 reef kills and report | OK | J2010–2233 |
+| Timira lever, waves, chests, death, return and Lily | OK | J3433–5287 |
+| Observatory wheel, lens and three night charts | OK | J6690–7296 |
+| Four omens, crafting, capture and flower | OK | J5521–6366/7421–7710 |
+| Kusuma, brooch, wedding, backpack and achievement | OK | J7877–8301 |
+| Eggs, shrine, secret room, Nest and Saraki completion | OK | J8302–9104 |
+
+**Content fix** Gilmak accepts `naga` and `nagas`, J573. Already integrated upstream. Published pins untouched.
+**SERVER/JSON** Rust fact `dispatch-quests/src/gameplay_transport/quest_callbacks/timira.rs:10` duplicates the fight key in `content/quests/native-mechanics/timira-group.json:22`. No unread live rows found. Held Marapur callbacks are explicitly disabled.
+**GAP WRONG · content** J507/579 requires an extra Tarun report before Gilmak. Fandom goes directly to Gilmak.
+**GAP WRONG · content** J1260/1398 requires Nilavarna’s referral instead of Fandom’s direct Dhira acceptance.
+**GAP WRONG · no certain source** J6535/6591 gates Udu behind the wedding introduction. Fandom describes direct access.
+**GAP WRONG · server** J3966 and timira-bonus.json:36 grant 20 minutes instead of Fandom’s 10.
+**GAP WRONG · server** J4384–4574 uses five solo pours and automatic opening instead of four per player and a separate click.
+**GAP WRONG · server** J4881/4973 uses eight seconds instead of Fandom’s 30 and omits health/mana loss.
+**GAP WRONG · content** J8699 accepts only Beautiful Ice Flowers. Fandom also accepts Pretty and Marvelous.
+**GAP MISSING · content** dialogues-00500-00858.json:1 lacks Timira’s `attacked` and `trapped` transcript.
+**GAP MISSING · server** J5653 lacks the shared one-minute pearl respawn and optional Shimmering Pearl route.
+**GAP MISSING · content** J7361 lacks the statue sabotage discovery and subsequent Nihaka advice.
+**GAP MISSING · content** J6367 requires paired omens instead of Candra’s separate water hand-in transcript.
+**GAP · content** World pin mismatch after `3ddfe001b`. The default fixture fails at qc_pinned_world.rs:54. The published artifact passed.
+**Evidence** `oteryn:quest.within_the_tides_quest | Journey | quest_full_within_the_tides_quest::within_the_tides_from_tarun_to_saraki | One character completes Lost Brother through Saraki, both Timira chests, all four final rewards and replay refusals.`

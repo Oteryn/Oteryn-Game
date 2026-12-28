@@ -1,1 +1,45 @@
-The PostgreSQL run confirmed that Rosemarie greets the player, then returns no reply to `offer`, `seeds`, or either `yes`. All five seeds remain and neither pot appears. I’ll tighten the test to distinguish those unanswered commands from a lost conversation or an out-of-range player.
+**VERDICT SLICE** — Flower Month cannot be completed through Rosemarie.
+
+**Pushed SHA** `ad2d002f32b0ff092daffaf0d4fe2f42a61b4549`  
+Branch `claude/happy-davinci-ijz3wy-qa-flower-month`  
+Merged exact base `5ff221e4a865ce864f52b836b0f7a81e86ba7191`. It already contained the QA test unchanged. Remote SHA verified.
+
+### Audit — 7 OK, 3 WRONG, 3 MISSING
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| June activation and Rosemarie placement | OK | `world-change/src/daily.rs:505,575–584` |
+| Four rotating Dryad raids | OK | `content/encounters/raids/catalogue.json:10023,10183–10188,10308` |
+| Enter Dryad Gardens via UID 33331 | OK | `content/quests/world-callbacks.json:4356` |
+| Dryad seed loot | WRONG | `content/loot/loot-00000-00499.json:1` |
+| Return via UID 33332 | OK | `content/quests/world-callbacks.json:4382` |
+| Greet Rosemarie | OK | `quest_full_flower_month.rs:135` |
+| Ask about the offer and plant care | WRONG | `npc/src/npc_talk.rs:1112–1127` |
+| Request the five-seed exchange | MISSING | `content/dialogues/definitions/dialogues-00500-00858.json:1` |
+| Decline or refuse insufficient seeds | MISSING | Same dialogue record |
+| Consume five seeds and deliver one planted pot | MISSING | `quests/src/quest/reward_callbacks.rs:1270` |
+| Water, grow and recover plants | OK | `items/src/novelty_items/watering.rs:105–149` |
+| Green Thumb achievement | OK | `watering.rs:202–206` |
+| Preserve ordinary fully grown flowers | WRONG | `items/src/event_planting.rs:196` |
+
+Sources checked against Crystal `201189f8`, Fandom Flower Month, Rosemarie/Transcripts, Seeds, Dryad and Flower Pot. The four-wave deviation is authorized in `docs/reference/WPKG-CONTRACT-NOTES.md:990–997`. No separate quest level, Premium, preceding quest, lever, door or chest requirement was established.
+
+### PostgreSQL
+`quest_full_flower_month::june_rosemarie_seed_exchange_slice` — **1 passed, 0 failed, 0 ignored, 80.01s**.
+Focused single-case build after normal shards exceeded memory. Prepared position and five marketable seeds. No SQL quest progress. Greeting succeeded. Premature `yes`, `offer`, `seeds`, `yes`, repeated `yes` produced no reply or inventory change. Successful reward replay remains untestable.
+
+**Content fixes** — None. No quest definition or pins changed.
+
+### SERVER/JSON
+- Rust facts — `daily.rs:141` Spring Into Life NPC dependency → `daily-selection.json`; `world_event.rs:184` Dryad raid key → `owner-catalogue.json`; `placement.rs:200`, `raid_spawn.rs:331` budget 250 → `raids/catalogue.json:10188`.
+- Rust facts — `watering.rs:57,200,204–205` effect 2, can 650, Green Thumb and 100 → `watering-pots.json`; `item_craft.rs:1330,1335` target 14029 and Preservationist → `planting.json`.
+- Unused JSON — Rosemarie's literal keywords in `dialogues-00500-00858.json:1`; `raids/catalogue.json:10024` donor-cycle metadata is outside the runtime schema at `raid/catalogue.rs:179–186`.
+
+**GAP [server]** `npc_talk.rs:1127` discards authored topics. Restore offer and care replies per Crystal `rosemarie.lua:55–87` and Fandom transcript.
+**GAP [content]** `reward_callbacks.rs:1270` lacks Rosemarie's repeatable exchange, confirmation and refusal bindings. Crystal `rosemarie.lua:97–115` and Fandom require five seeds.
+**GAP [no certain source]** Crystal grants empty pot 306 at `rosemarie.lua:106`; Fandom describes a planted pot, represented by 316 in `watering-pots.json:5`. Resolve before authoring.
+**GAP [content]** `loot-00000-00499.json:1` caps seeds at two versus Fandom's three. Shared loot requires separate repair.
+**GAP [server]** `event_planting.rs:196` only preserves 14029. Fandom Flower Pot permits any fully grown plant.
+**GAP [content]** `owner-catalogue.json:495` still marks Flower Month HELD despite authorized active raids.
+
+**Evidence row** — `oteryn:quest.flower_month` | Slice | `quest_full_flower_month::june_rosemarie_seed_exchange_slice` | June Rosemarie greeting, premature confirmation and unanswered seed exchange through retry, with durable inventory conservation.

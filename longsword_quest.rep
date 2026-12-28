@@ -1,1 +1,36 @@
-The revised test is pushed at `c4945f84e`, and formatting passed. The second fixture starts just south of the door with no quest progress. It checks whether a fresh character can reach the stairs and collect the rewards without receiving entry credit.
+**VERDICT SLICE** — The locked cave door prevents a continuous journey.
+
+**Pushed SHA** `eb76902076d2157fcc62a39d40175786b6008d4f`  
+Branch `claude/happy-davinci-ijz3wy-qa-longsword-quest`  
+Merged exact base `5ff221e4a865ce864f52b836b0f7a81e86ba7191`. Clean checkout verified.
+
+**AUDIT — 9 OK, 1 WRONG, 0 MISSING**
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Level 0, free account, no prerequisite | OK | `definitions/quests-00000-00099.json:1` |
+| Find Dusalk’s cave | OK | `shared-access-callbacks.json:4068` |
+| Shovel opens hidden entrance | OK | `interactions/terrain-tools.json:43` |
+| Pass south through cave door | WRONG | `movement/doors.json:237` |
+| Descend southern stairs | OK | `world/terrain/terrain-00000-00499.json:1` |
+| Walk north past Trolls and Minotaurs | OK | `world/spawns/spawns-24000-25999.json:1` |
+| Chest 6146 — Longsword | OK | `reward-claims-00000-00099.json:1` |
+| Chest 6147 — Wedding Ring | OK | `reward-claims-00000-00099.json:1` |
+| Chest 6148 — bag, 3 Blank Runes, Wooden Doll, 76 gold, Mirror | OK | `reward-claim-variants-00000-00099.json:1` |
+| All three claims complete the quest once | OK | `quests/claim-sets.json:288` |
+
+Sources reviewed — [Crystal 201189f8](https://github.com/zimbadev/crystalserver/blob/201189f8/data-global/startup/tables/chest.lua#L1712-L1735), [Fandom quest](https://tibia.fandom.com/wiki/Longsword_Quest) and [spoiler](https://tibia.fandom.com/wiki/Longsword_Quest/Spoiler). No NPC, lever, teleport or mandatory kill credit. Rope is for returning.
+
+**POSTGRESQL** `quest_full_longsword_quest::longsword_entry_and_reward_slices`  
+`test result: ok. 1 passed; 0 failed; 0 ignored; finished in 280.73s`  
+Real PostgreSQL, temporary single-test compilation mount after memory exhaustion. Surface fixture prepared with shovel. Independent cave fixture started south of the locked door. No SQL quest progress. Verified blocked movement, exact rewards, completion and replay refusals.  
+Formatting, cargo check and Clippy passed.
+
+**Content fixes** — None. The new base already contained the repaired two-part test. Added explicit blocked STEP and unchanged-position assertions. No pins changed.
+
+**SERVER/JSON** — No quest-specific production Rust constants found. Generic door, terrain, reward and completion mechanics exist. The disabled supplemental recipe in `definitions/quests-00000-00099.json:1` describes five Troll kills without a live kill binding. Fandom identifies these creatures as hazards only.
+
+**GAP [content]** `region-z08-x127-y124.b3` at `(32657,31965,8)`, `movement/doors.json:237`, `world/src/map/door.rs:481,542` — Door 6251 is locked without a key action. Fandom requires southward passage. Correct the map placement through the map owner.
+
+**Evidence row**  
+`oteryn:quest.longsword_quest | Slice | quest_full_longsword_quest::longsword_entry_and_reward_slices | Proves surface entry and locked-door refusal, then independently proves the southern stairs, all three rewards, completion and replay refusal.`

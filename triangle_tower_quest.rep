@@ -1,1 +1,36 @@
-The character was blocked at the closed wall, walked around the water to the desert lever and received a committed USE result. The test is now walking back to the entrance with the same character.
+**VERDICT COMPLETE** — The first journey is playable through the final reward. Repeat entry has a documented limitation.
+
+**Pushed SHA** `50d5fd91ae960c4235ed1f7d472450725a916f2f`  
+Branch `claude/happy-davinci-ijz3wy-qa-triangle-tower-quest`  
+Merged exact base `5ff221e4a865ce864f52b836b0f7a81e86ba7191`. Verified identical trees and remote SHA.
+
+**Audit — 8 OK, 1 WRONG, 0 MISSING**
+
+| Step | Status | Evidence |
+|---|---|---|
+| Level 0, free account, no predecessor | OK | `quests-00000-00099.json:1` |
+| No NPC dialogue or required items | OK | `triangle_tower_quest.json:3–4` |
+| Closed entrance refuses movement | OK | `quest_full_triangle_tower_quest.rs:256` |
+| Desert lever opens wall | OK | `shared-access-callbacks.json:6103–6144` |
+| Four stairways and tower defenders | OK | `floor.rs:410`, `quest_full_triangle_tower_quest.rs:305` |
+| Chest grants Garlic Necklace, Dwarven Ring and two Small Sapphires | OK | `reward-claim-variants-00000-00099.json:1` |
+| Once-only claim and replay refusal | OK | `classic_quest_native_fixtures.rs:724–740` |
+| Basement escape teleport | OK | `triangle_tower_fixtures.rs:134–162` |
+| Reopening a previously closed wall | WRONG | `dispatch-quests/.../effects.rs:137–147` |
+
+Sources checked against Crystal `201189f8` and [Fandom’s walkthrough](https://tibia.fandom.com/wiki/Triangle_Tower_Quest/Spoiler). No mandatory kill credit or timer.
+
+**PostgreSQL evidence**  
+Earlier continuous `triangle_tower_full_journey` on `15cfff6e3` passed in **673.93s**, with 468 commands and `AlreadyClaimed` on replay.
+`test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1269 filtered out; finished in 673.93s`
+The new base already splits this journey into `triangle_tower_full_journey` and `triangle_tower_chest_journey` for execution time limits. Both preserved. **Current merged head: test not run**, following the existing-journey audit rule.
+Prepared a fresh character, starter backpack and entrance position. No SQL quest progress.
+
+**Content fixes** None. Published pins unchanged.
+
+**SERVER/JSON** No hard-coded production quest facts or missing first-journey mechanics. The inactive candidate rows in `completion-binding-plan.json:1` and `quest-state-completion-candidate.json:1` are authoring evidence without runtime dispatch.
+
+**GAP — server:** `dispatch-quests/src/gameplay_transport/quest_callbacks/effects.rs:137–147` reproduces Crystal’s asymmetric wall cycle. Closing creates 1025, but reopening only removes 1270. Fandom describes reopening a closed entrance. Shared mechanics remain untouched.
+
+**Evidence row**  
+`oteryn:quest.triangle_tower_quest | Journey | quest_full_triangle_tower_quest::triangle_tower_chest_journey | Refuses sealed entry, operates the lever, enters and climbs the tower, verifies exact rewards and refuses replay.`

@@ -1,1 +1,39 @@
-The isolated build succeeded, and the case has reached PostgreSQL admission. I’m waiting for the saved-track assertions and Tigo’s replies.
+**VERDICT SLICE** — Gerimor’s seven assignments work. Tigo never grants access to the Barkless trials. The final reward is unreachable.
+**Pushed** `066d6b56890303e5710123c66a8bca0be05931ff` to the requested QA branch. Remote verified. Merged exact base `5ff221e4`, preserving its tree.
+**Audit** — 43 grouped steps · **26 OK · 5 WRONG · 12 MISSING**. OK denotes an implemented binding, not full playthrough verification.
+Sources: [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f8/data-global/scripts/quests/cults_of_tibia), [Fandom walkthrough](https://tibia.fandom.com/wiki/Cults_of_Tibia_Quest/Spoiler), [rewards](https://tibia.fandom.com/wiki/Cults_of_Tibia_Quest). No applicable global deviation found.
+**PostgreSQL** `quest_full_cults_of_tibia_quest::gerimor_to_barkless_trials`
+`test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 911 filtered out; finished in 166.53s`
+`CULTS_POSTGRES assignments=7 trial_access_door=None` — case duration 165.560s.
+Prepared level 8, Premium and NPC proximity. Verified unoffered confirmation refusal, seven assignments and receipts, premature report refusal and unchanged XP. No progress SQL writes.
+Used an isolated test mount with the production dependencies and shared fixtures after standard builds exceeded 16 GiB. Final reward and replay remain untested.
+**Content fixes** — W4 already incorporates the Carlin 20-second soul lifetime, seven corrected barrier tiles, Sandking cooldown feedback and message corrections. No additional definition or pin changes.
+**Step table** — references under `content/quests/`. W = `world-callbacks/r4_cults_of_tibia.json`, S = `world-callbacks/r4_cults_script.json`, M = `mechanic-tables/r4_script_cults.json`, B = `world-callbacks/r4_boss_fights.json`, D = `native-death-bindings/r4_cults_of_tibia.json`.
+| Route | OK steps and evidence |
+|---|---|
+| Start | Requirements declaration, Feyrist access and seven assignments — `definitions/quests-00100-00199.json:1`, `questpc2-gerimor.json:99–1469` |
+| Barkless | Tar, sulphur, ice/purification, ten symbols/relic, optional chest, Leiden/Ravenous Hunger — W:1135,756,605,1333,676, `world-callbacks.json:1851`, M:216, `r4_d03_cults_of_tibia_quest.json:5`, B:4782, D:88 |
+| Misguided | Equip/ten kills, shadow use and five exorcisms — M:1259,1293,3375, `r4_cults_misguided_map.json:6`, D:53, W:2064 |
+| Prosperity | Ransom note, magnifier crate, forgery, randomized stone lever — S:576,709,619, `world-callbacks.json:2772`, M:1409 |
+| Orcs | Three disguise barriers and armored/unarmored Voidborn — M:3161,3209,3257, B:12884, D:202 |
+| Life | Oasis discovery, water sample, counteragent/river — W:2724, `world-callbacks.json:1663`, S:95,1242,1285 |
+| Minotaurs | Fifty kills and False God — D:11,111, B:10692 |
+| Humans | Key 3520/torch, ten souls of each color, five pillars/Essence — `reward-claim-variants-00000-00099.json:1`, W:1555,1665,1836, M:520,3416, `engenc2-cults.json:5`, `r4_native.json:203` |
+| Finale | Ten-player lever and Corruptor/Source phase bindings — B:15536,15804, D:179 |
+**GAPs** — NPC source references below are `content/dialogues/quest-sources/cults_of_tibia.json`, whose runtime admission is disabled at line 4.
+GAP server · MISSING — Tigo:1649 returns empty replies instead of granting trial access (`tigo.lua:58–99`).
+GAP server · MISSING — Noozer:1729 lacks the pass confirmation and Misguided door grant (`noozer.lua:69–71`).
+GAP content · MISSING — M:1259 increments kills without the tenth-kill glowing amulet exchange and five-minute decay. Item 25297 is nonmaterializable in `items-14000-14499.json:1`.
+GAP content · WRONG — B:12850 gives the vulnerable Hermit four seconds versus Fandom’s 10–15 seconds. Freed Soul weakening is also absent from the fight rules.
+GAP server · MISSING — Gareth:696 patron payment/access, Iwar:837 codeword/payment, Angelo:1293 artifact refusal and Gareth follow-up, Denominator:1462 five-question quiz/reset.
+GAP server · MISSING — Angelo:1293 lacks the Life assignment, analyzer and counteragent grants, and post-Sandking report.
+GAP content · WRONG — B:11503 lacks the Sandking’s brood-corpse healing rule described by Fandom and `movements_sandking.lua`.
+GAP server · MISSING — Jamesfrancis:606 lacks task acceptance, door unlocks and post-False God reporting (`jamesfrancis.lua:59–110`).
+GAP content · WRONG — `questpc2-gerimor.json:47–51` and `missions/quest-state.json:1` cap Minotaurs at 5. Crystal requires 6 after reporting.
+GAP server · MISSING — Gerimor:7 lacks seven XP settlements, final access and final claim (`gerimor.lua:355–447`). Expected 325,000 total XP, Mystery Box, vocation crown and Corruption Contained.
+GAP content · WRONG — `creatures-00000-00499.json:1` gives Dark Soul corpse 23729 instead of Guilt 25774 required by B:15804 and Crystal `dark_soul.lua:19`.
+GAP server · WRONG — B:15793 reflects 100% versus Fandom’s 300%. `boss_room.rs:1246` caps reflection at 100%.
+**SERVER/JSON** — `cults_of_tibia.rs:21` fixes 13 symbol positions and `world_callbacks/native.rs:209,213` embeds both symbol messages. These belong in `mechanic-facts/cults-of-tibia.json`.
+`phase_controller/cults.rs:7–24,73,82–105,132,163–178` fixes five guardians, eleven roles and terminal index 10. `dispatch-quests/.../encounter_phases.rs:549–576` fixes ten actors, `_stop` naming and both placement-offset arrays. Move facts to `content/encounters/bosses/cults.json`.
+Unread gameplay evidence includes the disabled NPC source rows above and nonruntime recipe in `quests-00100-00199.json:1`. `npc_rules/validate.rs:88–91` restricts this quest’s supplemental program to Gerimor.
+**Evidence row** — `oteryn:quest.cults_of_tibia_quest | Slice | quest_full_cults_of_tibia_quest::gerimor_to_barkless_trials | Seven confirmed assignments, premature-report refusal and the blocked Tigo handoff.`

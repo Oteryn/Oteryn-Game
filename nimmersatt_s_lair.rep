@@ -1,1 +1,38 @@
-The smaller compiler settings still hit the memory limit. I’ll use the repository’s build script in a temporary directory with only this test as input. That keeps the real dispatch code, shared fixtures, and content intact while excluding unrelated test cases from compilation.
+**VERDICT SLICE**
+
+Pushed `84a04d9c96d299238919278469859b383b401469` to `claude/happy-davinci-ijz3wy-qa-nimmersatt-s-lair`.
+Merged exact base `5ff221e4`. Verified the remote SHA and identical content trees.
+
+**AUDIT — 7 OK, 0 WRONG, 3 MISSING**
+
+Crystal `201189f8` has no matching Lair implementation. Fandom [quest](https://tibia.fandom.com/wiki/Nimmersatt%27s_Lair) and [walkthrough](https://tibia.fandom.com/wiki/Nimmersatt%27s_Lair/Spoiler) establish the sequence.
+
+| Step | Status | Evidence |
+|---|---|---|
+| Six-month invasion | OK | `world-change/src/breach.rs:13–20` |
+| Opening announcement | OK | `durability/src/durability/world_event.rs:611` |
+| Reminders every 15 minutes | MISSING | `world-change/src/breach.rs:43` |
+| Premium, level 0, no prerequisite | OK | `content/services/travel/nimmersatt-lair.json:9` |
+| Rascalio hi → passage → yes | OK | `dispatch-npc/src/gameplay_transport/paid_travel.rs:224` |
+| Dragon Bride hazards | MISSING | `content/encounters/raids/evidence-00000-00121.json:2949` |
+| Gather 20 snowballs | OK | `content/quests/world-callbacks/nimmersatt-lair.json:96–139` |
+| Throw snowballs and breach wall | OK | Same file, lines 143–185 |
+| Breach announcement | MISSING | `world-change/src/breach.rs:43–45` |
+| Claim one Bottled Dragon Breath and refuse replay | OK | Callback lines 5–63, `counters/breach.rs:94–109` |
+
+The exit is separately implemented at callback lines 66–93. Fandom establishes no mandatory kill, lever, door or earlier quest. The guaranteed bottle and 20-hit budget are recorded adaptations.
+
+**TEST** `quest_full_nimmersatt_s_lair::invasion_to_bottled_breath` already exists in the new base, including its repaired premature-claim assertion. Per the existing-test instruction, audit only. **test not run** on this base, duration unavailable. Earlier compilation exceeded container memory.
+**Content fixes** None. No definition or pin changes.
+
+**SERVER/JSON**
+- `world-change/src/breach.rs:14–15,43–44` hard-codes 182 resets, 20 hits, stage selector and announcement text. These belong in `content/quests/nimmersatt-admission.json`.
+- `world-change/src/counter.rs:92`, `bundle_npcs/event_contacts.rs:8` duplicate `nimmersatts_lair`, already present in `content/encounters/world-changes/owner-catalogue.json`.
+- `world_event/changes/counters/breach.rs:94–100` fixes stages 1/2 and personal-hit eligibility in Rust. These belong in the admission JSON.
+- Unread recipe `content/quests/definitions/quests-00300-00351.json:1` remains disabled and describes a one-time Rascalio reward. Native callbacks instead implement recurring object claims.
+
+**GAP server** `breach.rs:43–45` exposes the opening bulletin but lacks Fandom’s repeated reminders and closing announcement.
+**GAP content** `evidence-00000-00121.json:2949` disables Dragon Bride waves. Fandom specifies fear, drunkenness and freezing hazards.
+**GAP no certain source** Exact Bride population, boss identity and reward probability remain unestablished.
+
+**Evidence row** `oteryn:quest.authored.nimmersatt_s_lair | Slice | quest_full_nimmersatt_s_lair::invasion_to_bottled_breath | Scheduled invasion, Premium passage, snow collection, shared breach, premature claim refusal and bottle replay protection, excluding Dragon Bride encounters.`

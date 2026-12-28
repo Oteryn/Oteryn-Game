@@ -1,1 +1,42 @@
-The PostgreSQL run reached Two Lips and verified the sickle reward, but the roots room rejected entry. I’ve pushed checks for the live level, solo party record, and map selector to narrow down the rejection.
+**VERDICT SLICE** — Rootwalker cannot be completed from a fresh character. Podzilla’s Bloom entrance blocks progression at stage 7.
+
+**Pushed SHA** `cfafd8e4a5567a82af2e4ef2392152443a525468` — verified on `claude/happy-davinci-ijz3wy-qa-rootwalker-outfits-quest`, including the requested new base.
+
+**Audit — 11 OK, 3 WRONG, 2 MISSING**
+
+`P` = `content/quests/authored-bindings/podzilla.json`  
+`I` = `tools/content-schema/native-gameplay/item-cosmetic-actions-native.json`  
+`D` = `content/quests/definitions/quests-00300-00351.json`
+
+| Step | Result | Evidence |
+|---|---|---|
+| Level 300, Premium | OK | P:19–22 |
+| Gunther acceptance, Captain Seahorse | OK | P:80,116 |
+| Landfall teleport | OK | P:152 |
+| Atui’s Demon Root and consumption | OK | P:208,247 |
+| Two Lips’ amber sickle | OK | P:287 |
+| 13 guards, 10 timed cuts, report | OK | P:327,507,576 |
+| Bloom entrance | WRONG | P:619–656 |
+| Bloom defense, heart, Sprout, cocoons | OK | P:675–840 |
+| Coin room, barriers, generators, Rootkraken | OK | P:863–1244 |
+| Return and base outfit + Amber Crusher | OK | P:1261–1350 |
+| Strange Inedible Fruit, addon 1 | OK | I:5333–5349 |
+| Petrified Leaf, addon 2 | OK | I:5351–5366 |
+| Fruit feedback and intoxication | WRONG | I:5333–5349 |
+| Premium outfit restriction | WRONG | `content/cosmetics/outfits/authoring.json:4007` |
+| Rootwalker progression and completion | MISSING | D:1 |
+| The Rootwalker achievement, 2 points | MISSING | I:5333–5366 |
+
+**PostgreSQL** `quest_full_rootwalker_outfits_quest::rootwalker_outfits_from_edron` — `1 passed; 0 failed; 0 ignored; finished in 170.34s`.
+Prepared level, Premium, travel positions and traded tokens. Verified rejected premature addons, wrong-order dialogue, reward replay, and progression through the actual Bloom refusal. Later steps are source-audited only.
+**Content fixes** None. Existing shared repairs preserved. Formatting, cargo check and Clippy passed.
+
+**SERVER/JSON**
+GAP **content** — P:619, `tools/world-bundle-compiler/src/compile.rs:1077` — provisional item 45479 omitted at (33836,31982,-6), yielding `NothingToUse` instead of Bloom teleport. Fandom Podzilla spoiler.
+GAP **server** — D:1 — no executable Rootwalker stage/completion binding. Fandom Rootwalker spoiler and authored recipe require base and both addons.
+GAP **content** — I:5333–5366 — shared addon rules outside `content/**` omit achievement 553. Fandom The Rootwalker requires both addons.
+GAP **server** — `dispatch-items/src/gameplay_transport/cosmetic_item_use.rs:356` — missing fruit intoxication and speech integration. Fandom Strange Inedible Fruit.
+GAP **content** — `content/cosmetics/outfits/authoring.json:4007` — Premium false conflicts with Fandom Rootwalker Outfits.
+GAP **server** — `dispatch-quests/src/gameplay_transport/encounter_phases.rs:510,532` — protected count 2 and charge requirement belong in `content/quests/podzilla-actions.json`. No Rootwalker-specific production Rust literals found.
+
+**Evidence row** `oteryn:quest.authored.rootwalker_outfits_quest | Slice | quest_full_rootwalker_outfits_quest::rootwalker_outfits_from_edron | Fresh Premium journey through timed root clearance and blocked Bloom entry, including premature addon and replay refusals.`

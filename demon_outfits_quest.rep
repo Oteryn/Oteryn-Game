@@ -1,1 +1,41 @@
-The first PostgreSQL run reached the chest and failed after 67.33 seconds. My test client hadn’t enabled the channel that carries the achievement message. I’ll enable it and keep the exact message assertion.
+**VERDICT SLICE** — The Annihilator reward is earned, but Avar Tar rejects the base outfit. The journey cannot reach its final reward.
+
+**Pushed SHA** `43e66801e2b7e6a128f077bc91fdfd664a594914`  
+Merged exact base `5ff221e4a`. Remote delivery verified. No PR.
+
+**Audit — 7 OK, 2 WRONG, 3 MISSING**
+
+| Step | Status | Evidence |
+|---|---|---|
+| Level 100 prerequisite | OK | `shared-access-callbacks.json:36` |
+| Premium outfit restriction | OK | `cosmetics/outfits/authoring.json:1607` |
+| Meet Avar Tar in Edron | OK | `placements-00000-00055.json:1` |
+| Greeting and farewell | OK | `shared-reward-greetings.json:148` |
+| Ask “outfits” and hear prerequisites | WRONG | `shared-reward-offers.json:694` |
+| Confirm “yes” | OK | `shared-reward-offers.json:707` |
+| Annihilator completion credit | MISSING | `reward-claim-variants-00000-00099.json:1` |
+| Base outfit, appearances 541/542 | WRONG | `shared-reward-callbacks.json:3885` |
+| Demon Helmet completion credit | MISSING | `reward-claims-00100-00199.json:1` |
+| Shield addon 1 | OK | `shared-reward-callbacks.json:3959` |
+| 6,666 demons and Demon Oak first admission | MISSING | `world-callbacks/demon-oak.json:19` |
+| Helmet addon 2 and True Dedication | OK | `outfit-completions.json:421,471` |
+
+The reward callbacks exist. Their successful execution remains dependent on inaccessible predecessors. Crystal `201189f8` and Fandom agree on the required quests.
+
+**PostgreSQL** `quest_full_demon_outfits_quest::annihilator_chest_to_avar_tar`  
+`1 passed; 0 failed; 0 ignored; finished in 199.94s`  
+`POSTGRES_CASE_COMPLETED demon_outfits_quest duration=199.933258592s success=true`  
+Prepared level 100, Premium, backpack and positions. No SQL quest progress. Verified armor, achievement, refused chest replay and all three NPC refusals.
+
+**Content fixes** None. Preserved the new base’s repairs and corrected test capability negotiation. No definition or pin changes.
+
+**SERVER/JSON** No quest-specific production Rust literals found. Generic reward and dialogue mechanics exist. The quest recipe and candidate stages remain runtime-disabled in `quests-00100-00199.json:1` and `completion-binding-plan.json:1`.
+
+**GAP — content** `shared-reward-offers.json:694` ignores “outfits” and omits the prerequisite explanation required by Fandom and `avar_tar.lua:57–74`.  
+**GAP — content** `reward-claim-variants-00000-00099.json:1` grants armor without Annihilator storage 1, blocking base. Crystal `chest.lua:1239`, `avar_tar.lua:100`.  
+**GAP — content** `reward-claims-00100-00199.json:1` lacks the Demon Helmet storage transition for shield. Crystal `chest.lua:810`, `avar_tar.lua:111`.  
+**GAP — content** `demon-oak.json:19` requires existing progress instead of admitting the first Holy Icon visit. Crystal `movements_entrance.lua:22–40`.  
+**GAP — content** `quests-00100-00199.json:1` has no active native binding for the standalone quest.
+
+**Evidence row**  
+`oteryn:quest.demon_outfits_quest | Slice | quest_full_demon_outfits_quest::annihilator_chest_to_avar_tar | Earns the real Annihilator chest, refuses replay and proves Avar Tar rejects all three rewards without seeded progress.`

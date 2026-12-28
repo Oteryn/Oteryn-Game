@@ -1,1 +1,46 @@
-The first database run passed the islet, forcefield, and vocation assertions, then failed while placing the NPCs. The fixture had two actor slots. I’ve pushed a fix reserving five for the player, three NPCs, and one Muglex opponent, and started the rerun.
+**VERDICT SLICE** — Both missions and rewards work. The sealed ferry doors prevent uninterrupted completion.
+
+**Pushed SHA** `0d761a9c077195f938640fe2c94848189f058da3`  
+Branch `claude/happy-davinci-ijz3wy-qa-newhaven-quest`, merged with the requested new base. Delivery verified.
+
+### Audit — 11 OK, 0 WRONG, 3 MISSING
+Sources reviewed against [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f8/data-global/scripts/quests/newhaven), [Fandom](https://tibia.fandom.com/wiki/Newhaven_Quest) and its spoiler.
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Islet login and blocked return hole | OK | `tutorial/steps.rs:146`, `tutorial_movement.rs:68` |
+| Forcefield teleport | OK | `tutorial_movement.rs:116` |
+| Vocation and starter equipment | OK | `tutorial_vocation.rs:64`, `starter/newhaven.json:1` |
+| Six automatic map marks | MISSING | `personal_map_marks.rs:100` |
+| Welcome and visible three-mission quest log | MISSING | `definitions/quests-00200-00299.json:1` |
+| Gustavo’s assignment | OK | `npc-callbacks/newhaven-gustavo.json:29` |
+| Hunting guidance | OK | `npcs/tutorial-hunting.json:2` |
+| Twenty combined Muglex kills | OK | `authored-death-objectives.json:1121–1301` |
+| Guardian Ring 52732 and 800 XP once | OK | `npc-callbacks/newhaven-gustavo.json:67–106` |
+| Viola’s assignment and missing-book refusal | OK | `npc_command/viola.rs:50–95` |
+| Book 51977 chest and 300-second cooldown | OK | `quests/viola-book.json:2`, `items/tutorial-viola.json:6` |
+| Book exchange for scarf 3572 and 800 XP once | OK | `tutorial_viola.rs:134–154,305–317` |
+| Level-8 sealed ferry doors | MISSING | `objects-12500-12781.json:1` |
+| Anna’s passage and Targuna arrival | OK | `npcs/newhaven-routes.json:4–11`, `newhaven_travel.rs:115–133` |
+
+Level 2 start, no Premium or earlier quest required. No mandatory lever or boss. Separate tutorial progression is documented in `TUTORIAL-1.md:83–96`.
+
+**PostgreSQL** `quest_full_newhaven_quest::newhaven_both_missions_and_departure`  
+`test result: ok. 1 passed; 0 failed; 0 ignored; finished in 110.69s`  
+Isolated build after shard memory exhaustion, using the verified published world. Prepared level 2/8, NPC placements and travel positions, including inside the blocked ferry. No SQL quest-progress writes. Formatting passed.
+
+**Content fixes** None. Only the existing test file changed against the new base. No definition or pin changes.
+
+### SERVER/JSON
+- `tutorial/steps.rs:146–184` stages and flags → `starter/tutorial-islet.json`. `starter_grant.rs:220–252` slots 5/6 and single-item quantities → `starter/newhaven.json`.
+- `npc_command/viola.rs:50–80` keywords and 30-second prompt → `npcs/quests-dialogue.json`. `tutorial_viola.rs:134–154,287–317` stages, handoff keys and quantities → `items/tutorial-viola.json`.
+- `viola_book.rs:68,174` ordinal 2 and quantity 1, `reward_claim_mint/viola_book.rs:4,120` claim key and quantity → `quests/viola-book.json`.
+- Dispatch `newhaven_travel.rs:155–225` passage keywords and durability `newhaven_travel.rs:86,115,132–133,200` cooldown, route and towns 33/34 → `npcs/newhaven-routes.json`.
+- Unexecuted JSON includes `missions/quest-state.json:1` unlowered missions and `dialogues/quest-sources/newhaven.json:4` intentionally archival dialogue.
+
+**GAP — server** `tutorial_movement.rs:116` grants no six map marks specified by Crystal `movement_select_vocation.lua:36–41`.  
+**GAP — content/server** `definitions/quests-00200-00299.json:1` hides the quest and lacks unified completion despite Fandom’s visible quest log.  
+**GAP — server** `objects-12500-12781.json:1` doors 51777/51778 both returned `NothingToUse` at level 8. Crystal `on_use_newhaven.lua:5–18` requires passage inside.  
+**GAP — content** `support/qc_pinned_world.rs:51` rejects the current world compilation against its published pin. Tested with the matching published artifact reconstructed from `377fbe61a`.
+
+**Evidence** `oteryn:quest.newhaven_quest | Slice | quest_full_newhaven_quest::newhaven_both_missions_and_departure | Islet, vocation, both missions, exact rewards, refusals, blocked ferry doors and independently verified Targuna departure.`

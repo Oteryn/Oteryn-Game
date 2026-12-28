@@ -1,1 +1,41 @@
-Another writer pushed two commits to the requested branch. Git refused my first push, so I merged those changes cleanly, preserving their completion and achievement checks alongside the fixture correction. I’ll verify the combined head.
+**VERDICT SLICE**
+
+Pushed `6b33f5728f82c3f7331292585985162f47f226d1` to the requested QA branch.
+Merged exact base `5ff221e4a`. It already contained the identical test. No additional file changes.
+
+### Audit — 5 OK, 0 WRONG, 1 MISSING
+
+| Step | Status | Evidence |
+|---|---|---|
+| Complete Premium Cook prerequisite and receive base outfit | OK | `20_years_a_cook_journey.json:1636–1683` |
+| Obtain Heralds Wings, item 44754 | OK | `content/loot/loot-00000-00499.json:1` |
+| Use Wings for addon 1 | OK | `item-cosmetic-actions-native.json:5296–5312` |
+| Obtain Heralds Insignia, item 44753 | OK | `content/loot/loot-00000-00499.json:1` |
+| Use Insignia for addon 2 | OK | `item-cosmetic-actions-native.json:5278–5294` |
+| Complete separate quest and earn The Rule of Raccool | MISSING | `quests-00200-00299.json:1`, stage s6 |
+
+Sources checked against Crystal `201189f8` and Fandom quest, spoiler, item and achievement pages. The shortened Cook campaign is a documented adaptation.
+
+### PostgreSQL
+
+`quest_full_draccoon_herald_outfits_quest::cook_then_both_herald_addons`
+- Previous QA head `44f426d7a` — **1 passed, 0 failed, 75.01s**.
+- `HERALD_POSTGRES mask=3 (completions, achievements)=(0, 0)`
+- Merged head — **0 passed, 1 failed, 53.12s**.
+- `Error: "compiled World differs from the published pin"`
+
+Used an isolated test mount to fit container memory. Prepared Premium, level context, travel and purchased accessories. Verified missing-base refusal, duplicate reward protection and exact cosmetic grants on the previous head.
+
+**Content fixes:** None. No quest definition or published pin changed.
+
+### SERVER/JSON
+
+- Rust — no outfit-specific facts hard-coded. Cook prerequisite callback keys remain in `dispatch-quests/.../cook_quest.rs:9,64,66` and belong in `20_years_a_cook_journey.json`.
+- GAP **server** — `quest_state/storage.rs:684,1042` lacks Herald entitlement-to-quest progression. The six-stage recipe has no executable completion binding.
+- GAP **content** — `item-cosmetic-actions-native.json:5278,5296` omits the full-outfit achievement required by Fandom. Both shared rules also reside outside `content/**`.
+- GAP **content** — `quests-00200-00299.json:1` and `completion-binding-plan.json:1` describe stages without native delivery bindings. Recipe evidence alone cannot advance them.
+- GAP **content** — `qc_pinned_world.rs:53–54` rejects the new base’s compiled world digest. Published pins require coordinator refresh.
+
+**Evidence row**
+
+`oteryn:quest.authored.draccoon_herald_outfits_quest | Slice | quest_full_draccoon_herald_outfits_quest::cook_then_both_herald_addons | Earns the Cook base outfit and both addons, verifies replay protection and exposes missing separate completion and achievement; merged-head rerun blocked by world pin mismatch.`

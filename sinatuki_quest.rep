@@ -1,0 +1,47 @@
+**VERDICT COMPLETE** — Sinatuki is playable from earned access through the final reward, with fidelity gaps listed below.
+
+**Pushed SHA** `b82333257a96617766a20e0f12e0ab5799a309e4`  
+Branch `claude/happy-davinci-ijz3wy-qa-sinatuki-quest` — delivery verified against `5ff221e4a`.
+
+### Audit — 8 OK, 2 WRONG, 1 MISSING
+
+| Step | Status | Repository evidence |
+|---|---|---|
+| Minimum level 0 | OK | `definitions/quests-00200-00299.json:1` |
+| Premium enforcement | MISSING | `npc-callbacks/sinatuki.json:389–446` |
+| Barbarian Test and Ice Islands prerequisites | WRONG | `npc-callbacks/sinatuki.json:429–436` |
+| Reach Sinatuki in Nibelor | OK | `npc-placements/placements-00500-00999.json:1` |
+| Native greeting | WRONG | `definitions/dialogues-00500-00858.json:1` |
+| Chuqua dialogue | OK | `definitions/dialogues-00500-00858.json:1` |
+| Acquire rainbow trout or green perch | OK | `reward-rule-bindings.json:8–9` |
+| Nupi, empty/wrong fish refusal | OK | `npc-offers/qc-programmes.json:287–353` |
+| Mixed stacks credited toward 99 | OK | `reward_callbacks/sinatuki.rs:69–105` |
+| Final fish, five Shards and Jamjam | OK | `npc-callbacks/sinatuki.json:412–418,446` |
+| Refuse repeated reward | OK | `npc-offers/qc-programmes.json:354–385` |
+
+Sources: [Crystal 201189f8](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/sinatuki.lua#L52-L78), [Fandom spoiler](https://tibia.fandom.com/wiki/Sinatuki_Quest/Spoiler?oldid=1003500), [Jamjam](https://tibia.fandom.com/wiki/Jamjam?oldid=844221). Mixed fish and single award are deliberate deviations recorded in `QUEST_RESOLUTION_2026-11-30_q6.md:29`.
+No additional mandatory lever, door, teleport, kill, chest or timer within Sinatuki.
+
+### PostgreSQL
+`quest_full_sinatuki_quest::sinatuki_full_journey`  
+`test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 910 filtered out; finished in 128.19s`
+Earned Barbarian 8 and Ice Islands 5 through production commands. Verified empty refusal, 49+50+1 fish, five Shards, Jamjam, completion and refused replay. No SQL quest-progress writes.
+Prepared Premium, level 250 for carrying capacity, backpack, honeycombs, gold, meat, pick, fish and travel positions.
+Used isolated test compilation and committed regional map sources. PostgreSQL connectivity and cluster identity were independently verified after an environment preflight timestamp mismatch. Formatting passed.
+
+**Content fixes:** None. Only the new test changed. Published pins untouched.
+
+### SERVER/JSON
+- Rust facts — `reward_callbacks/sinatuki.rs:61–81,108–109` species priority, final quantity, phase suffixes and stages 0/1; `reward_callbacks.rs:1832–36` contribution default/minimum 0. Belong in `content/quests/reward-rule-bindings.json`.
+- Rust facts — `durability/npc_trade/sinatuki_exchange.rs:71` legacy stack cap 100 belongs in `content/services/trade/exchanges.json`.
+- Mechanics without server code — no missing core exchange mechanic. Unused gameplay JSON — `definitions/quests-00200-00299.json:1` recipe requirements and feeding safeguards.
+
+### GAPs
+- **content** — `sinatuki.json:429–436` accepts Barbarian 3/Ice Islands 5; Fandom specifies completed Barbarian and Cure the Dogs access, which starts at `quest-contacts.json:2638` with track 20.
+- **content** — `sinatuki.json:389–446` lacks Premium enforcement required by Fandom and the recipe. Existing prepared-access test also needs coordination.
+- **content** — `dialogues-00500-00858.json:1` uses default greeting instead of “Sajoq, jinuma!” Existing `sinatuki_exchange.rs:609` expects the default.
+- **server** — `sinatuki.rs:69–87` consumes a whole 100-fish stack before requiring another fish. Fandom documents this, while the authored recipe explicitly promises protection.
+- **content** — `qc_pinned_world.rs:52` rejects the current compiled world against its published pin. Regional source compilation passed.
+
+**Evidence row**  
+`oteryn:quest.sinatuki_quest | Journey | quest_full_sinatuki_quest::sinatuki_full_journey | Earns live prerequisite access, completes mixed fish hand-ins, verifies five Shards and Jamjam, and refuses missing fish and reward replay.`

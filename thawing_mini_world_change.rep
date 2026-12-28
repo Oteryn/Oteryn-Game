@@ -1,1 +1,38 @@
-Continue the original packet unchanged; no reply to this message is needed.
+**VERDICT COMPLETE** — the existing PostgreSQL journey covers harvesting through the final achievement. Fidelity gaps remain.
+
+**Pushed SHA** — none. No changes, no push. Audited exact base `5ff221e4a865ce864f52b836b0f7a81e86ba7191`.
+
+**Audit** — Crystal `201189f8`, Fandom quest revision 845260 and spoiler 890265.
+**Step counts** — 7 OK, 1 WRONG, 1 MISSING.
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Daily activation, 10% | OK | `world-change/src/daily.rs:426` |
+| World Board announcement | OK | `world_event/board.rs:164` |
+| Towncryer announcement wording | WRONG | `content/npcs/towncryer.json:1` |
+| Premium requirement, level 0, no prerequisite | MISSING | `item_craft/harvest.rs:264–287` |
+| Fifteen glacier flowers | OK | `world-change/src/daily.rs:151,617` |
+| USE transforms 13842 into 13843 | OK | `items/src/event_planting.rs:336–341` |
+| Successful harvest awards one seed 13844 | OK | `items/src/event_planting.rs:339` |
+| Four-hour regrowth | OK | `content/items/planting.json:22–26` |
+| Ten successful harvests award Ice Harvester once | OK | `item_craft/harvest.rs:491–500` |
+
+No mandatory dialogue, lever, door, teleport, kill, chest or subsequent planting step. Crystal specifies 25% seed probability. Fandom estimates approximately 20%.
+
+**Existing test** — `map_harvest::worldchg_thawing_daily_added_use_yield_replay_restart`.
+It exercises real USE, restart, rejected premature harvesting, regrowth, ten earned seeds, achievement uniqueness and an eleventh seed. Inactive and stale refusals have separate cases.
+**Result** — test not run, duration unavailable. The existing-journey stop instruction applies.
+**Content fixes** — none. No definition or pin changes.
+
+**SERVER/JSON**
+- `dispatch-items/src/gameplay_transport/item_craft/harvest.rs:256` hard-codes `13842`. Belongs in `content/craft/harvest-gates.json`.
+- `world-change/src/daily.rs:133,151` hard-codes flower count `15`. Belongs in `content/encounters/world-changes/daily-positions.json`.
+- The `thawing` identifier is repeated in `daily.rs:182`, `owner.rs:304`, `announcements.rs:21`, `world_event/changes.rs:205`, `board.rs:164` and `world_event.rs:875`. Its content owner is `owner-catalogue.json:1767`.
+- `content/quests/definitions/quests-00200-00299.json:1` contains an approximate three-stage recipe and guaranteed seed intent. The native harvest path does not execute those stages or reward intents.
+
+**GAP — server** — `item_craft/harvest.rs:264–287` validates daily eligibility without a Premium check. Fandom specifies Premium.
+**GAP — content** — `content/npcs/towncryer.json:1` paraphrases the matching Crystal `towncryer.lua:40` and Fandom announcement.
+**GAP — content** — `owner-catalogue.json:1782,1807` still describes fourteen flowers although fifteen are implemented.
+
+**Evidence row**
+`oteryn:quest.thawing_mini_world_change | Journey | map_harvest::worldchg_thawing_daily_added_use_yield_replay_restart | Active-day flower USE through ten earned seeds and Ice Harvester, including restart, regrowth, premature-use refusal and duplicate-reward protection.`

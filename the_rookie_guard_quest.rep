@@ -1,1 +1,39 @@
-Four build attempts hit the same memory limit, including a smaller shard with one build job. I pushed a follow-up that checks explicit stone refusals and settles scheduled XP before reading the balance. I’ll run a compile check on that revision and report the missing PostgreSQL proof plainly.
+**VERDICT SLICE** — The quest is incomplete. PostgreSQL proves the journey through Mission 5’s grease rock.
+**Pushed SHA** `c9669b98bcbb81be495c1c6c3ca433d4cf399a5d` — delivery verified against the requested new base.
+**Audit** 13 OK, 4 WRONG, 10 MISSING — counted by interaction group.
+**Test** `quest_full_the_rookie_guard_quest::rookie_guard_from_vascalir`
+`test result: ok. 1 passed; 0 failed; 0 ignored; 1269 filtered out; finished in 98.82s`
+Prepared starter inventory, NPC placement and travel positions, controlled quest clock and rat deaths. No SQL quest progress. Verified premature use, cooldown and rejected shield replay.
+**Content fixes** Earlier catapult, wolf, fortress XP and chest repairs are already incorporated in the new base. Preserved its crypt correction. No additional definition changes or pin updates.
+**Sources** [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/the_rookie_guard), [Fandom](https://tibia.fandom.com/wiki/The_Rookie_Guard_Quest/Spoiler), global deviations and row provenance.
+**References** W/N = `content/quests/{world-callbacks,npc-callbacks}/q115-rookie-guard.json` respectively. D = `tools/content-schema/world-authoring/samples/quest-door-bindings.json`.
+**Step audit** — OK denotes implemented source interactions. Runtime proof stops at M5.
+- OK M1–2 retired opening, free account, level ≤5 start, three piles, 120s cooldown, two distinct catapults, 10 XP and studded shield — N5,41,77 W5–454.
+- OK M3 five rats, sabre and 30 XP — N110,152 `content/quests/native-death-bindings/rookie-guard.json:7`.
+- OK M4 Lily’s herbs and replacement, Hyacinth delivery, two potions, star ring and report — N199–385.
+- OK M5 grease, silk progress, studded armor and 50 XP — N413,448 W457,494.
+- OK M6 Tom, knife, hide, 50 XP, den exit, potion and boots — N488,516 W531,576,623,2467.
+- OK M7 library door, book and report, 100 XP and platinum, lost-book branch — D646 W660 N554,595,654.
+- OK M9 tunnel, pick, leather legs, five supports, exit, 50 XP and brass helmet — W712,749,804,930–1174,2522 N766–830.
+- OK M10 garlic necklace, crypt door, bone, mushrooms, potion, sword and 150 XP, lost-bone branch — D724 W841,2577,2632 N863–1000.
+- OK M11 silver amulet, flask, fresh wasp corpse, poison, antidote, 150 XP and brass shield — `npc-callbacks/m09-rookie.json:5` W893 N1033–1216.
+- OK M12 academy door, supplies, rolling pin, guard transformation and gates — D672 W1235–1432 N1249.
+- OK M12 bone distraction, ladder, soup, 100 XP, 30 eggs and two potions — W1473–1560,2302,2357.
+- OK M12 guarded lair entrance, six timed levers and potion — W1607,1886–2141,2412.
+- OK M12 solo encounter, retreat, kill-gated teleport, ruby, two platinum, exit and victory — W1667–1842,2192,2247 N1325.
+**SERVER/JSON** No production Rust quest facts requiring relocation or unread active JSON rows found. Missing mechanics follow.
+- GAP content WRONG N110–1249 — abbreviated custom keywords replace source mission dialogues and confirmations, Fandom transcripts.
+- GAP server MISSING N5,41 — level-eight continuation/deletion warning and level-nine finish restriction, Crystal `vascalir.lua:68–76,909`.
+- GAP content MISSING W5 onward — tutorial arrows and navigation prompts absent, Crystal `missions.lua:229`.
+- GAP no certain source MISSING N286 — optional five mushrooms behind Hyacinth and Student Book unverified, Fandom M4 and reward list lack confirmed bindings.
+- GAP server MISSING W457,494 — stage changes omit 120s invisibility, capture, slow escape and reset, Crystal M5:94–158.
+- GAP server MISSING W576,623 — den progression skips 25s haste, failure and retry, Crystal M6:153–162.
+- GAP server MISSING W660 — field rune and 25s fire removal, cough and retreat absent, Crystal M7:54–134.
+- GAP server WRONG N738 — saying “saving” advances without depositing or receiving 50 gold, Fandom M8 and `paulie.lua:161–166`.
+- GAP server MISSING W712,804 — collapsed tunnel re-entry refusal absent, Crystal M9:72–80.
+- GAP server MISSING W930–1174 — no 100 XP on whichever support falls last, Crystal M9:162.
+- GAP server WRONG W1235 — one-shot supplies omit daily replacement through stage 13, Crystal M12:166–182.
+- GAP server MISSING W1297,1348 — first knockout 50 XP and five-minute reusable disguise absent, Crystal M12:208–240.
+- GAP server WRONG W1473 N1290 — missing dog chase and running guard, trap consumed without 20s paralysis, Crystal M12:249–344.
+- GAP content MISSING W1886–2141 — live barrier bounce teleports absent, Crystal M12:386–430, with Fandom differing on restored walls.
+**Evidence row** `oteryn:quest.the_rookie_guard_quest | Slice | quest_full_the_rookie_guard_quest::rookie_guard_from_vascalir | Fresh Vascalir acceptance through Mission 5 grease, including exact early rewards, rat credit, cooldown and refused replay.`

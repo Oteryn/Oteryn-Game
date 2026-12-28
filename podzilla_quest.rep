@@ -1,1 +1,36 @@
-Another writer pushed to the requested branch during the build. I fetched and merged their changes, which add a real deck-use command and change the room cut limit to ten. I’ll preserve that work and test the combined branch through landfall.
+**VERDICT SLICE** — The complete authored journey now passes PostgreSQL. Several source mechanics remain unimplemented.
+**Pushed SHA** `67fdfa44de81d721d469caff46d30264cb7b29cb` — remote verified, clean working tree.
+**Audit** — 7 OK, 8 WRONG, 4 MISSING. Crystal `201189f8`, Fandom revisions `1093989` and `1106090`.
+`B` = `content/quests/authored-bindings/podzilla.json`. `R` = `content/quests/world-callbacks/podzilla-room-actions.json`.
+
+| Step | Result | Evidence |
+|---|---|---|
+| 1 Gunther and Captain Seahorse | OK | B19,116; npc-offers/podzilla-rathleton.json:5; npc-callbacks/podzilla-rathleton.json:18. Level 300, Premium, no prerequisite. |
+| 2 Dangerous Journey | WRONG | B152 direct landfall |
+| 3 Atui and Demon Root | OK | B208,247 grant and consume one root |
+| 4 Two Lips | OK | B287 help and Amber Sickle |
+| 5 Root guards | WRONG | B327,382 thirteen Nutshells |
+| 6 Cut roots and report | OK | B507,576 ten cuts and worth |
+| 7 Protect the Bloom | WRONG | B619,676 hundred Herd Weevils |
+| 8 Heart Attack | WRONG | B703 ninety-nine direct uses |
+| 9 Sprout Sentinel | OK | B764 help |
+| 10 For the Sprout | WRONG | B808 hundred Bug Trackers |
+| 11 Symbiosis | WRONG | B836 twenty cocoons |
+| 12 Coin Toss | WRONG | B863,918,947; R5 |
+| 13 Final generator | WRONG | B1008,1064,1135,1164; R53,101,149 |
+| 14 Rootkraken and return | OK | B1226,1254 encounter-bound kill and teleport |
+| 15 Final claim | OK | B1310 one Amber Crusher and base Rootwalker outfit |
+| Four intermediate reports | MISSING | B694,759,830,858 |
+
+**PostgreSQL** `quest_full_podzilla_quest::expedition_to_voyage_gate` — `1 passed; 0 failed; 0 ignored; finished in 180.51s`. Isolated test build due to memory limits, identical content verified.
+Prepared Premium druid, earned level 300, two coins, travel positions, encounter damage, field spawns and cooldown clock. No SQL progress writes. Wrong-order and reward replay refusals passed.
+**Content fix** B1189 removed the redundant stage-13 write invalidating Rootkraken admission credit. Definition changed. Published pins untouched.
+**SERVER/JSON** `dispatch-quests/src/gameplay_transport/encounter_phases.rs:498–532` hard-codes two protected actors and phase-specific charge and timer selection. Move settings to `content/quests/podzilla-actions.json`. No unread executable rows found.
+**GAP server** B152 — implement Fandom sailing lever, hazards, fear counter, failure, ten-minute retry and successful shortcut.
+**GAP server** B208,247,287,507 — root intoxication, sickle wear and two-hour expiry absent. NPC handouts replace source loot acquisition.
+**GAP server** B382,507 — implement Bucklers, weapon shield break and timed shared cocoon spawning instead of Nutshells alone.
+**GAP server** B676,703 — implement seed towers, Invader Bugs, Bloom failure and Potent Dew targeting. Fire regrowth and world buffs are documented adaptations.
+**GAP server** B808,836 — implement Writhing Mass energy, Pest Bugs, sprout protection and cocoon hatching with pupated kill credit.
+**GAP content** B694,759,830,858 — restore Fandom reports to Two Lips after Bloom and Heart, and Sentinel after Sprout and Symbiosis.
+**GAP server** B918,947,1135,1164 — implement Overload maze, moving generator, corrupted energy, automatic barrier attacks and evolving summons. Personal rooms and simplified coin counts are documented adaptations.
+**Evidence row** `oteryn:quest.authored.podzilla_quest | Journey | quest_full_podzilla_quest::expedition_to_voyage_gate | All authored stages from Gunther through Rootkraken and the once-only Crusher and Rootwalker claim, including wrong-order and replay refusals.`

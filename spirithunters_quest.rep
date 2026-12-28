@@ -1,0 +1,40 @@
+**VERDICT COMPLETE** — the full Oteryn journey is playable through its highest reward. Source-parity gaps remain.
+
+**Pushed SHA:** `1b5270d6dc4eac5d7e3cf7d4ee57b6de6ac2f0e2`  
+Branch `claude/happy-davinci-ijz3wy-qa-spirithunters-quest`, merged with exact base `5ff221e4a`. Remote verified.
+
+**Audit — 10 OK, 1 WRONG, 3 MISSING**  
+Sources: [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f8/data-global/scripts/quests/spirit_hunters), [Fandom walkthrough](https://tibia.fandom.com/wiki/Spirithunters_Quest/Spoiler), [Research and Development](https://tibia.fandom.com/wiki/Research_and_Development_Quest/Spoiler).  
+`N`, `O`, `W` refer to `content/quests/{npc-callbacks,npc-offers,world-callbacks}/spirithunters.json`, respectively.
+
+| Step | Result | Evidence |
+|---|---|---|
+| Recruitment and meter | OK | O:5, N:23 |
+| Four distinct graves and slimes | OK | W:665–963 |
+| Measurement report, 500 XP, 5 platinum | OK | N:65 |
+| Spectulus briefing and Sinclair cage | OK | O:171, N:105 |
+| First Ghost, 500 XP, Guinea Pig | OK | N:269,141 |
+| Accept fieldwork | OK | N:182 |
+| Five Ghosts | OK | N:311 |
+| Five Nightstalkers | OK | N:365,419 |
+| Five Souleaters | OK | N:473,532 |
+| Completion, 10,000 XP, 60 platinum, achievement | OK | N:210–242 |
+
+**PostgreSQL:** `quest_full_spirithunters_quest::spirithunters_full_journey`  
+`test result: ok. 1 passed; 0 failed; 0 ignored; finished in 127.50s`  
+Verified all six stages, four graves, sixteen credited corpses, premature capture refusal, completion and refused reward replay. Prepared Premium, starter backpack, NPC placements, travel between areas and native combat encounters. No SQL quest-progress writes.  
+Used an isolated test mount after larger builds exceeded memory. Formatting, cargo check and clippy passed.
+
+**Content fixes:** corrected grave stack ordinal, restored graveyard marker, cage briefing and both achievements, and enforced fieldwork stage and species order. Three quest JSON files changed. Published pins untouched.
+
+**SERVER/JSON:** `dispatch-core/src/gameplay_transport/quest_callbacks.rs:680` hard-codes the Spirithunters shared-grave exception. Its selector policy belongs in W. The quest key itself comes from `callback-routes.json:55`.  
+No missing server mechanic blocks completion. The inactive recipe in `definitions/quests-00200-00299.json:1` does not enforce its declared prerequisites. Dialogue Lua is explicitly source-only.
+
+**GAP — server:** W:25, O:166, N:82 permit three repeated readings instead of four distinct graves. Crystal counter normalization is documented in `spirithunters.py:60–61`.  
+**GAP — content:** N:5 lacks the Premium entry gate specified by Fandom and the recipe.  
+**GAP — content:** O:5 lacks predecessor enforcement. The interview substitution is documented in `spirithunters.py:64–65`; Fandom requires Research and Development.  
+**GAP — content:** O:191 lacks Sinclair’s lost-cage replacement dialogue described by Fandom.  
+The single highest-tier reward and once-only completion are recorded Oteryn adaptations.
+
+**Evidence row**  
+`oteryn:quest.spirithunters_quest | Journey | quest_full_spirithunters_quest::spirithunters_full_journey | Recruitment, four distinct graves, first Ghost, fifteen ordered samples, exact rewards, durable completion and replay refusal.`

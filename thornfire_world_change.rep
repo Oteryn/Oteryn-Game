@@ -1,1 +1,45 @@
-The first live PostgreSQL run failed after 92.13 seconds with `CapacityExceeded`. The fixture allowed 64 actors, and the server reserves half those slots for players. I’ll size the fixture from the 54 authored homes and rerun without changing the server limit.
+**VERDICT SLICE**
+
+Pushed `0322027d7244d8128704c62cea32138933cc3732` to `claude/happy-davinci-ijz3wy-qa-thornfire-world-change`.
+Merged exact base `5ff221e4a865ce864f52b836b0f7a81e86ba7191`. Its existing Thornfire test and repairs are preserved. No additional file differences.
+
+**Audit — 11 OK, 1 WRONG, 4 MISSING**
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| No level, Premium or earlier quest required | OK | `quests-00200-00299.json:1` |
+| Pyro Peter reports current state | MISSING | `npcs-00500-00999.json:1` |
+| Guides report Thornfire status | MISSING | `dialogues-00000-00499.json:1` |
+| Kill every elf and three Overseers | OK | `dispatch-monsters/.../kill_reward.rs:692` |
+| Moss recedes and prison bars break | MISSING | `owner-catalogue.json:2044` substitutes Overseer deaths |
+| Next save starts burning and Firestarters | OK | `phase.rs:123`, `serve.rs:4505` |
+| Coal and Flintstone loot | OK | `loot-00000-00499.json:1` |
+| Bog-water instructional message | MISSING | `special_movement.rs:85` |
+| Embalming fluid and bucket preparation | OK | `content/craft/recipes.json:1` |
+| Bog refill and one-hour expiry | OK | `phase.rs:147`, `thornfire-craft.json:7` |
+| Extinguish flame and recover bucket | OK | `dispatch-items/.../conversion.rs:838` |
+| Wolf release | OK | `dispatch-core/.../thornfire.rs:57`, documented Crystal odds |
+| Transform wolf on bog water | OK | `special_movement.rs:148` |
+| Diapason, mount and taming achievements | OK | `taming-native.json:248–262` |
+| Firefighter at exactly 500 fires | WRONG | `durability/.../thornfire.rs:105` additionally requires release |
+| Eight-hour, sixteen-hour and next-save resets | OK | `phase.rs:123,156` |
+
+Sources checked against Crystal `201189f8`, Fandom quest and spoiler, and recorded deviations.
+
+**PostgreSQL** `quest_full_thornfire_world_change::thornfire_homes_save_and_bog_water` — **FAILED, 104.71s**, 0 passed, 1 failed.
+`Error: "compiled World differs from the published pin"` — stopped before quest actions. No successful journey proof.
+**Content fixes** None. No quest definition or published pin changed.
+
+**SERVER/JSON**
+- Rust facts belong in `thornfire.json` — `counter.rs:91,376,380` key and stages, `phase.rs:102` and `serve.rs:4537,4559` cohort prefix and key, `dispatch-core/.../thornfire.rs:57,62,103` wolf count, pad selection and message, `special_movement.rs:150` effect 44.
+- `durability/.../thornfire.rs:72,99,108` hard-codes 10% release, Firefighter key and grant source. These belong in `thornfire-craft.json` and `earned-achievements.json`.
+- Unbound JSON — `quests-00200-00299.json:1` chosen 20-fire guaranteed-wolf recipe and completion stage have no executable quest bindings.
+
+**GAP content** `qc_pinned_world.rs:54` rejects the changed world against its published pin. Shared world publication must reconcile them.
+**GAP server** `npcs-00500-00999.json:1`, `dialogues-00000-00499.json:1` lack dynamic status replies required by Fandom.
+**GAP server** `owner-catalogue.json:2044` deliberately abstracts the prison release. Fandom describes physical bars and moss.
+**GAP server** `special_movement.rs:85` lacks Fandom’s player bog-water instruction.
+**GAP server** `durability/.../thornfire.rs:105` follows Crystal’s conditional grant instead of Fandom’s unconditional 500th-fire award.
+**GAP server** `quest_full_thornfire_world_change.rs:303` stops after duplicate taming, without proving Firefighter or restoration.
+
+**Evidence** `oteryn:quest.thornfire_world_change | Slice | quest_full_thornfire_world_change::thornfire_homes_save_and_bog_water | Authored home deaths, save, bucket dispatch, wolf transformation and duplicate taming refusal; execution blocked by the world pin.`

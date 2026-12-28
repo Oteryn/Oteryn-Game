@@ -1,1 +1,42 @@
-The isolated Cargo build also hit the memory limit. I’m retrying with one CPU and the dependencies Cargo already built. The only completed PostgreSQL runs so far used the original entry condition, and both reproduced `StageMismatch`.
+**VERDICT SLICE** — The Lightbearer cannot be completed. A valid magical torch is rejected at the first basin.
+
+**Pushed SHA** `dbcacd5a947dffc350dd60fa6eff879e36ebd6ec`  
+Branch `claude/happy-davinci-ijz3wy-qa-the-lightbearer`. Merged exact base `5ff221e4a`. The base already contained both fixes and the test, so the merged tree has no additional changes.
+
+**PostgreSQL** `quest_full_the_lightbearer::the_lightbearer_basin_journey` — **PASS**
+`test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 910 filtered out; finished in 127.93s`
+Isolated dispatch build, real PostgreSQL and production commands. Prepared calendar, starter bag, map objects and travel positions. No player quest progress seeded.
+Verified entry, Lucius dialogue, premature reward refusal, exact torch grant, replay refusal, exit and blocked Dwacatra attempt. Final rewards remain unreachable.
+
+**AUDIT — 9 OK, 14 WRONG, 8 MISSING**
+Sources [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f8), [Fandom spoiler](https://tibia.fandom.com/wiki/The_Lightbearer/Spoiler), BR 450104 and recorded deviations. Crystal lacks the complete event script.
+`W` = `content/quests/world-callbacks/lightbearer.json`. `T` = `crates/gameplay/durability/src/durability/world_event/timed_objects.rs`.
+
+| Status | Steps | Evidence |
+|---|---|---|
+| OK ×5 | Event calendar, entry portal, Lucius hints, torch grant, exit | T:45–63, W:415,493,454, `dispatch-npc/.../npc_command.rs:858` |
+| OK ×4 | First/all credit rules, global bonuses, basic loot, crown loot | T:143–156, `party_kill_xp.rs:490`, `item_spell_augments.rs:40`, W:588,682 |
+| WRONG ×10 | Dwacatra, Hero Cave, Magician Quarter, Tarpit, Drefia, Forbidden Lands, Formorgar, Hellgate, Plains of Havoc, Ramoa | W:5,46,87,128,169,210,251,292,333,374 |
+| WRONG ×4 | Torch sharing, trophy exclusivity, deed item, mount trigger | T:134, W:630,716,771,778 |
+| MISSING ×8 | Two Lucius transitions, basin waves, outcome raids, wagon access, I Did My Part, bonus backpack, rare torch | W:415,493,545,639 |
+Access requirements include partial Premium, no global level minimum, Yalahar travel, Dwacatra key 3802, Ape City mission 8 and Shattered Isles/Counterspell. External travel was not tested. No mandatory quest kill or lever.
+
+**Content fixes** W:430,749 accept fresh mission and deed tracks at −1. Already incorporated upstream. No additional definition or pin changes.
+
+**SERVER/JSON**
+- Rust facts belonging in `content/quests/mechanic-facts/lightbearer.json` include T:45–63 calendar/96h/3h, T:134 24h, T:155 provenance, T:203–222 credit thresholds, `party_kill_xp.rs:490` 10%, `dispatch-combat/.../item_spell_augments.rs:40` 3%/1%, `quest/lightbearer.rs:27–33` callback suffixes and `dispatch-items/.../item_look.rs:562` basin text.
+- `dispatch-npc/.../npc_command.rs:862–864` hard-coded Lucius keywords belong in `content/dialogues/quest-rules/lightbearer.json`.
+- Unread production facts include `mechanic-facts/lightbearer.json:5` TRACK and the legacy implementation recipe `definitions/quests-00300-00351.json:1#/records/41`. Active callbacks load at `world_callbacks.rs:1681`.
+
+**GAPS**
+- **Server** `dispatch-quests/.../quest_callbacks/execute.rs:2834–2849`, `durability/.../quest_world_callback.rs:708` reject projected basin targets. Fandom requires successful torch use on all ten. Live refusal confirmed.
+- **Server** T:134,203 binds participation to a personal 24h permit. Fandom permits shared torches through November.
+- **Content** W:415,493 substitutes objects for Lucius’s two confirmation dialogues. Fandom requires both conversations.
+- **Server** T:203–222 lacks five-minute monster waves and outcome raids. Recorded implementation excludes raids.
+- **Content** W:545 lacks Fandom’s Kazordoon reward-room access via 250 gp wagon ticket.
+- **Server** W:545,630,716 lacks I Did My Part and allows both trophies. Fandom awards gold instead of silver for ten.
+- **Content** W:712 lacks the second Brocade Backpack. Rare Celestial Torch is deliberately omitted and has no certain probability.
+- **Content** W:771,778 grants the wrong document and immediate Blazebringer. Fandom requires the deed and Santa redemption, including Luminous Kitty.
+- **No certain source** W:175,298 Drefia and Hellgate floors differ from Fandom minimaps. Retained BR placements need map verification.
+
+**Evidence row** `oteryn:quest.authored.the_lightbearer | Slice | quest_full_the_lightbearer::the_lightbearer_basin_journey | Temple entry through torch acquisition and first basin refusal, with unchanged timers, inventory and credit.`
