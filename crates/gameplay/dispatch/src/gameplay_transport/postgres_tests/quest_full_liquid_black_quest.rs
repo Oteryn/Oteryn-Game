@@ -12,6 +12,7 @@ use oteryn_protocol_oteryn::{
         COMMAND_TYPE_NPC_TALK_INTENT, NpcIntentDisposition, NpcTalkIntent,
         decode_npc_intent_result, encode_npc_talk_intent,
     },
+    quest_log::{QuestLogQuery, QuestLogView},
     world_object::UseDisposition::{Committed, Rejected},
     world_spatial::StepDirection::{North, South},
 };
@@ -50,7 +51,13 @@ async fn stage(j: &Journey<'_, '_, '_>, value: i64) -> TestResult {
     assert_eq!(line.missions.len(), 1);
     assert_eq!(mission["name"], line.missions[0].name);
     assert_eq!(expected["text"], line.missions[0].text);
-    assert_eq!(line.completed, mission["end_value"] == value);
+    // movements_shortcut.lua:12 finishes Visitor alone. Guardian credit
+    // and the book collection are independent of unlocking this shortcut.
+    assert_eq!(line.missions[0].done, mission["end_value"] == value);
+    assert!(
+        !line.completed,
+        "Visitor alone cannot complete Liquid Black"
+    );
     Ok(())
 }
 
@@ -238,7 +245,27 @@ fn liquid_black_visitor_unlocks_the_fiehonja_shortcut() -> TestResult {
             j.step(North).await?;
             assert_eq!(j.position().await?, statue);
             stage(j, 5).await?;
-            j.assert_completed_log_on_wire().await
+            let expected = j.journal().await?.ok_or("Visitor log after return")?;
+            let QuestLogView::Line(line) = super::full_world_support::journey_log(
+                &j.owner,
+                &mut j.admitted,
+                QuestLogQuery::Quest {
+                    quest_index: expected.index,
+                },
+            )
+            .await?
+            else {
+                return Err("missing Liquid Black quest line".into());
+            };
+            assert_eq!(line.quest_index, expected.index);
+            assert!(!line.completed);
+            assert_eq!(line.missions.len(), 1);
+            let visitor = &line.missions[0];
+            assert!(visitor.done);
+            assert_eq!(visitor.mission_index, expected.missions[0].index);
+            assert_eq!(visitor.name, expected.missions[0].name);
+            assert_eq!(visitor.text, expected.missions[0].text);
+            Ok(())
         },
     )
 }
