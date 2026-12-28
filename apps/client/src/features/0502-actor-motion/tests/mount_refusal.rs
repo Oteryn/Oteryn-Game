@@ -7,8 +7,8 @@ use oteryn_session::{Admission, Session, read_frame, test_support::wire, write_f
 use std::time::Duration;
 use tokio::io::DuplexStream;
 use wire::{
-    actor_motion, analyser, appearance, refusal_detail, world_object, world_spatial,
-    world_spatial_entities as entities,
+    actor_motion, analyser, appearance, attack, entity_names, item_view, refusal_detail, world_map,
+    world_object, world_spatial, world_spatial_entities as entities,
 };
 
 pub(super) const DEADLINE: Duration = Duration::from_secs(5);
@@ -32,6 +32,18 @@ pub(super) async fn send_join(
     peer: &mut DuplexStream,
     caps: &[u32],
     others: &[(entities::WorldSpatialEntity, u32)],
+) -> TestResult {
+    send_join_with(peer, caps, others, &[[0; 3]], None).await
+}
+
+/// The same join with the outfit `palette`, the `map` window that replaces the overlay, and the
+/// further state that `caps` select: own name, items and combat.
+pub(super) async fn send_join_with(
+    peer: &mut DuplexStream,
+    caps: &[u32],
+    others: &[(entities::WorldSpatialEntity, u32)],
+    palette: &[[u8; 3]],
+    map: Option<&world_map::WorldMapViewSnapshot>,
 ) -> TestResult {
     read_frame(peer).await?;
     write_frame(
@@ -95,7 +107,11 @@ pub(super) async fn send_join(
                 appearance_ref: 1,
                 health_percent: 100,
             },
-            display_name: None,
+            display_name: caps
+                .contains(&entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2)
+                .then(|| entity_names::EntityDisplayName::new("Player"))
+                .transpose()
+                .map_err(|error| format!("name: {error:?}"))?,
             motion: Some(actor_motion::ActorMotion::default()),
         }],
     };
@@ -115,7 +131,7 @@ pub(super) async fn send_join(
             context,
             root_revision: 1,
             selected: None,
-            palette: vec![[0; 3]],
+            palette: palette.to_vec(),
             outfits: vec![appearance::OutfitOption {
                 key: "citizen".into(),
                 look_type: 128,
@@ -128,34 +144,95 @@ pub(super) async fn send_join(
     }
     .encode()
     .map_err(|error| format!("appearance: {error:?}"))?;
+    let inventory = item_view::encode_character_inventory_with_appearances(
+        &item_view::CharacterInventory::default(),
+        false,
+        false,
+    )
+    .map_err(|error| format!("inventory: {error:?}"))?;
+    let container = item_view::encode_open_container(&item_view::OpenContainer::default())
+        .map_err(|error| format!("container: {error:?}"))?;
+    let combat = attack::encode_actor_combat_state(&attack::ActorCombatState {
+        target: None,
+        modes: attack::FightModes::DEFAULT,
+        in_fight: false,
+    })
+    .map_err(|error| format!("combat: {error:?}"))?;
+    let map = map
+        .map(world_map::encode_world_map_snapshot)
+        .transpose()
+        .map_err(|error| format!("map: {error:?}"))?;
+    let domain = |domain_id, revision, snapshot_type, payload| wire::DomainSnapshot {
+        domain_id,
+        revision,
+        snapshot_type,
+        payload,
+    };
     let mut domains = vec![
-        wire::DomainSnapshot {
-            domain_id: world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
-            revision: 1,
-            snapshot_type: entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
-            payload: &visibility,
-        },
-        wire::DomainSnapshot {
-            domain_id: world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
-            revision: 1,
-            snapshot_type: world_object::SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
-            payload: &overlay,
-        },
-        wire::DomainSnapshot {
-            domain_id: appearance::STATE_DOMAIN_APPEARANCE,
-            revision: 1,
-            snapshot_type: appearance::SNAPSHOT_TYPE_APPEARANCE,
-            payload: &appearance,
-        },
+        domain(
+            world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+            1,
+            entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+            visibility.as_slice(),
+        ),
+        domain(
+            appearance::STATE_DOMAIN_APPEARANCE,
+            1,
+            appearance::SNAPSHOT_TYPE_APPEARANCE,
+            &appearance,
+        ),
+        map.as_deref().map_or_else(
+            || {
+                domain(
+                    world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
+                    1,
+                    world_object::SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
+                    &overlay,
+                )
+            },
+            |map| {
+                domain(
+                    world_map::STATE_DOMAIN_WORLD_MAP_VIEW,
+                    1,
+                    world_map::SNAPSHOT_TYPE_WORLD_MAP_VIEW_SNAPSHOT_V1,
+                    map,
+                )
+            },
+        ),
     ];
-    if caps.contains(&analyser::CAPABILITY_ANALYSER_V1) {
-        domains.push(wire::DomainSnapshot {
-            domain_id: analyser::STATE_DOMAIN_ACTOR_ANALYSER,
-            revision: 1,
-            snapshot_type: analyser::SNAPSHOT_TYPE_ANALYSER_V1,
-            payload: &[],
-        });
+    if caps.contains(&item_view::CAPABILITY_ITEM_VIEW_MOVE_V1) {
+        domains.extend([
+            domain(
+                item_view::STATE_DOMAIN_CHARACTER_INVENTORY,
+                0,
+                item_view::SNAPSHOT_TYPE_CHARACTER_INVENTORY_V1,
+                inventory.as_slice(),
+            ),
+            domain(
+                item_view::STATE_DOMAIN_OPEN_CONTAINER,
+                0,
+                item_view::SNAPSHOT_TYPE_OPEN_CONTAINER_V1,
+                &container,
+            ),
+        ]);
     }
+    if caps.contains(&attack::CAPABILITY_ATTACK_V1) {
+        domains.push(domain(
+            attack::STATE_DOMAIN_ACTOR_COMBAT_STATE,
+            1,
+            attack::SNAPSHOT_TYPE_ACTOR_COMBAT_STATE_V1,
+            &combat,
+        ));
+    }
+    if caps.contains(&analyser::CAPABILITY_ANALYSER_V1) {
+        domains.push(domain(
+            analyser::STATE_DOMAIN_ACTOR_ANALYSER,
+            1,
+            analyser::SNAPSHOT_TYPE_ANALYSER_V1,
+            &[],
+        ));
+    }
+    domains.sort_unstable_by_key(|domain| domain.domain_id);
     for frame in wire::encode_single_chunk_snapshot(1, 1, 0, &domains)? {
         write_frame(peer, &frame).await?;
     }

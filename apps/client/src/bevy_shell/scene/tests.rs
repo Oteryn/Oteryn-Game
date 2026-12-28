@@ -3,6 +3,8 @@ use oteryn_renderer::{SpriteBatch, TileCoord, TileView};
 
 #[path = "tests/palette.rs"]
 mod palette;
+#[path = "tests/roof.rs"]
+mod roof;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 

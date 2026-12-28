@@ -6,6 +6,23 @@ use wire::analyser;
 /// How long the square around an attacker stays (the reference client's timed square).
 const SQUARE: Duration = Duration::from_millis(1000);
 
+/// The server names who wounded the player.
+const WITH_WOUNDS: &[u32] = &[
+    entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+    analyser::CAPABILITY_ANALYSER_V1,
+    world_spatial::CAPABILITY_PACED_MOVEMENT_V1,
+    wire::appearance::CAPABILITY_APPEARANCE_V1,
+    analyser::CAPABILITY_ANALYSER_HIT_ATTRIBUTION_V1,
+    wire::actor_motion::CAPABILITY_ACTOR_MOTION_V1,
+];
+
+fn wounds() -> Setup {
+    Setup {
+        caps: WITH_WOUNDS,
+        ..Setup::default()
+    }
+}
+
 impl Client {
     /// The server reports a wound dealt to the player by `attacker`; returns once the client
     /// applied it, with the moments before the report and after it.
@@ -22,17 +39,13 @@ impl Client {
         )
         .map_err(|error| format!("hit: {error:?}"))?;
         let received = self.link.analyser_panel().received;
-        let frame = wire::encode_state_delta(
-            1,
-            self.revision + self.hits,
+        let facts = hits.take_batch().ok_or("hit fact")?;
+        self.send_delta(
             analyser::STATE_DOMAIN_ACTOR_ANALYSER,
-            self.hits + 1,
-            self.hits + 2,
             analyser::DELTA_TYPE_ANALYSER_FACTS_V1,
-            &hits.take_batch().ok_or("hit fact")?,
-        )?;
-        self.hits += 1;
-        write_frame(&mut self.peer, &frame).await?;
+            &facts,
+        )
+        .await?;
         while self.link.analyser_panel().received == received {
             tokio::task::yield_now().await;
         }
@@ -69,7 +82,7 @@ impl Client {
     }
 
     /// The top left corner of the drawn target frame.
-    fn target_frame(&self) -> Result<[f32; 2], Failure> {
+    pub(super) fn target_frame(&self) -> Result<[f32; 2], Failure> {
         let scene = self.view.scene();
         let side = scene.view().tile_px() as f32;
         let edges = |size: [f32; 2]| -> Vec<[f32; 2]> {
@@ -94,7 +107,7 @@ impl Client {
     }
 
     /// The place and the health shown by the only bar over another actor.
-    fn health_bar(&self) -> Result<([f32; 2], u8), Failure> {
+    pub(super) fn health_bar(&self) -> Result<([f32; 2], u8), Failure> {
         let bars = self.view.creature_health_bars();
         let others: Vec<_> = bars.iter().filter(|bar| !bar.own).collect();
         match others.as_slice() {
@@ -238,7 +251,7 @@ fn a_square_marks_the_attacker_glides_with_it_and_goes() -> TestResult {
         assert!(near(client.target_frame()?, to), "the target frame stays");
         Ok(())
     }
-    run(scenario)
+    run_with(wounds(), scenario)
 }
 
 #[test]
@@ -257,7 +270,7 @@ fn a_new_hit_restarts_the_attack_square() -> TestResult {
         assert_eq!(client.attack_squares(), Vec::<[f32; 2]>::new());
         Ok(())
     }
-    run(scenario)
+    run_with(wounds(), scenario)
 }
 
 #[test]
@@ -274,5 +287,5 @@ fn the_attack_animation_option_hides_the_attack_square() -> TestResult {
         assert_eq!(client.attack_squares(), Vec::<[f32; 2]>::new());
         Ok(())
     }
-    run(scenario)
+    run_with(wounds(), scenario)
 }
