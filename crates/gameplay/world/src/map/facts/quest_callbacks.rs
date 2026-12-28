@@ -3028,7 +3028,13 @@ impl BundleFacts {
         let index = match self.placements.binary_search_by_key(&key, |(k, _)| *k) {
             Ok(at) => {
                 let placement = &self.placements[at].1;
-                if placement.attrs != Attrs::default() || placement.dropped {
+                // The donor map writes a count on every stackable item, a single one too; it binds
+                // the object to nothing.
+                let bare = Attrs {
+                    count: placement.attrs.count,
+                    ..Attrs::default()
+                };
+                if placement.attrs != bare || placement.dropped {
                     return false;
                 }
                 placement.palette

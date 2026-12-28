@@ -704,6 +704,44 @@ mod native_selector_tests {
     }
 
     #[test]
+    fn a_passage_authored_for_two_quests_still_carries_the_player() -> Result<(), String> {
+        let callbacks = world_callbacks::load()?;
+        for (first, second) in [
+            (
+                "galthen-forest-entry",
+                "royal-bounacean-advisor/forest-entry",
+            ),
+            (
+                "galthen-forest-return",
+                "royal-bounacean-advisor/forest-return",
+            ),
+            (
+                "grimvale-ancient-exit-5",
+                "questpc7-grimvale-ancient-feud-exit-yirkas_blue_scales",
+            ),
+            (
+                "secret-library/museum-trial-entry",
+                "secret-library-museum-last-room",
+            ),
+        ] {
+            let find = |name: &str| {
+                let key = format!("oteryn:quest-callback/{name}");
+                callbacks.iter().find(|row| row.key == key).ok_or(key)
+            };
+            let (first, second) = (find(first)?, find(second)?);
+            assert_eq!(first.teleport, second.teleport);
+            let tracks = std::collections::BTreeMap::new();
+            for order in [[first, second], [second, first]] {
+                assert_eq!(
+                    unique_eligible(order, &tracks, None).map(|row| &row.key),
+                    Some(&second.key)
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn unread_lion_sign_selects_one_milestone_in_either_order() -> Result<(), String> {
         let callbacks = world_callbacks::load()?;
         for animal in ["snake", "lizard", "scorpion", "hyena"] {

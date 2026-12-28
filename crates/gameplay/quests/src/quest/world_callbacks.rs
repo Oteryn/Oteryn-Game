@@ -126,6 +126,8 @@ const MAX_COFFIN_RECOVERY_VARIANTS: usize = 2;
 pub(super) const MAX_EMBEDDED_CALLBACKS: usize =
     MAX_RUNTIME_CALLBACKS + MAX_COFFIN_RECOVERY_VARIANTS + spike_mound::MAX_PUBLISHED;
 pub const MAX_EFFECTS: usize = 8;
+/// The last magic effect of Crystal's `MagicEffectClasses` (`CONST_ME_FIST_ATTACK`).
+pub(super) const MAX_MAGIC_EFFECT: u16 = 309;
 /// So many rows may share one selector, each for a part of what a player can bring to it.
 const MAX_SELECTOR_PEERS: usize = 16;
 pub const MAX_SELECTOR_POSITIONS: usize = 8;
@@ -2396,13 +2398,13 @@ fn validate_document(
                 .teleport_effect
                 .is_some_and(|effect| {
                     effect == 0
-                        || effect > 255
+                        || effect > MAX_MAGIC_EFFECT
                         || (callback.teleport.is_none()
                             && callback.step_any().is_none()
                             && !callback.effects.return_home)
                 })
             || callback.effects.failure_teleport_effect.is_some_and(|effect| {
-                !(1..=255).contains(&effect)
+                !(1..=MAX_MAGIC_EFFECT).contains(&effect)
                     || callback.trigger != Trigger::StepIn
                     || !callback.return_on_failure
                     || callback.teleport.is_none()

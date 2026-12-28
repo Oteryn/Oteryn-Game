@@ -90,7 +90,7 @@ fn impossible_bands_and_hits_are_refused() {
     assert!(!accepted(harm(31, 30)));
     let share = |percent: u8, effect: u16| json!({"vitals": {"harm_current": {"element": "death", "percent": percent, "effect": effect}}});
     assert!(accepted(share(1, 1)) && accepted(share(99, 255)));
-    for (percent, effect) in [(0, 1), (100, 1), (50, 0), (50, 256)] {
+    for (percent, effect) in [(0, 1), (100, 1), (50, 0), (50, 310)] {
         assert!(!accepted(share(percent, effect)));
     }
     for (from, to, of) in [(0, 1, 3), (2, 1, 3), (1, 4, 3), (1, 1, 1)] {

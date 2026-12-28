@@ -182,7 +182,7 @@ fn repeating_pumpkin() -> TestResult<RaidCatalogue> {
     record["schedule"] =
         serde_json::json!({"kind": "save_interval", "interval_ms": 14_400_000, "window": window});
     let source = serde_json::json!({"schema": source["schema"], "records": [record]});
-    RaidCatalogue::from_json(&source.to_string()).map_err(debug)
+    Ok(RaidCatalogue::from_json(&source.to_string()).map_err(debug)?)
 }
 
 async fn activate_epoch(

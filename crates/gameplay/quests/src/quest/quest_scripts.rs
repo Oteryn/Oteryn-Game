@@ -881,7 +881,7 @@ fn lock_name(lock: &str) -> bool {
 }
 
 fn magic(effect: Option<u16>) -> bool {
-    effect.is_none_or(|effect| (1..=255).contains(&effect))
+    effect.is_none_or(|effect| (1..=super::world_callbacks::MAX_MAGIC_EFFECT).contains(&effect))
 }
 
 fn places(positions: &[Position]) -> bool {

@@ -613,6 +613,7 @@ async fn merchants(
     );
     for (n, &(p, _)) in (1..).zip(&sites) {
         travel(owner, &admitted, p).await?;
+        let map = owner.bundle_map().ok_or("entrance")?;
         let entries = map.facts.movement_items(tile(p));
         let captured = entries
             .iter()

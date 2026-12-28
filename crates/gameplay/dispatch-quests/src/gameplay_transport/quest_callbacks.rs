@@ -1432,6 +1432,12 @@ impl crate::map::floor::CellBlocker for CallbackPortals<'_> {
         }) else {
             return false;
         };
+        // A daily variant's passage is settled on its own tile, even when that is a hole.
+        if map.overlay.base().layer_epoch().is_some()
+            && map.facts.daily_variant_passage((at.x, at.y, at.floor))
+        {
+            return true;
+        }
         let guarded = |c: &Callback| {
             c.return_on_failure
                 && (c.has_state() || !c.world_requirements.is_empty() || c.step_any().is_some())

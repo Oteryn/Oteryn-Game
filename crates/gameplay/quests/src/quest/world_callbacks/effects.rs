@@ -1766,10 +1766,10 @@ pub(super) fn valid_ground_item_triggers(callback: &Callback) -> bool {
         && super::super::valid_quest_key(&add.item)
         && add.fluid_subtype != 0
         && (1..=MAX_EFFECTS).contains(&add.magic.len())
-        && add
-            .magic
-            .iter()
-            .all(|cue| (1..=255).contains(&cue.effect) && (-15..=0).contains(&cue.position.floor))
+        && add.magic.iter().all(|cue| {
+            (1..=super::MAX_MAGIC_EFFECT).contains(&cue.effect)
+                && (-15..=0).contains(&cue.position.floor)
+        })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
@@ -2104,7 +2104,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
     let unique: BTreeSet<_> = inputs.iter().map(|input| &input.item).collect();
     if effects.target_magic.is_some_and(|effect| {
         effect == 0
-            || effect > 255
+            || effect > super::MAX_MAGIC_EFFECT
             || (callback.selector.target_definition.is_none()
                 && super::super::live_targets::of(&callback.key).is_none())
     }) || inputs.len() > 8
@@ -2258,9 +2258,9 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || !callback.is_read_only()
             || !callback.return_on_failure
             || callback.failure_teleport.is_none()))
-        || effects
-            .failure_magic
-            .is_some_and(|effect| effect == 0 || effect > 255 || !effects.force_failure_teleport)
+        || effects.failure_magic.is_some_and(|effect| {
+            effect == 0 || effect > super::MAX_MAGIC_EFFECT || !effects.force_failure_teleport
+        })
     {
         return false;
     }
