@@ -1,5 +1,5 @@
 //! Settle a qualified passage and its exact recoverable arrival together.
-use super::{ComposedFreshAdmission, paced_movement::underwater_drown::underwater};
+use super::task_board::host::{ComposedFreshAdmission, underwater};
 use crate::durability::{
     character_last_position::LastVitals, item_transfer::CurrentCharacterItemFence,
     spell_owner_commit::SpellLanePermit, world_event::changes::variants::PassageStep,
@@ -44,7 +44,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Some(entered);
         };
-        let Some(command) = super::quest_callbacks::step_command(
+        let Some(command) = super::task_board::host::step_command(
             actor,
             session,
             entered.revision(),
@@ -65,7 +65,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let optional_pvp = match self.special_movement_policy(permit, actor, session).await {
             Ok(policy) => policy,
             Err(busy) => {
-                super::flag_busy(busy);
+                super::task_board::host::flag_busy(busy);
                 return None;
             }
         };
@@ -80,7 +80,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(entered);
         }
         let now = self.owner_now();
-        let blocked = super::pvp_live::pz_blocked(&states, actor, session, now);
+        let blocked = super::task_board::host::pz_blocked(&states, actor, session, now);
         let closed = crate::map::floor::BundleDoors(map.facts.doors());
         let mut arrival = None;
         if let Some((to_x, to_y, to_z)) = destination {

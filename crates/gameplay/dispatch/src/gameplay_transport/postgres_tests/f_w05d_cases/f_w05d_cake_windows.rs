@@ -250,12 +250,21 @@ async fn exercise(h: &Harness) -> TestResult {
                 phase().fetch_one(&h.pool).await?,
                 (2, 4, 1115, false, false, None)
             );
+            // The World reads the same phase for its news.
+            let seen = h.root.read_cake_view(world).await?.ok_or("Cake view")?;
+            assert_eq!((seen.year, seen.substances, seen.golems), (2026, 200, 200));
+            let phase = seen.phase.ok_or("Cake view phase")?;
+            assert_eq!((phase.eaten, phase.window, phase.bites), (3, 1, 1115));
+            assert!(!phase.eating && !phase.bonus && !phase.ended);
         }
     }
     assert_eq!(
         phase().fetch_one(&h.pool).await?,
         (3, 4, 1116, false, true, Some("1".to_owned()))
     );
+    let seen = h.root.read_cake_view(world).await?.ok_or("Cake view")?;
+    let done = seen.phase.ok_or("Cake view phase")?;
+    assert_eq!((done.eaten, done.window, done.bites), (4, 2, 1116));
     assert!(settle(now + 3).await?.firings.is_empty());
     assert_eq!(
         phase().fetch_one(&h.pool).await?,
