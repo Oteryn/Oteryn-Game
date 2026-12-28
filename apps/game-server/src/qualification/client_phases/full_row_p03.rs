@@ -170,6 +170,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     let creature = &draw.creatures[0];
+    let premium = full_e2ef18::premium_active(&mut client).await?;
+    let baseline_stats = full_row_p09::xp_stats(&mut client).await?;
     let baseline = hunt(&mut client, world, creature).await?;
     let mut active = accepted(
         &mut client,
@@ -292,6 +294,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("P03 step=refusal observed=active-state-mutated".into());
     }
 
+    let measured_stats = full_row_p09::xp_stats(&mut client).await?;
     let measured = hunt(&mut client, world, &selected.selected).await?;
     // Hunting time runs only between hits at most a minute apart, so the hunt goes on until a
     // hit lies more than a minute behind this kill.
@@ -342,26 +345,37 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     full_row_p05::logout_after_combat(&mut client).await?;
+    // The rule of the server for one kill: stamina and Premium count for both hunts.
+    let award = |percent: i16, (level, stamina): (u32, i32)| -> Option<u64> {
+        oteryn_gameplay_characters::hunting_experience::hunting_experience(
+            i64::try_from(baseline.raw_xp).ok()?,
+            percent,
+            0,
+            stamina,
+            premium,
+            level,
+        )
+        .ok()
+        .and_then(|value| u64::try_from(value).ok())
+    };
+    let plain = award(0, baseline_stats);
+    let boosted = award(i16::from(checkpoint.percent), measured_stats);
     if checkpoint.bonus == 3
         && baseline.race == measured.race
         && baseline.raw_xp == measured.raw_xp
-        && baseline.gained_xp == baseline.raw_xp
         && baseline.raw_xp > 0
-        && let Some(award) = baseline
-            .raw_xp
-            .checked_mul(100 + u64::from(checkpoint.percent))
-            .map(|n| n / 100)
-        && award > baseline.gained_xp
-        && measured.gained_xp == award
+        && plain == Some(baseline.gained_xp)
+        && boosted == Some(measured.gained_xp)
+        && boosted > plain
     {
         evidence(&format!(
             "P03_CHECK step=prey-xp-effect raw={} credited={} percent={}",
-            measured.raw_xp, award, checkpoint.percent
+            measured.raw_xp, measured.gained_xp, checkpoint.percent
         ));
         return Ok(());
     }
     Err(format!(
-        "step=combat-effect need=measured-bonus-{}-on-selected-race-{};checkpoint-proven;source=crates/gameplay/dispatch-combat/src/gameplay_transport/attack/drain.rs:3609",
+        "step=combat-effect baseline={baseline:?} expected={plain:?} measured={measured:?} expected-boosted={boosted:?} premium={premium};need=measured-bonus-{}-on-selected-race-{};checkpoint-proven;source=crates/gameplay/dispatch-combat/src/gameplay_transport/attack/drain.rs:3609",
         checkpoint.bonus, checkpoint.selected
     ).into())
 }

@@ -457,9 +457,21 @@ async fn children(client: &mut DevClientSession, world: &BundleWorld) -> TestRes
     let deadline = tokio::time::Instant::now() + Duration::from_secs(100);
     // Every child ever seen with its last tile and that of the master, for the failure text.
     let mut met = BTreeMap::new();
+    // A summoner without a target it can reach calls nobody: the hits show that it fights.
+    let mut health = client.actor_vitals().ok_or("no vitals")?.health;
+    let mut hits = 0_u32;
+    let mut hurt = tokio::time::Instant::now();
     let born = loop {
         client.service_liveness(Duration::from_millis(100)).await?;
-        client.take_events();
+        for event in client.take_events() {
+            if let SessionEvent::ActorVitals(delta) = event {
+                if delta.value.health < health {
+                    hits += 1;
+                    hurt = tokio::time::Instant::now();
+                }
+                health = delta.value.health;
+            }
+        }
         let master = position_of(client, summoner).ok_or("the summoner left")?;
         let born = alive_children(client, &old);
         for &child in &born {
@@ -472,10 +484,13 @@ async fn children(client: &mut DevClientSession, world: &BundleWorld) -> TestRes
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
-                "children={} of {CHILDREN}; met={:?}; free tiles beside the master={}",
+                "children={} of {CHILDREN}; met={:?}; free tiles beside the master={}; knight at={:?} protected={} hits taken={hits} in the last={:?}",
                 born.len(),
                 met.values(),
-                free_beside(client, world, master)
+                free_beside(client, world, master),
+                tile(client.world_spatial().actor_position)?,
+                protected(world, tile(client.world_spatial().actor_position)?),
+                hurt.elapsed()
             )
             .into());
         }

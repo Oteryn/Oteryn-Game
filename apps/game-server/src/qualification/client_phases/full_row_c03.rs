@@ -968,7 +968,15 @@ async fn knight(row: &mut Row, clients: &SeamClients<'_>, town: &Town) -> TestRe
     full_row_s15b::retreat_and_logout(&mut client, town.world).await?;
     drop(client);
     let mut fresh = connect_world(&clients, 0xc4).await?;
-    let after = Stats::read(&mut fresh).await?;
+    // The Wheel of the new session is loaded after the admission.
+    let settled = tokio::time::Instant::now() + Duration::from_secs(5);
+    let after = loop {
+        let read = Stats::read(&mut fresh).await?;
+        if read.same(&worn) || tokio::time::Instant::now() >= settled {
+            break read;
+        }
+        fresh.service_liveness(Duration::from_millis(250)).await?;
+    };
     let new_session = fresh.join_snapshot().game_session_id != first_session;
     let carried = custody(&fresh)?;
     let revisions = |stats: &Stats| {
@@ -1244,13 +1252,17 @@ async fn brawl(row: &mut Row, client: &mut DevClientSession, town: &Town) -> Tes
     );
     let before = ordinary_greataxe_ceiling(full_e2ef18::stats(client).await?)?;
     let sharp = fight(client, target, Duration::from_secs(80), |log| {
-        log.marked(CRITICAL_EFFECT).into_iter().any(|hit| hit > before)
+        log.marked(CRITICAL_EFFECT)
+            .into_iter()
+            .any(|hit| hit > before)
     })
     .await?;
     let marked = sharp.marked(CRITICAL_EFFECT);
     // Training during this fight can raise the ordinary maximum. Compare against the
     // larger ceiling so ordinary skill gain cannot be mistaken for critical damage.
-    let ceiling = before.max(ordinary_greataxe_ceiling(full_e2ef18::stats(client).await?)?);
+    let ceiling = before.max(ordinary_greataxe_ceiling(
+        full_e2ef18::stats(client).await?,
+    )?);
     if chance <= 0 || damage <= 0 {
         row.fail(
             "critical",
