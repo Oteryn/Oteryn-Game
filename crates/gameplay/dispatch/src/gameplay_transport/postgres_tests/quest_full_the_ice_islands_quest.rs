@@ -404,6 +404,7 @@ async fn play(h: &Harness) -> TestResult {
     macro_rules! approach {
         ($site:expr) => {{
             let site = $site;
+            owner.clock_origin -= crate::gameplay_transport::map_door::WORLD_USE_WITH_COOLDOWN;
             let mut reached = false;
             for (x, y) in [
                 (site.x, site.y + 1),
@@ -478,6 +479,7 @@ async fn play(h: &Harness) -> TestResult {
         stage!("mission02", i64::try_from(index)? + 2);
         assert_eq!(quantity(h, owner, 3456).await?, 1);
         if index == 0 {
+            owner.clock_origin -= crate::gameplay_transport::map_door::WORLD_USE_WITH_COOLDOWN;
             assert_eq!(
                 super::classic_quest_native_fixtures::use_tool(
                     owner,
