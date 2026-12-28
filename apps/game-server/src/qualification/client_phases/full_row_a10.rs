@@ -246,11 +246,20 @@ async fn journey(clients: &SeamClients<'_>, results: &mut Results) -> TestResult
         const ROPE: u32 = 3003;
         character_prep::declare_seeded(ROW, "one rope", "prove a denied house drop retains the carried item");
         character_prep::grant_item(&peer, ROPE, 1).await?;
-        full_e2ef4::keep_alive(&mut owner, enter_house(&mut peer, world, entrance)).await?;
+        // A fixture item shows in the next admission, not in the open session.
+        full_e2ef4::keep_alive(&mut owner, async {
+            harness_support::seed_logout(&mut peer).await?;
+            peer = connect_character(&scoped, 0xa2, 1).await?;
+            enter_house(&mut peer, world, entrance).await
+        })
+        .await?;
         let rope = provisioning::item_reference(&provisioning::item_index()?, ROPE)?;
         let held = full_row_e09::item(&peer, rope)?;
-        replace_list(&mut owner, clients.world, town, door_list, Vec::new()).await?;
-        replace_list(&mut owner, clients.world, town, HouseAclSelector::Subowner, Vec::new()).await?;
+        full_e2ef4::keep_alive(&mut peer, async {
+            replace_list(&mut owner, clients.world, town, door_list, Vec::new()).await?;
+            replace_list(&mut owner, clients.world, town, HouseAclSelector::Subowner, Vec::new()).await
+        })
+        .await?;
         let position = peer.world_spatial().actor_position;
         let (moved, payload, _) = character_prep::move_item_unless_busy(&mut peer, &ItemMoveIntent {
             source: held.handle,
@@ -266,7 +275,7 @@ async fn journey(clients: &SeamClients<'_>, results: &mut Results) -> TestResult
     results
         .step("peer-logout", logout(&mut peer, &scoped))
         .await;
-    furniture_steps(results, &mut owner, world, entrance).await;
+    furniture_steps(results, &mut owner, &scoped, world, entrance).await;
     results
         .step("owner-logout", logout(&mut owner, &scoped))
         .await;
@@ -625,6 +634,13 @@ async fn bank_gold(client: &mut DevClientSession) -> TestResult<u64> {
         .bank_gold)
 }
 
+/// Where the walk from the town to the nearest `goal` tile ends.
+fn walk_end(world: &BundleWorld, goal: impl Fn(TilePos) -> bool) -> Option<TilePos> {
+    route(world, TOWN, goal)?
+        .into_iter()
+        .try_fold(TOWN, |at, direction| destination(world, at, direction))
+}
+
 async fn mail_steps(clients: &SeamClients<'_>, results: &mut Results) {
     use oteryn_protocol_oteryn::item_view::{
         ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome, WorldTilePosition,
@@ -639,15 +655,29 @@ async fn mail_steps(clients: &SeamClients<'_>, results: &mut Results) {
             "two blank letters",
             "exercise mailbox drag and an immediate second posting",
         );
-        reset_core_fixture_position(
-            clients,
-            ActorPosition {
-                x: TOWN.x.into(),
-                y: TOWN.y.into(),
-                floor: -i16::from(TOWN.floor),
-            },
-        )
-        .await?;
+        // Both walks end where a player stands; the characters start a few steps before that.
+        let (posting_box, _) = full_row_e09::mailbox(world, &index, TOWN)?;
+        let beside_box = |at: TilePos| {
+            at.floor == posting_box.floor
+                && at
+                    .x
+                    .abs_diff(posting_box.x)
+                    .max(at.y.abs_diff(posting_box.y))
+                    <= 1
+        };
+        for (slot, purpose, end) in [
+            (
+                0,
+                "walk to the depot locker",
+                walk_end(world, |at| near_locker(world, at)),
+            ),
+            (1, "walk to the mailbox", walk_end(world, beside_box)),
+        ] {
+            let end = end.ok_or("no way from the town to the depot and the mailbox")?;
+            let start = character_prep::placement_start(world, end, |at| at == end)
+                .ok_or("no walkable start for the mail step")?;
+            character_prep::place_released_character(clients, slot, ROW, start, purpose).await?;
+        }
         let mut sender =
             character_prep::connect_world_with_items(clients, 0xa3, &[(3505, 2)]).await?;
         let mut recipient =
@@ -921,6 +951,7 @@ async fn unfunded_bid(bidder: &mut DevClientSession, world: [u8; 16]) -> TestRes
 async fn furniture_steps(
     results: &mut Results,
     owner: &mut DevClientSession,
+    clients: &SeamClients<'_>,
     world: &BundleWorld,
     entrance: TilePos,
 ) {
@@ -938,6 +969,9 @@ async fn furniture_steps(
                 "exercise the reversible oven pair",
             );
             character_prep::grant_item(owner, KIT, 1).await?;
+            // A fixture item shows in the next admission, not in the open session.
+            harness_support::seed_logout(owner).await?;
+            *owner = connect_character(clients, 0xa1, 0).await?;
             let index = provisioning::item_index()?;
             let kit = provisioning::item_reference(&index, KIT)?;
             let oven = MapDefinition::Item(provisioning::item_reference(&index, OVEN)?);

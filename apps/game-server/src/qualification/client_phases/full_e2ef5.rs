@@ -4743,15 +4743,19 @@ async fn companion_behavior(
     select_monster(client, None).await?;
     let start = creature(client, owned)?.position;
     let here = tile(client.world_spatial().actor_position)?;
-    let path = route(world, here, |at| {
+    let away = |at: TilePos| {
         at.floor == here.floor
             && at.x.abs_diff(here.x).max(at.y.abs_diff(here.y)) == 4
             && world
                 .base()
                 .tile(at.x, at.y, at.floor)
                 .is_some_and(|tile| !tile.protection_zone())
-    })
-    .ok_or("no four-tile ordinary companion follow route")?;
+    };
+    // The owner cannot push or attack its own companion out of a corridor.
+    let standing = visible_blocking_tiles(client);
+    let path = route_avoiding(world, here, away, |at| !standing.contains(&at))
+        .or_else(|| route(world, here, away))
+        .ok_or("no four-tile ordinary companion follow route")?;
     client.take_events();
     walk(client, world, &path).await?;
     let until = tokio::time::Instant::now() + Duration::from_secs(15);
@@ -4790,29 +4794,71 @@ async fn companion_behavior(
         }
         client.service_liveness(Duration::from_millis(25)).await?;
     }
+    // The creature can also lose its enemy to another fighter; the next one is attacked then.
+    let mut lost = Vec::new();
+    let mut avoided = excluded.to_vec();
+    while lost.len() < COMPANION_ENEMIES {
+        match companion_attack(client, world, owned, &avoided).await? {
+            Ok(sequence) => return Ok(sequence),
+            Err((victim, report)) => {
+                evidence(&format!("E2EF5_HUNT companion-enemy-lost {report}"));
+                avoided.push(victim);
+                lost.push(report);
+            }
+        }
+        creature(client, owned).map_err(|error| format!("companion: {error}; {lost:?}"))?;
+    }
+    Err(format!(
+        "companion lacks exact attributed damage and target HP loss after owner selection: {lost:?}"
+    )
+    .into())
+}
+
+/// Enemies a companion is sent at before its attack counts as missing.
+const COMPANION_ENEMIES: usize = 3;
+
+/// Selects one enemy and waits for the companion's own damage on it. The inner error names an
+/// enemy that left the view or survived unhurt.
+async fn companion_attack(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    owned: oteryn_dev_client::EntityRef,
+    excluded: &[oteryn_dev_client::EntityRef],
+) -> TestResult<Result<u64, (oteryn_dev_client::EntityRef, String)>> {
     // A summon walks slower than its owner and does not take stairs, so the enemy is one it can
     // reach: a rat already in sight on this floor, and only without one the nearest live spawn.
     let victim = match rat_in_sight(client, world, excluded)? {
         Some(victim) => victim,
         None => wild_rat(client, world, excluded).await?,
     };
-    // Stand beyond fist range; the damage must be from the companion.
+    // Stand beyond fist range where the way is open; the damage counted is the companion's alone.
     let target = tile(victim.position)?;
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        at.floor == target.floor
-            && at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)) == 3
-            && world
-                .base()
-                .tile(at.x, at.y, at.floor)
-                .is_some_and(|tile| !tile.protection_zone())
-    })
-    .ok_or("no companion attack observation tile")?;
-    walk(client, world, &path).await?;
+    let standing = visible_blocking_tiles(client);
+    let path = route_avoiding(
+        world,
+        tile(client.world_spatial().actor_position)?,
+        |at| {
+            at.floor == target.floor
+                && at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)) == 3
+                && world
+                    .base()
+                    .tile(at.x, at.y, at.floor)
+                    .is_some_and(|tile| !tile.protection_zone())
+        },
+        |at| !standing.contains(&at),
+    );
+    if let Some(path) = path.filter(|path| path.len() <= 8) {
+        walk(client, world, &path).await?;
+    }
     client.take_events();
-    let initial_hp = hp(&creature(client, victim.entity)?)?;
+    let initial_hp = match creature(client, victim.entity) {
+        Ok(entry) => hp(&entry)?,
+        Err(error) => return Ok(Err((victim.entity, format!("before selection: {error}")))),
+    };
     select_monster(client, Some(victim.entity)).await?;
     let until = tokio::time::Instant::now() + Duration::from_secs(35);
     let mut hit = 0;
+    let mut seen = [None, None];
     loop {
         hit = hit.max(damage_frames(client, owned, victim.entity));
         let after = creature(client, victim.entity).ok();
@@ -4822,21 +4868,31 @@ async fn companion_behavior(
                 .is_none_or(|entry| hp(entry).is_ok_and(|hp| hp < initial_hp))
         {
             select_monster(client, None).await?;
-            return Ok(hit);
+            return Ok(Ok(hit));
         }
-        if tokio::time::Instant::now() >= until {
-            let place = |entity| creature(client, entity).map(|entry| (entry.position, entry.detail));
-            return Err(format!(
-                "companion lacks exact attributed damage and target HP loss after owner selection: hit={hit} initial_hp={initial_hp} owner={:?} companion={:?} target={:?}",
-                client.world_spatial().actor_position,
-                place(owned),
-                place(victim.entity),
-            )
-            .into());
+        for (last, entity) in seen.iter_mut().zip([owned, victim.entity]) {
+            if let Ok(entry) = creature(client, entity) {
+                *last = Some((entry.position, entry.detail));
+            }
+        }
+        if after.is_none() || tokio::time::Instant::now() >= until {
+            select_monster(client, None).await?;
+            return Ok(Err((
+                victim.entity,
+                format!(
+                    "hit={hit} initial_hp={initial_hp} owner={:?} companion_present={} companion_last={:?} target_present={} target_last={:?}",
+                    client.world_spatial().actor_position,
+                    creature(client, owned).is_ok(),
+                    seen[0],
+                    after.is_some(),
+                    seen[1],
+                ),
+            )));
         }
         client.service_liveness(Duration::from_millis(25)).await?;
     }
 }
+
 fn nearest_named_rat<'a>(
     entries: impl Iterator<Item = &'a oteryn_dev_client::WorldSpatialEntity>,
     here: ActorPosition,
