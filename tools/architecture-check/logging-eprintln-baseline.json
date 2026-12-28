@@ -1,21 +1,21 @@
 {
   "apps/game-server": [
-    "apps/game-server/src/bin/oteryn-game-ops.rs:190",
-    "apps/game-server/src/bin/oteryn-game-ops.rs:2177",
-    "apps/game-server/src/bin/oteryn-game-ops.rs:2244",
-    "apps/game-server/src/bin/oteryn-game-ops.rs:2500",
+    "apps/game-server/src/bin/oteryn-game-ops.rs:195",
+    "apps/game-server/src/bin/oteryn-game-ops.rs:2246",
+    "apps/game-server/src/bin/oteryn-game-ops.rs:2313",
+    "apps/game-server/src/bin/oteryn-game-ops.rs:2569",
     "apps/game-server/src/main.rs:165",
     "apps/game-server/src/main.rs:20",
     "apps/game-server/src/node/log_file.rs:175",
-    "apps/game-server/src/node/raid_scheduler.rs:340",
+    "apps/game-server/src/node/raid_scheduler.rs:399",
     "apps/game-server/src/node/raid_scheduler/creature_cycles.rs:68",
     "apps/game-server/src/node/raid_scheduler/creature_cycles.rs:93",
-    "apps/game-server/src/node/raid_scheduler/world_changes.rs:672",
-    "apps/game-server/src/node/serve.rs:388",
-    "apps/game-server/src/node/serve.rs:443",
-    "apps/game-server/src/node/serve.rs:449",
-    "apps/game-server/src/node/serve.rs:5311",
-    "apps/game-server/src/node/serve/world_reset.rs:178",
+    "apps/game-server/src/node/raid_scheduler/world_changes.rs:673",
+    "apps/game-server/src/node/serve.rs:391",
+    "apps/game-server/src/node/serve.rs:446",
+    "apps/game-server/src/node/serve.rs:452",
+    "apps/game-server/src/node/serve.rs:5576",
+    "apps/game-server/src/node/serve/world_reset.rs:177",
     "apps/game-server/src/qualification.rs:122"
   ],
   "crates/admin": [
@@ -30,7 +30,7 @@
   ],
   "crates/gameplay/content": [
     "crates/gameplay/content/build.rs:32",
-    "crates/gameplay/content/src/bin/oteryn-game-platform-catalog.rs:50"
+    "crates/gameplay/content/src/bin/oteryn-game-platform-catalog.rs:87"
   ],
   "crates/gameplay/content-promotion": [
     "crates/gameplay/content-promotion/build.rs:3"
@@ -38,16 +38,15 @@
   "crates/gameplay/durability": [
     "crates/gameplay/durability/build.rs:4",
     "crates/gameplay/durability/src/durability/character_revision_sequencer.rs:631",
-    "crates/gameplay/durability/src/durability/db.rs:2720",
-    "crates/gameplay/durability/src/durability/db.rs:3447",
-    "crates/gameplay/durability/src/durability/db.rs:3457",
-    "crates/gameplay/durability/src/durability/db.rs:3509",
-    "crates/gameplay/durability/src/durability/db.rs:3516",
-    "crates/gameplay/durability/src/durability/db/holder_recovery.rs:153",
+    "crates/gameplay/durability/src/durability/db.rs:2845",
+    "crates/gameplay/durability/src/durability/db.rs:3577",
+    "crates/gameplay/durability/src/durability/db.rs:3587",
+    "crates/gameplay/durability/src/durability/db.rs:3639",
+    "crates/gameplay/durability/src/durability/db.rs:3646",
+    "crates/gameplay/durability/src/durability/db/holder_recovery.rs:155",
     "crates/gameplay/durability/src/durability/guild_chat_fixture/schema.rs:37",
     "crates/gameplay/durability/src/durability/highscore_snapshot/job.rs:106",
     "crates/gameplay/durability/src/durability/highscore_snapshot/job.rs:160",
-    "crates/gameplay/durability/src/durability/house_ownership/guildhall.rs:132",
     "crates/gameplay/durability/src/durability/world_event_outcomes.rs:247",
     "crates/gameplay/durability/src/durability/world_event_outcomes.rs:361",
     "crates/gameplay/durability/src/durability/world_event_outcomes/delivery.rs:300"
@@ -65,9 +64,6 @@
     "crates/gameplay/quests/build_batch3_a.rs:9",
     "crates/gameplay/quests/build_npc_programs.rs:46",
     "crates/gameplay/quests/build_npc_programs.rs:68"
-  ],
-  "crates/gameplay/world": [
-    "crates/gameplay/world/src/map/spell_tiles.rs:1136"
   ],
   "crates/protocol-oteryn": [
     "crates/protocol-oteryn/build.rs:323",
