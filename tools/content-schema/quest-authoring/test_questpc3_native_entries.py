@@ -84,12 +84,24 @@ class NativeEntries(unittest.TestCase):
             bound = source.build_task_board(slug)['quests'][0]
             self.assertEqual(bound['quest'], quest)
             self.assertEqual(bound['admission'], {'minimum_level':level})
-            self.assertEqual(len(bound['stages']), 2 if slug == 'feral-trappers' else 1)
+            self.assertEqual(len(bound['stages']), 2 if slug == 'feral-trappers' else 8)
             stage = bound['stages'][0]
             self.assertFalse(stage['completes'])
             self.assertEqual(stage['trigger']['kind'], 'task_board_use')
             self.assertEqual(stage['trigger']['usage']['programme'], 'weekly')
             self.assertEqual(stage['trigger']['usage']['storage'][0]['set'], 1)
+            if slug == 'falconer':
+                for number, creature in [(2, 'dragon'), (4, 'dragon_lord')]:
+                    hunt = bound['stages'][number - 1]
+                    self.assertFalse(hunt['completes'])
+                    counter = hunt['trigger']['counter']
+                    self.assertEqual(counter['creature'], 'oteryn:creature.' + creature)
+                    self.assertEqual((counter['gate_value'], counter['maximum'],
+                                      counter['advance_gate_to']), (number - 1, 100, number))
+                purchases = [s for s in bound['stages'][1:] if s['trigger']['kind'] == 'task_board_use']
+                self.assertEqual([(s['trigger']['usage']['programme']['purchase']['offer'],
+                                   s['completes']) for s in purchases],
+                                 [(3, False), (4, False), (4, True), (5, False), (5, True)])
             if slug == 'feral-trappers':
                 hunt = bound['stages'][1]
                 self.assertFalse(hunt['completes'])

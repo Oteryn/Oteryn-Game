@@ -1,5 +1,4 @@
-//! The authored Falconer route currently ends at the weekly programme receipt.
-//! Do not manufacture the missing hunts or fund the shop with fixture points.
+//! Count the introductory hunt through the native death queue without seeding shop points.
 use super::{
     Dependencies, TestResult,
     fixture::{Harness, debug, fence, id, run},
@@ -10,7 +9,11 @@ use crate::gameplay_transport::{
     connection::FirstEntryOutcome,
     task_board::TaskBoardReply,
 };
-use oteryn_gameplay_quests::quest::{authored_bindings::Bindings, loader, task_board};
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+use oteryn_gameplay_quests::quest::{
+    authored_bindings::{Bindings, Trigger},
+    loader, task_board,
+};
 use oteryn_protocol_oteryn::task_board as wire;
 use std::time::Instant;
 
@@ -20,11 +23,7 @@ fn falconer_weekly_entry_and_shop_refusals() -> TestResult {
         return Ok(());
     }
     let start = Instant::now();
-    let result = super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
-        "falconer-weekly",
-        256 << 20,
-        scenario,
-    );
+    let result = super::scenario_thread::run_with_stack("falconer-weekly", 256 << 20, scenario);
     eprintln!(
         "POSTGRES_CASE_COMPLETED falconer-weekly duration={:?} success={}",
         start.elapsed(),
@@ -41,7 +40,15 @@ fn scenario() -> TestResult {
         let [quest] = bindings.quests.as_slice() else {
             return Err("expected Falconer quest".into());
         };
-        let track = quest.tracks.first().ok_or("Falconer route")?;
+        let Trigger::Kill { counter } = &quest.stages[1].trigger else {
+            return Err("expected introductory Falconer hunt".into());
+        };
+        assert_eq!(counter.creature, "oteryn:creature.dragon");
+        let track = quest
+            .tracks
+            .iter()
+            .find(|row| row.key == counter.gate)
+            .ok_or("Falconer route")?;
         let admission = quest.admission.as_ref().ok_or("Falconer admission")?;
         assert!(!admission.premium && admission.prerequisites.is_empty());
 
@@ -68,6 +75,12 @@ fn scenario() -> TestResult {
         )?;
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = controller.active();
+        owner
+            .active_generation
+            .and_then(|generation| generation.native_gameplay())
+            .ok_or("native gameplay")?
+            .install_companion_policies(&mut *owner.runtime.lock().await)
+            .map_err(debug)?;
         let lowered = loader::load_embedded_quest_state("content-1").map_err(debug)?;
         let catalogue = task_board::extend(lowered.catalogue()).map_err(debug)?;
         assert!(catalogue.definition_hash(&quest.quest).is_some());
@@ -98,10 +111,15 @@ fn scenario() -> TestResult {
         )
         .await?;
         owner.refresh_quest_session(session, true).await;
+        let character = id(41);
         let progress = || {
             sqlx::query_scalar::<_, i64>(
-            "SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2",
-        ).bind(id(41).to_vec()).bind(&track.key).fetch_optional(&h.pool)
+                "SELECT value FROM game_character_quest_tracks
+                 WHERE character_id=encode($1,'hex')::uuid AND track_key=$2",
+            )
+            .bind(character.as_slice())
+            .bind(&track.key)
+            .fetch_optional(&h.pool)
         };
         let board = async |ordinal, action, selection| -> TestResult<wire::full::Reply> {
             let payload = wire::full::encode_request(&wire::full::Request {
@@ -144,6 +162,28 @@ fn scenario() -> TestResult {
             assert_eq!(denied.shop, start.shop);
         }
         assert_eq!(progress().await?, Some(1));
+        for kill in 1..=counter.maximum {
+            super::creature_death_fixtures::death(
+                &owner,
+                &admitted,
+                &counter.creature,
+                5 + u64::try_from(kill)?,
+            )
+            .await?;
+            let credit: i64 = sqlx::query_scalar(
+                "SELECT value FROM game_character_quest_tracks
+                 WHERE character_id=encode($1,'hex')::uuid AND track_key=$2",
+            )
+            .bind(character.as_slice())
+            .bind(&counter.track)
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(credit, kill);
+            assert_eq!(
+                progress().await?,
+                Some(if kill == counter.maximum { 2 } else { 1 })
+            );
+        }
         let grants: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM game_account_achievement_grant_requests WHERE achievement_key=$1",
         )
