@@ -146,9 +146,9 @@ async fn require_open_gate(clients: &SeamClients<'_>) -> TestResult {
     use sqlx::Connection as _;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let day: Option<serde_json::Value> = sqlx::query_scalar(
-        "SELECT d.decision FROM game_world_change_days d JOIN game_world_reset_active a USING (world_id, reset_epoch) WHERE d.world_id = $1::text::uuid",
+        "SELECT d.decision FROM game_world_change_days d JOIN game_world_reset_active a USING (world_id, reset_epoch) WHERE d.world_id = encode($1, 'hex')::uuid",
     )
-    .bind(&clients.world)
+    .bind(clients.world.as_slice())
     .fetch_optional(&mut database)
     .await?;
     database.close().await?;
