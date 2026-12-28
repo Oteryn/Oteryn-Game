@@ -295,7 +295,8 @@ fn scenario(case: &ExchangeCase, filled: bool) -> TestResult {
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence =
             Some(crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?);
-        deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?)
+            .await?;
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
             crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
             &[3],
@@ -350,10 +351,11 @@ fn scenario(case: &ExchangeCase, filled: bool) -> TestResult {
         )
         .await?;
         if filled {
-            assert_eq!(replies[2].0, CommandStatus::Rejected);
+            // The filled box is not a payment, so Seymour answers with his missing line.
+            assert_eq!(replies[2].0, CommandStatus::Accepted);
             assert_eq!(
                 decode_npc_intent_result(&replies[2].1).map_err(debug)?,
-                NpcIntentDisposition::Rejected
+                NpcIntentDisposition::Ok
             );
             assert_eq!(counts(&h, case).await?, (case.before, 0, 0, 0));
             let retained: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_nested_entries e JOIN game_item_instances i USING(item_instance_id) WHERE e.item_instance_id=encode($1,'hex')::uuid AND e.parent_item_instance_id=encode($2,'hex')::uuid AND i.lifecycle=1 AND i.quantity=1")
@@ -397,7 +399,13 @@ fn scenario(case: &ExchangeCase, filled: bool) -> TestResult {
         .await?;
         assert_eq!(
             decode_npc_intent_result(&replies[2].1).map_err(debug)?,
-            NpcIntentDisposition::Rejected
+            // Without the items the NPC answers with the missing line. Uzgod still has
+            // items to take, so his daily limit refuses the second exchange.
+            if case.npc == KNIFE_CASE.npc {
+                NpcIntentDisposition::Rejected
+            } else {
+                NpcIntentDisposition::Ok
+            }
         );
         assert_eq!(counts(&h, case).await?, (case.after, 1, 1, 1));
         assert_eq!(
@@ -421,13 +429,26 @@ fn scenario(case: &ExchangeCase, filled: bool) -> TestResult {
             .await?;
             assert_eq!(changed.rows_affected(), 1);
             tx.commit().await?;
-            owner.clock_origin = owner.clock_origin.checked_sub(std::time::Duration::from_secs(2)).ok_or("clock")?;
-            let replies = wire(&owner, &mut admitted, &[
-                (12, 7, talk("hi")?), (13, 7, talk(case.keyword)?), (14, 7, talk("yes")?),
-            ]).await?;
-            assert_eq!(decode_npc_intent_result(&replies[2].1).map_err(debug)?, NpcIntentDisposition::Ok);
+            owner.clock_origin = owner
+                .clock_origin
+                .checked_sub(std::time::Duration::from_secs(2))
+                .ok_or("clock")?;
+            let replies = wire(
+                &owner,
+                &mut admitted,
+                &[
+                    (12, 7, talk("hi")?),
+                    (13, 7, talk(case.keyword)?),
+                    (14, 7, talk("yes")?),
+                ],
+            )
+            .await?;
+            assert_eq!(
+                decode_npc_intent_result(&replies[2].1).map_err(debug)?,
+                NpcIntentDisposition::Ok
+            );
             assert_eq!(counts(&h, case).await?, (0, 2, 2, 2));
-            assert!(remaining_inputs(&h,case).await?.is_empty());
+            assert!(remaining_inputs(&h, case).await?.is_empty());
         }
         let before_replay = counts(&h, case).await?;
         let inputs_before_replay = remaining_inputs(&h, case).await?;

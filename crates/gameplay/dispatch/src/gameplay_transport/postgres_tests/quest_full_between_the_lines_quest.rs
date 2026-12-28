@@ -79,7 +79,7 @@ async fn play(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         .find(|effect| effect.track != *phase && effect.track != checkpoint)
         .ok_or("Inkwing credit")?
         .track;
-    super::qd_world_fixtures::select_talk_capabilities(walk.owner, walk.admitted, &[3, 25])?;
+    super::qd_world_fixtures::select_talk_capabilities(walk.owner, walk.admitted, &[3])?;
     let [npc] = install_positions(walk.owner, walk.admitted, [&accept.npc], [phillip]).await?;
     let (low, _, _) = wire_reward(walk.owner, walk.admitted, npc, accept, false).await?;
     assert_eq!(low, NpcIntentDisposition::Rejected);
