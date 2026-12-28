@@ -212,6 +212,17 @@ async fn journey(admin: String) -> TestResult {
     owner.admit_progression_session(&mut admitted).await;
     deps.initialize(&owner).await;
     owner.admit_quest_session(&admitted).await;
+    // The production admission binds this lease before the first step.
+    let lease = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+        .current_session(admitted.game_session_id)
+        .await?
+        .current_character_lease();
+    owner
+        .runtime
+        .lock()
+        .await
+        .bind_attacker_lease(deps.actor, admitted.game_session_id, lease)
+        .map_err(debug)?;
 
     owner.premium_coordinator = None;
     for direction in [
