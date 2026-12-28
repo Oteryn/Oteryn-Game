@@ -39,12 +39,39 @@ impl Harm {
     }
 }
 
+/// A part of the life that the victim has at that moment, past every protection. It never kills.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct LifeShare {
+    pub element: HarmElement,
+    pub percent: u8,
+    /// The magic effect on the tile of the victim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect: Option<u16>,
+}
+
+impl LifeShare {
+    #[must_use]
+    pub fn valid(&self) -> bool {
+        (1..=99).contains(&self.percent)
+            && self.effect.is_none_or(|effect| (1..=255).contains(&effect))
+    }
+
+    /// Rounded down, so the last point of life stays.
+    #[must_use]
+    pub fn of(&self, life: u32) -> u32 {
+        let part = u64::from(life) * u64::from(self.percent) / 100;
+        u32::try_from(part).unwrap_or(life)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum PlayerVitals {
     /// Life and mana to their maximum.
     Refill(bool),
     Harm(Harm),
+    HarmCurrent(LifeShare),
 }
 
 /// The part of one shared draw `1..=of` in which this row is the outcome.
@@ -97,6 +124,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 && match vitals {
                     PlayerVitals::Refill(refill) => refill,
                     PlayerVitals::Harm(harm) => harm.valid(),
+                    PlayerVitals::HarmCurrent(share) => share.valid(),
                 }
         })
 }
