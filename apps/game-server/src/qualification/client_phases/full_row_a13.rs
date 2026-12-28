@@ -133,7 +133,7 @@ async fn journey(clients: &SeamClients<'_>) -> Vec<&'static str> {
         Err(error) => report.blocked(&LIGHT_STEPS, &error),
     }
     report
-        .step("damage-number", 70, damage_number(clients))
+        .step("damage-number", 160, damage_number(clients))
         .await;
     report.0
 }
@@ -450,7 +450,11 @@ async fn cast_light(client: &mut DevClientSession, words: &str, level: u8) -> Te
             .session_mut()
             .visible_appearances()
             .into_iter()
-            .any(|entry| entry.entity.entity.identity == own && entry.light.is_some())
+            .any(|entry| {
+                // A torch or worn light has its own colour and outlives any spell.
+                entry.entity.entity.identity == own
+                    && entry.light.is_some_and(|(_, color)| color == 215)
+            })
     };
     if lit(client) {
         // Give any previous personal light its full authored duration before the next
@@ -673,7 +677,20 @@ async fn damage_number(clients: &SeamClients<'_>) -> TestResult {
                     .map(|entry| entry.entity)
             })
             .await?;
-        draw_hit(&mut client, target).await
+        draw_hit(&mut client, target).await?;
+        // The hit starts the fight, and the retreat below reads that state.
+        character_prep::await_state(
+            &mut client,
+            "fight marker after the own hit",
+            |client, _| {
+                client
+                    .session_mut()
+                    .combat_state()
+                    .filter(|state| state.in_fight)
+                    .map(|_| ())
+            },
+        )
+        .await
     })
     .await
     .unwrap_or_else(|_| Err("Rat damage observation timed out".into()));
