@@ -62,6 +62,29 @@ async fn scenario(h: &Harness) -> TestResult {
         .into_iter()
         .find(|row| row.key == "oteryn:quest-reward/waterskin-of-mead-mine-handoff")
         .ok_or("mine handoff")?;
+    // Crystal lurik.lua:98-139 and nor.lua:62-68: offer, acceptance, crystal, report.
+    let callbacks = reward_callbacks::load()?;
+    let mut mission = None;
+    for (key, before, after) in [
+        ("contact-offer", None, None),
+        ("contact-accept", Some(1), Some(2)),
+        ("memory-crystal", Some(2), Some(3)),
+    ] {
+        let key = format!("oteryn:quest-reward/waterskin-of-mead-{key}");
+        let row = callbacks
+            .iter()
+            .find(|row| row.key == key)
+            .ok_or("Nor contact step")?;
+        assert_eq!(row.quest, handoff.quest);
+        let step = row
+            .storage
+            .iter()
+            .find(|s| !s.preserve && s.track.ends_with("mission08"));
+        assert_eq!(step.map(|s| s.maximum), before, "{key}");
+        assert_eq!(step.map(|s| s.set), after, "{key}");
+        mission = mission.or(step.map(|s| s.track.clone()));
+    }
+    assert!(mission.is_some());
     let lurik = placement(&handoff.npc)?;
     let barrel = super::quest_world_callbacks_fixtures::callback(super::l6_mead_fixtures::NAME)?;
     assert_eq!(barrel.quest, handoff.quest);
@@ -74,7 +97,7 @@ async fn scenario(h: &Harness) -> TestResult {
         .ok_or("side quest")?;
     let start = TilePos {
         x: lurik.x,
-        y: lurik.y - 1,
+        y: lurik.y + 1,
         floor: lurik.floor,
     };
     let patches = [lurik, target].map(|p| (p.x - 3, p.y - 3, p.x + 3, p.y + 3, p.floor));
@@ -209,15 +232,15 @@ async fn scenario(h: &Harness) -> TestResult {
         .ok_or("classic quest capabilities")?;
     let [npc] = super::classic_quests_fixtures::install_positions(
         &owner,
-        &mut admitted,
+        &admitted,
         [&handoff.npc],
         [lurik],
     )
     .await?;
-    super::classic_quests_fixtures::talk(&mut owner, &mut admitted, npc, 101, "hi").await?;
+    super::classic_quests_fixtures::talk(&mut owner, &admitted, npc, 101, "hi").await?;
     let request = handoff.keywords.first().ok_or("mission keyword")?;
     let lines =
-        super::classic_quests_fixtures::talk(&mut owner, &mut admitted, npc, 102, request).await?;
+        super::classic_quests_fixtures::talk(&mut owner, &admitted, npc, 102, request).await?;
     assert!(!lines.iter().any(|line| handoff.reply.contains(line)));
     let state = owner
         .root

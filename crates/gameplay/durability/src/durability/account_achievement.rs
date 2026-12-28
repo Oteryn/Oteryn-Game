@@ -362,12 +362,13 @@ pub struct BossDeathAchievementRecipient {
 }
 
 /// The achievement producer selected by the native wild creature death.
-#[derive(Debug, Clone, Copy)]
-#[repr(i16)]
+#[derive(Debug, Clone)]
 pub enum BossDeathAchievements {
-    Oberon = 1,
-    Scarlett = 2,
-    MitmahVanguard = 3,
+    Oberon,
+    Scarlett,
+    MitmahVanguard,
+    /// The achievements Content lists for the creature, kept with the pending death.
+    Listed(Vec<String>),
 }
 
 impl BossDeathAchievements {
@@ -376,14 +377,40 @@ impl BossDeathAchievements {
             .creatures
             .iter()
             .position(|&key| key == creature)
-            .map(|index| [Self::Oberon, Self::Scarlett, Self::MitmahVanguard][index])
+            .and_then(|index| {
+                [Self::Oberon, Self::Scarlett, Self::MitmahVanguard]
+                    .into_iter()
+                    .nth(index)
+            })
+            .or_else(|| DEATH_AWARDS.listed_for(creature).map(Self::Listed))
     }
 
-    fn awards(self) -> (&'static str, &'static [&'static str]) {
+    /// The number of the producer in `game_boss_death_achievement_pending`.
+    fn number(&self) -> i16 {
         match self {
-            Self::Oberon => ("oteryn:oberon-death", &DEATH_AWARDS.oberon),
-            Self::Scarlett => ("oteryn:boss-death", &DEATH_AWARDS.scarlett),
-            Self::MitmahVanguard => ("oteryn:boss-death", &DEATH_AWARDS.mitmah),
+            Self::Oberon => 1,
+            Self::Scarlett => 2,
+            Self::MitmahVanguard => 3,
+            Self::Listed(_) => 4,
+        }
+    }
+
+    fn listed(&self) -> Option<&[String]> {
+        match self {
+            Self::Listed(awards) => Some(awards),
+            _ => None,
+        }
+    }
+
+    fn awards(&self) -> (&'static str, Vec<&str>) {
+        match self {
+            Self::Oberon => ("oteryn:oberon-death", DEATH_AWARDS.oberon.to_vec()),
+            Self::Scarlett => ("oteryn:boss-death", DEATH_AWARDS.scarlett.to_vec()),
+            Self::MitmahVanguard => ("oteryn:boss-death", DEATH_AWARDS.mitmah.to_vec()),
+            Self::Listed(awards) => (
+                "oteryn:boss-death",
+                awards.iter().map(String::as_str).collect(),
+            ),
         }
     }
 }
@@ -416,14 +443,15 @@ impl BossDeathAchievementWork {
             }
         }
         sqlx::query(
-            "INSERT INTO game_boss_death_achievement_pending(scope_key, death, generation, boss, recipients)
-             VALUES($1, $2, $3::text::numeric, $4, $5) ON CONFLICT (death) DO NOTHING",
+            "INSERT INTO game_boss_death_achievement_pending(scope_key, death, generation, boss, recipients, awards)
+             VALUES($1, $2, $3::text::numeric, $4, $5, $6) ON CONFLICT (death) DO NOTHING",
         )
         .bind(super::runtime_scope_assignment::assignment_scope_key(death.runtime_scope()).as_slice())
         .bind(death.native_bytes())
         .bind(death.scope_ownership_generation().get().to_string())
-        .bind(self.boss as i16)
+        .bind(self.boss.number())
         .bind(sqlx::types::Json(recipients))
+        .bind(self.boss.listed())
         .execute(&mut **tx)
         .await?;
         Ok(())
@@ -652,7 +680,7 @@ async fn finish_boss_achievement(
         if matches!(boss, BossDeathAchievements::MitmahVanguard) {
             grant_mitmah_outfit(tx, &recipient, death).await?;
         }
-        grant_retained_boss_rewards(tx, recipient, awards, source, death).await?;
+        grant_retained_boss_rewards(tx, recipient, &awards, source, death).await?;
     }
     // The earning-account guard must see the immutable roster before it is consumed.
     sqlx::query("SET CONSTRAINTS game_account_achievement_request_consumed IMMEDIATE")
@@ -692,7 +720,7 @@ impl DurabilityRoot {
             .bind(death.native_bytes())
             .bind(super::runtime_scope_assignment::assignment_scope_key(scope).as_slice())
             .bind(generation.get().to_string())
-            .bind(work.boss as i16)
+            .bind(work.boss.number())
             .fetch_optional(&mut *tx).await?;
             if let Some(row) = row {
                 finish_boss_achievement(&mut tx, &node, scope, Some(generation),
@@ -708,7 +736,7 @@ impl DurabilityRoot {
                     }
                     let account = boss_earning_account(&mut tx, recipient).await?
                         .ok_or(DurabilityError::InvalidStoredState)?;
-                    let held = held_boss_achievements(&mut tx, &account, awards).await?;
+                    let held = held_boss_achievements(&mut tx, &account, &awards).await?;
                     for key in awards.iter().filter(|key| !held.iter().any(|held| held == *key)) {
                         if embedded_lookup(key)? != AchievementCatalogueLookup::Retired {
                             return Err(DurabilityError::CommitRejected);
@@ -746,7 +774,7 @@ impl DurabilityRoot {
                 return Err(DurabilityError::CommitRejected);
             }
             let row = sqlx::query(
-                "SELECT death, generation::text, boss, recipients FROM game_boss_death_achievement_pending
+                "SELECT death, generation::text, boss, recipients, awards FROM game_boss_death_achievement_pending
                  WHERE scope_key=$1 AND generation <= $2::text::numeric ORDER BY death LIMIT 1 FOR UPDATE",
             ).bind(scope_key.as_slice()).bind(generation.get().to_string()).fetch_optional(&mut *tx).await?;
             let Some(row) = row else {
@@ -760,6 +788,8 @@ impl DurabilityRoot {
                 1 => BossDeathAchievements::Oberon,
                 2 => BossDeathAchievements::Scarlett,
                 3 => BossDeathAchievements::MitmahVanguard,
+                // The row keeps what the death earned, whatever Content lists after a restart.
+                4 => BossDeathAchievements::Listed(row.try_get("awards")?),
                 _ => return Err(DurabilityError::InvalidStoredState),
             };
             finish_boss_achievement(&mut tx, &node, scope, (prior_generation == generation.get()).then_some(generation),
@@ -1135,6 +1165,40 @@ struct DeathAwards {
     oberon: [&'static str; 2],
     scarlett: [&'static str; 1],
     mitmah: [&'static str; 1],
+    /// Every other creature whose death gives its present damagers achievements.
+    #[serde(default)]
+    listed: Vec<ListedDeath>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ListedDeath {
+    creature: String,
+    achievements: Vec<String>,
+}
+
+impl DeathAwards {
+    fn listed_for(&self, creature: &str) -> Option<Vec<String>> {
+        let row = self.listed.iter().find(|row| row.creature == creature)?;
+        Some(row.achievements.clone())
+    }
+
+    /// Each listed creature is new and gives one to eight earnable achievements.
+    #[cfg(test)]
+    fn listed_is_valid(&self) -> bool {
+        let mut seen: std::collections::BTreeSet<&str> = self.creatures.iter().copied().collect();
+        self.listed.iter().all(|row| {
+            row.creature.starts_with("oteryn:creature.")
+                && seen.insert(&row.creature)
+                && (1..=8).contains(&row.achievements.len())
+                && row.achievements.iter().all(|key| {
+                    matches!(
+                        embedded_lookup(key),
+                        Ok(AchievementCatalogueLookup::Earnable { .. })
+                    )
+                })
+        })
+    }
 }
 
 // Invalid embedded content is a build defect.
@@ -1154,6 +1218,43 @@ fn loads_death_awards() {
             .iter()
             .all(|key| key.starts_with("oteryn:creature."))
     );
+    assert!(DEATH_AWARDS.listed_is_valid());
+}
+
+/// Crystal bibby_bloodbath.lua and achievement 297 in the shape Content lists it.
+#[cfg(test)]
+const LISTED_BIBBY: &str = r#"{
+    "creatures": ["oteryn:creature.a", "oteryn:creature.b", "oteryn:creature.c"],
+    "oberon": ["", ""], "scarlett": [""], "mitmah": [""],
+    "listed": [{"creature": "oteryn:creature.bibby_bloodbath",
+                "achievements": ["oteryn:achievement/bibby_s_bloodbath"]}]
+}"#;
+
+#[test]
+fn a_listed_death_gives_the_achievements_of_its_row() -> Result<(), serde_json::Error> {
+    let mut awards: DeathAwards = serde_json::from_str(LISTED_BIBBY)?;
+    assert!(awards.listed_is_valid());
+    let bibby = awards.listed_for("oteryn:creature.bibby_bloodbath");
+    let listed = bibby.map(BossDeathAchievements::Listed);
+    assert_eq!(listed.as_ref().map(BossDeathAchievements::number), Some(4));
+    assert_eq!(
+        listed.as_ref().map(BossDeathAchievements::awards),
+        Some((
+            "oteryn:boss-death",
+            vec!["oteryn:achievement/bibby_s_bloodbath"]
+        ))
+    );
+    assert_eq!(awards.listed_for("oteryn:creature.orc_warlord"), None);
+    // A second row of one creature would never be read, an unknown key would never settle.
+    awards.listed.push(ListedDeath {
+        creature: "oteryn:creature.bibby_bloodbath".into(),
+        achievements: vec!["oteryn:achievement/bibby_s_bloodbath".into()],
+    });
+    assert!(!awards.listed_is_valid());
+    awards.listed.truncate(1);
+    awards.listed[0].achievements = vec!["oteryn:achievement/unknown".into()];
+    assert!(!awards.listed_is_valid());
+    Ok(())
 }
 
 #[derive(serde::Deserialize)]

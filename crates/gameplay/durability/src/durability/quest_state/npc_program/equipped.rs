@@ -28,6 +28,9 @@ pub(super) async fn inventory(
         // Durable GAME-ITEM-01 semantic slot codes, never protocol enum values.
         let slot = match item.slot {
             1 => "head",
+            2 => "armor",
+            3 => "legs",
+            4 => "feet",
             7 => "necklace",
             _ => continue,
         };
