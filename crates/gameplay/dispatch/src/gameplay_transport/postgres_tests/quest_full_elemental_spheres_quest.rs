@@ -259,7 +259,7 @@ async fn exercise(h: &Harness) -> TestResult {
             fresh.operation(),
         )
         .await
-        .map_err(debug)?;
+        .map_err(|e| format!("initialize_admission_equipment: {e:?}"))?;
     let template = crate::durability::starter_grant::StarterTemplate {
         definition: crate::durability::item_mint::TypedDefinitionRef {
             family: "Item".into(),
@@ -277,7 +277,7 @@ async fn exercise(h: &Harness) -> TestResult {
             &template,
         )
         .await
-        .map_err(debug)?;
+        .map_err(|e| format!("grant_starter_items: {e:?}"))?;
     owner.admit_progression_session(&mut admitted).await;
 
     super::memory_cast_fixtures::store_druid(h, 0).await?;
@@ -288,8 +288,27 @@ async fn exercise(h: &Harness) -> TestResult {
     owner
         .refresh_quest_session(admitted.game_session_id, true)
         .await;
-    super::questpc8_magic_sword_fixtures::raise_level(&owner, &admitted, u32::try_from(level)?, 80)
+    // store_druid starts at 25. Prepare the required character level and
+    // matching experience from the admitted policy before initializing play.
+    let required = u32::try_from(level)?;
+    let experience = owner
+        .progression_binding(admitted.game_session_id)
+        .ok_or("progression")?
+        .policy
+        .thresholds
+        .iter()
+        .find(|t| t.level == required)
+        .ok_or("level threshold")?
+        .minimum_experience
+        .get();
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
         .await?;
+    let updated = sqlx::query("UPDATE game_character_progression_state SET level=$1,total_experience=$2 WHERE character_id=encode($3,'hex')::uuid")
+        .bind(i64::from(required)).bind(experience).bind(id(41).as_slice()).execute(&mut *tx).await?;
+    assert_eq!(updated.rows_affected(), 1);
+    tx.commit().await?;
     deps.initialize(&owner).await;
     owner
         .refresh_quest_session(admitted.game_session_id, true)
@@ -334,7 +353,7 @@ async fn exercise(h: &Harness) -> TestResult {
         "hi", "alverus", "shrines", "sphere", "mission", "yes", "mission",
     ]) {
         eprintln!("Arkulius: {word}");
-        let lines = talk(&mut owner, &admitted, npc, command, word).await?;
+        let lines = talk(&mut owner, &admitted, npc, 200 + command, word).await?;
         if word != "hi" {
             assert!(!lines.is_empty(), "no reply to {word}");
         }
