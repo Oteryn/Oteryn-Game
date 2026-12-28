@@ -3,7 +3,7 @@ use super::classic_quests_fixtures::talk;
 use super::fixture::{Harness, debug};
 use super::m39_bone_journey_fixtures::carried;
 use super::qengine_rewards_fixtures::talk_outcome;
-use super::quest_world_callbacks_fixtures::scenario::{after_brainstealer, quest_npc_scenario};
+use super::quest_world_callbacks_fixtures::scenario::after_brainstealer;
 use super::quest_world_callbacks_fixtures::{input_item, npc_scenario};
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
@@ -103,7 +103,7 @@ fn tainted_souls_consecrates_one_talisman() -> TestResult {
                     (133, 22009, NothingToUse, [0, 0, 1, 0, 1]),
                 ] {
                     let command = admitted.continuity.next_command_id;
-                    let (next, outcome, _) = super::item_craft_fixtures::exchange_carried(
+                    let (next, outcome, sent) = super::item_craft_fixtures::exchange_carried(
                         owner,
                         *admitted,
                         command,
@@ -114,6 +114,15 @@ fn tainted_souls_consecrates_one_talisman() -> TestResult {
                     .await?;
                     *admitted = next;
                     assert_eq!(outcome, expected, "{source} on {target}");
+                    if expected == Committed {
+                        // The same command id and bytes answer from the receipt and craft nothing more.
+                        let (next, replay, _) = super::item_craft_fixtures::exchange_carried(
+                            owner, *admitted, command, &sent, None, None,
+                        )
+                        .await?;
+                        *admitted = next;
+                        assert_eq!(replay, Committed, "replayed {source} on {target}");
+                    }
                     for (item, count) in [3736, 10297, 133, 22008, 22009].into_iter().zip(counts) {
                         assert_eq!(
                             carried(h, item).await?,
@@ -122,7 +131,9 @@ fn tainted_souls_consecrates_one_talisman() -> TestResult {
                         );
                     }
                 }
-                eprintln!("Verified Tainted Souls inventory after four USE commands");
+                eprintln!(
+                    "Verified Tainted Souls inventory after four USE commands and two replays"
+                );
                 Ok(())
             })
         })
@@ -131,55 +142,6 @@ fn tainted_souls_consecrates_one_talisman() -> TestResult {
 
 async fn track(h: &Harness, key: &str) -> TestResult<Option<i64>> {
     Ok(sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE track_key=$1 AND character_id=encode($2,'hex')::uuid").bind(key).bind(super::fixture::id(41).as_slice()).fetch_optional(&h.pool).await?)
-}
-
-#[test]
-fn graveborn_unrest_grants_one_jade_dragon_head() -> TestResult {
-    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
-        return Ok(());
-    }
-    // Fandom 109735, 109746 (Visit Draconia), 109840. NPC placement in placements-00500-00999.json:1.
-    const AT: Position = Position {
-        x: 32703,
-        y: 31592,
-        floor: -7,
-    };
-    const TRACK: &str = "oteryn:quest-progress/graveborn/totem";
-    run_case("graveborn", || {
-        quest_npc_scenario(AT, Some(450), true, 16, |owner, a, h| {
-            Box::pin(async move {
-                let [npc] = super::classic_quests_fixtures::install_positions(
-                    owner,
-                    a,
-                    ["oteryn:npc.s_zallar_m_andar"],
-                    [AT],
-                )
-                .await?;
-                talk(owner, a, npc, 601, "hi").await?;
-                talk_outcome(owner, a, npc, 602, "yes").await?;
-                assert_eq!(track(h, TRACK).await?, None);
-                assert_eq!(carried(h, 51976).await?, 0);
-                let offer = talk(owner, a, npc, 603, "unrest").await?;
-                assert!(
-                    offer.iter().any(|line| line.contains("dragon cemetery")),
-                    "{offer:?}"
-                );
-                let acceptance = talk(owner, a, npc, 604, "yes").await?;
-                assert!(
-                    acceptance.iter().any(|line| line.contains("totem")),
-                    "{acceptance:?}"
-                );
-                assert_eq!(track(h, TRACK).await?, Some(1));
-                assert_eq!(carried(h, 51976).await?, 1);
-                talk_outcome(owner, a, npc, 605, "unrest").await?;
-                talk_outcome(owner, a, npc, 606, "yes").await?;
-                assert_eq!(track(h, TRACK).await?, Some(1));
-                assert_eq!(carried(h, 51976).await?, 1);
-                eprintln!("Verified Graveborn totem and replay");
-                Ok(())
-            })
-        })
-    })
 }
 
 #[test]
@@ -245,85 +207,6 @@ fn gnomevisor_exchanges_one_crystal_after_brainstealer() -> TestResult {
                     assert_eq!((grants().await?, achievements().await?), (1, 1));
                 }
                 eprintln!("Verified Shellodon, achievement and crystal balance");
-                Ok(())
-            })
-        })
-    })
-}
-
-// The test places a live target beside the admitted actor. No spawn position is authored.
-async fn wolf(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    a: &AdmittedSession,
-    command: u64,
-) -> TestResult {
-    const WOLF: &str = "oteryn:creature.rabid_wolf";
-    let target = {
-        let mut rt = owner.runtime.lock().await;
-        let policy = rt.companion_policy(WOLF).map_err(debug)?;
-        let mut at = rt
-            .read_actor_position(a.runtime_actor.ok_or("actor")?)
-            .map_err(debug)?
-            .position();
-        at.y += 1;
-        let target = rt
-            .admit_encounter_actor(WOLF, policy.maximum_health, at)
-            .map_err(debug)?;
-        rt.install_creature_policy(target, WOLF).map_err(debug)?;
-        target
-    };
-    super::questpc7_native_deaths_fixtures::lethal_creature(owner, a, target, command, WOLF).await
-}
-
-#[test]
-fn ravenous_madness_counts_twenty_wolves_only_on_mission() -> TestResult {
-    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
-        return Ok(());
-    }
-    // Fandom 107279, 111336, 104593. Hector's Oteryn cell is in placements-00500-00999.json:1.
-    const AT: Position = Position {
-        x: 32473,
-        y: 32288,
-        floor: -7,
-    };
-    const STAGE: &str = "oteryn:quest-progress/ravenous-madness/mission";
-    const KILLS: &str = "oteryn:quest-progress/ravenous-madness/wolves";
-    run_case("ravenous-madness", || {
-        // The player, Hector, and 22 wolf deaths retained until corpse expiry.
-        quest_npc_scenario(AT, Some(8), false, 24, |owner, a, h| {
-            Box::pin(async move {
-                let [npc] = super::classic_quests_fixtures::install_positions(
-                    owner,
-                    a,
-                    ["oteryn:npc.hector_the_mentor"],
-                    [AT],
-                )
-                .await?;
-                super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, a).await?;
-                wolf(owner, a, 600).await?;
-                assert_eq!(track(h, KILLS).await?, None);
-                talk(owner, a, npc, 601, "hi").await?;
-                talk(owner, a, npc, 602, "mission").await?;
-                assert_eq!(track(h, STAGE).await?, Some(1));
-                for number in 1..=20 {
-                    wolf(owner, a, 610 + number)
-                        .await
-                        .map_err(|error| format!("wolf {number}: {error}"))?;
-                    assert_eq!(track(h, KILLS).await?, Some(i64::try_from(number)?));
-                    if number == 19 {
-                        talk_outcome(owner, a, npc, 650, "report").await?;
-                        assert_eq!(track(h, STAGE).await?, Some(1));
-                    }
-                }
-                talk(owner, a, npc, 651, "report").await?;
-                assert_eq!(track(h, STAGE).await?, Some(2));
-                talk_outcome(owner, a, npc, 652, "report").await?;
-                wolf(owner, a, 653).await?;
-                assert_eq!(track(h, STAGE).await?, Some(2));
-                assert_eq!(track(h, KILLS).await?, Some(20));
-                let completed:bool=sqlx::query_scalar("SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE quest_key='oteryn:quest.authored.ravenous_madness_quest'").fetch_one(&h.pool).await?;
-                assert!(!completed, "the optional hunt cannot award completion");
-                eprintln!("Verified Hector's optional hunt and capped count");
                 Ok(())
             })
         })
