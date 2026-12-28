@@ -25,6 +25,29 @@
   ],
   "rules": [
     {
+      "key": "oteryn:quest-npc/a_pirates_tail/eustacio/greet-free-account",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "npc": "oteryn:npc.eustacio",
+      "trigger": "greet",
+      "keywords": [],
+      "guards": [
+        {
+          "kind": "premium",
+          "value": false
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "end_conversation",
+          "delay_ms": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eustacio.lua:53-64"
+      ]
+    },
+    {
       "key": "oteryn:quest-npc/a_pirates_tail/eustacio/greet-access",
       "quest": "oteryn:quest.a_pirates_tail",
       "npc": "oteryn:npc.eustacio",

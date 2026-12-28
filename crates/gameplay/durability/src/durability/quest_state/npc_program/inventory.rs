@@ -47,6 +47,13 @@ pub fn requires_current_inventory(request: &NpcProgramRequest, source: &NpcRuleC
                 || source.equipped_storage_requirements(&request.npc).is_some()))
 }
 
+/// Whether a rule of `npc` looks at what the player wears.
+pub(super) fn reads_equipment(source: &NpcRuleCatalog, npc: &str) -> bool {
+    source
+        .equipped_requirements(npc)
+        .is_some_and(|required| !required.is_empty())
+}
+
 /// Prefetch the supported owners before the runtime/NPC identity recheck.
 pub fn inventory_prefetch_required(npc: &str, source: &NpcRuleCatalog) -> bool {
     npc == oteryn_gameplay_quests::quest::npc_rules::teleport::EMILIE
@@ -89,6 +96,7 @@ impl DurabilityRoot {
             .outfit_exchange_keys(npc)
             .or_else(|| source.item_exchange_keys(npc));
         let equipped = source.equipped_storage_requirements(npc).is_some();
+        let worn = reads_equipment(&source, npc);
         if !inventory_prefetch_required(npc, &source) {
             return Err(CharacterProgressionError::InvalidInput);
         }
@@ -125,7 +133,21 @@ impl DurabilityRoot {
                             .map_err(|_| DurabilityError::InvalidStoredState)?;
                         fathers_burden::inventory_for(&mut tx, fence, &keys).await?
                     } else if let Some(keys) = plain {
-                        fathers_burden::inventory_for(&mut tx, fence, &keys).await?
+                        let mut carried =
+                            fathers_burden::inventory_for(&mut tx, fence, &keys).await?;
+                        if worn {
+                            carried.equipped = super::equipped::inventory(
+                                &mut tx,
+                                &recovery,
+                                &node,
+                                fence,
+                                command,
+                                content.loop_content_digest(),
+                            )
+                            .await?
+                            .equipped;
+                        }
+                        carried
                     } else if npc == oteryn_gameplay_quests::quest::npc_rules::teleport::EMILIE {
                         let berry = oteryn_gameplay_quests::quest::npc_rules::teleport::WINTERBERRY_BUNCH;
                         fathers_burden::inventory_for(&mut tx, fence, &[berry.into()]).await?
