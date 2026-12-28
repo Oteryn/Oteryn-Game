@@ -1,7 +1,7 @@
 //! Earn Nibelor access through the live prerequisite commands before feeding Sinatuki.
 //! Crystal 201189f8 npc/sinatuki.lua:52-75 and Fandom Sinatuki Quest/Spoiler 1003500.
 use super::classic_quest_native_fixtures::{use_object, use_tool, walkable};
-use super::classic_quests_fixtures::{install_published, progress, travel};
+use super::classic_quests_fixtures::{install_positions, progress, travel};
 use super::fixture::{Harness, debug, id, run};
 use super::qengine_rewards_fixtures::wire_conversation;
 use super::qm48_mammoth_fixtures::{AT, BARREL, BEAR, horn_start};
@@ -86,23 +86,18 @@ async fn scenario(admin: String) -> TestResult {
         "oteryn:npc.hjaern",
         sinatuki,
     ];
-    let (bytes, _) = super::qc_pinned_world::artifact()?;
-    let npcs = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
-    drop(bytes);
     let mut positions = Vec::new();
     for key in keys {
-        let p = npcs
-            .npcs
-            .iter()
-            .find(|r| r.key == key)
-            .and_then(|r| r.placements.first())
+        let row = super::npc_placement_fixtures::published(key)?
             .ok_or_else(|| format!("missing {key}"))?;
+        let cell = &row["cell"];
         positions.push(Position {
-            x: p.x,
-            y: p.y,
-            floor: p.floor,
+            x: u16::try_from(cell["x"].as_u64().ok_or("NPC x")?)?,
+            y: u16::try_from(cell["y"].as_u64().ok_or("NPC y")?)?,
+            floor: -i8::try_from(cell["floor"].as_u64().ok_or("NPC floor")?)?,
         });
     }
+    let positions: [Position; 6] = positions.try_into().map_err(|_| "six NPC placements")?;
     let cracks = world_callbacks::embedded_callbacks()?
         .iter()
         .filter(|r| {
@@ -114,10 +109,29 @@ async fn scenario(admin: String) -> TestResult {
         .collect::<Result<Vec<_>, _>>()?;
     assert_eq!(cracks.len(), 3);
     let start = horn_start(BARREL);
-    let mut sites = positions.clone();
+    let mut sites = positions.to_vec();
     sites.extend([BARREL, BEAR, AT]);
     sites.extend(cracks.iter().map(|c| c.position));
-    let world = super::qc_pinned_world::crop(native, start, &sites)?;
+    use crate::map::overlay::TilePos;
+    let origin = TilePos {
+        x: start.x,
+        y: start.y,
+        floor: start.floor,
+    };
+    let (mut min, mut max) = (origin, origin);
+    for site in &sites {
+        min.x = min.x.min(site.x - 1);
+        min.y = min.y.min(site.y - 1);
+        min.floor = min.floor.min(site.floor);
+        max.x = max.x.max(site.x + 1);
+        max.y = max.y.max(site.y + 1);
+        max.floor = max.floor.max(site.floor);
+    }
+    let world = super::source_world_crop::compile_regions(min, max, origin, native, |d| {
+        sites
+            .iter()
+            .any(|p| (p.x, p.y, p.floor) == (d.x, d.y, d.floor))
+    })?;
     let cells = world
         .movement_cells(activation_pin.qualified_room().movement_cells())
         .map_err(debug)?;
@@ -188,7 +202,7 @@ async fn scenario(admin: String) -> TestResult {
         )
         .map_err(debug)?;
     let [sven, dankwart, iskan, dog, hjaern, host] =
-        install_published(&owner, &admitted, keys, &npcs).await?;
+        install_positions(&owner, &admitted, keys, positions).await?;
     super::qd_world_fixtures::select_talk_capabilities(
         &owner,
         &mut admitted,
