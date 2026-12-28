@@ -4500,15 +4500,16 @@
       "item_on_target": {
         "item": "oteryn:item.tibia.i19216",
         "count": 1,
-        "replacement": null,
+        "replacement": "oteryn:item.tibia.i19218",
         "target_replacement": null,
-        "reusable": true,
+        "reusable": false,
         "selected_instance": true
       },
       "return_on_failure": false,
       "failure_message": null,
       "success_message": null,
       "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32147,32618,12"
       ],
@@ -4569,17 +4570,18 @@
       ],
       "offerings": [],
       "item_on_target": {
-        "item": "oteryn:item.tibia.i19216",
+        "item": "oteryn:item.tibia.i19218",
         "count": 1,
-        "replacement": "oteryn:item.tibia.i19218",
+        "replacement": null,
         "target_replacement": null,
-        "reusable": false,
+        "reusable": true,
         "selected_instance": true
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": null,
+      "success_message": "You have charged your body with geomantic energy and can report about it.",
       "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32147,32618,12"
       ],
@@ -4762,15 +4764,16 @@
       "item_on_target": {
         "item": "oteryn:item.tibia.i19216",
         "count": 1,
-        "replacement": null,
+        "replacement": "oteryn:item.tibia.i19218",
         "target_replacement": null,
-        "reusable": true,
+        "reusable": false,
         "selected_instance": true
       },
       "return_on_failure": false,
       "failure_message": null,
       "success_message": null,
       "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32158,32568,11"
       ],
@@ -4831,17 +4834,18 @@
       ],
       "offerings": [],
       "item_on_target": {
-        "item": "oteryn:item.tibia.i19216",
+        "item": "oteryn:item.tibia.i19218",
         "count": 1,
-        "replacement": "oteryn:item.tibia.i19218",
+        "replacement": null,
         "target_replacement": null,
-        "reusable": false,
+        "reusable": true,
         "selected_instance": true
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": null,
+      "success_message": "You have charged your body with geomantic energy and can report about it.",
       "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32158,32568,11"
       ],
@@ -5024,15 +5028,16 @@
       "item_on_target": {
         "item": "oteryn:item.tibia.i19216",
         "count": 1,
-        "replacement": null,
+        "replacement": "oteryn:item.tibia.i19218",
         "target_replacement": null,
-        "reusable": true,
+        "reusable": false,
         "selected_instance": true
       },
       "return_on_failure": false,
       "failure_message": null,
       "success_message": null,
       "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32271,32685,11"
       ],
@@ -5093,17 +5098,18 @@
       ],
       "offerings": [],
       "item_on_target": {
-        "item": "oteryn:item.tibia.i19216",
+        "item": "oteryn:item.tibia.i19218",
         "count": 1,
-        "replacement": "oteryn:item.tibia.i19218",
+        "replacement": null,
         "target_replacement": null,
-        "reusable": false,
+        "reusable": true,
         "selected_instance": true
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": null,
+      "success_message": "You have charged your body with geomantic energy and can report about it.",
       "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32271,32685,11"
       ],
@@ -5286,15 +5292,16 @@
       "item_on_target": {
         "item": "oteryn:item.tibia.i19216",
         "count": 1,
-        "replacement": null,
+        "replacement": "oteryn:item.tibia.i19218",
         "target_replacement": null,
-        "reusable": true,
+        "reusable": false,
         "selected_instance": true
       },
       "return_on_failure": false,
       "failure_message": null,
       "success_message": null,
       "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32277,32707,12"
       ],
@@ -5355,17 +5362,18 @@
       ],
       "offerings": [],
       "item_on_target": {
-        "item": "oteryn:item.tibia.i19216",
+        "item": "oteryn:item.tibia.i19218",
         "count": 1,
-        "replacement": "oteryn:item.tibia.i19218",
+        "replacement": null,
         "target_replacement": null,
-        "reusable": false,
+        "reusable": true,
         "selected_instance": true
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": null,
+      "success_message": "You have charged your body with geomantic energy and can report about it.",
       "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32277,32707,12"
       ],
@@ -5548,15 +5556,16 @@
       "item_on_target": {
         "item": "oteryn:item.tibia.i19216",
         "count": 1,
-        "replacement": null,
+        "replacement": "oteryn:item.tibia.i19218",
         "target_replacement": null,
-        "reusable": true,
+        "reusable": false,
         "selected_instance": true
       },
       "return_on_failure": false,
       "failure_message": null,
       "success_message": null,
       "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32280,32520,11"
       ],
@@ -5617,17 +5626,18 @@
       ],
       "offerings": [],
       "item_on_target": {
-        "item": "oteryn:item.tibia.i19216",
+        "item": "oteryn:item.tibia.i19218",
         "count": 1,
-        "replacement": "oteryn:item.tibia.i19218",
+        "replacement": null,
         "target_replacement": null,
-        "reusable": false,
+        "reusable": true,
         "selected_instance": true
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": null,
+      "success_message": "You have charged your body with geomantic energy and can report about it.",
       "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32280,32520,11"
       ],
@@ -5810,15 +5820,16 @@
       "item_on_target": {
         "item": "oteryn:item.tibia.i19216",
         "count": 1,
-        "replacement": null,
+        "replacement": "oteryn:item.tibia.i19218",
         "target_replacement": null,
-        "reusable": true,
+        "reusable": false,
         "selected_instance": true
       },
       "return_on_failure": false,
       "failure_message": null,
       "success_message": null,
       "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32317,32501,12"
       ],
@@ -5879,17 +5890,18 @@
       ],
       "offerings": [],
       "item_on_target": {
-        "item": "oteryn:item.tibia.i19216",
+        "item": "oteryn:item.tibia.i19218",
         "count": 1,
-        "replacement": "oteryn:item.tibia.i19218",
+        "replacement": null,
         "target_replacement": null,
-        "reusable": false,
+        "reusable": true,
         "selected_instance": true
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": null,
+      "success_message": "You have charged your body with geomantic energy and can report about it.",
       "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32317,32501,12"
       ],

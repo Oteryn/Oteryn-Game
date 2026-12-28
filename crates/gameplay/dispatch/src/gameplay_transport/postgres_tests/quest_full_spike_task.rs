@@ -263,6 +263,45 @@ async fn play(
         }
         assert_eq!(track(h, fame).await?, before + 1, "replayed report");
         assert_eq!(xp(h).await?, earned);
+        if npc == bold {
+            let nests = callback("/l12-spike-nests-accept")?;
+            assert_eq!(
+                talk(owner, player, npc, next(), "nests").await?,
+                NpcIntentDisposition::Ok
+            );
+            let accepted =
+                super::qengine_rewards_fixtures::talk_outcome(owner, player, npc, next(), "yes")
+                    .await?;
+            assert_eq!(accepted.disposition, NpcIntentDisposition::Ok);
+            assert!(
+                accepted
+                    .conversation
+                    .ok_or("nest assignment")?
+                    .lines
+                    .iter()
+                    .any(|line| line.contains("eight monster nests"))
+            );
+            let phase = &nests.storage[0];
+            assert_eq!(track(h, &phase.track).await?, phase.set);
+            assert_eq!(
+                talk(owner, player, npc, next(), "report").await?,
+                NpcIntentDisposition::Ok
+            );
+            let premature =
+                super::qengine_rewards_fixtures::talk_outcome(owner, player, npc, next(), "nests")
+                    .await?;
+            assert!(
+                premature
+                    .conversation
+                    .ok_or("nest reminder")?
+                    .lines
+                    .iter()
+                    .any(|line| line.contains("eight monster nests"))
+            );
+            assert_eq!(track(h, &phase.track).await?, phase.set);
+            assert_eq!(track(h, fame).await?, before + 1);
+            assert_eq!(xp(h).await?, earned);
+        }
         let _ = talk(owner, player, npc, next(), "bye").await?;
     }
 

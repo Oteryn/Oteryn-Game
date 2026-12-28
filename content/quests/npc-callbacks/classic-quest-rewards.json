@@ -529,7 +529,9 @@
         "Here is your reward."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnommander.lua:75-169"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnommander.lua:75-169",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Cave_Explorer_Outfits_Quest/Spoiler#Requirements"
       ],
       "fee": {
         "gold": 1000,
@@ -551,7 +553,7 @@
               },
               "effect": {
                 "kind": "add",
-                "value": -100
+                "value": 0
               }
             }
           ]
@@ -583,6 +585,8 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnommander.lua:75-169",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Cave_Explorer_Outfits_Quest/Spoiler#Requirements",
         "tibiawiki:Cave Completionist:846114"
       ],
       "fee": {
@@ -605,7 +609,7 @@
               },
               "effect": {
                 "kind": "add",
-                "value": -100
+                "value": 0
               }
             }
           ]
@@ -810,6 +814,8 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnommander.lua:75-169",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Cave_Explorer_Outfits_Quest/Spoiler#Requirements",
         "tibiawiki:Cave Completionist:846114"
       ],
       "fee": {
@@ -832,7 +838,7 @@
               },
               "effect": {
                 "kind": "add",
-                "value": -100
+                "value": 0
               }
             }
           ]
@@ -1077,10 +1083,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Gnometastic! Don't forget to step into the transformer before you go out and destroy five monster nests. If your transformation runs out, return to the transformer to get another illusion."
+        "Gnometastic! Don't forget to step into the transformer before you go out and destroy eight monster nests. If your transformation runs out, return to the transformer to get another illusion."
       ],
       "sources": [
-        "https://www.tibiawiki.com.br/wiki/Spike_Tasks"
+        "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests"
       ],
       "minimum_level": 50,
       "maximum_level": 79,
@@ -1110,7 +1117,7 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
-          "minimum": 6,
+          "minimum": 9,
           "maximum": 9,
           "set": 0
         }
@@ -1123,7 +1130,8 @@
         "Your report earns one point of Spike fame."
       ],
       "sources": [
-        "https://www.tibiawiki.com.br/wiki/Spike_Tasks"
+        "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Destroy_Nests"
       ],
       "experience": 2000,
       "state_ops": [
