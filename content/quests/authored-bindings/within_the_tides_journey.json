@@ -7959,6 +7959,7 @@
               "return_on_failure": false,
               "sources": [
                 "https://tibia.fandom.com/wiki/Within_the_Tides_Quest/Spoiler#The_Four_Good_Omens",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
                 "content/world/placements/region-z05-x131-y128.b3"
               ],
               "success_message": "Someone has killed all the damselflies! Just some legs and eyes and broken wings are scattered here."
