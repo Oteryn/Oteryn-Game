@@ -180,7 +180,7 @@ jobs:
       # No layer cache: the source revision precedes both compile steps, so they never hit it, and
       # several GB of layers per run evict the shared Cargo cache of the merge gate.
       - name: Build Game runtime
-        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: game
           file: game/deploy/oracle/game.Dockerfile
@@ -194,7 +194,7 @@ jobs:
           push: false
 
       - name: Build Platform runtime
-        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: platform/portal-rs
           file: platform/deploy/oracle/staging.Dockerfile
