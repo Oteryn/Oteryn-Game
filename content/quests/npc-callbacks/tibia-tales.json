@@ -47,6 +47,17 @@
     },
     {
       "writable": true,
+      "key": "oteryn:quest-progress/quest/u10_70/the_cursed_crystal/rewarded_at",
+      "quest": "oteryn:quest.tibia_tales",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/one_eyed_joe.lua:80,96-105"
+      ]
+    },
+    {
+      "writable": true,
       "key": "oteryn:quest-progress/quest/u8_1/rest_in_hallowed_ground/graves/grave1",
       "quest": "oteryn:quest.tibia_tales",
       "initial": 0,
@@ -989,11 +1000,11 @@
       ],
       "state_ops": [
         {
-          "track": "oteryn:quest-progress/quest/u10_70/the_cursed_crystal/time",
+          "track": "oteryn:quest-progress/quest/u10_70/the_cursed_crystal/rewarded_at",
           "from": {
             "kind": "between",
             "minimum": 1,
-            "maximum": 2147483647
+            "maximum": 9223372036854775807
           },
           "effect": {
             "kind": "set_now"
@@ -1121,7 +1132,7 @@
       ],
       "state_ops": [
         {
-          "track": "oteryn:quest-progress/quest/u10_70/the_cursed_crystal/time",
+          "track": "oteryn:quest-progress/quest/u10_70/the_cursed_crystal/rewarded_at",
           "from": {
             "kind": "elapsed_at_least",
             "seconds": 72000
@@ -1190,7 +1201,7 @@
       ],
       "state_ops": [
         {
-          "track": "oteryn:quest-progress/quest/u10_70/the_cursed_crystal/time",
+          "track": "oteryn:quest-progress/quest/u10_70/the_cursed_crystal/rewarded_at",
           "from": {
             "kind": "between",
             "minimum": 0,
