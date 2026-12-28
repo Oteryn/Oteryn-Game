@@ -4,7 +4,8 @@
 //! 1. LOOK: the text names the Item and shows its attack, defence, armour, volume and weight.
 //! 2. Open it, when it is a container: the view has the authored size.
 //! 3. Wear it: it goes into its own slot, the combat pages of the Cyclopedia show exactly its
-//!    armour, attack, defence and protection, and taking it off gives the old values back.
+//!    armour, attack, defence and protection, the skills, the speed and the other pages exactly
+//!    its bonuses, and taking it off gives the old values back.
 //! 4. USE it: food and potions are consumed and a potion restores what its data says; an Item
 //!    with an action or a rune spell in Crystal does something.
 //! 5. Drop it on the ground.
@@ -65,6 +66,8 @@ struct Item {
     armor: i64,
     /// Percent in millionths by combat page entry.
     absorb: BTreeMap<u8, i64>,
+    /// What the worn form adds, by the name of its modifier.
+    bonuses: BTreeMap<&'static str, i64>,
     capacity: u64,
     food: bool,
     /// Lowest and highest restored amount of health and of mana.
@@ -115,6 +118,74 @@ const ABSORBS: [Stat; 7] = [
     Stat::AbsorbHoly,
     Stat::AbsorbDeath,
 ];
+
+/// The modifiers that a player can read as a number, and the combat page entry that shows them.
+const COMBAT_BONUSES: [(&str, Stat); 8] = [
+    ("CLEAVE_PERCENT", Stat::Cleave),
+    ("CRITICAL_HIT_CHANCE", Stat::CriticalChanceEquipment),
+    ("CRITICAL_HIT_DAMAGE", Stat::CriticalDamageEquipment),
+    ("LIFE_LEECH_AMOUNT", Stat::LifeLeechEquipment),
+    ("MANA_LEECH_AMOUNT", Stat::ManaLeechEquipment),
+    ("PERFECT_SHOT_DAMAGE", Stat::PerfectShot1),
+    ("MANTRA", Stat::Mantra),
+    ("REFLECT_DAMAGE", Stat::PhysicalReflection),
+];
+
+/// The distances of the perfect shot page.
+const PERFECT_SHOTS: [Stat; 7] = [
+    Stat::PerfectShot1,
+    Stat::PerfectShot2,
+    Stat::PerfectShot3,
+    Stat::PerfectShot4,
+    Stat::PerfectShot5,
+    Stat::PerfectShot6,
+    Stat::PerfectShot7,
+];
+
+/// The skill modifiers in the order of the Skill Display page.
+const SKILL_BONUSES: [&str; 7] = [
+    "MAGIC_LEVEL_POINTS",
+    "SKILL_FIST",
+    "SKILL_CLUB",
+    "SKILL_SWORD",
+    "SKILL_AXE",
+    "SKILL_DISTANCE",
+    "SKILL_SHIELD",
+];
+
+const SPEED: &str = "SPEED";
+const PERFECT_SHOT_RANGE: &str = "PERFECT_SHOT_RANGE";
+
+/// The readable modifiers of one definition: points as they are, percent in millionths.
+fn bonuses(semantics: &Value) -> BTreeMap<&'static str, i64> {
+    let mut found = BTreeMap::new();
+    for modifier in at(semantics, &["skill_modifiers", "modifiers"])
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let Some(kind) = COMBAT_BONUSES
+            .iter()
+            .map(|(kind, _)| *kind)
+            .chain(SKILL_BONUSES)
+            .chain([SPEED, PERFECT_SHOT_RANGE])
+            .find(|kind| modifier["kind"].as_str() == Some(kind))
+        else {
+            continue;
+        };
+        let value = &modifier["parameter"]["value"]["value"];
+        let percent = value["numerator"]
+            .as_i64()
+            .zip(value["denominator"].as_i64());
+        *found.entry(kind).or_default() += value.as_i64().unwrap_or_else(|| {
+            percent.map_or(0, |(numerator, denominator)| {
+                numerator * 10_000 / denominator.max(1)
+            })
+        });
+    }
+    found.retain(|_, value| *value != 0);
+    found
+}
 
 /// One served definition; `None` for an Item that nobody can carry.
 fn item(id: u32, semantics: &Value, uses: &BTreeMap<u32, &str>) -> Option<Item> {
@@ -187,6 +258,7 @@ fn item(id: u32, semantics: &Value, uses: &BTreeMap<u32, &str>) -> Option<Item> 
         extra_defense: number(&["weapon", "extra_defense"]),
         armor: number(&["protection", "armor"]),
         absorb,
+        bonuses: bonuses(semantics),
         capacity: size(&["container", "capacity"]),
         food: kind == Some("FOOD"),
         potion,
@@ -361,11 +433,13 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestR
         .find(|(name, _)| *name == vocation)
         .ok_or_else(|| format!("unknown {VOCATION_VARIABLE}={vocation}"))?;
     let definitions = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/items/definitions");
-    let items: Vec<Item> = census(&definitions)?
-        .into_values()
+    let census = census(&definitions)?;
+    let index = provisioning::item_index()?;
+    let items: Vec<&Item> = census
+        .values()
         .filter(|item| item.vocation() == vocation)
         .collect();
-    let selected: Vec<&Item> = items.iter().skip(start).take(len).collect();
+    let selected: Vec<&Item> = items.iter().copied().skip(start).take(len).collect();
     evidence(&format!(
         "item_sweep census vocation={vocation} total={} start={start} selected={}",
         items.len(),
@@ -383,7 +457,14 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestR
     let mut sweep = Sweep {
         clients,
         world,
-        index: provisioning::item_index()?,
+        forms: census
+            .values()
+            .filter_map(|item| {
+                let key = provisioning::item_reference(&index, item.id).ok()?;
+                Some((key, item))
+            })
+            .collect(),
+        index,
         tally: Tally::default(),
         kit: None,
         path: Vec::new(),
@@ -456,6 +537,8 @@ struct Sweep<'a> {
     clients: &'a SeamClients<'a>,
     world: &'a BundleWorld,
     index: crate::content::item_ref::ItemDefinitionIndex,
+    /// Every Item by its reference on the wire: a worn ring has another one.
+    forms: BTreeMap<NonZeroU32, &'a Item>,
     tally: Tally,
     /// The naked character has dropped its first kit.
     kit: Option<()>,
@@ -534,7 +617,7 @@ impl Sweep<'_> {
             self.tally.row(item.id, "open", opened);
         }
         if let Some(slot) = item.slot {
-            let worn = step(wear(client, item, key, slot)).await?;
+            let worn = step(wear(client, item, &self.forms, key, slot)).await?;
             self.tally.row(item.id, "wear", worn);
         }
         // Wearing can give the Item another handle or form.
@@ -693,13 +776,60 @@ async fn combat(client: &mut DevClientSession) -> TestResult<BTreeMap<u8, i64>> 
     Ok(page)
 }
 
+/// The numbers that a player reads elsewhere: skills, speed and the other combat pages.
+async fn readable(client: &mut DevClientSession) -> TestResult<BTreeMap<&'static str, i64>> {
+    use oteryn_protocol_oteryn::{cyclopedia_character as wire, skill_display};
+    let offence = full_row_c03::tab(client, CharacterTab::Offence).await?;
+    let defence = full_row_c03::tab(client, CharacterTab::Defence).await?;
+    let shown = |stat: Stat| offence.get(stat).or_else(|| defence.get(stat)).unwrap_or(0);
+    let mut page: BTreeMap<_, _> = COMBAT_BONUSES
+        .iter()
+        .map(|(kind, stat)| (*kind, shown(*stat)))
+        .collect();
+    let (range, damage) = (1_i64..)
+        .zip(PERFECT_SHOTS.map(shown))
+        .find(|(_, damage)| *damage != 0)
+        .unwrap_or((0, 0));
+    page.insert("PERFECT_SHOT_DAMAGE", damage);
+    page.insert(PERFECT_SHOT_RANGE, range);
+    let reply = client
+        .session_mut()
+        .settled_reply(
+            skill_display::CAPABILITY_SKILL_DISPLAY_V1,
+            skill_display::COMMAND_TYPE_SKILL_DISPLAY_QUERY,
+            &[],
+        )
+        .await?;
+    let levels = skill_display::SkillDisplay::decode(&reply.payload)
+        .and_then(|display| display.current_levels)
+        .ok_or_else(|| format!("no live skills: {:?}", reply.status))?;
+    page.extend(SKILL_BONUSES.into_iter().zip(levels.map(i64::from)));
+    let reply = client
+        .session_mut()
+        .settled_reply(
+            wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+            wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
+            &[CharacterTab::GeneralStats as u8, 0, 0, 1],
+        )
+        .await?;
+    let suffix = reply.payload.len().checked_sub(5);
+    let speed = suffix
+        .filter(|_| general_stats::selected(client).movement_speed)
+        .and_then(|from| wire::MovementSpeed::decode_suffix(&reply.payload[from..]).ok()?)
+        .ok_or_else(|| format!("no live speed: {:?}", reply.status))?;
+    page.insert(SPEED, i64::from(speed.current));
+    Ok(page)
+}
+
 async fn wear(
     client: &mut DevClientSession,
     item: &Item,
+    forms: &BTreeMap<NonZeroU32, &Item>,
     key: NonZeroU32,
     slot: EquipmentSlot,
 ) -> TestResult {
     let bare = combat(client).await?;
+    let plain = readable(client).await?;
     let source = carried(client, key).ok_or("not carried")?.handle;
     let outcome = put(client, source, ItemMoveDestination::Equipment(slot)).await?;
     if item.level > u64::from(LEVEL) {
@@ -716,10 +846,12 @@ async fn wear(
             .equipment
             .iter()
             .find(|entry| entry.slot == slot)
-            .map(|entry| entry.item.handle)
+            .map(|entry| (entry.item.handle, entry.item.item_definition_ref))
     })
     .await?;
+    let (worn, form) = worn;
     let dressed = combat(client).await;
+    let gained = readable(client).await;
     let outcome = put(client, worn, ItemMoveDestination::MainBackpack).await?;
     full_row_a17::require(outcome == ItemMoveOutcome::Moved, ("take off", outcome))?;
     character_prep::await_state(client, "item back in the backpack", |client, _| {
@@ -750,7 +882,25 @@ async fn wear(
     values.retain(|(_, shown, authored)| shown != authored);
     full_row_a17::require(values.is_empty(), ("stat, shown, authored", &values))?;
     let after = combat(client).await?;
-    full_row_a17::require(after == bare, ("stats stay after taking off", bare, after))
+    full_row_a17::require(after == bare, ("stats stay after taking off", bare, after))?;
+    let (gained, form) = (gained?, forms.get(&form).copied().unwrap_or(item));
+    let wrong: Vec<_> = gained
+        .iter()
+        .map(|(kind, value)| {
+            let shown = value - plain.get(kind).unwrap_or(&0);
+            (*kind, shown, form.bonuses.get(kind).copied().unwrap_or(0))
+        })
+        .filter(|(_, shown, authored)| shown != authored)
+        .collect();
+    full_row_a17::require(
+        wrong.is_empty(),
+        ("bonus, shown, authored", form.id, &wrong),
+    )?;
+    let after = readable(client).await?;
+    full_row_a17::require(
+        after == plain,
+        ("bonuses stay after taking off", plain, after),
+    )
 }
 
 /// The own natural regeneration while one potion is drunk.
