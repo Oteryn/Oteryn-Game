@@ -60,8 +60,7 @@
           "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/narsai",
           "minimum": 2,
           "maximum": 2,
-          "set": 2,
-          "preserve": true
+          "set": 2
         },
         {
           "track": "oteryn:quest-progress/kilmaresh/honey",
@@ -72,7 +71,8 @@
         }
       ],
       "track_initials": {
-        "oteryn:quest-progress/kilmaresh/honey": 0
+        "oteryn:quest-progress/kilmaresh/honey": 0,
+        "oteryn:quest-progress/crystalserver/kilmaresh/eighth/narsai": 0
       },
       "offerings": [],
       "return_on_failure": false,
@@ -80,7 +80,8 @@
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#The_Ingredients",
         "https://tibia.fandom.com/wiki/Honey_Palm",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:58430-58437",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:58537"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:58537",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/actions_glasshoneyfun.lua:3-17"
       ],
       "requires_world_admission": true,
       "item_on_target": {
@@ -115,10 +116,10 @@
       "passages": [],
       "storage": [
         {
-          "track": "oteryn:quest-progress/kilmaresh/scissors",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/set/ritual",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
         }
       ],
       "offerings": [],
@@ -128,7 +129,8 @@
         "https://tibia.fandom.com/wiki/Scissors",
         "https://tibia.fandom.com/wiki/Sarcophagus",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:4045",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:58414"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:58414",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/actions_scissors.lua:3-12"
       ],
       "requires_world_admission": true,
       "item_reward": {
@@ -138,7 +140,7 @@
       },
       "success_message": "You have found ritual scissors.",
       "track_initials": {
-        "oteryn:quest-progress/kilmaresh/scissors": 0
+        "oteryn:quest-progress/crystalserver/kilmaresh/set/ritual": 0
       }
     }
   ]
