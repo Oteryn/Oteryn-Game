@@ -914,6 +914,10 @@ async fn unfunded_bid(bidder: &mut DevClientSession, world: [u8; 16]) -> TestRes
     Ok(())
 }
 
+// The shipped oven pair, HOUSE-ITEM-WIRE-1 (furniture 6355, reversible kit 6371).
+pub(super) const KIT: u32 = 6371;
+pub(super) const OVEN: u32 = 6355;
+
 async fn furniture_steps(
     results: &mut Results,
     owner: &mut DevClientSession,
@@ -922,10 +926,6 @@ async fn furniture_steps(
     entrance: TilePos,
 ) {
     use oteryn_protocol_oteryn::house_wrap as wrap;
-    use oteryn_protocol_oteryn::world_map::MapDefinition;
-    // The shipped oven pair, HOUSE-ITEM-WIRE-1 (furniture 6355, reversible kit 6371).
-    const KIT: u32 = 6371;
-    const OVEN: u32 = 6355;
     let mut installed = None;
     results
         .step("unwrap-kit-into-visible-furniture", async {
@@ -938,60 +938,14 @@ async fn furniture_steps(
             // A fixture item shows in the next admission, not in the open session.
             harness_support::seed_logout(owner).await?;
             *owner = connect_character(clients, 0xa1, 0).await?;
-            let index = provisioning::item_index()?;
-            let kit = provisioning::item_reference(&index, KIT)?;
-            let oven = MapDefinition::Item(provisioning::item_reference(&index, OVEN)?);
+            let kit = provisioning::item_reference(&provisioning::item_index()?, KIT)?;
             character_prep::await_state(owner, "carried oven kit", |owner, _| {
                 full_row_e09::item(owner, kit).ok()
             })
             .await?;
-            let before = full_row_e09::units(owner, kit);
             enter_house(owner, world, entrance).await?;
-            let at = owner.world_spatial().actor_position;
-            let marker = world
-                .facts()
-                .house_id(tile(at)?)
-                .ok_or("owner is not on an authored house cell")?;
-            let map = owner
-                .session_mut()
-                .world_map_snapshot()
-                .ok_or("missing house map")?;
-            let position = map
-                .tiles
-                .iter()
-                .filter(|cell| {
-                    cell.position != at
-                        && cell.position.floor == at.floor
-                        && cell.ground_speed != 0
-                        && cell
-                            .position
-                            .x
-                            .abs_diff(at.x)
-                            .max(cell.position.y.abs_diff(at.y))
-                            == 1
-                        && cell.items.len() == 1
-                        && !cell.more
-                })
-                .find(|cell| {
-                    tile(cell.position).ok().is_some_and(|cell| {
-                        world.facts().house_id(cell) == Some(marker)
-                            && world.facts().house_door(cell, marker).is_none()
-                    })
-                })
-                .ok_or("no empty neighbouring house tile for the oven")?
-                .position;
-            // Handoff replaces session-local handles, so resolve the carried kit again.
-            let handle = full_row_e09::item(owner, kit)?.handle;
-            let request =
-                furniture_request(owner, wrap::Action::Unwrap, Some(handle), None).await?;
-            furniture_commit(owner, request, handle, position).await?;
-            installed = Some((request.item, position, oven, kit, before));
-            character_prep::await_state(owner, "unwrapped oven on selected tile", |owner, _| {
-                let observed = full_row_e09::units(owner, kit).checked_add(1) == Some(before)
-                    && furniture_at(owner, position, oven).is_some();
-                observed.then_some(())
-            })
-            .await
+            installed = Some(install_oven(owner, world).await?);
+            Ok(())
         })
         .await;
     results
@@ -1018,7 +972,72 @@ async fn furniture_steps(
         .await;
 }
 
-fn furniture_at(
+type Installed = (
+    [u8; 16],
+    ActorPosition,
+    oteryn_protocol_oteryn::world_map::MapDefinition,
+    std::num::NonZeroU32,
+    u64,
+);
+
+/// Unwrap the carried oven kit on an empty house tile beside `owner`.
+pub(super) async fn install_oven(
+    owner: &mut DevClientSession,
+    world: &BundleWorld,
+) -> TestResult<Installed> {
+    use oteryn_protocol_oteryn::house_wrap as wrap;
+    use oteryn_protocol_oteryn::world_map::MapDefinition;
+    let index = provisioning::item_index()?;
+    let kit = provisioning::item_reference(&index, KIT)?;
+    let oven = MapDefinition::Item(provisioning::item_reference(&index, OVEN)?);
+    let before = full_row_e09::units(owner, kit);
+    let at = owner.world_spatial().actor_position;
+    let marker = world
+        .facts()
+        .house_id(tile(at)?)
+        .ok_or("owner is not on an authored house cell")?;
+    let map = owner
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("missing house map")?;
+    let position = map
+        .tiles
+        .iter()
+        .filter(|cell| {
+            cell.position != at
+                && cell.position.floor == at.floor
+                && cell.ground_speed != 0
+                && cell
+                    .position
+                    .x
+                    .abs_diff(at.x)
+                    .max(cell.position.y.abs_diff(at.y))
+                    == 1
+                && cell.items.len() == 1
+                && !cell.more
+        })
+        .find(|cell| {
+            tile(cell.position).ok().is_some_and(|cell| {
+                world.facts().house_id(cell) == Some(marker)
+                    && world.facts().house_door(cell, marker).is_none()
+            })
+        })
+        .ok_or("no empty neighbouring house tile for the oven")?
+        .position;
+    // Handoff replaces session-local handles, so resolve the carried kit again.
+    let handle = full_row_e09::item(owner, kit)?.handle;
+    let request = furniture_request(owner, wrap::Action::Unwrap, Some(handle), None).await?;
+    furniture_commit(owner, request, handle, position).await?;
+    character_prep::await_state(owner, "unwrapped oven on selected tile", |owner, _| {
+        let observed = full_row_e09::units(owner, kit).checked_add(1) == Some(before)
+            && furniture_at(owner, position, oven).is_some();
+        observed.then_some(())
+    })
+    .await?;
+    Ok((request.item, position, oven, kit, before))
+}
+
+pub(super) fn furniture_at(
     client: &mut DevClientSession,
     position: ActorPosition,
     definition: oteryn_protocol_oteryn::world_map::MapDefinition,

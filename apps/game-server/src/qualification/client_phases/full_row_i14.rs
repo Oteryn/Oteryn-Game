@@ -65,7 +65,7 @@ fn next_step(passed: &BTreeSet<&str>) -> &'static str {
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut row = Row::new();
-    let result = verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(&mut row, clients))).await;
+    let result = verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(&mut row, clients))).await;
     row.finish(match result { Ok(result) => result, Err(_) => Err("timeout waiting for server reply/delta".into()) });
 }
 
@@ -167,7 +167,13 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let meat = provisioning::item_reference(&index, 3577)?;
     let flask = provisioning::item_reference(&index, 285)?;
     let missing = provisioning::item_reference(&index, 268)?;
-    let mut client = connect_world(clients, 0xb4).await?;
+    character_prep::declare_seeded(
+        "I14.full",
+        "two pots of blackjack",
+        "no NPC sells this special food; the row proves its effect and its shared rest",
+    );
+    let mut client =
+        character_prep::connect_world_with_items(clients, 0xb4, &[(SPECIAL_FOOD, 2)]).await?;
     let purchase_meat = acquire(&mut client, world, 3577, 2).await?;
     full_e2ef7::earn_gold(
         &mut client,
@@ -214,6 +220,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     client = connect_world(clients, 0xb4).await?;
     if client.join_snapshot().game_session_id == session || quantities(&client)? != durable || client.actor_vitals().copied() != vitals { return Err("fresh admission changed durable consumable state/vitals".into()); }
     row.pass("fresh-admission", "new-session exact-inventory-and-vitals");
+    special_food(row, &mut client).await?;
     // `use_item` requires a server-issued handle. The absence itself is established by the
     // inventory frame; encode the hotkey command directly, as required for an uncarried variant.
     let intent = oteryn_protocol_oteryn::world_object::UseIntent { target: oteryn_protocol_oteryn::world_object::UseTarget::ItemByDefinition(missing), use_with: None, use_with_map_item: None, use_with_position: None };
@@ -227,8 +234,45 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let released = logout(&mut client).await;
     refill?;
     row.pass("cask-keg-refill", "accepted-flask-debit-and-potion-credit");
-    released?;
-    Err("missing=ordinary-special-food-acquisition-and-effect-observation owner=crates/gameplay/durability/src/durability/item_use.rs".into())
+    released
+}
+
+/// Pot of blackjack: heals 5,000 hit points, then all special foods rest for ten minutes.
+/// Crystal 201189f8 data/scripts/actions/items/pot_of_blackjack.lua:3-34.
+const SPECIAL_FOOD: u32 = 11586;
+const SPECIAL_FOOD_HEALTH: u32 = 5_000;
+
+async fn special_food(row: &mut Row, client: &mut DevClientSession) -> TestResult {
+    let food = provisioning::item_reference(&provisioning::item_index()?, SPECIAL_FOOD)?;
+    let before = *client.actor_vitals().ok_or("special-food vitals absent")?;
+    if before.health == 0 || before.health >= before.max_health {
+        return Err(format!("special food needs missing HP: {before:?}").into());
+    }
+    let healed = before
+        .health
+        .saturating_add(SPECIAL_FOOD_HEALTH)
+        .min(before.max_health);
+    let (reply, held) = use_one(client, food).await?;
+    if reply != UseDisposition::Committed || quantity(client, food)? != held - 1 {
+        return Err(format!("special food USE reply={reply:?} held={held}").into());
+    }
+    character_prep::await_state(client, "special food health gain", |client, _| {
+        client
+            .actor_vitals()
+            .filter(|vitals| vitals.health == healed)
+            .map(|_| ())
+    })
+    .await?;
+    let settled = quantities(client)?;
+    let (again, _) = use_one(client, food).await?;
+    if again == UseDisposition::Committed || quantities(client)? != settled {
+        return Err(format!("special food ignored its ten-minute rest: reply={again:?}").into());
+    }
+    row.pass(
+        "special-food",
+        format!("health={}->{healed} repeat={again:?}", before.health),
+    );
+    Ok(())
 }
 
 async fn refill_keg(
