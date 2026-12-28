@@ -767,6 +767,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if fresh.join_snapshot().game_session_id == old_session || durable_xp != after_xp || durable_loot != after_loot {
         return Err(format!("step=relog observed=session/xp/loot-mismatch xp={after_xp:?}->{durable_xp:?} need=durable-state").into());
     }
+    let modes = fresh.session_mut().combat_state().map(|state| state.modes);
+    if modes != Some(oteryn_protocol_oteryn::attack::FightModes::DEFAULT) {
+        return Err(format!("step=relog observed=fight-modes-{modes:?} need=default-modes").into());
+    }
     row.pass("relog-xp-loot", "fresh-session-identical-xp-and-loot");
     super::full_row_p05::logout_after_combat(&mut fresh).await?;
     if let Some(gap) = row.armor_gap {
