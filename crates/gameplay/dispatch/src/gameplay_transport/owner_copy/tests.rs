@@ -749,6 +749,45 @@ async fn a_swing_read_that_a_writer_overtook_is_refused() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_lit_torch_in_the_equipment_shines_until_it_is_put_out() {
+    let holding = |torch: u32, revision: u64| {
+        let fence = fence(1, 1).item_fence();
+        let mut equipment = worn(fence, revision).equipment().clone();
+        equipment.items.push(EquippedItem {
+            wear: None,
+            slot: 10,
+            item_instance_id: ITEM,
+            definition: TypedDefinitionRef {
+                family: "Item".into(),
+                production_key: format!("oteryn:item.tibia.i{torch}"),
+                revision_ref: "definition-r1".into(),
+            },
+            quantity: 1,
+            state_revision: 1,
+            tier: 0,
+        });
+        Arc::new(MovementEquipmentSnapshot::for_test(
+            fence,
+            equipment,
+            Vec::new(),
+        ))
+    };
+    let copies = filled(1);
+    assert_eq!(copies.glow(session(1)), None);
+    copies.install_worn(copies.note(session(1)), &holding(2_921, 2));
+    assert_eq!(copies.glow(session(1)), Some((7, 206)));
+    copies.drop_part(Whose::Session(session(1)), Part::Commanded);
+    assert!(copies.worn(session(1)).is_none());
+    assert_eq!(
+        copies.glow(session(1)),
+        Some((7, 206)),
+        "the light stays while the gear is read again"
+    );
+    copies.install_worn(copies.note(session(1)), &holding(2_920, 3));
+    assert_eq!(copies.glow(session(1)), None);
+}
+
+#[tokio::test(start_paused = true)]
 async fn another_worn_read_ends_the_quiver_and_talisman_copies() {
     let copies = armed(10);
     let note = copies.note(session(1));
