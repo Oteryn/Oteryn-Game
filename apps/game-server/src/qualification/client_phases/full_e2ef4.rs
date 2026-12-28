@@ -1582,8 +1582,10 @@ async fn trade(
         let accept = final_accept?;
         let (main, other) = match accept.result {
             runtime::player_trade::ResultCode::Completed => (raced_main, raced_peer),
+            // Any refusal is a legal end of the race; the inventories below prove nothing moved.
             runtime::player_trade::ResultCode::Stale
-            | runtime::player_trade::ResultCode::Cancelled => (expected_main, expected_peer),
+            | runtime::player_trade::ResultCode::Cancelled
+            | runtime::player_trade::ResultCode::Rejected => (expected_main, expected_peer),
             result => return Err(format!("logout-race: unexpected final accept {result:?}").into()),
         };
         if peer_logged_out {

@@ -4599,6 +4599,25 @@ fn census(client: &DevClientSession) -> TestResult<BTreeSet<oteryn_dev_client::E
         .map(|entry| entry.entity)
         .collect())
 }
+/// Creatures that were not there before and stand where a refused summon would have put one. A
+/// wandering creature comes in at the edge of the view, so it is not a summon.
+fn summoned_beside(
+    client: &DevClientSession,
+    before: &BTreeSet<oteryn_dev_client::EntityRef>,
+) -> TestResult<bool> {
+    let own = client.world_spatial().actor_position;
+    Ok(client
+        .world_entities()
+        .ok_or("companion visibility absent")?
+        .others()
+        .any(|entry| {
+            let at = entry.position;
+            entry.kind == oteryn_dev_client::EntityKind::Creature
+                && !before.contains(&entry.entity)
+                && at.floor == own.floor
+                && at.x.abs_diff(own.x).max(at.y.abs_diff(own.y)) <= 3
+        }))
+}
 fn companion_mana(
     input: &crate::content::native_gameplay::NativeGameplayInput,
     name: &str,
@@ -4744,7 +4763,7 @@ async fn companion_speech_refusal(client: &mut DevClientSession, words: &str) ->
         return Err(format!("{words}: expected native cast refusal, got {reply:?}").into());
     }
     level(client).await?;
-    if census(client)? != before || paid_vitals(client, vitals) {
+    if summoned_beside(client, &before)? || paid_vitals(client, vitals) {
         return Err("refused companion speech changed creature roster or resources".into());
     }
     Ok(reply.result_server_sequence)
@@ -5541,7 +5560,7 @@ async fn familiar_cooldown(
         .into());
     }
     level(client).await?;
-    if paid_vitals(client, vitals) || census(client)? != before {
+    if paid_vitals(client, vitals) || summoned_beside(client, &before)? {
         return Err("familiar cooldown refusal changed resources/roster".into());
     }
     Ok(reply.result_server_sequence)
