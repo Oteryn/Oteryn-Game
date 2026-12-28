@@ -8,7 +8,8 @@ use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
 };
 
-use crate::gameplay_transport::item_craft::{fishing_rolls, gathering_roll};
+use crate::durability::item_craft::gathering_roll;
+use oteryn_gameplay_dispatch_items::gameplay_transport::item_craft::fishing_rolls;
 use oteryn_gameplay_items::fishing::{self, FISHING_ROD, WORM};
 use oteryn_gameplay_world_change::fishing::RIVER;
 use std::num::NonZeroU64;

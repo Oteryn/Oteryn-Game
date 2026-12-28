@@ -199,6 +199,17 @@ include!("full_row_w15a_mount.rs");
 include!("full_row_w10_mount.rs");
 include!("full_row_w08_mount.rs");
 include!("full_row_w24_mount.rs");
+include!("full_row_w25_mount.rs");
+include!("full_row_a01_mount.rs");
+include!("full_row_a13_mount.rs");
+include!("full_row_a12_mount.rs");
+include!("full_row_a10_mount.rs");
+include!("full_row_a03_mount.rs");
+include!("full_row_a07_mount.rs");
+include!("full_row_a05_mount.rs");
+include!("full_row_a06_mount.rs");
+include!("full_row_a09_mount.rs");
+include!("full_row_a04_mount.rs");
 include!("full_row_w22a_mount.rs");
 include!("full_row_w15b_mount.rs");
 include!("full_row_w11_mount.rs");
@@ -3700,6 +3711,83 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
+            if e2e_row_selected(307) {
+                verdict::indexed("W25.full", async {
+                    full_row_w25::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(308) {
+                verdict::indexed("A04.full", async {
+                    full_row_a04::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(313) {
+                verdict::indexed("A09.full", async {
+                    full_row_a09::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(310) {
+                verdict::indexed("A06.full", async {
+                    full_row_a06::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(309) {
+                verdict::indexed("A05.full", async {
+                    full_row_a05::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(311) {
+                verdict::indexed("A07.full", async {
+                    full_row_a07::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(318) {
+                verdict::indexed("A03.full", async {
+                    full_row_a03::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(314) {
+                verdict::indexed("A10.full", async {
+                    full_row_a10::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(316) {
+                verdict::indexed("A12.full", async {
+                    full_row_a12::run_packet(clients, world, &metadata.npcs).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(317) {
+                verdict::indexed("A13.full", async {
+                    full_row_a13::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(319) {
+                verdict::indexed("A01.full", async {
+                    full_row_a01::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
         }
         packets_released = packets_released.and(all_characters_released(clients).await);
         if packets_released.is_ok() {
@@ -4128,16 +4216,18 @@ async fn profile_journey(
     // the fight lock even while the client is only servicing liveness.
     let from = tile(client.world_spatial().actor_position)?;
     let occupied = full_e2ef3::occupied_tiles(&client);
-    let shelter = route_avoiding(
+    // The way down to the rats can use a sewer grate, so the way out can need a ladder.
+    let shelter = town_action_route_avoiding(
         world,
         from,
         |at| is_logout_rest_tile(world, at),
+        true,
         |at| !occupied.contains(&at),
     )
     // Rats can fill the narrow way out. The walk then waits for them or fights its way through.
-    .or_else(|| route(world, from, |at| is_logout_rest_tile(world, at)))
-    .ok_or("profile combat has no walking route to a logout protection tile")?;
-    walk(&mut client, world, &shelter).await?;
+    .or_else(|| town_action_route(world, from, |at| is_logout_rest_tile(world, at), true))
+    .ok_or_else(|| format!("profile combat has no route from {from:?} to a logout protection tile"))?;
+    walk_town_actions(&mut client, world, &shelter).await?;
     if !is_logout_rest_tile(world, tile(client.world_spatial().actor_position)?) {
         return Err("profile combat route did not reach logout protection".into());
     }

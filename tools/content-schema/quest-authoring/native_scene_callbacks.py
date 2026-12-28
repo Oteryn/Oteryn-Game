@@ -143,6 +143,7 @@ def outlaw_camp():
     transfer["effects"]["scene"]["ground_move"] = {
         "from": position(32594, 32214, -9), "to": ring, "appearance": 3050,
     }
+    transfer["effects"]["scene"]["idle_turn"] = True
     burn = callback("power-burn", "actions_power_burn", position(32616, 32222, -10),
                     2, 30033, [
         patch(position(32614, 32205, -10), 1270, None, None),
