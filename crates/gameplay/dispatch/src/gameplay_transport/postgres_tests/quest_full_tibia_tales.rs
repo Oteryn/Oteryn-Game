@@ -312,6 +312,12 @@ async fn shared_journal(h: &Harness) -> TestResult {
     owner.admit_progression_session(&mut admitted).await;
     owner.admit_quest_session(&admitted).await;
     owner.admit_premium(id(40), admitted.game_session_id);
+    assert!(
+        owner
+            .session_premium_gate(admitted.game_session_id)
+            .await
+            .premium_current()
+    );
     super::qd_world_fixtures::select_talk_capabilities(
         &owner,
         &mut admitted,
