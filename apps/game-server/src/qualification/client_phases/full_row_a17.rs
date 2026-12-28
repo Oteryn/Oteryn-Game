@@ -486,11 +486,18 @@ const REFUSED_BOUGHT: u8 = 7;
 const SHOP_ITEM: u8 = 0;
 const SHOP_MOUNT: u8 = 1;
 
+/// Offers delivered as a decoration kit; the Game refuses them before it debits a point.
+fn decoration_kit(offer: &full::ShopOffer) -> bool {
+    oteryn_gameplay_quests::quest::task_board::full::SHOP_OFFERS
+        .iter()
+        .any(|sold| u64::from(sold.id) == u64::from(offer.index) && sold.requires_decoration_kit())
+}
+
 fn cheapest(board: &full::Reply, kind: u8) -> TestResult<full::ShopOffer> {
     board
         .shop
         .iter()
-        .filter(|offer| offer.kind == kind && !offer.bought)
+        .filter(|offer| offer.kind == kind && !offer.bought && !decoration_kit(offer))
         .min_by_key(|offer| (offer.price, offer.index))
         .cloned()
         .ok_or_else(|| format!("no Task Board offer of kind {kind}").into())
