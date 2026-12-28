@@ -114,12 +114,12 @@ fn run_cases(name: &'static str, cases: &'static [(Case, UseDisposition)]) -> Te
                     owner.activity_runtimes.register_soulpit_template(&template)
                         .map_err(|_| "register Soulpit template")?;
                     {
-                        let mut runtime = owner.runtime.lock().await;
+                        let mut runtime = owner.owners.runtime.lock().await;
                         runtime.install_companion_policies(native.policies().clone()).map_err(debug)?;
                         let offers = crate::gameplay_transport::world_required_capabilities::with_native_map_presentation_offer(
                             owner.offered_capabilities(), Some(active), Some(&scene.room), runtime.content_pin(),
                         );
-                        owner.required_capabilities =
+                        owner.owners.required_capabilities =
                             crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
                                 &[11,18,30], runtime.binding().runtime_scope(),
                                 runtime.binding().scope_generation().get(), "policy-1", offers,
