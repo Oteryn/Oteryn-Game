@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.marina",
+      "keywords": [
+        "comb",
+        "mermaid comb"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Sorry, I don't have a spare comb. I lost my favourite one when diving around in Calassa."
+      ],
+      "any_topic": true,
+      "preserve_topic": true
+    },
+    {
+      "npc": "oteryn:npc.miraia",
+      "keywords": [
+        "outfit"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Hehe, would you like to wear a pretty veil like I do? Well... I could help you, but you would have to complete a task first."
+      ],
+      "any_topic": true,
+      "preserve_topic": true,
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.razan",
+      "keywords": [
+        "outfit"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "My turban? Eh no, you can't have it. Only oriental weapon masters may wear it after having completed a difficult task."
+      ],
+      "any_topic": true,
+      "preserve_topic": true,
+      "msg_contains": true
+    }
+  ]
+}
