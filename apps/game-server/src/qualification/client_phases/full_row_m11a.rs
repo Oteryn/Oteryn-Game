@@ -220,7 +220,7 @@ fn level_gap(
     down: ChatDisposition,
 ) -> Option<String> {
     (player_level < required).then(|| format!(
-        "step=levitate-eligibility observed=level-{player_level}-required-{required} up={up:?} down={down:?} missing=earned-level-before-successful-cast owner=crates/gameplay/dispatch/src/gameplay_transport/parameter_cast.rs:570"
+        "step=levitate-eligibility observed=level-{player_level}-required-{required} up={up:?} down={down:?} missing=earned-level-before-successful-cast owner=crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/parameter_cast.rs:588"
     ))
 }
 

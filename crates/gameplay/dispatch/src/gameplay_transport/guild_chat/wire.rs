@@ -1,5 +1,5 @@
 //! Negotiation and transport adapters; the connection slots delegate here.
-use super::super::connection::FreshAdmissionAuthority;
+use super::super::chat_intent::host::FreshAdmissionAuthority;
 use super::*;
 use oteryn_protocol_oteryn::chat::guild_room::{self, GuildChatSnapshot};
 use oteryn_protocol_oteryn::chat::line_extended::CAPABILITY_CHAT_PRIVATE_ECHO_V1;
@@ -46,7 +46,7 @@ pub(in super::super) async fn dispatch<A: FreshAdmissionAuthority>(
 ) -> Result<
     Option<(
         ChatIntentResult,
-        Option<super::super::actor_spell::SpellCastOutcome>,
+        Option<super::super::chat_intent::host::SpellCastOutcome>,
     )>,
     (),
 > {
