@@ -11,6 +11,14 @@
       "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. An earned-achievement grant mapped to no known notice; the client gets the Unknown notice. No player identifiers."
     },
     {
+      "event": "activity_move_unsettled",
+      "level": "info",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "A retained move into or out of an activity stayed unanswered for the whole recovery window; the connection ends."
+    },
+    {
       "event": "admission_entry_decision",
       "level": "info",
       "span": false,
@@ -452,6 +460,17 @@
       "note": "The level lookup of the chat console met an error other than a busy holder, which parks the command. Error is the typed authority error."
     },
     {
+      "event": "chest_command_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "command_id",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A qualified chest USE refused at the guard or mint stage."
+    },
+    {
       "event": "coin_transfer_refused",
       "level": "warn",
       "span": false,
@@ -473,17 +492,6 @@
       ],
       "codes": [],
       "note": "A committed auto-attack hit carried a critical, fatal or perfect-shot modifier. The trace is derived from the hit occurrence and target; the attacker sees the matching magic effect or feedback line."
-    },
-    {
-      "event": "chest_command_refused",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "command_id",
-        "reason"
-      ],
-      "codes": [],
-      "note": "A qualified chest USE refused at the guard or mint stage."
     },
     {
       "event": "command_attempt_unresolved",
@@ -510,17 +518,6 @@
       "fields": [],
       "codes": [],
       "note": "Transient holder failure refused one command without a disconnect (NBREL3)."
-    },
-    {
-      "event": "command_refused",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "command_id",
-        "reason"
-      ],
-      "codes": [],
-      "note": "A cast, an item or equipment move or a stash action was answered with a plain rejection. Reason names the guard that refused it; one line for each refused attempt."
     },
     {
       "event": "command_guard_failed",
@@ -550,6 +547,17 @@
       "fields": [],
       "codes": [],
       "note": "Seeded from current server code."
+    },
+    {
+      "event": "command_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "command_id",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A cast, an item or equipment move or a stash action was answered with a plain rejection. Reason names the guard that refused it; one line for each refused attempt."
     },
     {
       "event": "command_unavailable",
@@ -791,6 +799,16 @@
       "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Familiar restore at login failed at a stage (write, final_fence, ...); kind is the closed error kind, attempt the retry count."
     },
     {
+      "event": "food_condition_unsaved",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "error"
+      ],
+      "codes": [],
+      "note": "The remaining time of hireling food was not saved; logout waits for it."
+    },
+    {
       "event": "frame_error",
       "level": "warn",
       "span": false,
@@ -902,6 +920,16 @@
       "note": "Hireling package receipt reconciliation could not classify the original purchase."
     },
     {
+      "event": "hireling_summon_unplaced",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "error"
+      ],
+      "codes": [],
+      "note": "The transaction that places a hireling in its House failed; the player sees a refusal."
+    },
+    {
       "event": "holder_checkout_failed",
       "level": "warn",
       "span": false,
@@ -911,27 +939,6 @@
       ],
       "codes": [],
       "note": "A foreground checkout or scoped durable read failed definitively. Site, when available, is the server call location; error is a typed failure classification. Busy checkouts use the holder FIFO."
-    },
-    {
-      "event": "holder_wait",
-      "level": "info",
-      "span": false,
-      "fields": [
-        "stage",
-        "kind"
-      ],
-      "codes": [],
-      "note": "S7-1 port: a retryable periodic-lock statement failure is reported as a busy durability holder. Stage names the caller; kind is periodic_lock. No player identity."
-    },
-    {
-      "event": "house_join_appearance_refused",
-      "level": "info",
-      "span": false,
-      "fields": [
-        "outcome"
-      ],
-      "codes": [],
-      "note": "Join appearance preparation refused with a classified observation outcome."
     },
     {
       "event": "holder_checkout_retry",
@@ -947,6 +954,17 @@
       ],
       "codes": [],
       "note": "A wire logout checkout failed and the existing budget permits another attempt."
+    },
+    {
+      "event": "holder_wait",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "stage",
+        "kind"
+      ],
+      "codes": [],
+      "note": "S7-1 port: a retryable periodic-lock statement failure is reported as a busy durability holder. Stage names the caller; kind is periodic_lock. No player identity."
     },
     {
       "event": "hotkey_equip_cooldown_started",
@@ -971,6 +989,27 @@
       "note": "PR3388: hotkey equip (command 348) rejection with the closed rejection stage that produced the existing Rejected reply; wire reply unchanged. Command_id is the client command id. No player identifiers, payloads or raw errors."
     },
     {
+      "event": "house_bid_refused",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A private House bid was refused for a reason that the answer to the player does not carry."
+    },
+    {
+      "event": "house_disposition_deferred",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason",
+        "error"
+      ],
+      "codes": [],
+      "note": "Items of a lost or left house were not delivered in this turn and stay stored; error is the closed error kind. The next turn tries again."
+    },
+    {
       "event": "house_entrance_unavailable",
       "level": "warn",
       "span": false,
@@ -980,6 +1019,16 @@
       ],
       "codes": [],
       "note": "A saved House did not take the Character back and its entrance could not either, so the login used the Channel entry start. House is the content key; known=false means that the current content names no entrance for it, known=true that neither the entrance nor a tile within 3 of it was free. No player identity."
+    },
+    {
+      "event": "house_join_appearance_refused",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "outcome"
+      ],
+      "codes": [],
+      "note": "Join appearance preparation refused with a classified observation outcome."
     },
     {
       "event": "house_mail_receipt_failed",
@@ -1055,6 +1104,16 @@
       "note": "An inspection got no answer. Cause is deadline, not_observed or the retryable read that outlived the window. No player identity."
     },
     {
+      "event": "item_move_projection_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage"
+      ],
+      "codes": [],
+      "note": "An inventory, corpse or container refresh failed after a known item move commit. The committed result remains authoritative."
+    },
+    {
       "event": "item_move_refused",
       "level": "warn",
       "span": false,
@@ -1128,16 +1187,6 @@
       ],
       "codes": [],
       "note": "Join immediately before encoding: total domains, capability-selected map versus included map and domain 1 runtime spatial floor. Correlate map_view_snapshot native origin with spatial_floor using the legacy z conversion."
-    },
-    {
-      "event": "item_move_projection_failed",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "stage"
-      ],
-      "codes": [],
-      "note": "An inventory, corpse or container refresh failed after a known item move commit. The committed result remains authoritative."
     },
     {
       "event": "kill_reward_deferred",
@@ -1507,6 +1556,17 @@
       "note": "Disposable qualification trace of a refused target walk step, its origin cell and disposition."
     },
     {
+      "event": "quest_callback_resume_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "step",
+        "reason"
+      ],
+      "codes": [],
+      "note": "The quest callbacks of a joining session could not resume. Step names the callback owner; reason is refused or join_window_spent. No player identity."
+    },
+    {
       "event": "quest_creature_ejection_refused",
       "level": "warn",
       "span": false,
@@ -1517,15 +1577,119 @@
       "note": "A quest object that closes could not move a creature off its tiles; the creature stays. Reason is the refusal of the move."
     },
     {
-      "event": "quest_callback_resume_refused",
+      "event": "quest_script_credit_lost",
       "level": "warn",
       "span": false,
       "fields": [
-        "step",
         "reason"
       ],
       "codes": [],
-      "note": "The quest callbacks of a joining session could not resume. Step names the callback owner; reason is refused or join_window_spent. No player identity."
+      "note": "A credit of a quest script is not owed any more: the row refused it at the last settlement, or its random draw had no number."
+    },
+    {
+      "event": "quest_script_death_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A quest script could not lay down the body of its player."
+    },
+    {
+      "event": "quest_script_debt_lost",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason",
+        "count"
+      ],
+      "codes": [],
+      "note": "A debt of a quest script ended unpaid at the end of a session: the session owned its character no more, or a worn item could not be changed."
+    },
+    {
+      "event": "quest_script_exchange_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A quest script could not change a worn item because the store failed."
+    },
+    {
+      "event": "quest_script_exchange_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason",
+        "from",
+        "to"
+      ],
+      "codes": [],
+      "note": "A quest script may not change a worn item: the item definition or the character fence is missing."
+    },
+    {
+      "event": "quest_script_form_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A quest script could not change the form of a creature."
+    },
+    {
+      "event": "quest_script_heal_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A quest script could not heal a creature."
+    },
+    {
+      "event": "quest_script_items_lost",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A quest script could not place its items because it got no command."
+    },
+    {
+      "event": "quest_script_key_missing",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "file",
+        "script",
+        "key"
+      ],
+      "codes": [],
+      "note": "A mechanic table names a quest key that the quest content does not have; the script does nothing."
+    },
+    {
+      "event": "quest_script_move_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A quest script could not move an actor."
+    },
+    {
+      "event": "quest_script_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A quest script did not start because its table of waiting steps or triggers is full."
     },
     {
       "event": "quest_teleport_refused",
@@ -1906,6 +2070,17 @@
       "note": "A detached source callback did not commit. Outcome ended gives the occurrence up; retained runs it again. Reason is the static refusal or SQLSTATE."
     },
     {
+      "event": "source_death_corpse_unported",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "creature",
+        "credited"
+      ],
+      "codes": [],
+      "note": "A death event that would replace or remove the corpse has no implementation. The ordinary corpse is kept. The creature is a static content key."
+    },
+    {
       "event": "source_death_held",
       "level": "warn",
       "span": false,
@@ -1949,17 +2124,6 @@
       ],
       "codes": [],
       "note": "A death event has no implementation. The death completes without it. Both values are static content keys."
-    },
-    {
-      "event": "source_death_corpse_unported",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "creature",
-        "credited"
-      ],
-      "codes": [],
-      "note": "A death event that would replace or remove the corpse has no implementation. The ordinary corpse is kept. The creature is a static content key."
     },
     {
       "event": "spell_cast_condition_gated",
@@ -2212,6 +2376,16 @@
       "note": "Store delivery reconciliation could not read a page or confirm an operation. Operation ID is present only for operation-level diagnostics."
     },
     {
+      "event": "store_platform_unanswered",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "error"
+      ],
+      "codes": [],
+      "note": "A Store purchase got no usable Platform answer; it stays open and is reconciled later."
+    },
+    {
       "event": "store_service_unsettled",
       "level": "error",
       "span": false,
@@ -2334,132 +2508,6 @@
       "fields": [],
       "codes": [],
       "note": "With background_save off the store refused the used charges of a weapon, so they are dropped. The weapon keeps a few charges too many."
-    },
-    {
-      "event": "quest_script_credit_lost",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "reason"
-      ],
-      "codes": [],
-      "note": "A credit of a quest script is not owed any more: the row refused it at the last settlement, or its random draw had no number."
-    },
-    {
-      "event": "quest_script_death_refused",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "reason"
-      ],
-      "codes": [],
-      "note": "A quest script could not lay down the body of its player."
-    },
-    {
-      "event": "quest_script_debt_lost",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "reason",
-        "count"
-      ],
-      "codes": [],
-      "note": "A debt of a quest script ended unpaid at the end of a session: the session owned its character no more, or a worn item could not be changed."
-    },
-    {
-      "event": "quest_script_exchange_failed",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "reason"
-      ],
-      "codes": [],
-      "note": "A quest script could not change a worn item because the store failed."
-    },
-    {
-      "event": "quest_script_exchange_refused",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "reason",
-        "from",
-        "to"
-      ],
-      "codes": [],
-      "note": "A quest script may not change a worn item: the item definition or the character fence is missing."
-    },
-    {
-      "event": "quest_script_form_refused",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "reason"
-      ],
-      "codes": [],
-      "note": "A quest script could not change the form of a creature."
-    },
-    {
-      "event": "quest_script_heal_refused",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "reason"
-      ],
-      "codes": [],
-      "note": "A quest script could not heal a creature."
-    },
-    {
-      "event": "quest_script_items_lost",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "reason"
-      ],
-      "codes": [],
-      "note": "A quest script could not place its items because it got no command."
-    },
-    {
-      "event": "quest_script_key_missing",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "file",
-        "script",
-        "key"
-      ],
-      "codes": [],
-      "note": "A mechanic table names a quest key that the quest content does not have; the script does nothing."
-    },
-    {
-      "event": "quest_script_move_refused",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "reason"
-      ],
-      "codes": [],
-      "note": "A quest script could not move an actor."
-    },
-    {
-      "event": "quest_script_refused",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "reason"
-      ],
-      "codes": [],
-      "note": "A quest script did not start because its table of waiting steps or triggers is full."
-    },
-    {
-      "event": "house_disposition_deferred",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "reason",
-        "error"
-      ],
-      "codes": [],
-      "note": "Items of a lost or left house were not delivered in this turn and stay stored; error is the closed error kind. The next turn tries again."
     }
   ]
 }

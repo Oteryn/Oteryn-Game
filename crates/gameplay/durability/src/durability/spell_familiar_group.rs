@@ -169,6 +169,11 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         fence: CurrentCharacterGameplayFence,
     ) -> Result<FamiliarGroupSnapshot> {
+        // The row never changes once stored: only a Character's first login takes the write
+        // connection and the World-wide admission locks.
+        if let Some(stored) = self.read_familiar_group(authority, node, fence).await? {
+            return Ok(stored);
+        }
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
