@@ -22,7 +22,7 @@ use crate::foundation::{ChannelId, RuntimeScopeRefV1, WorldId};
 use crate::movement::speed::GroundSpeedSource;
 use oteryn_gameplay_content::content::{ProjectV2SpawnEligibility, ProjectV2SpawnPeriod};
 use oteryn_gameplay_entities::carrier::ActivationSpawnPoint;
-use oteryn_world_bundle::bundle;
+use oteryn_world_bundle::{bundle, layers::Selection};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fmt;
@@ -242,7 +242,7 @@ pub fn check(data: Vec<u8>, pins: BootPins) -> Result<CheckedBundle, BootRefusal
 /// A bundle that passed [`check`] and waits for the served item definitions.
 #[derive(Debug)]
 pub struct CheckedBundle {
-    composition: Option<bundle::Bundle>,
+    composition: Option<Selection>,
     daily: Option<super::daily::DailyMap>,
     pins: BundlePins,
     data: Vec<u8>,
@@ -362,10 +362,19 @@ impl CheckedBundle {
             }
             return Ok(self);
         }
-        let mut decoded = bundle::read(&self.data).map_err(LoadError::from)?;
-        oteryn_world_bundle::layers::compose(&mut decoded, keys).map_err(LoadError::from)?;
-        self.base = Arc::new(WorldBase::composed(&decoded, keys, exits)?);
-        self.composition = Some(decoded);
+        let (manifest, layers) = super::daily::manifest(&self.data).map_err(LoadError::from)?;
+        let selection = Selection::new(manifest, &layers, keys).map_err(LoadError::from)?;
+        let (mut base, _) = super::load_daily_spawns(
+            &self.data,
+            &self.pins,
+            super::LOAD_LIMITS,
+            Some(&selection),
+            None,
+        )?;
+        base.active_layers = keys.iter().map(|key| (*key).to_owned()).collect();
+        base.exit_layers = exits.iter().map(|key| (*key).to_owned()).collect();
+        self.base = Arc::new(base);
+        self.composition = Some(selection);
         Ok(self)
     }
 
@@ -398,40 +407,27 @@ impl CheckedBundle {
             .daily
             .as_ref()
             .map(|daily| match &self.composition {
-                Some(bundle) => {
-                    super::daily::Projection::from_manifest(bundle.manifest.clone(), daily, &item)
-                }
+                Some(selection) => super::daily::Projection::from_manifest(
+                    selection.manifest().clone(),
+                    daily,
+                    &item,
+                ),
                 None => super::daily::Projection::new(&self.data, daily, &item),
             })
             .transpose()
             .map_err(LoadError::from)?;
         if let Some(projection) = &projection {
-            if let Some(mut decoded) = self.composition.take() {
-                super::daily::project_bundle(&mut decoded, projection).map_err(LoadError::from)?;
-                let active: Vec<_> = self
-                    .base
-                    .active_layers()
-                    .iter()
-                    .map(String::as_str)
-                    .collect();
-                let exits: Vec<_> = self.base.exit_layers().iter().map(String::as_str).collect();
-                let mut base = WorldBase::composed(&decoded, &active, &exits)?;
-                base.layer_epoch = self.base.layer_epoch();
-                self.base = Arc::new(base);
-                self.composition = Some(decoded);
-            } else {
-                // Preserve main's streaming projection when no entrance geometry is selected.
-                let (mut base, _) = super::load_daily_spawns(
-                    &self.data,
-                    &self.pins,
-                    super::LOAD_LIMITS,
-                    Some(projection),
-                )?;
-                base.active_layers = self.base.active_layers().to_vec();
-                base.exit_layers = self.base.exit_layers().to_vec();
-                base.layer_epoch = self.base.layer_epoch();
-                self.base = Arc::new(base);
-            }
+            let (mut base, _) = super::load_daily_spawns(
+                &self.data,
+                &self.pins,
+                super::LOAD_LIMITS,
+                self.composition.as_ref(),
+                Some(projection),
+            )?;
+            base.active_layers = self.base.active_layers().to_vec();
+            base.exit_layers = self.base.exit_layers().to_vec();
+            base.layer_epoch = self.base.layer_epoch();
+            self.base = Arc::new(base);
         }
         let mut spell_tiles = SpellTilesBuilder::new(Arc::clone(&self.base));
         let (facts, blocked, floors) = scan(
@@ -498,7 +494,7 @@ impl CheckedBundle {
 /// `spell_tiles` collects the spell tile facts of the same sectors (BUNDLE-TILES-1).
 fn scan(
     data: &[u8],
-    composition: Option<&bundle::Bundle>,
+    selection: Option<&Selection>,
     item: &impl Fn(&str) -> Option<ItemDefinition>,
     spell_tiles: &mut SpellTilesBuilder,
     daily: Option<&super::daily::Projection>,
@@ -584,20 +580,15 @@ fn scan(
         spell_tiles.push(manifest, sector, &blocked, item, &masks);
         Ok(())
     };
-    let manifest = if let Some(composed) = composition {
-        composed
-            .sectors
-            .iter()
-            .try_for_each(|sector| scan_sector(&composed.manifest, sector))
-            .map(|()| composed.manifest.clone())
-            .map_err(LoadError::from)
-    } else {
-        super::daily::visit(data, super::LOAD_LIMITS, daily, |manifest, sector| {
-            scan_sector(manifest, &sector)
-        })
-        .map(|visited| visited.manifest)
-        .map_err(LoadError::from)
-    };
+    let manifest = super::daily::visit(
+        data,
+        super::LOAD_LIMITS,
+        selection,
+        daily,
+        |manifest, sector| scan_sector(manifest, &sector),
+    )
+    .map(|visited| visited.manifest)
+    .map_err(LoadError::from);
     if let Some(refusal) = refused {
         return Err(refusal.into());
     }
@@ -2854,6 +2845,24 @@ pub mod tests {
         door_world_with(door_items)
     }
 
+    /// [`door_world`] whose door tile belongs to `house`.
+    pub fn door_world_of_house(house: u32) -> Result<BundleWorld, Box<dyn Error>> {
+        let (bytes, load) = bundle_with_house(
+            "oteryn:item.tibia.i1629",
+            0,
+            "oteryn:item.tibia.i1000",
+            1,
+            house,
+        );
+        Ok(boot(
+            &bytes,
+            &pins(load, 2),
+            WorldId::decode(&id(1))?,
+            ChannelId::decode(&id(2))?,
+            door_items,
+        )?)
+    }
+
     #[test]
     fn soulpit_private_bundle_forks_scope_overlay_and_door_facts() -> Result<(), Box<dyn Error>> {
         let source = door_world()?;
@@ -3733,6 +3742,31 @@ pub mod tests {
 }
 
 impl BundleWorld {
+    /// The first encounter of the epoch whose map does not match its selected layer, with that
+    /// layer: an open passage leads to the home, a sealed one is closed, and both let out.
+    pub fn broken_encounter(&self) -> Option<(&'static str, &'static str)> {
+        let layers = self.base.active_layers();
+        let enterable = |(x, y, z): (u16, u16, i8)| self.enterable(TilePos { x, y, floor: -z });
+        oteryn_gameplay_world_change::owner::encounters::definitions()
+            .iter()
+            .find_map(|encounter| {
+                let open = layers.contains(&encounter.open_layer);
+                if !open && !layers.contains(&encounter.sealed_layer) {
+                    return None;
+                }
+                let layer = if open {
+                    &encounter.open_layer
+                } else {
+                    &encounter.sealed_layer
+                };
+                let matches = enterable(encounter.exit.0)
+                    && enterable(encounter.exit.1)
+                    && enterable(encounter.entry.0) == open
+                    && (!open || enterable(encounter.home) && enterable(encounter.entry.1));
+                (!matches).then_some((encounter.key.as_str(), layer.as_str()))
+            })
+    }
+
     pub fn daily_variant_spawns(
         &self,
     ) -> impl Iterator<Item = (&str, &[oteryn_gameplay_world_change::recipes::Spawn])> {
