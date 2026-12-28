@@ -28,19 +28,47 @@ use oteryn_protocol_oteryn::{
 };
 use std::time::Instant;
 
+/// The ten hoards take fifty dragons each, so the journey runs in three cases.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Part {
+    /// Tarun's lost brother, with the whole palace.
+    LostBrother,
+    /// The skeleton and the first five hoards, earned from zero.
+    FirstHoards,
+    /// The last five hoards and the achievement, from five saved claims.
+    LastHoards,
+}
+
+/// The hoards that the first hunting case takes and the second one finds saved.
+const FIRST_HOARDS: i64 = 5;
+
 #[test]
 fn adventurers_guild_journey() -> TestResult {
+    part(Part::LostBrother)
+}
+
+#[test]
+fn adventurers_guild_first_hoards() -> TestResult {
+    part(Part::FirstHoards)
+}
+
+#[test]
+fn adventurers_guild_last_hoards() -> TestResult {
+    part(Part::LastHoards)
+}
+
+fn part(part: Part) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     let start = Instant::now();
-    let result = scenario_thread::run_async_with_stack(256 << 20, async |admin| {
+    let result = scenario_thread::run_async_with_stack(256 << 20, async move |admin| {
         let h =
             Harness::create_with_admission_seed(admin, "adventurers_guild", false, false).await?;
-        scenario_thread::with_fixture(h, exercise).await
+        scenario_thread::with_fixture(h, async move |h| exercise(h, part).await).await
     });
     eprintln!(
-        "POSTGRES_CASE_COMPLETED adventurers_guild_journey duration={:?} success={}",
+        "POSTGRES_CASE_COMPLETED adventurers_guild {part:?} duration={:?} success={}",
         start.elapsed(),
         result.is_ok()
     );
@@ -65,7 +93,7 @@ const LAIR: TilePos = TilePos {
     floor: -7,
 };
 
-async fn exercise(h: &Harness) -> TestResult {
+async fn exercise(h: &Harness, part: Part) -> TestResult {
     prepare_current_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -236,9 +264,11 @@ async fn exercise(h: &Harness) -> TestResult {
     deps.initialize(&owner).await;
     owner.admit_quest_session(&admitted).await;
 
-    lost_brother(&mut owner, &mut admitted, h, &authority, tarun).await?;
-    eprintln!("POSTGRES_GUILD reported to Tarun");
-    hunt(&mut owner, &mut admitted, h, &authority).await
+    if part == Part::LostBrother {
+        lost_brother(&mut owner, &mut admitted, h, &authority, tarun).await
+    } else {
+        hunt(&mut owner, &mut admitted, h, &authority, part).await
+    }
 }
 
 async fn lost_brother(
@@ -388,6 +418,7 @@ async fn hunt(
     admitted: &mut AdmittedSession,
     h: &Harness,
     authority: &ReconciledCharacterAuthority<'_, '_>,
+    part: Part,
 ) -> TestResult {
     let explorer = callback("great-dragon-hunt-explorer")?;
     let hoard = callback("great-dragon-hunt-hoard")?;
@@ -509,8 +540,26 @@ async fn hunt(
         .collect::<Vec<_>>()
         .into_iter();
     assert_eq!(hunting_tiles.len(), usize::try_from(achievement.minimum)?);
+    assert_eq!(FIRST_HOARDS * 2, achievement.minimum);
+    let rounds = if part == Part::FirstHoards {
+        1..=FIRST_HOARDS
+    } else {
+        super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+            h,
+            owner,
+            admitted,
+            &[(claims.clone(), FIRST_HOARDS)],
+            94,
+        )
+        .await?;
+        owner
+            .refresh_quest_session(admitted.game_session_id, false)
+            .await;
+        FIRST_HOARDS + 1..=achievement.minimum
+    };
+    let last_round = *rounds.end();
     let mut damage = 1000;
-    for round in 1..=achievement.minimum {
+    for round in rounds {
         assert_eq!(
             progress(owner, admitted, authority, claims).await?,
             round - 1
@@ -593,7 +642,7 @@ async fn hunt(
         .fetch_one(&h.pool)
         .await?;
         assert_eq!(grants, i64::from(round == achievement.minimum));
-        if round <= achievement.minimum / 2 {
+        if part == Part::FirstHoards {
             for (_, _, item) in &minted {
                 assert_eq!(
                     move_item(
@@ -618,7 +667,7 @@ async fn hunt(
     );
     assert_eq!(
         progress(owner, admitted, authority, claims).await?,
-        achievement.minimum
+        last_round
     );
     Ok(())
 }
