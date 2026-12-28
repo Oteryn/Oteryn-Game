@@ -75,25 +75,6 @@ async fn track(h: &Harness, key: &str) -> TestResult<i64> {
     )
 }
 
-/// PostgreSQL checks the report time against its own transaction clock, so a day passes by
-/// aging the stored report instead of installing a fixture clock.
-async fn age_report(h: &Harness, key: &str, seconds: i64) -> TestResult {
-    let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    let aged = sqlx::query(
-        "UPDATE game_character_quest_tracks SET value=value-$2 WHERE track_key=$1 AND value>0",
-    )
-    .bind(key)
-    .bind(seconds)
-    .execute(&mut *tx)
-    .await?;
-    assert_eq!(aged.rows_affected(), 1);
-    tx.commit().await?;
-    Ok(())
-}
-
 async fn journey(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
@@ -157,7 +138,8 @@ async fn journey(
     assert_eq!(track(h, fame).await?, 0);
     for day in 1..=total {
         if day > 1 {
-            age_report(h, &stamp.track, i64::from(seconds)).await?;
+            super::classic_quests_fixtures::age_quest_track(h, &stamp.track, i64::from(seconds))
+                .await?;
             owner.refresh_quest_session(a.game_session_id, false).await;
         }
         say!(hunter, "hi", Accepted);
