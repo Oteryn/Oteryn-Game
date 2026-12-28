@@ -14,6 +14,7 @@
 //!
 //! The strong Knight and the cores are declared fixtures. The arena helpers serve W08 and G36 too.
 use super::*;
+use crate::map::view::MapFacts;
 use full_row_w19b::{await_carried, carried, changed, handle, report_items, use_item, use_settled};
 use oteryn_dev_client::{DevClientSession, EntityKind, SessionEvent};
 use oteryn_gameplay_domain::domain::soulpit::{

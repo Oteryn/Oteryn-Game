@@ -13,7 +13,6 @@ use full_row_w19b::{await_carried, carried, changed, refused_without, report_ite
 use oteryn_dev_client::DevClientSession;
 use oteryn_gameplay_items::item_cosmetics;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
-use sqlx::Connection as _;
 use std::collections::BTreeSet;
 
 const ADDON_DOLL: u32 = 6579;

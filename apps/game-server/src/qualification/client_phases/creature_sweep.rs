@@ -272,6 +272,15 @@ pub(super) fn display_name(key: &str) -> TestResult<&'static str> {
         .ok_or_else(|| format!("content:{key} has no authored display name").into())
 }
 
+/// The authored base experience of a creature key.
+pub(super) fn authored_experience(key: &str) -> TestResult<u64> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    definitions(&root)?
+        .get(key)
+        .map(|(definition, _)| definition.experience)
+        .ok_or_else(|| format!("content:{key} has no creature definition").into())
+}
+
 /// Per creature key: its definition and the loot table key it binds (`null` binds none).
 fn definitions(root: &Path) -> TestResult<BTreeMap<String, (Definition, Option<String>)>> {
     let mut found = BTreeMap::new();
