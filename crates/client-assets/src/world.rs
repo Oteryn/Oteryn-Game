@@ -21,7 +21,7 @@ pub const MANIFEST_PATH: &str = "imports/official/client-assets/15.30/manifest.j
 /// `world-bundle-compiler pin-refresh` updates it after placement changes; a test
 /// compares it with the repository.
 pub const PLACEMENT_INDEX_SHA256: &str =
-    "7d6a39d90a859530a62dc96f86d51d5c5cbb484ae916a5e02a617d0501e8041f";
+    "bbe9efba6fb9aef07ddc2ea0085cab34ab809379bf379cbfe32e6ab9c61152d4";
 pub const PLACEMENT_INDEX_PATH: &str = "content/world/placements/index.json";
 const MAX_INDEX_BYTES: u64 = 8 * 1024 * 1024;
 pub const MAX_REGION_BYTES: u64 = 32 * 1024 * 1024;
