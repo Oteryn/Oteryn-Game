@@ -264,7 +264,8 @@
         "replacement": null,
         "target_replacement": null,
         "target_remove": false
-      }
+      },
+      "experience": 5
     },
     {
       "key": "oteryn:quest-callback/rookie-catapult-2",
@@ -325,7 +326,8 @@
         "replacement": null,
         "target_replacement": null,
         "target_remove": false
-      }
+      },
+      "experience": 5
     },
     {
       "key": "oteryn:quest-callback/rookie-catapult-3",
@@ -386,7 +388,8 @@
         "replacement": null,
         "target_replacement": null,
         "target_remove": false
-      }
+      },
+      "experience": 5
     },
     {
       "key": "oteryn:quest-callback/rookie-catapult-4",
@@ -447,7 +450,8 @@
         "replacement": null,
         "target_replacement": null,
         "target_remove": false
-      }
+      },
+      "experience": 5
     },
     {
       "key": "oteryn:quest-callback/rookie-grease",
@@ -612,7 +616,8 @@
         "replacement": "oteryn:item.tibia.i12740",
         "target_replacement": null,
         "target_remove": false
-      }
+      },
+      "experience": 50
     },
     {
       "key": "oteryn:quest-callback/rookie-den-exit",
@@ -1511,7 +1516,8 @@
       },
       "effects": {
         "reset_after_ms": 120000
-      }
+      },
+      "experience": 50
     },
     {
       "key": "oteryn:quest-callback/rookie-fortress-interior",
@@ -1594,7 +1600,8 @@
         "replacement": null,
         "target_replacement": null,
         "target_remove": false
-      }
+      },
+      "experience": 50
     },
     {
       "key": "oteryn:quest-callback/rookie-lair",
@@ -2446,6 +2453,226 @@
       ],
       "track_initials": {
         "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/lair-chest": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i7876",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-den-chest",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32126,
+          "y": 32137,
+          "floor": -9
+        },
+        "appearance": 2472,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission06",
+          "minimum": 1,
+          "maximum": 7,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/den-chest",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission06_run_like_wolf.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/den-chest": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i7876",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-leather-legs",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32058,
+          "y": 32132,
+          "floor": -10
+        },
+        "appearance": 12764,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission09",
+          "minimum": 2,
+          "maximum": 10,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/leather-legs",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission09_rock_troll.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/leather-legs": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i3559",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-crypt-box",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32144,
+          "y": 32177,
+          "floor": -10
+        },
+        "appearance": 2469,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission10",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/crypt-box",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission10_tomb_raiding.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/crypt-box": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i3725",
+          "count": 5,
+          "contents": [],
+          "additional": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-crypt-coffin",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32153,
+          "y": 32184,
+          "floor": -10
+        },
+        "appearance": 2476,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission10",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/crypt-coffin",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission10_tomb_raiding.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/crypt-coffin": 0
       },
       "effects": {
         "item_reward": {

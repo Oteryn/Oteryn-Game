@@ -89,7 +89,7 @@ def early_world():
                           [state(2, 2, 4, maximum=3, add=1), state(f"q115/catapult-{index}", 0, 1)],
                           track_initials={TRACK+f"q115/catapult-{index}": 0},
                           activation={"track": TRACK+"mission02", "minimum": 2, "maximum": 3},
-                          item_on_target=tool(12724), text="You loaded this catapult."))
+                          item_on_target=tool(12724), text="You loaded this catapult.", experience=5))
     rows.extend([
         world(5, "grease", (32011, 32091, 11), 12727, [state(5, 1, 2)],
               text="Rub the grease on before entering the spider chamber."),
@@ -98,7 +98,8 @@ def early_world():
         world(6, "skinning-knife", (32135, 32133, 8), 111, [state(6, 2, 3)],
               effects={"item_reward": reward(12672)}, text="You found a skinning knife."),
         world(6, "wolf-hide", (32109, 32132, 11), 12739, [state(6, 3, 4)],
-              item_on_target=tool(12672, replacement=12740), text="Take the hide to the den exit."),
+              item_on_target=tool(12672, replacement=12740), text="Take the hide to the den exit.",
+              experience=50),
         world(6, "den-exit", (32147, 32125, 11), None, [state(6, 4, 6)], trigger="step_in",
               text="Take the recovered hide to Tom."),
         world(7, "library", (32083, 32141, 10), 4073,
@@ -156,10 +157,11 @@ def fortress():
              destination=(31985, 32159, 7), return_on_failure=True),
         use("distract-guard", (31977, 32150, 7), 12792, [state(12, 5, 6)],
             item_on_target=tool(12674, target_remove=True), effects={"reset_after_ms": 120000},
-            text="The guard is distracted. Descend into the kitchen."),
+            text="The guard is distracted. Descend into the kitchen.", experience=50),
         step("fortress-interior", (31977, 32149, 8), [state(12, 6, 7)]),
         use("poison-soup", (31987, 32154, 8), 2008, [state(12, 7, 8)],
-            item_on_target=tool(12784), text="The soup is poisoned. Find the entrance to the lair."),
+            item_on_target=tool(12784), text="The soup is poisoned. Find the entrance to the lair.",
+            experience=50),
         step("lair", (31977, 32166, 9), [state(12, 9, 10, maximum=10, at_least=True)],
              destination=(31980, 32173, 10), appearance=1959,
              effects={"teleport_effect": 11, "clear_area": {
@@ -170,6 +172,7 @@ def fortress():
              appearance=1959, return_on_failure=True, text="Defeat Kraknaknork within five minutes.",
              effects={
                  "encounter": {
+                     "busy": "A player is already inside the boss room.",
                      "minimum_level": 1, "players": [{"from": pos(entry), "to": pos((31944, 32174, 10))}],
                      "monsters": [{"position": pos((31930, 32170, 10)),
                                    "creature": "oteryn:creature.kraknaknork"}],
@@ -211,6 +214,17 @@ def fortress():
         track = f"q115/{name}"
         rows.append(use(name, cell, appearance, [state(12, stage, maximum=13), state(track, 0, 1)],
                         track_initials={TRACK+track: 0}, effects={"item_reward": reward(identity, count)}))
+    # The remaining reward containers of Crystal's chest table.
+    for mission, name, cell, appearance, identity, count, first, last in [
+        (6, "den-chest", (32126, 32137, 9), 2472, 7876, 1, 1, 7),
+        (9, "leather-legs", (32058, 32132, 10), 12764, 3559, 1, 2, 10),
+        (10, "crypt-box", (32144, 32177, 10), 2469, 3725, 5, 1, 3),
+        (10, "crypt-coffin", (32153, 32184, 10), 2476, 7876, 1, 1, 3),
+    ]:
+        track = f"q115/{name}"
+        rows.append(world(mission, name, cell, appearance,
+                          [state(mission, first, maximum=last), state(track, 0, 1)],
+                          track_initials={TRACK+track: 0}, effects={"item_reward": reward(identity, count)}))
     return rows
 
 
@@ -282,7 +296,7 @@ def dialogue():
         npc("trolls-report", "yes", [state(9, 8, 9)], "The tunnel is secure. Confirm to claim your helmet.", experience=50),
         npc("trolls-done", "yes", [state(9, 9, 10)], "Take this helmet. Ask me about the tomb.",
             give=reward(3354)),
-        npc("tomb", "tomb", [state(9, 10), state(10, -1, 1)],
+        npc("tomb", "tomb", [state(9, 10), state(10, -1, 1), state("unholy_crypt_door", 0, 1)],
             "Search the sarcophagus in the crypt and bring me the bone.", give=reward(3083)),
         npc("tomb-report", "yes", [state(10, 1, 2), state("sarcophagus", 1)], "This bone will distract the guard.",
             take=(12674,), experience=150, inventory=inventory(12674, 1, 2147483647)),

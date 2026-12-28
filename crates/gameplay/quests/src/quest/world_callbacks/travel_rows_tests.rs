@@ -85,3 +85,26 @@ fn a_home_landing_never_writes_a_quest_row() -> Result<(), String> {
     assert!(author(vec![home]).is_err());
     Ok(())
 }
+
+/// Crystal actions/kazordoon/ore_wagons.lua:34 puts a wagon inside the Lost Cavern guildhall.
+#[test]
+fn only_a_wagon_that_leaves_the_map_alone_may_stand_in_a_house() -> Result<(), String> {
+    let document = document()?;
+    for key in ["ore-wagon-50136", "ore-wagon-50245"] {
+        let wagon = author(vec![row(&document, key)?])?.remove(0);
+        assert!(wagon.only_carries_its_user(), "{key}");
+        let mut changed = wagon.clone();
+        changed.effects.transform = Some(7133);
+        assert!(!changed.only_carries_its_user(), "a changed object");
+        let mut changed = wagon.clone();
+        changed.lever = Some([2772, 2773]);
+        assert!(!changed.only_carries_its_user(), "a lever");
+        let mut changed = wagon.clone();
+        changed.trigger = Trigger::StepIn;
+        assert!(!changed.only_carries_its_user(), "a step");
+        let mut changed = wagon;
+        changed.teleport = None;
+        assert!(!changed.only_carries_its_user(), "no way out");
+    }
+    Ok(())
+}
