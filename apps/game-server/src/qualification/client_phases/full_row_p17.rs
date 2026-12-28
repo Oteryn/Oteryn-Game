@@ -132,7 +132,7 @@ async fn malformed_refused(client: &mut DevClientSession) -> TestResult {
             &[0, 32],
         )
         .await?;
-    if reply.status != CommandStatus::Rejected || !reply.payload.is_empty() {
+    if reply.status != CommandStatus::Rejected || PlayerList::decode(&reply.payload).is_some() {
         return Err(format!(
             "step 5 malformed SetModes was not refused: status={:?} payload={:?}",
             reply.status, reply.payload

@@ -36,6 +36,14 @@ struct Observation {
     changed: bool,
 }
 
+impl Observation {
+    /// A dust-limit receipt has no `applied` field; its `succeeded` field says that it was raised.
+    fn applied(&self) -> bool {
+        self.body["applied"] == true
+            || self.operation == Operation::DustLimit && self.body["succeeded"] == true
+    }
+}
+
 fn occurrence(session: oteryn_protocol_oteryn::GameSessionId, ordinal: u8) -> [u8; 16] {
     use sha2::Digest;
     let digest = sha2::Sha256::new()
@@ -133,7 +141,7 @@ fn validate(observation: &Observation) -> TestResult<bool> {
         )
         .into());
     }
-    let applied = observation.body["applied"].as_bool().unwrap_or(false);
+    let applied = observation.applied();
     if applied != observation.changed && observation.operation.changes_inventory() {
         return Err(format!(
             "step-{:?} reply/delta mismatch applied={applied} inventory_changed={}",
@@ -366,7 +374,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let history = command(&mut client, Operation::QueryHistory, [0; 16], None, 50).await?;
     let applied_observations = observations
         .iter()
-        .filter(|observation| observation.body["applied"] == true)
+        .filter(|observation| observation.applied())
         .collect::<Vec<_>>();
     validate_history("step-6", &history, &applied_observations)?;
     let retained = client
@@ -390,7 +398,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if applied.len() != 7 {
         let refused = observations
             .iter()
-            .filter(|value| !value.body["applied"].as_bool().unwrap_or(false))
+            .filter(|value| !value.applied())
             .map(|value| format!("{:?}:{}", value.operation, value.body["reason"]))
             .collect::<Vec<_>>()
             .join(",");

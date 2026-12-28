@@ -504,11 +504,9 @@ async fn view_limit(clients: &SeamClients<'_>) -> TestResult {
     );
     let mut client = connect_world(clients, 0xa4).await?;
     let bag = carried(&client, reference(2856)?)?.handle;
-    if open(&mut client, bag).await? != tree::ContainerViewOutcome::Opened {
-        return Err("cannot open the first present to make room for the fixture".into());
-    }
-    // The starter backpack has 20 slots. Put the loose kit in the first present
-    // before adding 16 empty presents. This keeps every existing item carried.
+    // The starter backpack has 20 slots. Lay the loose kit on the ground before adding 16
+    // presents. No later step needs it.
+    let ActorPosition { x, y, floor } = client.world_spatial().actor_position;
     while let Some(entry) = client.inventory().and_then(|inventory| {
         (inventory.entries.len() > 4)
             .then(|| {
@@ -524,14 +522,14 @@ async fn view_limit(clients: &SeamClients<'_>) -> TestResult {
             &mut client,
             &items::ItemMoveIntent {
                 source: entry.handle,
-                destination: To::Container(bag, None),
+                destination: To::Ground(items::WorldTilePosition { x, y, floor }),
             },
         )
         .await?;
         if reply.outcome != ItemMoveOutcome::Moved {
             return Err(format!("making room for present fixture: {reply:?}").into());
         }
-        character_prep::await_state(&mut client, "kit moved into present", |client, _| {
+        character_prep::await_state(&mut client, "kit laid on the ground", |client, _| {
             client
                 .inventory()
                 .filter(|inventory| {
@@ -620,7 +618,7 @@ async fn nested_food(client: &mut DevClientSession) -> TestResult {
     if stack.count.get() < 2 {
         return Err("nested food fixture needs at least two units in one stack".into());
     }
-    for (source, parent) in [(basket, present), (stack.handle, basket)] {
+    for (source, parent) in [(stack.handle, basket), (basket, present)] {
         let (moved, _, _) = character_prep::move_item_unless_busy(
             client,
             &items::ItemMoveIntent {
