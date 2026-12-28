@@ -25931,7 +25931,7 @@
         },
         {
           "key": "mission_2_in_a_state_of_dispair",
-          "name": "Mission 2: In a State of Dispair",
+          "name": "Mission 2: In a State of Disrepair",
           "progress": "crystalserver:quest-progress/quest/u8_7/rottin_wood_and_the_married_men/mission02",
           "start_value": 1,
           "end_value": 2,
