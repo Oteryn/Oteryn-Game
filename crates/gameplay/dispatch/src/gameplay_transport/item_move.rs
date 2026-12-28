@@ -431,6 +431,14 @@ async fn loop_move<A: FreshAdmissionAuthority>(
             (source, target),
             (ItemKey::InboxEntry(_), LoopTarget::MainBackpack)
         )
+        // A creature's corpse lies on the Ground like any other item.
+        || matches!(
+            (source, target),
+            (
+                ItemKey::Entity(_),
+                LoopTarget::MainBackpack | LoopTarget::Ground(_)
+            )
+        )
         || matches!(
             (source, target),
             (
