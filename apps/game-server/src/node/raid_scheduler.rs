@@ -143,7 +143,9 @@ fn source_order(raid: &CatalogueRaid) -> (u8, u16) {
     match raid.schedule {
         CatalogueSchedule::LegacyXml { source_order, .. } => (0, source_order),
         CatalogueSchedule::Lua { .. } => (1, 0),
-        CatalogueSchedule::Calendar { .. } | CatalogueSchedule::PostSave { .. } => (2, 0),
+        CatalogueSchedule::Calendar { .. }
+        | CatalogueSchedule::PostSave { .. }
+        | CatalogueSchedule::SaveInterval { .. } => (2, 0),
         CatalogueSchedule::Unknown => (3, 0),
     }
 }
@@ -239,6 +241,17 @@ pub(crate) fn candidates(
                     candidate.calendar_window = Some(CalendarRaidScheduleCandidate {
                         window: window.window(),
                         cadence: CalendarRaidCadence::PostSave,
+                    });
+                }
+                CatalogueSchedule::SaveInterval {
+                    window,
+                    interval_ms,
+                } => {
+                    candidate.calendar_window = Some(CalendarRaidScheduleCandidate {
+                        window: window.window(),
+                        cadence: CalendarRaidCadence::SaveInterval {
+                            interval_ms: *interval_ms,
+                        },
                     });
                 }
                 CatalogueSchedule::Unknown => return Err(RaidError::InvalidDefinition),

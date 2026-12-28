@@ -98,6 +98,10 @@ fn blood_brothers_gaining_trust() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
+    // Crystal actions_blood_goblet.lua:1-20: the bone pile yields one goblet, once.
+    let goblet = super::quest_world_callbacks_fixtures::callback("blood-brothers-blood-goblet")?;
+    let reward = goblet.effects.item_reward.as_ref().ok_or("goblet")?;
+    assert_eq!(reward.item, "oteryn:item.tibia.i8531");
     let start = Instant::now();
     let result =
         super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(NAME, 256 << 20, || {
