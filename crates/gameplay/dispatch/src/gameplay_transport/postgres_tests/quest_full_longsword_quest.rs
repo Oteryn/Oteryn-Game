@@ -1,7 +1,7 @@
 //! The retained locked door has no key action. Test both sides independently.
 //! Never credit the surface character with loot from the separate cave fixture.
 //! Crystal 201189f8 data-global/startup/tables/chest.lua:1712-1735.
-use super::annihilator_route_fixtures::{step, use_target};
+use super::annihilator_route_fixtures::{refuse_distant_use, step, use_target};
 use super::fixture::{Harness, debug};
 use super::katana_quest_journey_fixtures::{tile, walk};
 use super::quest_catalogue_chests_fixtures::cases_including;
@@ -287,6 +287,7 @@ async fn play(h: &Harness, surface: bool) -> TestResult {
         if i == 0 {
             // Stand west of the big table, still two tiles from the box.
             walk(&mut owner, &mut admitted, tile(x - 1, y + 2, floor)).await?;
+            refuse_distant_use(&mut owner, &admitted, &target).await?;
             progress(false, 0).await?;
             assert_eq!(backpack().await?, before);
         }
