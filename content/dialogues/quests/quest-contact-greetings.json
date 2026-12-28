@@ -39,9 +39,9 @@
     },
     {
       "npc": "oteryn:npc.servant_sentry",
-      "greet": "The slime has entered. Our master has left. We need help.",
-      "farewell": "Goodbye, human.",
-      "walkaway": "Goodbye, human."
+      "greet": "The. Slime. Has. Entered. Our. Master. Has. Left! We. Must. Help.",
+      "farewell": "Goodbye. Human. Being!",
+      "walkaway": "Goodbye. Human. Being!"
     }
   ]
 }
