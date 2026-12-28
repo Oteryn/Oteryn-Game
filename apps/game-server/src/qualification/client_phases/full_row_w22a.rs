@@ -315,7 +315,11 @@ pub(super) async fn travel_to_named_spawn(
     let path = authored_spawn_path(world, from, spawns, creature)
         .ok_or_else(|| format!("no reachable {creature} spawn within town route budget"))?;
     walk_town_actions(client, world, &path).await?;
-    for _ in 0..32 {
+    // An earlier hunt may have killed the only one in view: its point fills again after the
+    // authored minute.
+    let respawned = tokio::time::Instant::now() + Duration::from_secs(70);
+    let mut steps = 0;
+    while steps < 32 {
         let here = client.world_spatial().actor_position;
         let target = client
             .world_entities()
@@ -335,8 +339,16 @@ pub(super) async fn travel_to_named_spawn(
                             .max(entry.position.y.abs_diff(here.y))
                     })
             })
-            .copied()
-            .ok_or_else(|| format!("spawn route has no visible {name}"))?;
+            .copied();
+        let Some(target) = target else {
+            if tokio::time::Instant::now() >= respawned {
+                return Err(format!("spawn route has no visible {name}").into());
+            }
+            verdict::Harness::global().bounded_wait(respawned, "spawn-respawn");
+            client.service_liveness(Duration::from_millis(250)).await?;
+            continue;
+        };
+        steps += 1;
         let target = tile(target.position)?;
         let path = route(world, tile(here)?, |at| {
             at.floor == target.floor && at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)) <= 1
