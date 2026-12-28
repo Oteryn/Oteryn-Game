@@ -1774,12 +1774,16 @@
           "locator": "oteryn:quest.thawing_mini_world_change"
         },
         {
+          "path": "content/npcs/towncryer.json",
+          "locator": "thawing: Crystal 201189f8 data-global/npc/towncryer.lua:40 and Tibia Fandom spoiler rev 890265 (Messages)"
+        },
+        {
           "path": "docs/agents/evidence/OTV2-20261102-quest-patterns-0.md",
           "locator": "Thawing Mini World Change"
         },
         {
           "path": "crates/gameplay/world-change/src/daily.rs",
-          "locator": "daily.rs:thawing.lua:1-19; 14 admitted ice-flower placements"
+          "locator": "daily.rs:148-151; 15 Ice Flowers from Crystal 201189f8 data-global/scripts/world_changes/thawing.lua:4-19 (14) and Tibia Fandom spoiler rev 890265 (south of the immovable Mammoth)"
         },
         {
           "path": "crates/gameplay/durability/src/durability/item_craft/harvest.rs",
@@ -1804,7 +1808,7 @@
           "url": "https://tibia.fandom.com/index.php?curid=76268&oldid=890265"
         }
       ],
-      "reason": "Fourteen sourced flower placements use stable Added identity and current-save harvest authority; native yield, replay, restart and regrowth are composed.",
+      "reason": "Fifteen sourced flower placements use stable Added identity and current-save harvest authority; native yield, replay, restart and regrowth are composed.",
       "trigger": {
         "kind": "at_reset",
         "chance_percent": 10
