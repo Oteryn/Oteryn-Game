@@ -15,6 +15,13 @@ use std::path::{Path, PathBuf};
 use syn::ext::IdentExt as _;
 use syn::visit::{self, Visit};
 
+#[allow(
+    clippy::duplicate_mod,
+    reason = "three source scans share one package list"
+)]
+#[path = "../../../../../tools/architecture-check/src/dispatch_packages.rs"]
+mod dispatch_packages;
+
 const PLAN: &str = "docs/architecture/reviews/OTERYN_GAME_MECHANICS_COMPLETION_PLAN_2026-10-13.md";
 
 enum Gate {
@@ -119,7 +126,7 @@ const INVENTORY: &[Entry] = &[
         state: COMBAT_ENABLE,
         calls: &[
             ("gameplay_transport/attack/drain.rs", 1),
-            ("gameplay_transport/attack/ranged/damage.rs", 1),
+            ("gameplay_transport/attack/ranged.rs", 1),
             // CHARMS: real primary/secondary target regression uses the existing attack gate.
             (
                 "gameplay_transport/postgres_tests/support/all_charms_secondary_fixtures.rs",
@@ -172,10 +179,13 @@ const INVENTORY: &[Entry] = &[
         // Activity registration validates its combat room against the active content pin.
         calls: &[
             ("gameplay_transport/activity_runtime.rs", 1),
-            ("gameplay_transport/native_combat_cast.rs", 2),
+            ("gameplay_transport/actor_spell/native_combat_cast.rs", 2),
             // The casts from the memory of the Channel, with and without a rune, read the room
             // of the stored cast.
-            ("gameplay_transport/native_combat_cast/from_memory.rs", 2),
+            (
+                "gameplay_transport/actor_spell/native_combat_cast/from_memory.rs",
+                2,
+            ),
             ("gameplay_transport/rune_use_bridge/revision.rs", 1),
             // SRX-3: install the same source-qualified combat room and read Soulpit terrain.
             ("gameplay_transport/serving.rs", 1),
@@ -194,7 +204,7 @@ const INVENTORY: &[Entry] = &[
         accessor: "gate_combat_timer_continuation",
         key: "",
         state: COMBAT_ENABLE,
-        calls: &[("gameplay_transport/spell_timer_callbacks.rs", 1)],
+        calls: &[("gameplay_transport/actor_spell/spell_timer_callbacks.rs", 1)],
     },
     Entry {
         gate: "chase step",
@@ -333,9 +343,9 @@ const INVENTORY: &[Entry] = &[
         calls: &[
             // Initial field damage now captures the qualified damage room
             // before it returns the Channel guards for SQL staging.
-            ("gameplay_transport/field_step_ingress.rs", 1),
-            ("gameplay_transport/player_field.rs", 2),
-            ("gameplay_transport/spell_periodic.rs", 1),
+            ("gameplay_transport/actor_spell/field_step_ingress.rs", 1),
+            ("gameplay_transport/actor_spell/player_field.rs", 2),
+            ("gameplay_transport/actor_spell/spell_periodic.rs", 1),
         ],
     },
     Entry {
@@ -348,7 +358,10 @@ const INVENTORY: &[Entry] = &[
             pr: 2112,
         },
         // The cast and its commit, and the three of `bundle_world_opens_locate_message_and_vertical_move`.
-        calls: &[("gameplay_transport/parameter_cast.rs", 5)],
+        calls: &[
+            ("gameplay_transport/actor_spell/parameter_cast.rs", 2),
+            ("gameplay_transport/parameter_cast.rs", 3),
+        ],
     },
     Entry {
         gate: "parameter cast and its commit: vertical move",
@@ -389,9 +402,12 @@ const INVENTORY: &[Entry] = &[
             task: "MAGIC-ITEMS-1",
         },
         calls: &[
-            ("gameplay_transport/world_item_cast.rs", 2),
+            ("gameplay_transport/actor_spell/world_item_cast.rs", 2),
             // The cast from memory holds its guards from the room to the installation.
-            ("gameplay_transport/world_item_cast/from_memory.rs", 1),
+            (
+                "gameplay_transport/actor_spell/world_item_cast/from_memory.rs",
+                1,
+            ),
         ],
     },
     // Field ingress is the WORLDINT-ADMIT-1 child of LOOP-WORLD-1 (plan row MAGIC-SUMMON-1).
@@ -407,7 +423,7 @@ const INVENTORY: &[Entry] = &[
             ("gameplay_transport/field_removal.rs", 1),
             // One qualified room is captured before the detached STEP read
             // and reused for its generation-fenced publication.
-            ("gameplay_transport/field_step_ingress.rs", 1),
+            ("gameplay_transport/actor_spell/field_step_ingress.rs", 1),
             // Paced movement admits the native blood listener only through this field gate.
             ("gameplay_transport/paced_movement.rs", 1),
             ("gameplay_transport/postgres_tests/field_runes.rs", 2),
@@ -443,7 +459,7 @@ const INVENTORY: &[Entry] = &[
             // Ground dispensers and map-base cask minting both require the ground owner proof.
             ("gameplay_transport/item_craft/dispenser.rs", 2),
             ("gameplay_transport/item_craft/planting.rs", 1),
-            ("gameplay_transport/novelty_ground_use.rs", 1),
+            ("gameplay_transport/novelty_item_use/ground.rs", 1),
             // Oramond (q115): a ground survey callback needs the ground owner proof.
             ("gameplay_transport/quest_callbacks/survey.rs", 1),
             // The SP04 deferral check and the Blue Present drop tile both need the ground proof.
@@ -508,17 +524,31 @@ fn repository_root() -> PathBuf {
 
 #[allow(clippy::expect_used)]
 fn parse_source(relative: &str) -> syn::File {
-    let package = if relative.starts_with("src/gameplay_transport/") {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
+    let packages = if relative.starts_with("src/gameplay_transport/") {
+        transport_packages()
     } else {
-        Path::new(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../../apps/game-server"
-        ))
+        vec![repository_root().join("apps/game-server")]
     };
-    let path = package.join(relative);
-    let source = std::fs::read_to_string(&path).expect("production source");
-    syn::parse_file(&source).expect("production source parses")
+    // The same module may have a part in more than one package of the transport.
+    packages
+        .iter()
+        .map(|package| package.join(relative))
+        .filter(|path| path.is_file())
+        .map(|path| {
+            let source = std::fs::read_to_string(path).expect("production source");
+            syn::parse_file(&source).expect("production source parses")
+        })
+        .reduce(|mut file, part| {
+            file.items.extend(part.items);
+            file
+        })
+        .expect("production source")
+}
+
+#[allow(clippy::expect_used)]
+fn transport_packages() -> Vec<PathBuf> {
+    dispatch_packages::dispatch_packages(&repository_root().join("crates/gameplay"))
+        .expect("dispatch packages")
 }
 
 #[allow(clippy::expect_used)]
@@ -875,8 +905,13 @@ fn mentions_of(names: &[&str]) -> BTreeMap<(String, String), usize> {
     ))
     .join("src");
     let mut calls = BTreeMap::new();
-    let transport_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut sources = vec![root.clone(), transport_root.clone()];
+    let mut roots = vec![root];
+    roots.extend(
+        transport_packages()
+            .iter()
+            .map(|package| package.join("src")),
+    );
+    let mut sources = roots.clone();
     while let Some(path) = sources.pop() {
         if path.is_dir() {
             let entries = std::fs::read_dir(&path).expect("source directory");
@@ -886,9 +921,9 @@ fn mentions_of(names: &[&str]) -> BTreeMap<(String, String), usize> {
         if path.extension().is_none_or(|extension| extension != "rs") {
             continue;
         }
-        let relative = path
-            .strip_prefix(&root)
-            .or_else(|_| path.strip_prefix(&transport_root))
+        let relative = roots
+            .iter()
+            .find_map(|root| path.strip_prefix(root).ok())
             .expect("source under src")
             .to_string_lossy()
             .replace('\\', "/");
@@ -903,7 +938,9 @@ fn mentions_of(names: &[&str]) -> BTreeMap<(String, String), usize> {
         for name in names {
             let count = mentions(tokens.begin(), name);
             if count > 0 {
-                calls.insert(((*name).to_owned(), relative.clone()), count);
+                *calls
+                    .entry(((*name).to_owned(), relative.clone()))
+                    .or_default() += count;
             }
         }
     }
@@ -921,7 +958,10 @@ fn every_gate_call_is_inventoried() {
                 .map(|(file, count)| ((entry.accessor.to_owned(), (*file).to_owned()), *count))
         })
         .collect();
-    let names: Vec<&str> = INVENTORY.iter().map(|entry| entry.accessor).collect();
+    // The arms of a keyed accessor share its name, which is to be counted once.
+    let mut names: Vec<&str> = INVENTORY.iter().map(|entry| entry.accessor).collect();
+    names.sort_unstable();
+    names.dedup();
     assert_eq!(
         mentions_of(&names),
         expected,
@@ -1151,7 +1191,11 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/support/kill_reward_e2e_fixtures.rs",
         1,
     ),
-    ("gameplay_transport/mod.rs", 4),
+    // The combat package reads the rooms through its host: import and return types only.
+    ("gameplay_transport/combat_host.rs", 3),
+    ("gameplay_transport/host.rs", 3),
+    // The core defines the field and its accessor; both packages re-export the type.
+    ("gameplay_transport/mod.rs", 5),
     ("gameplay_transport/monk_save_postgres_tests.rs", 1),
     ("gameplay_transport/parameter_cast.rs", 3),
     ("gameplay_transport/postgres_tests/admit_cap_2.rs", 2),
@@ -1525,9 +1569,104 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         2,
     ),
     ("gameplay_transport/postgres_tests/wrath_payback.rs", 1),
+    // The step picture of a wandering NPC: one test World with its own room.
+    (
+        "gameplay_transport/postgres_tests/s10_wandering/npc_step_motion.rs",
+        1,
+    ),
     // The two-player world binds only its published combat room; it never builds a bundle World.
     (
         "gameplay_transport/postgres_tests/support/two_player_world_fixtures.rs",
+        1,
+    ),
+    // Quest audit journeys and their shared route fixture bind their test room; they never build a
+    // bundle World.
+    (
+        "gameplay_transport/postgres_tests/quest_full_beggar_outfits_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_children_of_the_revolution_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_dark_trails_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_draccoon_herald_outfits_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_dream_warrior_outfits_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_feaster_of_souls_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_glooth_engineer_outfits_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_hand_of_the_inquisition_outfits_quest.rs",
+        2,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_krailos_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_opticording_sphere_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_poltergeist_outfits_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_revenant_outfits_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_rootwalker_outfits_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_rottin_wood_and_the_married_men_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_soul_war_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_the_ancient_tombs_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_the_isle_of_evil_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_tibia_tales.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_unnatural_selection_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_waterskin_of_mead_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_yalaharian_outfits_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/support/quest_routes_fixtures.rs",
         1,
     ),
 ];
@@ -1852,7 +1991,7 @@ fn source_room_compatibility_accessors_delegate_to_canonical_owner()
     };
     assert!(block.trait_.is_none() && block.unsafety.is_none());
     assert!(matches!(&*block.self_ty, syn::Type::Path(path)
-        if path_name(&path.path) == "super::ComposedFreshAdmission"));
+        if path_name(&path.path) == "super::AdmissionOwners"));
     assert_eq!(block.items.len(), 2);
     for (item, (alias, canonical)) in block.items.iter().zip([
         ("effective_movement_cells", "movement_cells"),

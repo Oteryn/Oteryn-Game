@@ -120,12 +120,22 @@ pub fn dispatch<'a>(
     })
 }
 
+oteryn_gameplay_world_change::content_constants! {
+    "../../../../content/interactions/sand-digging.json",
+    sand: u32,
+    scarab_coin: u32,
+    marked_action: u16,
+    hole_rolls: [u32; 2],
+    coin_roll: u32,
+    scarab_rolls: [u32; 2],
+}
+
 /// Desert sand, the only ground a shovel searches.
-pub const SAND: u32 = 231;
+pub const SAND: u32 = FACTS.sand;
 /// The coin that lies under it.
-pub const SCARAB_COIN: u32 = 3042;
+pub const SCARAB_COIN: u32 = FACTS.scarab_coin;
 /// The tile action of the marked digging places.
-pub const MARKED_SAND_ACTION: u16 = 100;
+pub const MARKED_SAND_ACTION: u16 = FACTS.marked_action;
 
 /// What one shovel use on sand finds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,10 +150,15 @@ pub enum SandDig {
 /// Crystal 201189f8 data-global/scripts/lib/register_actions.lua:425-436. One roll of 1..=100
 /// is tested in this order, so a marked place never yields the coin.
 pub fn dig_sand(roll: u32, target_action: Option<u16>) -> SandDig {
+    const HOLE_FIRST: u32 = FACTS.hole_rolls[0];
+    const HOLE_LAST: u32 = FACTS.hole_rolls[1];
+    const COIN: u32 = FACTS.coin_roll;
+    const SCARAB_FIRST: u32 = FACTS.scarab_rolls[0];
+    const SCARAB_LAST: u32 = FACTS.scarab_rolls[1];
     match roll {
-        1..=20 if target_action == Some(MARKED_SAND_ACTION) => SandDig::Hole,
-        1 => SandDig::Coin,
-        96..=100 => SandDig::Scarab,
+        HOLE_FIRST..=HOLE_LAST if target_action == Some(MARKED_SAND_ACTION) => SandDig::Hole,
+        COIN => SandDig::Coin,
+        SCARAB_FIRST..=SCARAB_LAST => SandDig::Scarab,
         _ => SandDig::Nothing,
     }
 }
