@@ -1170,11 +1170,16 @@ mod tests {
     fn iceberg_raid_journey_allows_the_staging_survey_save() -> Result<(), String> {
         let state =
             loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
-        let (quest, current, previous) = gameplay_predecessors()
-            .find(|row| row.0 == "oteryn:quest.authored.chakoya_iceberg_mini_world_change")
-            .ok_or("Chakoya Iceberg row")?;
-        assert_eq!(state.catalogue().definition_hash(quest), Some(current));
-        assert!(npc_rules::legacy_defaults(state.catalogue(), quest, &previous[0]).is_some());
+        let quest = "oteryn:quest.authored.chakoya_iceberg_mini_world_change";
+        let (_, _, previous) = gameplay_predecessors()
+            .chain(authored_gameplay_predecessors())
+            .find(|row| row.0 == quest && state.catalogue().definition_hash(quest) == Some(row.1))
+            .ok_or("current Chakoya Iceberg row")?;
+        // dcc9003ce8ad is the staging survey pin.
+        let staging = hash(b"dcc9003ce8adaa91ab3c64f09d851ad985a939736cee59f41af9d89340d9c8e4");
+        for pin in previous.iter().chain([&staging]) {
+            assert!(npc_rules::legacy_defaults(state.catalogue(), quest, pin).is_some());
+        }
         Ok(())
     }
 

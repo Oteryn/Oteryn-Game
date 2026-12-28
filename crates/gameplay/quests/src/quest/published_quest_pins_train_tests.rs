@@ -249,6 +249,10 @@ fn content_train_accepts_every_changed_staging_save() -> Result<(), String> {
             hash(b"d6ad472a3ca29a8f0ce288902152fa2c0bef809e4b60247817716d286cf9cc4d"),
         ),
         (
+            "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
+            hash(b"0b382eea9acbf0a157d4ad82d6c5e55ac5bcbc5f1252fb401367c6bfb38a23c7"),
+        ),
+        (
             "oteryn:quest.authored.kazordoon_ore_wagons",
             hash(b"e11cd3ee94ce5c3bdf8408e2021607e4d39c5ca532cc10d9ac4459ab6afeb1f1"),
         ),

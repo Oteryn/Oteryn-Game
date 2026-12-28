@@ -2501,7 +2501,7 @@
       "previous": [
         "2dfe3bad83f83aacb8d261e64c33b4fb0caef04a8ff63e412f5b82adeb14ea95"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2510,7 +2510,7 @@
       "previous": [
         "4221aebf42da88e86fd6cc7d22a06d7f36c8fb1a1483bd0215207dd23aacd556"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2519,7 +2519,7 @@
       "previous": [
         "119795bf4bcf595e39530d52f9327623abe99cd9a21c9d316114e63d23c4cda9"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2529,7 +2529,7 @@
         "0ed9fdf386afe922d4854b4e7fcf6240aad53961770d374e3edb6957ab9780a2",
         "077fdadf3b09ba0d84790f8cf00f1ae152a415f1005c3bb08624a27052ea2331"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2538,7 +2538,7 @@
       "previous": [
         "56826aa088559a6db43749cb6818d76c6c35180b8c6d3acee0cdd58fd64c76a2"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2547,7 +2547,7 @@
       "previous": [
         "eff75ae5ee175c06e46ea4eaff0c033b4270c72cbb040ab8c656cd1138c0ae7f"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2557,7 +2557,7 @@
         "abf6bcc5141bc2d1d7f4b7f7fa7ab6b7bb929a9ab31689f92d35c2ae4892bdfa",
         "df8620ae335fac321af2ba24877b93a4dd7ba4b410285246f243446e96d1baaf"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2566,7 +2566,7 @@
       "previous": [
         "b04131366ed854b9aac53b09c9bb2f7427de27f45f03baff926ac50d14c3edf5"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2575,7 +2575,7 @@
       "previous": [
         "06471008edfdc378d3d567786e6008dfe8c50709d7bde7d69f06e7cff024e19d"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2584,7 +2584,7 @@
       "previous": [
         "e40fa310dc8cd91bb54565b8a89f0b41e059078b7e894254b127da1b5a6555b0"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2593,7 +2593,7 @@
       "previous": [
         "7837f846dc04483c028372f72da7826581e3e9863a1956393ef67a3e23f14715"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2602,7 +2602,7 @@
       "previous": [
         "c9f876f18d33bcc5e148d8e0e89172561c50455e1be67cccd72e75030e3a7acd"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2611,7 +2611,7 @@
       "previous": [
         "b61435f55419892aebaddce466ae9a386529b40976f13b5f4a67689c50c76a1d"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2620,7 +2620,7 @@
       "previous": [
         "40a77278c8574eb5486da3c6bc69badcf8912277dbf65ddf3b7a2a79c758acb9"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2629,7 +2629,7 @@
       "previous": [
         "1b75daf7bd1219fec3fff46027cef7f6099d78b22782ac9b84cb54575c733cd4"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2638,7 +2638,7 @@
       "previous": [
         "7b370fc064dad60d876f67ad4f9d7c1fb5b41b85447b3a756095c15f041c65a1"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2647,7 +2647,7 @@
       "previous": [
         "f40d5d553782d856cb8d61a3479800f228e5bee9b1866756b26dce2ab8eb26a8"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2656,7 +2656,7 @@
       "previous": [
         "3028487441e87eab2dac1511ae8b7f4dbd2090bd16aad91e57ba2e764a3a5e0e"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2665,7 +2665,7 @@
       "previous": [
         "db0c73ac1da220dffa3a272bc914275c1cac7b56a6e8a887c9532da07e1162a3"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2674,7 +2674,7 @@
       "previous": [
         "a6ec76b2dff0fce801c435e51b6e85ec8f308e00d9a3e8a6c2ac5dd758fa01c7"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2683,7 +2683,7 @@
       "previous": [
         "b1fc5f62f9a1ab7663b0867d5fceb4492877088aaf8baff3e9ebd49a8ce23d68"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2692,7 +2692,7 @@
       "previous": [
         "ca878dec272a30a10a4fa448281d9b47f98faf69ecfa2f123fcd7dc5727871a0"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2701,7 +2701,7 @@
       "previous": [
         "8a898a4d9465404f560bf05edb312056c990f6d8938835a2ce88558ce695d4df"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2710,7 +2710,7 @@
       "previous": [
         "d71d74d9825f3b80a962b023795f13e965eabe411ad2c1e9c55aecff8546cb7a"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2720,7 +2720,7 @@
         "a28bdf3cb4ad3b9f5d3b0a404710b73e0aed113d11072f092615c7676840843d",
         "6fab101ececa5d8f2672f1cb05dcf595c9d56d2795e6fcd12f10205ad09a7395"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2729,7 +2729,7 @@
       "previous": [
         "17d1d5c6239e5a9b23e4fdaa6ee89231368e507ced80608c055b9f66ede55ebb"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2738,7 +2738,7 @@
       "previous": [
         "4171d531d08696fa925b568af648b827d6cadee7b482f867c30fd34fee33e8b8"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2747,7 +2747,7 @@
       "previous": [
         "52f34079861497c5687b92fc1b02cc48bfd5072af466ca308c112c946c25f81f"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2756,7 +2756,7 @@
       "previous": [
         "890287ace9f140629fb561d9fe71818e5aea353839bb825cd6c78f5079cc9ae4"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2765,7 +2765,7 @@
       "previous": [
         "64b400dc438cb39a182397f76a4ec07c8dd421bbd680673dd0aba17bb8910d80"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2774,7 +2774,7 @@
       "previous": [
         "98cff065d68c1f5565ebad4bb82723a5273b7512563131ea0018f0028525d5b4"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2783,7 +2783,7 @@
       "previous": [
         "0ba7b36bde5611b04e7c98ddacb31c03b6968c4978c715a540e20485d695fa20"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2793,7 +2793,7 @@
         "8dc1362c42fd61b07819e00936f2d43e87fc64c44b7a7f379c2557d7612832d5",
         "2deb412a6f973a5c88e2915f18ca00b092cefb50ca825ac4fc3169759e19ef21"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2802,7 +2802,7 @@
       "previous": [
         "ae002be99d3196b93a23087bd929766e6160482da9fc3f36e054d91e5acc32e6"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2811,7 +2811,7 @@
       "previous": [
         "c75fdb2ec162e2c905c89f56f7511f0611ad88444d932b243440b67ed6ad7055"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2820,7 +2820,7 @@
       "previous": [
         "a29c22f2d1350bb560c1e135f6337ea6aec52a76c2b82d0d290c427c94424581"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2829,7 +2829,7 @@
       "previous": [
         "ae5a120b1f9c6ebdcb52d61e82ded4a03c7c796d2c60c86d5db5323ecacfaa9e"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2838,7 +2838,7 @@
       "previous": [
         "5de23383bec71b67399790817fa44f5c23460e2b066e80ff2324a5b476ef5f5c"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2847,7 +2847,7 @@
       "previous": [
         "928732ade19d7137546fa47c32c1e4e4b673f44d5b6471d5754b7308e5ba458b"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2856,7 +2856,7 @@
       "previous": [
         "100a589f26ce74bedb17370641470b98cd975152346fc95b3039cdf2f1dfb872"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2865,7 +2865,7 @@
       "previous": [
         "908b0b91d555489fafeab52dda2bb65a3d39be08634cd743037511aecd429e0b"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2874,7 +2874,7 @@
       "previous": [
         "82ecae838abca77e4a1de7feb2f4647fe9ac7b140b0ae0314980b6239d2de785"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2883,7 +2883,7 @@
       "previous": [
         "412c05125eccfa1d849ebc9ea6d95071fb14cb892c07707668d6c728f0b48177"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2892,7 +2892,7 @@
       "previous": [
         "089502703528e986801472ceae0276f6d66ed6a185a324e31ac50cb6be87b83f"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2901,7 +2901,7 @@
       "previous": [
         "6a74809dedf22b4517d87c904d104b4bfc9ef85854bd5a6cdef3cd6dbc7008e2"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2910,7 +2910,7 @@
       "previous": [
         "88f524d3eebeca52da906dd838ab9fc3e68ccb1ff6db7ecf904d5247e76f8560"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2920,7 +2920,7 @@
         "7a125fefdec5616c13d70db6aee02fd5d23af8422d9a46ec680027b9a0003c41",
         "4882256357664b3fb934eaed28527802aab62faec37084f65f4e6d6daa840193"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2929,7 +2929,7 @@
       "previous": [
         "043a21afc8436d2a4a6e555ce1751baadc23c1b858fbefa4265d9c844f869bfd"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2938,7 +2938,7 @@
       "previous": [
         "584b3df0c404bbbd8535e97620db2f7506197a265484a6183bfa41c999d840b2"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2947,7 +2947,7 @@
       "previous": [
         "6e2fad39b6e0c705f02e5c0044a78e39fdcab0342fb7a9ab188706b65992356b"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2956,7 +2956,7 @@
       "previous": [
         "5a7765b1239512ce87772a6d2c366b9443cd5596969c7b52ff789d50db0d501a"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2965,7 +2965,7 @@
       "previous": [
         "95ade34a646d5a3724b7aba9cb0a682aa3c9dee695d1bb48b861252b2756d6aa"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2974,7 +2974,7 @@
       "previous": [
         "5de83e7ef35fe29557872c8972d3f2111f9fce06c9bbde794d9eab1753d577c0"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2983,7 +2983,7 @@
       "previous": [
         "25381e77ed369b94362465b2e87ffc38367c3192afb05c4a018e7eb6d4055734"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -2992,7 +2992,7 @@
       "previous": [
         "560e2cb95ccf06be5cbc689445bf6f406f75da1b8ced23eb14692b496d0307fa"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -3001,7 +3001,7 @@
       "previous": [
         "83489973789a7dfed7bc744c83e9c3d3c841d75d6b54a16238b386ace5d551c4"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -3010,7 +3010,7 @@
       "previous": [
         "c7f13987f695f6fc26fe31b3c16e344b8dce5b2673f7bd804fe0bd863764c06c"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -3019,7 +3019,7 @@
       "previous": [
         "32c6df2fcc6c787e5ad5ed3d81457645cb9abf0a5a2c1906eec8efe278428820"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -3028,7 +3028,7 @@
       "previous": [
         "d8fff1fc1dc3ccdbc0e91e301f5cfc0fe1845bb9b312d32e9683811ce62e7ba2"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -3037,7 +3037,7 @@
       "previous": [
         "dba81dcea01a202ad733faf75748ad9a7aa9b2179193e7e94c3bd893a64f01a3"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -3046,7 +3046,7 @@
       "previous": [
         "2f7f339a774b76cb5bf45229530d9f9a3c779d328916264b6689179675dcd971"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -3055,7 +3055,7 @@
       "previous": [
         "9081c8d12d1fcc2c88fd99b3fedc4b41d09e74c668c68420b9766b69aedefe80"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -3064,7 +3064,7 @@
       "previous": [
         "1e9ba2d162003c4e6b05a5003cee09076e7765ed836a8d56f06eaa48bd91b56b"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -3073,7 +3073,7 @@
       "previous": [
         "63cba0e4ca19cd51b1619cd4a5e05d7148e7dc214eea2ba856005a36b4b8b928"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -3082,7 +3082,7 @@
       "previous": [
         "2b5cf97edeeeb98d1ee3ed579eda68487c7298cfd77010ab6e22b24333656f98"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -3091,7 +3091,7 @@
       "previous": [
         "c4c74a7363b38c496add8a8fd3f81a39729f225efde2debb4857d660017b702c"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -3100,7 +3100,7 @@
       "previous": [
         "ac66364f1bd45c23b495fcb751eafafed446b36a48cf10ac16af92c4170849b6"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -3109,7 +3109,7 @@
       "previous": [
         "9c88528dd067f17348788734902502fb1ce87ca9a515a240bdb1597f461ed0fa"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -3118,7 +3118,7 @@
       "previous": [
         "906fd65c84d163f00c38beb63d13e49d28b4d789b066378fb13695babebe823e"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -3127,7 +3127,7 @@
       "previous": [
         "65f7eb49763f25213fa73b3b7ae82981a70ceceb7b1394058dcb2f2cb499baef"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -3137,7 +3137,7 @@
         "b2c5cf2519b214e254e7e4e6f8750120c5f51e97a764fb007e5d2f08e6dab7cb",
         "657b8e8dbd31ff178af68ace8f069f6999de3dc3210658332a937e990f9a78a7"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "gameplay",
@@ -3147,7 +3147,7 @@
         "7ebacf7323d1c7b9caf8a7f00223c6ab8a110fa7677181142ad7ee411031bc00",
         "94d55a22bc0ef6116c81a4bfb86cab5a1d8e69c11f0a81eec0464bf2702f78ab"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "native_gameplay",
@@ -4844,1204 +4844,1211 @@
       "quest": "oteryn:quest.a_pirates_tail",
       "unit": "2dfe3bad83f83aacb8d261e64c33b4fb0caef04a8ff63e412f5b82adeb14ea95",
       "train": "a88a69b3d78ff5ddfb0303131a42f2955d70d4444ad55b1490ee70241503856a",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.a_pirates_tail",
       "unit": "91f101f8fde3b40d48238b22be7692e1cdca8b48e1b984a6721a32cd3962c10d",
       "train": "a88a69b3d78ff5ddfb0303131a42f2955d70d4444ad55b1490ee70241503856a",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.a_pirates_tail",
       "unit": "e2c6faa7fb83c73fccf1262f753f66c310340634ef0ad933f836b734ec67c9df",
       "train": "a88a69b3d78ff5ddfb0303131a42f2955d70d4444ad55b1490ee70241503856a",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.ancient_aucar_outfits_quest",
       "unit": "4221aebf42da88e86fd6cc7d22a06d7f36c8fb1a1483bd0215207dd23aacd556",
       "train": "aa95da68dda5b38a222ca2a7d8adda20dddabcc6ff9727ded4c6d345304227aa",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.authored.cartography_101_quest",
       "unit": "d6ad472a3ca29a8f0ce288902152fa2c0bef809e4b60247817716d286cf9cc4d",
       "train": "a432312acea96feb0cc3141ad864a529d796fe0ef340870660c0de1ffb478133",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
+      "unit": "0b382eea9acbf0a157d4ad82d6c5e55ac5bcbc5f1252fb401367c6bfb38a23c7",
+      "train": "bab8b121d8080785012efbdb90ea8b704fe19bfdea161b6f3ea590aeacdd6471",
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
       "unit": "e11cd3ee94ce5c3bdf8408e2021607e4d39c5ca532cc10d9ac4459ab6afeb1f1",
       "train": "bf001eab73b1be1a247fd1bfd586ef5a0bc2b3f85a03659e2e168aa37af07fdb",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.authored.kingdom_of_kormarak_quest",
       "unit": "299da386ca452bd3715cefe2ff71405897dda80a5198e725f06596c4b0e1120c",
       "train": "dc352ecef808892856b517c53bec62db2a9b581a06256f2bdd19c79176258a7b",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.authored.kingsday_mini_world_change",
       "unit": "04f05f654213c2e64768b4e18bcfda4ea795cb3f1237431efc3e0ca05336d8b7",
       "train": "7aaa4d166e8e64324eb9703ad8a4cd2551488657fbe91db9211ecd32e5fcd525",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.authored.kissing_a_pig_quest",
       "unit": "119795bf4bcf595e39530d52f9327623abe99cd9a21c9d316114e63d23c4cda9",
       "train": "cfe840cdae6a3470aabf8bc09dc2fa2998ce25f9769395c827b33c5976d8f684",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.authored.kissing_a_pig_quest",
       "unit": "9ca309d5bcd480b26c1285a7b89cba65b0dd3b1e5091c8db2e4ac298a999c293",
       "train": "cfe840cdae6a3470aabf8bc09dc2fa2998ce25f9769395c827b33c5976d8f684",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.authored.mastermind_potion_quest",
       "unit": "9de149d1bcedb6d2c7c7b06c20a7924e1f76646a913e680cce3962fbb8d7daa3",
       "train": "39466ea798b1931c73d1bd5f3378f7c3136de4ac43ee009008167d4610ccd0ac",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.authored.nomads_mini_world_change",
       "unit": "9dd47c8d64750e0c2fb4c556cd0b1fe43a2369895afd56ae33d8924efb2cba81",
       "train": "80a186fcf574861195cfceeb1e931ace0202bbc7b90a2865b3b7ca08b710ecd4",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.authored.nomads_mini_world_change",
       "unit": "f6bfe8ab1b8544286544e7151d250780b00ec25eee0ca7591522f0dc48027814",
       "train": "80a186fcf574861195cfceeb1e931ace0202bbc7b90a2865b3b7ca08b710ecd4",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.authored.podzilla_quest",
       "unit": "077fdadf3b09ba0d84790f8cf00f1ae152a415f1005c3bb08624a27052ea2331",
       "train": "210796888073b5f0463719647f8d9c9cf0ef149f3d2f04f812b9238f3358bc47",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.authored.podzilla_quest",
       "unit": "0ed9fdf386afe922d4854b4e7fcf6240aad53961770d374e3edb6957ab9780a2",
       "train": "210796888073b5f0463719647f8d9c9cf0ef149f3d2f04f812b9238f3358bc47",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.authored.royal_bounacean_advisor_outfits_quest",
       "unit": "3af83a7b4a945e77b9b9e80bc332410c7269f6c164815a9010e6dab46188ea44",
       "train": "b2f14a3c2f1703a2c487d80b231929ad5e3c368300fbad49178b99dacfdd1250",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.authored.the_colours_of_magic",
       "unit": "68f4378e09cc74cf1f75a6c9ddcd8b5e1c79a8d864f22fb65dd55540d88ffcc9",
       "train": "35dc5e4f252b277669b4dedf9ad969fdc150c102629d733483c81313bfaa5ec6",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.authored.the_lightbearer",
       "unit": "4a73dda518ec013e2fd9bb49ecb502d2d4065ac221c286e35b035674cc001b59",
       "train": "6eec7caad901d433f51056fa3ce7c3da1219c46a15affbab011a387bbbb2d6c8",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.authored.the_lightbearer",
       "unit": "56826aa088559a6db43749cb6818d76c6c35180b8c6d3acee0cdd58fd64c76a2",
       "train": "6eec7caad901d433f51056fa3ce7c3da1219c46a15affbab011a387bbbb2d6c8",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.between_the_lines_quest",
       "unit": "eff75ae5ee175c06e46ea4eaff0c033b4270c72cbb040ab8c656cd1138c0ae7f",
       "train": "3bacc1315f8fc9482d59218885c0588de724a7ec960f42ee2fbeb5b04ca46486",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
       "unit": "843046f2213171891a909857b018c211063547dbf871b25852838260e13ca934",
       "train": "034c2ff253604a6d05a7840619b189d28ab14543eeffdff183e196cf8034d1c8",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
       "unit": "8544871368bdde7dc78b66c6a5e97cd3b326949bcffc044272a6358adf0d0c86",
       "train": "034c2ff253604a6d05a7840619b189d28ab14543eeffdff183e196cf8034d1c8",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
       "unit": "abf6bcc5141bc2d1d7f4b7f7fa7ab6b7bb929a9ab31689f92d35c2ae4892bdfa",
       "train": "034c2ff253604a6d05a7840619b189d28ab14543eeffdff183e196cf8034d1c8",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
       "unit": "df8620ae335fac321af2ba24877b93a4dd7ba4b410285246f243446e96d1baaf",
       "train": "034c2ff253604a6d05a7840619b189d28ab14543eeffdff183e196cf8034d1c8",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.blood_brothers_quest",
       "unit": "96bbd4a7d4a4fdeb5c8fc6ede4a090197b90ee4bc64c4136fc2b1681e4b2e416",
       "train": "66d3d68aabfcbc7ef9a2a665b720df661f57a54e31f14e414f0aa960847885c6",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.blood_brothers_quest",
       "unit": "b04131366ed854b9aac53b09c9bb2f7427de27f45f03baff926ac50d14c3edf5",
       "train": "66d3d68aabfcbc7ef9a2a665b720df661f57a54e31f14e414f0aa960847885c6",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.blood_brothers_quest",
       "unit": "f1d82455975c430dd9ca2c04fd7af44f46663fbc743d1579c643d3eaf8b24680",
       "train": "66d3d68aabfcbc7ef9a2a665b720df661f57a54e31f14e414f0aa960847885c6",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.brotherhood_outfits_quest",
       "unit": "06471008edfdc378d3d567786e6008dfe8c50709d7bde7d69f06e7cff024e19d",
       "train": "3844abbf94074a43145607e18a685e85fd4c552fa326311ab6f78ac2bb9f086d",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.brotherhood_outfits_quest",
       "unit": "ede6fda6f338c453d6ec8c578545a478b5df065b5834e03ca14c770910c4462f",
       "train": "3844abbf94074a43145607e18a685e85fd4c552fa326311ab6f78ac2bb9f086d",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.chayenne_realm",
       "unit": "cf99ff0b1b68f740343bc53faeff3928a1dd510b10b69f28a17c58c26f669a31",
       "train": "9096ba527b7c5b551710671b1fc1f078f67618e1946822c851a567f2526c5161",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.chayenne_realm",
       "unit": "e40fa310dc8cd91bb54565b8a89f0b41e059078b7e894254b127da1b5a6555b0",
       "train": "9096ba527b7c5b551710671b1fc1f078f67618e1946822c851a567f2526c5161",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.cradle_of_monsters",
       "unit": "4b1d176c7f4cc036a32acddc24739f3391a34823d06e14e62d223db0e6d5b7eb",
       "train": "9547b47855e5a2bc8c22891d8b250ae319b5f545abcee40ec6b0e995de055134",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.cradle_of_monsters",
       "unit": "7837f846dc04483c028372f72da7826581e3e9863a1956393ef67a3e23f14715",
       "train": "9547b47855e5a2bc8c22891d8b250ae319b5f545abcee40ec6b0e995de055134",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.cradle_of_monsters",
       "unit": "d98235dfd100caf0c3e2b6ed5f32ba0181d5e1e4240e1a05f83d245c420c2935",
       "train": "9547b47855e5a2bc8c22891d8b250ae319b5f545abcee40ec6b0e995de055134",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.cults_of_tibia_quest",
       "unit": "21c0a577a9ad4e906dab2f1a81ca60127c3c37cb8c031df4fafeeaa9a72cd184",
       "train": "e773592982197498fc6a71751f588b78bc42989a56bf7ec10b796d9e06557ee4",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.cults_of_tibia_quest",
       "unit": "c298cddb7a619c8b51be6e6df8a4ffa2e23fee4950aa2a7cfe46b5a0a83d776c",
       "train": "e773592982197498fc6a71751f588b78bc42989a56bf7ec10b796d9e06557ee4",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.cults_of_tibia_quest",
       "unit": "c9f876f18d33bcc5e148d8e0e89172561c50455e1be67cccd72e75030e3a7acd",
       "train": "e773592982197498fc6a71751f588b78bc42989a56bf7ec10b796d9e06557ee4",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.dark_trails_quest",
       "unit": "5c2476ba54f51d48561a7f56d31801d2b2faa3df4a4ffb8ffc7b778a9f8713be",
       "train": "5dee515061bddb88e34e1c8a583cc2738d44f5ce615c066d1fdf49244a46e4e7",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.dark_trails_quest",
       "unit": "b61435f55419892aebaddce466ae9a386529b40976f13b5f4a67689c50c76a1d",
       "train": "5dee515061bddb88e34e1c8a583cc2738d44f5ce615c066d1fdf49244a46e4e7",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.dark_trails_quest",
       "unit": "e1c0ccfd0bbbd1726853732d3110d9602e20ed7146c2d3dbb46f6c3ea1591dca",
       "train": "5dee515061bddb88e34e1c8a583cc2738d44f5ce615c066d1fdf49244a46e4e7",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.dark_trails_quest",
       "unit": "e8ad9c29d505de4bd20e701932281d64e7620cbe5e16016192be72614df545d3",
       "train": "5dee515061bddb88e34e1c8a583cc2738d44f5ce615c066d1fdf49244a46e4e7",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.deeplings_worldchange",
       "unit": "40a77278c8574eb5486da3c6bc69badcf8912277dbf65ddf3b7a2a79c758acb9",
       "train": "a0f406daf2b2e9655ddf1e5aa57c94533e44f906482cd532d9d1cc55dfd0b26f",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.demon_helmet_quest",
       "unit": "1b75daf7bd1219fec3fff46027cef7f6099d78b22782ac9b84cb54575c733cd4",
       "train": "984fd26132a55bf2397a089c6d2c3a43b632d5fc6b4439663db6d0dd43fb9b05",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.demon_oak",
       "unit": "7b370fc064dad60d876f67ad4f9d7c1fb5b41b85447b3a756095c15f041c65a1",
       "train": "935e526f4792de0b54b93d151b17bd97c182849152c24553326a06a393982fb7",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.demon_oak",
       "unit": "92fd5c588ad988a33bcd5712874c665d5e8d35ee0c05aa5057223d2c4cddaf4a",
       "train": "935e526f4792de0b54b93d151b17bd97c182849152c24553326a06a393982fb7",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.demon_oak",
       "unit": "ee6a3f3c2bdc6d0e235c9ba030b1d23063ce5c0bc6c2af021f702d55430312d3",
       "train": "935e526f4792de0b54b93d151b17bd97c182849152c24553326a06a393982fb7",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.desert_dungeon_quest",
       "unit": "f40d5d553782d856cb8d61a3479800f228e5bee9b1866756b26dce2ab8eb26a8",
       "train": "a9fc97784ddd91f468723a681387d9092bf32e2b79ae9f89a6412c51b3c053c7",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.draconia_quest",
       "unit": "3028487441e87eab2dac1511ae8b7f4dbd2090bd16aad91e57ba2e764a3a5e0e",
       "train": "2b82d8c676db495511dc4cd90297cb8fa588c71d268516f6c273fd0e84a82567",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.elemental_spheres_quest",
       "unit": "15a6b5335ae3ef9e3f5248e9d5e4bce552b2c47677a639de42020b535723f640",
       "train": "4514df1e5a764bb49cda20b2f894b065ba2c7047e64eff09b8e657d2aea4de7e",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.elemental_spheres_quest",
       "unit": "877946b16940e19396575ff1f159a3b832c7f013f86d54c88a93ebd44c8cc9f2",
       "train": "4514df1e5a764bb49cda20b2f894b065ba2c7047e64eff09b8e657d2aea4de7e",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.elemental_spheres_quest",
       "unit": "db0c73ac1da220dffa3a272bc914275c1cac7b56a6e8a887c9532da07e1162a3",
       "train": "4514df1e5a764bb49cda20b2f894b065ba2c7047e64eff09b8e657d2aea4de7e",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.falconer_outfits_quest",
       "unit": "a6ec76b2dff0fce801c435e51b6e85ec8f308e00d9a3e8a6c2ac5dd758fa01c7",
       "train": "18fda4ba042267181fd957ae56ee25aac7596046741ffb28daf91f402658e765",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.feaster_of_souls_quest",
       "unit": "7c08681102af71573c120d922e239bcc2670ca46bf255779feeb84bc715cece2",
       "train": "32efab11ef6fb51ba02e9399c283d70172d1953687b5313a05d34a751f1e1a3f",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.feaster_of_souls_quest",
       "unit": "b1fc5f62f9a1ab7663b0867d5fceb4492877088aaf8baff3e9ebd49a8ce23d68",
       "train": "32efab11ef6fb51ba02e9399c283d70172d1953687b5313a05d34a751f1e1a3f",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.feral_trappers_quest",
       "unit": "ca878dec272a30a10a4fa448281d9b47f98faf69ecfa2f123fcd7dc5727871a0",
       "train": "396826c0fdfee8725729f9f7e28c6c45528b6ec49387fd469eb4b73f70c14101",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.festive_outfits_quest",
       "unit": "3d2cc78b2fcaeb4bcfa720abfbfd9c04122d6bab5fe0ab1e1675b04f9fbe90c5",
       "train": "8b5971234e9c90d9e882735589b9f73bfc2939663b8f0b16e1300b308dad660b",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.festive_outfits_quest",
       "unit": "8a898a4d9465404f560bf05edb312056c990f6d8938835a2ce88558ce695d4df",
       "train": "8b5971234e9c90d9e882735589b9f73bfc2939663b8f0b16e1300b308dad660b",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.fire_axe_quest",
       "unit": "d71d74d9825f3b80a962b023795f13e965eabe411ad2c1e9c55aecff8546cb7a",
       "train": "bb24cf7a649dc60ae0088d31a023fe67b9be0a53e0b487388dfbc94dc4d18473",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.forgotten_knowledge_quest",
       "unit": "2c3b037dd13d724ea7b0371afc5756318c94d91285bfc6620aa710bb3005899f",
       "train": "cec8bc89487ca47b74dee74fd1fc5b0de4a2862b40ae51245a9dcc3b9d745a3e",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.forgotten_knowledge_quest",
       "unit": "39800538b3c20a790038acdaa408a97c5a082006d8a7aad33e5dff54720024bb",
       "train": "cec8bc89487ca47b74dee74fd1fc5b0de4a2862b40ae51245a9dcc3b9d745a3e",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.forgotten_knowledge_quest",
       "unit": "4c96930f43d73c762b1f0e546c0f71aa11a24a504fbde760e03327b4e0db74ce",
       "train": "cec8bc89487ca47b74dee74fd1fc5b0de4a2862b40ae51245a9dcc3b9d745a3e",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.forgotten_knowledge_quest",
       "unit": "574ac9da5dbd660644de67c2c22bd2c21e4314612322b3b2c1c4e942878bbd3d",
       "train": "cec8bc89487ca47b74dee74fd1fc5b0de4a2862b40ae51245a9dcc3b9d745a3e",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.forgotten_knowledge_quest",
       "unit": "6fab101ececa5d8f2672f1cb05dcf595c9d56d2795e6fcd12f10205ad09a7395",
       "train": "cec8bc89487ca47b74dee74fd1fc5b0de4a2862b40ae51245a9dcc3b9d745a3e",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.forgotten_knowledge_quest",
       "unit": "a28bdf3cb4ad3b9f5d3b0a404710b73e0aed113d11072f092615c7676840843d",
       "train": "cec8bc89487ca47b74dee74fd1fc5b0de4a2862b40ae51245a9dcc3b9d745a3e",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.forgotten_knowledge_quest",
       "unit": "cbc0d3c2dfe847aa97daad45f4d322331ea90416ed774d5dddfc4cc7b4567281",
       "train": "cec8bc89487ca47b74dee74fd1fc5b0de4a2862b40ae51245a9dcc3b9d745a3e",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.formogar_mine_hoist",
       "unit": "17d1d5c6239e5a9b23e4fdaa6ee89231368e507ced80608c055b9f66ede55ebb",
       "train": "f074f5052d0183f360c41fd38aa413b04d5c6752e7b61e760225868b50e21311",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.giant_smithhammer_quest",
       "unit": "02d322ad993f1194f9b16fab996570c08b8d23b29d85d1cc39c19f1473e5c3e4",
       "train": "dabf21e97b3d3b108619066861acbf221144925f3174f892b44820bdf865fc02",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.giant_smithhammer_quest",
       "unit": "4171d531d08696fa925b568af648b827d6cadee7b482f867c30fd34fee33e8b8",
       "train": "dabf21e97b3d3b108619066861acbf221144925f3174f892b44820bdf865fc02",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.giant_smithhammer_quest",
       "unit": "4242553063eec3ce16dd533c848c3f6a5cd716943b713c53a713ff42d8c80ce1",
       "train": "dabf21e97b3d3b108619066861acbf221144925f3174f892b44820bdf865fc02",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.giant_smithhammer_quest",
       "unit": "50bcf5c02dbbbd3a4ac6326dcd43ea563fa96fc8b1ca5d9274d3aa989a04d215",
       "train": "dabf21e97b3d3b108619066861acbf221144925f3174f892b44820bdf865fc02",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.goblin_merchant_quest",
       "unit": "52f34079861497c5687b92fc1b02cc48bfd5072af466ca308c112c946c25f81f",
       "train": "715c3b7b4a00b3f8dc94769133882ca720f5925b74d3f72e9f8d16b27c693ee3",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.goblin_merchant_quest",
       "unit": "6a7abf586d279cd807c0ebd03967cab2116fc3bb036e72072a9ac1fccf81129b",
       "train": "715c3b7b4a00b3f8dc94769133882ca720f5925b74d3f72e9f8d16b27c693ee3",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.goblin_merchant_quest",
       "unit": "75ed65085049b76c051ac4d92a8af8d59a3d015fa4cf1c0a973d0c5287f661f2",
       "train": "715c3b7b4a00b3f8dc94769133882ca720f5925b74d3f72e9f8d16b27c693ee3",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.grave_danger_quest",
       "unit": "890287ace9f140629fb561d9fe71818e5aea353839bb825cd6c78f5079cc9ae4",
       "train": "adfb9d1fcbbee80071278d9aadfb71850491309d73d9d39e20d47ee7cff8061d",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.grave_danger_quest",
       "unit": "9f8957002452ecfe907a4be7430a5910db697ac88b74efe8dfaeab0dce568531",
       "train": "adfb9d1fcbbee80071278d9aadfb71850491309d73d9d39e20d47ee7cff8061d",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.grave_danger_quest",
       "unit": "d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a",
       "train": "adfb9d1fcbbee80071278d9aadfb71850491309d73d9d39e20d47ee7cff8061d",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.grimvale_quest",
       "unit": "64b400dc438cb39a182397f76a4ec07c8dd421bbd680673dd0aba17bb8910d80",
       "train": "bcb0771daf48f4b497cb541424a695491a3f0f306541618707f4ce37ab693f2c",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.grimvale_quest",
       "unit": "8485475de7287c1d16beffe6e14612fac04e2c8717c5c25ffb49012ea79d4de8",
       "train": "bcb0771daf48f4b497cb541424a695491a3f0f306541618707f4ce37ab693f2c",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.grimvale_quest",
       "unit": "a0c4905807edd2e05a53a4c0b8df9cf95a29998f8019c55ac861477612c12787",
       "train": "bcb0771daf48f4b497cb541424a695491a3f0f306541618707f4ce37ab693f2c",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.grimvale_quest",
       "unit": "d5d2674b5443b88874c4b864bc012815adc5ef6d89d99da93f00e72dc63525cd",
       "train": "bcb0771daf48f4b497cb541424a695491a3f0f306541618707f4ce37ab693f2c",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.grimvale_quest",
       "unit": "ec073be1d536c213bf81c914202b663a7f862ae7f78316fd97053173e3127823",
       "train": "bcb0771daf48f4b497cb541424a695491a3f0f306541618707f4ce37ab693f2c",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.heart_of_destruction_quest",
       "unit": "4d4d919cff9c211b7996f838cf149b5ce8ea2437509eb323b65eaf8535d3cb5f",
       "train": "b735c13190a2d7669cfc0fcbc0709fc603591e6882ad2a0bdb25b8e9a2f1455b",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.heart_of_destruction_quest",
       "unit": "98cff065d68c1f5565ebad4bb82723a5273b7512563131ea0018f0028525d5b4",
       "train": "b735c13190a2d7669cfc0fcbc0709fc603591e6882ad2a0bdb25b8e9a2f1455b",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.hero_of_rathleton_quest",
       "unit": "0ba7b36bde5611b04e7c98ddacb31c03b6968c4978c715a540e20485d695fa20",
       "train": "ed52b1feedfac1a73c33db7be8b28f18d3026055afa1dd592e90ebfc2ceee40e",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.hero_of_rathleton_quest",
       "unit": "cab96523f101dda9dea22ea0b0c6b3a88054c5c5f71949e5f93f205fac1495f6",
       "train": "ed52b1feedfac1a73c33db7be8b28f18d3026055afa1dd592e90ebfc2ceee40e",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.hunting_for_tokens",
       "unit": "2d9c2d53f7ad233d907fd87905dd9686aa5ba0c7b170e9a365b9ec056cec4a4a",
       "train": "5bd72a8f3da9fadebd7895b60108bb99566c5487c6690b82971fa10e1edc9330",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.hunting_for_tokens",
       "unit": "2deb412a6f973a5c88e2915f18ca00b092cefb50ca825ac4fc3169759e19ef21",
       "train": "5bd72a8f3da9fadebd7895b60108bb99566c5487c6690b82971fa10e1edc9330",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.hunting_for_tokens",
       "unit": "8dc1362c42fd61b07819e00936f2d43e87fc64c44b7a7f379c2557d7612832d5",
       "train": "5bd72a8f3da9fadebd7895b60108bb99566c5487c6690b82971fa10e1edc9330",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.hydra_egg_quest",
       "unit": "78c0d4800b0094afbdf9a91ad444c7b8adbad1b2c6c5d8b3b48602837c69ffca",
       "train": "101080b80543a2edd0f97fbcc731e198d34786c706a44667fc44e39a10e74d9e",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.hydra_egg_quest",
       "unit": "ae002be99d3196b93a23087bd929766e6160482da9fc3f36e054d91e5acc32e6",
       "train": "101080b80543a2edd0f97fbcc731e198d34786c706a44667fc44e39a10e74d9e",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.hydra_egg_quest",
       "unit": "c2247451fc15ba29360c581a59805205a6b8d3a606392342f1c99660cfdea6fa",
       "train": "101080b80543a2edd0f97fbcc731e198d34786c706a44667fc44e39a10e74d9e",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.illuminator_outfits_quest",
       "unit": "c75fdb2ec162e2c905c89f56f7511f0611ad88444d932b243440b67ed6ad7055",
       "train": "9d11130bdeaf7f3c5d4b470d6362f0d8b61d49d106af5f6b0fbf7bdd7e74df07",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.in_service_of_yalahar_quest",
       "unit": "12af76ffa470d1299471c5e1aed0f57bba87b6190432ffe88b0e939106b08bf0",
       "train": "23d5e2f2ee2fdd1e4f3961780e79214506a578e1724b485b4da82a26e83ca141",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.in_service_of_yalahar_quest",
       "unit": "a29c22f2d1350bb560c1e135f6337ea6aec52a76c2b82d0d290c427c94424581",
       "train": "23d5e2f2ee2fdd1e4f3961780e79214506a578e1724b485b4da82a26e83ca141",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.in_service_of_yalahar_quest",
       "unit": "f9a20365d15bb67d04499035fdb559c0081d9b553aaa1dd4bab3090cfa8720cc",
       "train": "23d5e2f2ee2fdd1e4f3961780e79214506a578e1724b485b4da82a26e83ca141",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.kilmaresh_quest",
       "unit": "9b32359565c4a24f3174c4529cd98898e1cdda5105ed24000da3b236d2f7ab2d",
       "train": "cd79afddc13a02a2606f3f92069d8ed542b189100420c8547d8be405a6b55f13",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.kilmaresh_quest",
       "unit": "ae5a120b1f9c6ebdcb52d61e82ded4a03c7c796d2c60c86d5db5323ecacfaa9e",
       "train": "cd79afddc13a02a2606f3f92069d8ed542b189100420c8547d8be405a6b55f13",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.krailos_quest",
       "unit": "5de23383bec71b67399790817fa44f5c23460e2b066e80ff2324a5b476ef5f5c",
       "train": "f31be55f7dec0cc7f62f14f8c49f0f336b5eae7bb4e5148845ce538c5e00b50e",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.machinery_of_war_quest",
       "unit": "928732ade19d7137546fa47c32c1e4e4b673f44d5b6471d5754b7308e5ba458b",
       "train": "a0da002cf18e55ca7c624429dde7bc20bb7220dc43bbaf79e67961e5b29f2171",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.nightmare_isles_mini_world_change",
       "unit": "100a589f26ce74bedb17370641470b98cd975152346fc95b3039cdf2f1dfb872",
       "train": "502f4ddca15bacc19121784a4e94b195f27af2bf4ed0751a48bd0916d25ed72e",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.nightmare_isles_mini_world_change",
       "unit": "3466bce9817c9910313a241c70e90f270f81f57eae30960b5c76631703d8386e",
       "train": "502f4ddca15bacc19121784a4e94b195f27af2bf4ed0751a48bd0916d25ed72e",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.nightmare_outfits_quest",
       "unit": "908b0b91d555489fafeab52dda2bb65a3d39be08634cd743037511aecd429e0b",
       "train": "19cef0d526af39ecc8feebbece902cf712383e11fed9059059856b251a754378",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.nightmare_outfits_quest",
       "unit": "94c713f65a98cab2f89310ad09ef462258c9c639dada43c302e423f46919fcb0",
       "train": "19cef0d526af39ecc8feebbece902cf712383e11fed9059059856b251a754378",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.nightmare_outfits_quest",
       "unit": "dc94a505cae469502aacecb2886cf794f483a0a5082583c9c9fdf505f592bca2",
       "train": "19cef0d526af39ecc8feebbece902cf712383e11fed9059059856b251a754378",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.primal_ordeal_quest",
       "unit": "82ecae838abca77e4a1de7feb2f4647fe9ac7b140b0ae0314980b6239d2de785",
       "train": "2d09a7fcdb4be35c6e45868a24a0cf27f9082a5a76e62ba9f1fc4ba1ddfcc06c",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.roshamuul_quest",
       "unit": "412c05125eccfa1d849ebc9ea6d95071fb14cb892c07707668d6c728f0b48177",
       "train": "3098d75ffac074720b17dfbaff9c253b28d517293bba32d5da69c83cd934fb7b",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.rottin_wood_and_the_married_men_quest",
       "unit": "089502703528e986801472ceae0276f6d66ed6a185a324e31ac50cb6be87b83f",
       "train": "2233807422ff964e6b8ab36a7ace647a6a34ffe6fde9c03584c5732fb6f9983f",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.rottin_wood_and_the_married_men_quest",
       "unit": "85b430e286ddb1ea0388455d39d951f5ea8a6aa1437fe323009d5f1252935fad",
       "train": "2233807422ff964e6b8ab36a7ace647a6a34ffe6fde9c03584c5732fb6f9983f",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.shadows_of_yalahar_quest",
       "unit": "6a74809dedf22b4517d87c904d104b4bfc9ef85854bd5a6cdef3cd6dbc7008e2",
       "train": "83bf92d0380610e57f576e640719789a1303ec105a38db5b5abc31c1508d7f2e",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.shadows_of_yalahar_quest",
       "unit": "8ba1d372a05df2102c6707180ed87a4adf012c85f68650d9d5738b2687540774",
       "train": "83bf92d0380610e57f576e640719789a1303ec105a38db5b5abc31c1508d7f2e",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.sinatuki_quest",
       "unit": "88f524d3eebeca52da906dd838ab9fc3e68ccb1ff6db7ecf904d5247e76f8560",
       "train": "d7cfcaaa3ac5cb002625d573891eb5f1dd11b98b3927216ff228785f9ded828c",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.spike_task",
       "unit": "4882256357664b3fb934eaed28527802aab62faec37084f65f4e6d6daa840193",
       "train": "d5912ed11dd00574226128fa3094c0d4508fbe73a8889ca445dc2293eea8c8c0",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.spike_task",
       "unit": "7a125fefdec5616c13d70db6aee02fd5d23af8422d9a46ec680027b9a0003c41",
       "train": "d5912ed11dd00574226128fa3094c0d4508fbe73a8889ca445dc2293eea8c8c0",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.spike_task",
       "unit": "7b897e36d812c3d514522b6ab27fcbb2675797b7b90310147676d4802dc0ba76",
       "train": "d5912ed11dd00574226128fa3094c0d4508fbe73a8889ca445dc2293eea8c8c0",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.spirithunters_quest",
       "unit": "043a21afc8436d2a4a6e555ce1751baadc23c1b858fbefa4265d9c844f869bfd",
       "train": "a99ed21ec0e52e76c9a4a1ce311cec82ebc8417d747cee7ec3ec186e70804b81",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.swamp_fever_world_change",
       "unit": "584b3df0c404bbbd8535e97620db2f7506197a265484a6183bfa41c999d840b2",
       "train": "84e2baf11e4404398a36005905314c549e94c7602df078a4abca5b5001606833",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.targuna_quest",
       "unit": "27e5b9cfdb622bd9c644c340e96b7afe3eae0fef0e4d2deae6b3f3e255eba79e",
       "train": "97bd547417777acacc93fb7916bb346295c515b5d8905655e658c1cee0420a81",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.targuna_quest",
       "unit": "6e2fad39b6e0c705f02e5c0044a78e39fdcab0342fb7a9ab188706b65992356b",
       "train": "97bd547417777acacc93fb7916bb346295c515b5d8905655e658c1cee0420a81",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_ancient_tombs_quest",
       "unit": "5a7765b1239512ce87772a6d2c366b9443cd5596969c7b52ff789d50db0d501a",
       "train": "d93d107aee79ef43d950a64e23cdc9433a084a11aa02e6e72c79c10fbb2a440d",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_annihilator_quest",
       "unit": "95ade34a646d5a3724b7aba9cb0a682aa3c9dee695d1bb48b861252b2756d6aa",
       "train": "6d399001efb5dcb9432ec473b487fffb2d0478f0d8a4da747b4c979f688b5a77",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_beginning_quest",
       "unit": "5de83e7ef35fe29557872c8972d3f2111f9fce06c9bbde794d9eab1753d577c0",
       "train": "16ab0a582162fecfc4055d4e41187d215911030dd6389cd269796dc723847123",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_beginning_quest",
       "unit": "b192b6a7b8470fcff0dd3385f370d569032e8a112d422493b316e83fd575af29",
       "train": "16ab0a582162fecfc4055d4e41187d215911030dd6389cd269796dc723847123",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_beginning_quest",
       "unit": "e7262552558e41f8213c5f4a8dd38f9b976f772606b06df3ba258b3fd545e0ec",
       "train": "16ab0a582162fecfc4055d4e41187d215911030dd6389cd269796dc723847123",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_dream_courts_quest",
       "unit": "25381e77ed369b94362465b2e87ffc38367c3192afb05c4a018e7eb6d4055734",
       "train": "53c865405bf981c67014c591db63ad70621165bae46bca1997064cb521067f24",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_dream_courts_quest",
       "unit": "98c56662279e833a7eb8ac51c9b7f50617da843296f61af6b8d3a69d306464b5",
       "train": "53c865405bf981c67014c591db63ad70621165bae46bca1997064cb521067f24",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_dream_courts_quest",
       "unit": "9b3ceab7affc7d990a0cee19c8b7d32af276d397b377e03eabdbb87d58ec67c6",
       "train": "53c865405bf981c67014c591db63ad70621165bae46bca1997064cb521067f24",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_dream_courts_quest",
       "unit": "c89c612f97cb1432dad032e8547ce766cb4fbd3d6584a056aaaab7603ad02940",
       "train": "53c865405bf981c67014c591db63ad70621165bae46bca1997064cb521067f24",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_first_dragon_quest",
       "unit": "3a2bed41e189d53d5eb195530401b20a51e0635e0ae35c7ce4825d3ec0403755",
       "train": "4de6e0670361a9fe8bc8280be458393788f6c754a11a6921160824cd6de768bd",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_first_dragon_quest",
       "unit": "560e2cb95ccf06be5cbc689445bf6f406f75da1b8ced23eb14692b496d0307fa",
       "train": "4de6e0670361a9fe8bc8280be458393788f6c754a11a6921160824cd6de768bd",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
       "unit": "1eec06cf57bac242209652627a3c791a2978d73541ea6b874baf04c85a39a5e2",
       "train": "f068b337dc407c3e318997c052dc37e69a70a9a48170fde0ba58bdc04d3516b0",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
       "unit": "35fe5d0a0cff3a0feee0c14d2d1c8a81bc1c86a3f676a450a33903202d0c7586",
       "train": "f068b337dc407c3e318997c052dc37e69a70a9a48170fde0ba58bdc04d3516b0",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
       "unit": "83489973789a7dfed7bc744c83e9c3d3c841d75d6b54a16238b386ace5d551c4",
       "train": "f068b337dc407c3e318997c052dc37e69a70a9a48170fde0ba58bdc04d3516b0",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_ice_islands_quest",
       "unit": "07e89fcbb426a26149dd68434bca64c22b255abccf3f409c7e15f5ae72e36f3b",
       "train": "728800eb9a328d527fa91ae9d615ba2978a6d987ae30d0abf3ce5f70c4c19da7",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_ice_islands_quest",
       "unit": "8795c038873f036667b9c75335f73a80544b12e25fb72e7da15f90531c4e388d",
       "train": "728800eb9a328d527fa91ae9d615ba2978a6d987ae30d0abf3ce5f70c4c19da7",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_ice_islands_quest",
       "unit": "b31bab1af5526262b5b0590cf13b3b99947d18fe0d40ff1fbbbf24189199fdea",
       "train": "728800eb9a328d527fa91ae9d615ba2978a6d987ae30d0abf3ce5f70c4c19da7",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_ice_islands_quest",
       "unit": "c7f13987f695f6fc26fe31b3c16e344b8dce5b2673f7bd804fe0bd863764c06c",
       "train": "728800eb9a328d527fa91ae9d615ba2978a6d987ae30d0abf3ce5f70c4c19da7",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_ice_islands_quest",
       "unit": "ecc550cc6a104ed087567a44323713533b933a7bddfe68369f50650736078fc9",
       "train": "728800eb9a328d527fa91ae9d615ba2978a6d987ae30d0abf3ce5f70c4c19da7",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_ice_islands_quest",
       "unit": "fdaedce30df4cf940d0022e341e5c0e9be4025a17564ae8f0fed960e350cfe4e",
       "train": "728800eb9a328d527fa91ae9d615ba2978a6d987ae30d0abf3ce5f70c4c19da7",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_inquisition_quest",
       "unit": "072963573a04f538f1746de44e9e5f812079490e7dfbaab32ada96ab9a5717d8",
       "train": "091d7c65cdb42aea3c4be1a5cbb1ad494f8c302fca027bf271502ccb0064d2a0",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_inquisition_quest",
       "unit": "32c6df2fcc6c787e5ad5ed3d81457645cb9abf0a5a2c1906eec8efe278428820",
       "train": "091d7c65cdb42aea3c4be1a5cbb1ad494f8c302fca027bf271502ccb0064d2a0",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_isle_of_evil_quest",
       "unit": "063525d5b372fd2b4063fda23fedc59308e4bb5d155c286408c6cfcff58abf36",
       "train": "85381b5e4e9ccec82aba9c54bb2f2885224a3176402c40a8026f187b355c0641",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_isle_of_evil_quest",
       "unit": "d8fff1fc1dc3ccdbc0e91e301f5cfc0fe1845bb9b312d32e9683811ce62e7ba2",
       "train": "85381b5e4e9ccec82aba9c54bb2f2885224a3176402c40a8026f187b355c0641",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_order_of_the_stag_quest",
       "unit": "50aaaf2adf952aca1fbad27ac53790dc70133897506eba1e64d0259ed8f53cb7",
       "train": "7eb87b44e3fd75d9daf5bdec37f1ac8772692c91a912b6b90eaa16ccb1a93491",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_order_of_the_stag_quest",
       "unit": "dba81dcea01a202ad733faf75748ad9a7aa9b2179193e7e94c3bd893a64f01a3",
       "train": "7eb87b44e3fd75d9daf5bdec37f1ac8772692c91a912b6b90eaa16ccb1a93491",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_outlaw_camp_quest",
       "unit": "2f7f339a774b76cb5bf45229530d9f9a3c779d328916264b6689179675dcd971",
       "train": "b21b866d35ac49f58567899d996d1bcb563db122c7781187748fdb4bcde23f4b",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_pits_of_inferno_quest",
       "unit": "9081c8d12d1fcc2c88fd99b3fedc4b41d09e74c668c68420b9766b69aedefe80",
       "train": "02aadd8764bb5149ec1d8d4efacbd62fe73a03781758913f0571c34b0441c6bc",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_pits_of_inferno_quest",
       "unit": "dccbf948a4fa569c1ebf800f210ceb78815add1cac9b7ce728bb0dd4b6070001",
       "train": "02aadd8764bb5149ec1d8d4efacbd62fe73a03781758913f0571c34b0441c6bc",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_postman_missions_quest",
       "unit": "1e9ba2d162003c4e6b05a5003cee09076e7765ed836a8d56f06eaa48bd91b56b",
       "train": "ae34b26e8427134a9f335812e0d92259b73f24e1762079780f2c23ebbc931ce8",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_postman_missions_quest",
       "unit": "ddcfec08e3b0b1a2e64f97e06140f834f101c6cd2894aa4e13383a2319506f72",
       "train": "ae34b26e8427134a9f335812e0d92259b73f24e1762079780f2c23ebbc931ce8",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_queen_of_the_banshees_quest",
       "unit": "32cdd6f504fc316133423cac07489eb9164f00ea9cd93e0c550eeb5efc66f488",
       "train": "23b51d41097542aeb3d5aa5c87685b42985cc86b5238392f92e988bfc3e3eaaf",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_queen_of_the_banshees_quest",
       "unit": "63cba0e4ca19cd51b1619cd4a5e05d7148e7dc214eea2ba856005a36b4b8b928",
       "train": "23b51d41097542aeb3d5aa5c87685b42985cc86b5238392f92e988bfc3e3eaaf",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "unit": "0373128ef770a231d36ab3adc6486b683a62cc32c0ec840414b0f8456d3d6a3b",
       "train": "7d05ba805149e0ae694a964e59a04cb204e203600f2d0755304192439f31b5bd",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "unit": "2b5cf97edeeeb98d1ee3ed579eda68487c7298cfd77010ab6e22b24333656f98",
       "train": "7d05ba805149e0ae694a964e59a04cb204e203600f2d0755304192439f31b5bd",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "unit": "e5ffcd743bed8ccf830c06f6fffdadd490bd3de6b0e79c0ed6ca1498c0af8028",
       "train": "7d05ba805149e0ae694a964e59a04cb204e203600f2d0755304192439f31b5bd",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_scatterbrained_sorcerer_quest",
       "unit": "c4c74a7363b38c496add8a8fd3f81a39729f225efde2debb4857d660017b702c",
       "train": "1a9e72cfb2862e7e39c808331f9ff4494a1cc446ae5a9c48ea5b9a511c148528",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.tibia_tales",
       "unit": "3e47096ea96ec29008c3666724672aeea3489bcd8e02ce3131c5be0a2837f05f",
       "train": "153f36b205dc2145837ee72aa6873e4b55f0cebd6fc64a0cab63825f7d4d9ab2",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.tibia_tales",
       "unit": "50c8b3829555440bbd25766702bc404741367cc1cbca48cd94a33339e1f85c37",
       "train": "153f36b205dc2145837ee72aa6873e4b55f0cebd6fc64a0cab63825f7d4d9ab2",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.tibia_tales",
       "unit": "ac66364f1bd45c23b495fcb751eafafed446b36a48cf10ac16af92c4170849b6",
       "train": "153f36b205dc2145837ee72aa6873e4b55f0cebd6fc64a0cab63825f7d4d9ab2",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.tibia_tales",
       "unit": "c41bc0c269af7991629083436ab30d0f38edb3f6269466683616e1d90a80b15e",
       "train": "153f36b205dc2145837ee72aa6873e4b55f0cebd6fc64a0cab63825f7d4d9ab2",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.too_hot_to_handle_quest",
       "unit": "14c9bb6975c626fdaf29e2df63ebf14b6361197767e6adf1790c8e3cdc15bd29",
       "train": "d4ddab637516851ed36baea1f363ea0d761975c1e75eb1e9e508b921a0b9e7b0",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.too_hot_to_handle_quest",
       "unit": "9c88528dd067f17348788734902502fb1ce87ca9a515a240bdb1597f461ed0fa",
       "train": "d4ddab637516851ed36baea1f363ea0d761975c1e75eb1e9e508b921a0b9e7b0",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.too_hot_to_handle_quest",
       "unit": "c627413423f62a744b8e64eb1b46b4789b123683cb7247e3c1689157c0002be0",
       "train": "d4ddab637516851ed36baea1f363ea0d761975c1e75eb1e9e508b921a0b9e7b0",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.treasure_hunt_quest",
       "unit": "906fd65c84d163f00c38beb63d13e49d28b4d789b066378fb13695babebe823e",
       "train": "a4f4b75b98fae750bc8e27a1af4feff0b1132a3bff4f39544b0ae559b28fd849",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.troll_sabotage_quest",
       "unit": "65f7eb49763f25213fa73b3b7ae82981a70ceceb7b1394058dcb2f2cb499baef",
       "train": "62e5971cb8262a617a674887c8ed7c25587707bc93875ad8c4b1f9e5abda2b1e",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.within_the_tides_quest",
       "unit": "657b8e8dbd31ff178af68ace8f069f6999de3dc3210658332a937e990f9a78a7",
       "train": "86b12020e59164704d5c49640e1ac9aa20cad4867f9b1fb1fad66565010159bd",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.within_the_tides_quest",
       "unit": "b2c5cf2519b214e254e7e4e6f8750120c5f51e97a764fb007e5d2f08e6dab7cb",
       "train": "86b12020e59164704d5c49640e1ac9aa20cad4867f9b1fb1fad66565010159bd",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.wrath_of_the_emperor_quest",
       "unit": "279e2a343eafe15928bc05a956e5193b61591e90f7102d3132e0bd7acc946b4e",
       "train": "e93400f502a20e14eb46bed2299373ef0efc287842aaedb8ab04b08b9db36b0e",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.wrath_of_the_emperor_quest",
       "unit": "7ebacf7323d1c7b9caf8a7f00223c6ab8a110fa7677181142ad7ee411031bc00",
       "train": "e93400f502a20e14eb46bed2299373ef0efc287842aaedb8ab04b08b9db36b0e",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.wrath_of_the_emperor_quest",
       "unit": "94d55a22bc0ef6116c81a4bfb86cab5a1d8e69c11f0a81eec0464bf2702f78ab",
       "train": "e93400f502a20e14eb46bed2299373ef0efc287842aaedb8ab04b08b9db36b0e",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.wrath_of_the_emperor_quest",
       "unit": "bdf1bc374f63e51c8a7f32e462a09405b45d425755e3d119da5e4df5977ad58c",
       "train": "e93400f502a20e14eb46bed2299373ef0efc287842aaedb8ab04b08b9db36b0e",
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.tibia_tales",
       "unit": "c41bc0c269af7991629083436ab30d0f38edb3f6269466683616e1d90a80b15e",
       "train": "1ea58d5dbc5bd3439472f384028a1ae745436e5dad34b23cbf5d82ebfbcf7416",
-      "note": "Quest repair batch. Measured with tibia_tales_before_fountain on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with tibia_tales_before_fountain on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.tibia_tales",
       "unit": "2789ae6b0907bb9aeda4278b7af3956c744e6c5d2d74018dede2bfd367dc3578",
       "train": "1ea58d5dbc5bd3439472f384028a1ae745436e5dad34b23cbf5d82ebfbcf7416",
-      "note": "Quest repair batch. Measured with tibia_tales_before_fountain on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with tibia_tales_before_fountain on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "authored_gameplay",
@@ -6273,7 +6280,16 @@
       "previous": [
         "d6ad472a3ca29a8f0ce288902152fa2c0bef809e4b60247817716d286cf9cc4d"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
+    },
+    {
+      "kind": "authored_gameplay",
+      "quest": "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
+      "current": "bab8b121d8080785012efbdb90ea8b704fe19bfdea161b6f3ea590aeacdd6471",
+      "previous": [
+        "0b382eea9acbf0a157d4ad82d6c5e55ac5bcbc5f1252fb401367c6bfb38a23c7"
+      ],
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "authored_gameplay",
@@ -6282,7 +6298,7 @@
       "previous": [
         "e11cd3ee94ce5c3bdf8408e2021607e4d39c5ca532cc10d9ac4459ab6afeb1f1"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "authored_gameplay",
@@ -6291,7 +6307,7 @@
       "previous": [
         "299da386ca452bd3715cefe2ff71405897dda80a5198e725f06596c4b0e1120c"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "authored_gameplay",
@@ -6300,7 +6316,7 @@
       "previous": [
         "04f05f654213c2e64768b4e18bcfda4ea795cb3f1237431efc3e0ca05336d8b7"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "authored_gameplay",
@@ -6309,7 +6325,7 @@
       "previous": [
         "9de149d1bcedb6d2c7c7b06c20a7924e1f76646a913e680cce3962fbb8d7daa3"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "authored_gameplay",
@@ -6318,7 +6334,7 @@
       "previous": [
         "f6bfe8ab1b8544286544e7151d250780b00ec25eee0ca7591522f0dc48027814"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "authored_gameplay",
@@ -6327,7 +6343,7 @@
       "previous": [
         "3af83a7b4a945e77b9b9e80bc332410c7269f6c164815a9010e6dab46188ea44"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "authored_gameplay",
@@ -6336,7 +6352,7 @@
       "previous": [
         "68f4378e09cc74cf1f75a6c9ddcd8b5e1c79a8d864f22fb65dd55540d88ffcc9"
       ],
-      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and cb7bb10486."
+      "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 29b959da8e."
     },
     {
       "kind": "npc_snapshot",
