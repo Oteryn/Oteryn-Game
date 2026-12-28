@@ -117,6 +117,10 @@ fn carried_input_sets_are_bounded_unique_and_keep_legacy_hashes() -> Result<(), 
     ]});
     let doc = |c: &serde_json::Value| serde_json::json!({"schema":1,"callbacks":[c]}).to_string();
     assert!(parse_with_provenance(&doc(&value), true).is_ok());
+    // A step may take several carried items as well, a step off a tile may not.
+    let mut step = value.clone();
+    step["trigger"] = "step_in".into();
+    assert!(parse_with_provenance(&doc(&step), true).is_ok());
     for case in 0..8 {
         let mut bad = value.clone();
         match case {
@@ -124,7 +128,7 @@ fn carried_input_sets_are_bounded_unique_and_keep_legacy_hashes() -> Result<(), 
             1=>bad["effects"]["carried_inputs"][0]["count"]=101.into(),
             2=>bad["effects"]["carried_inputs"][0]["item"]="bad".into(),
             3=>bad["effects"]["carried_inputs"][1]=bad["effects"]["carried_inputs"][0].clone(),
-            4=>bad["trigger"]="step_in".into(),
+            4=>bad["trigger"]="step_out".into(),
             5=>bad["storage"]=serde_json::json!([]),
             6=>bad["item_on_target"]=serde_json::json!({"item":"oteryn:item.tibia.i50336","count":1,"replacement":null,"target_replacement":null}),
             _=>bad["effects"]["carried_inputs"] = serde_json::Value::Array((1..=9).map(|id|serde_json::json!({"item":format!("oteryn:item.tibia.i{id}"),"count":1})).collect()),

@@ -149,3 +149,93 @@ async fn exercise(root: &DurabilityRoot, pool: &sqlx::PgPool) -> TestResult {
     );
     Ok(())
 }
+
+/// The decision of a day whose Spider Nest was drawn twice: once as an encounter, once as a
+/// recipe. Its stored bytes stay, and every read follows the recipe the map shows.
+#[test]
+fn a_stored_encounter_draw_is_read_as_its_recipe() -> TestResult {
+    let Some(admin) = configured_admin() else {
+        return Ok(());
+    };
+    runtime()?.block_on(async {
+        let db = Database::create(admin, "encounter_follows_recipe", &crate::GAME_MIGRATOR).await?;
+        let result = async {
+            let root = DurabilityRoot::connect_test_runtime(&db.url)?;
+            assert!(root.maintain_ready_once().await?);
+            let pool = sqlx::PgPool::connect(&db.url).await?;
+            let result = read_double_draws(&root, &pool).await;
+            pool.close().await;
+            result
+        }
+        .await;
+        db.cleanup().await?;
+        result
+    })
+}
+
+async fn read_double_draws(root: &DurabilityRoot, pool: &sqlx::PgPool) -> TestResult {
+    use oteryn_gameplay_world_change::{owner::encounters, recipes::Selected};
+    let world = crate::foundation::WorldId::decode(&id(43)).map_err(debug)?;
+    let world_id = sqlx::types::Uuid::from_bytes(*world.as_bytes());
+    let nest = encounters::definitions().first().ok_or("Spider Nest")?;
+    // One day whose map opens the nest and one whose map seals it, both drawn the other way.
+    let mut wanted = vec![true, false];
+    for epoch in 1..=64_u64 {
+        let mut day = changes::roll(world, epoch, 0)?;
+        day.recipes = Selected::roll(world.as_bytes(), epoch)?;
+        let drawn = day.encounters;
+        let shown = encounters::follow_recipes(drawn, day.recipes);
+        if drawn == shown || !wanted.contains(&nest.is_open(shown)) {
+            continue;
+        }
+        wanted.retain(|open| *open != nest.is_open(shown));
+        seed_epoch(pool, world_id, i64::try_from(epoch)?).await?;
+        sqlx::query("DELETE FROM game_world_reset_active WHERE world_id=$1")
+            .bind(world_id)
+            .execute(pool)
+            .await?;
+        sqlx::query("INSERT INTO game_world_reset_active VALUES ($1,$2)")
+            .bind(world_id)
+            .bind(i64::try_from(epoch)?)
+            .execute(pool)
+            .await?;
+        let decision = serde_json::to_value(day)?;
+        let bindings = NativeBindings::compile(&day)
+            .map_err(debug)?
+            .encoded()
+            .map_err(debug)?;
+        let digest: [u8; 32] = Sha256::digest(&bindings).into();
+        sqlx::query("INSERT INTO game_world_change_days VALUES ($1,$2,$3,true)")
+            .bind(world_id)
+            .bind(i64::try_from(epoch)?)
+            .bind(&decision)
+            .execute(pool)
+            .await?;
+        sqlx::query("INSERT INTO game_world_change_native_bindings VALUES ($1,$2,$3,$4)")
+            .bind(world_id)
+            .bind(i64::try_from(epoch)?)
+            .bind(&bindings)
+            .bind(digest.as_slice())
+            .execute(pool)
+            .await?;
+        for _ in 0..2 {
+            let read = root
+                .world_changes(world, epoch)
+                .await?
+                .ok_or("stored day")?;
+            assert_eq!(read.encounters, shown);
+            let layer = nest.layer(shown).ok_or("nest layer")?;
+            assert!(read.map_layers().contains(&layer));
+        }
+        let stored: serde_json::Value = sqlx::query_scalar(
+            "SELECT decision FROM game_world_change_days WHERE world_id=$1 AND reset_epoch=$2",
+        )
+        .bind(world_id)
+        .bind(i64::try_from(epoch)?)
+        .fetch_one(pool)
+        .await?;
+        assert_eq!(stored, decision);
+    }
+    assert!(wanted.is_empty(), "both nest states were read");
+    Ok(())
+}

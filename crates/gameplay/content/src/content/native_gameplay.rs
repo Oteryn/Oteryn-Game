@@ -586,6 +586,8 @@ pub struct NativeGameplayState {
     /// The places of the records of `creatures`, in document order, by the key of their target.
     creature_places: Arc<BTreeMap<String, Vec<usize>>>,
     creature_profile_fingerprints: BTreeMap<String, [u8; 32]>,
+    /// The colours and addons of the outfits that have any, by creature key.
+    creature_outfits: Arc<BTreeMap<String, CreatureOutfit>>,
     presentations: PresentationProfilesDocument,
     items: Option<Arc<IndexedItemProfiles>>,
     market_catalogue: Option<market_catalogue::MarketCatalogue>,
@@ -599,6 +601,13 @@ pub struct NativeGameplayState {
     progression: Option<Arc<CharacterProgressionContent>>,
     item_index: Option<Arc<super::item_ref::ItemDefinitionIndex>>,
     reward_table: Arc<super::creature_reward::CreatureRewardTable>,
+}
+/// How the outfit of a creature is worn: the colours of head, body, legs and feet, and the
+/// addons as bits 1 and 2.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CreatureOutfit {
+    pub colours: [u8; 4],
+    pub addons: u8,
 }
 /// Immutable loader-qualified Item DATA from one exact outer artifact. It grants
 /// no scope, custody, eligibility or mutation authority; readers prove those afresh.
@@ -896,6 +905,11 @@ impl NativeGameplayState {
 
     pub fn item_policy(&self, key: &str, revision: &str) -> Option<QualifiedItemPolicy<'_>> {
         qualified_item_policy(self.items.as_ref()?, self.source_digest, key, revision)
+    }
+
+    /// The authored colours and addons of the creature with `key`; an outfit without any is plain.
+    pub fn creature_outfit(&self, key: &str) -> CreatureOutfit {
+        self.creature_outfits.get(key).copied().unwrap_or_default()
     }
 
     /// Resolve a creature's object appearance to a wire Item definition.
@@ -2390,6 +2404,7 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
             catalog: Arc::new(catalog),
             policies,
             creature_places: Arc::new(places_by_key(&creatures)),
+            creature_outfits: Arc::new(creature_outfits(&creatures, &presentations)?),
             creatures,
             creature_profile_fingerprints,
             presentations,
@@ -2471,6 +2486,57 @@ fn raw_creature_profile_fingerprints(
         }
     }
     Ok(fingerprints)
+}
+
+fn creature_outfits(
+    creatures: &CreatureProfilesDocument,
+    presentations: &PresentationProfilesDocument,
+) -> Result<BTreeMap<String, CreatureOutfit>, ContentError> {
+    use super::{ProjectV2AttachmentSlot as Attachment, ProjectV2PaletteSlot as Palette};
+    let mut worn = BTreeMap::new();
+    for profile in &presentations.records {
+        let ProjectV2AuthoringProfileData::Presentation(value) = &profile.data else {
+            continue;
+        };
+        let mut outfit = CreatureOutfit::default();
+        for binding in &value.palette_bindings {
+            let place = match binding.slot {
+                Palette::Head => 0,
+                Palette::Body => 1,
+                Palette::Legs => 2,
+                Palette::Feet => 3,
+                Palette::MountHead
+                | Palette::MountBody
+                | Palette::MountLegs
+                | Palette::MountFeet => continue,
+            };
+            outfit.colours[place] = binding
+                .asset_binding
+                .strip_prefix("canary.appearance:palette/")
+                .and_then(|colour| colour.parse().ok())
+                .ok_or(invalid("native gameplay outfit colour"))?;
+        }
+        for binding in &value.attachment_bindings {
+            if binding.slot == Attachment::Addon {
+                outfit.addons |= match binding.asset_binding.rsplit_once("/addon-") {
+                    Some((_, "1")) => 1,
+                    Some((_, "2")) => 2,
+                    _ => return Err(invalid("native gameplay outfit addon")),
+                };
+            }
+        }
+        if outfit != CreatureOutfit::default() {
+            worn.insert(&profile.target, outfit);
+        }
+    }
+    Ok(creatures
+        .records
+        .iter()
+        .filter_map(|record| {
+            let outfit = worn.get(&record.presentation)?;
+            Some((record.profile.target.key.clone(), *outfit))
+        })
+        .collect())
 }
 
 fn creature_policies(
@@ -6852,6 +6918,38 @@ mod tests {
             .unwrap();
         assert_eq!(empty.corpse_item, spite.corpse_item);
         assert!(empty.loot_table.entries.is_empty());
+    }
+    #[test]
+    fn a_creature_wears_the_authored_colours_and_addons() {
+        let supplied = NativeGameplayInput::from_manifest(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../content/spells.manifest.json"),
+        )
+        .unwrap();
+        let creatures: CreatureProfilesDocument =
+            serde_json::from_slice(&supplied.creature_profiles.bytes).unwrap();
+        let mut presentations: PresentationProfilesDocument =
+            serde_json::from_slice(&supplied.presentation_profiles.bytes).unwrap();
+        let outfits = creature_outfits(&creatures, &presentations).unwrap();
+        // Crystal hunter.lua: lookHead 95, lookBody 116, lookLegs 120, lookFeet 115, no addons.
+        assert_eq!(
+            outfits["oteryn:creature.hunter"],
+            CreatureOutfit {
+                colours: [95, 116, 120, 115],
+                addons: 0
+            }
+        );
+        assert!(outfits.values().any(|outfit| outfit.addons == 3));
+        // A look with one colour set of its own has no entry.
+        assert!(!outfits.contains_key("oteryn:creature.rat"));
+        for profile in &mut presentations.records {
+            if let ProjectV2AuthoringProfileData::Presentation(value) = &mut profile.data {
+                for binding in &mut value.palette_bindings {
+                    binding.asset_binding = "canary.appearance:palette/red".into();
+                }
+            }
+        }
+        assert!(creature_outfits(&creatures, &presentations).is_err());
     }
     #[test]
     fn object_look_uses_the_pinned_item_without_a_gameplay_policy() {

@@ -11,6 +11,28 @@
       "sources": [
         "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler"
       ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/collect_essences",
+      "quest": "oteryn:quest.no_rest_for_the_wicked_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler#To_boldly_go..."
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/tower_crystals",
+      "quest": "oteryn:quest.no_rest_for_the_wicked_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler#A_ward_winning"
+      ]
     }
   ],
   "callbacks": [
@@ -39,8 +61,11 @@
         "Investigate the disturbance on Azzilon. Take my teleporter and speak to Lai in the castle."
       ],
       "sources": [
-        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler"
-      ]
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest"
+      ],
+      "minimum_level": 250,
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/nrwicked-lai-initial-essences",
@@ -69,7 +94,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "I can use these essences to help protect you from the mist in the catacombs."
+        "These essences will help protect you from the mist in the catacombs. Ask me about your next mission."
       ],
       "sources": [
         "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler"
@@ -77,6 +102,86 @@
       "requires": [
         {
           "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/questlog",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/nrwicked-lai-collect-essences",
+      "quest": "oteryn:quest.no_rest_for_the_wicked_quest",
+      "npc": "oteryn:npc.lai",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/collect_essences",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Collect 100 demonic core essences from the inferniarchs and bring them to me. I can use the essences to drive back the mist in the catacombs."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler#To_boldly_go..."
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/questlog",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/initial_essences",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/nrwicked-lai-tower-crystals",
+      "quest": "oteryn:quest.no_rest_for_the_wicked_quest",
+      "npc": "oteryn:npc.lai",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/tower_crystals",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Activate the ancient crystal in the northwest tower first. Then activate the northeast, southeast and southwest crystals before the first loses its energy."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler#A_ward_winning"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/questlog",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/initial_essences",
           "minimum": 1,
           "maximum": 1
         }
