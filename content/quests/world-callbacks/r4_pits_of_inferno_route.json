@@ -521,6 +521,90 @@
       "effects": {
         "teleport_effect": 11
       }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/oil-bridge",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32800,
+          "y": 32339,
+          "floor": -11
+        },
+        "native": {
+          "position": {
+            "x": 32800,
+            "y": 32339,
+            "floor": -11
+          },
+          "appearance": 2772,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s1",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_oil.lua:1-37",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:550-553",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/fluids.lua:171-191",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:447"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i2524",
+        "alternatives": [
+          "oteryn:item.tibia.i2873",
+          "oteryn:item.tibia.i2874",
+          "oteryn:item.tibia.i2875",
+          "oteryn:item.tibia.i2876",
+          "oteryn:item.tibia.i2877",
+          "oteryn:item.tibia.i2879",
+          "oteryn:item.tibia.i2880",
+          "oteryn:item.tibia.i2881",
+          "oteryn:item.tibia.i2882",
+          "oteryn:item.tibia.i2885",
+          "oteryn:item.tibia.i2893",
+          "oteryn:item.tibia.i2901",
+          "oteryn:item.tibia.i2902",
+          "oteryn:item.tibia.i2903",
+          "oteryn:item.tibia.i2904",
+          "oteryn:item.tibia.i3465",
+          "oteryn:item.tibia.i3477",
+          "oteryn:item.tibia.i3478",
+          "oteryn:item.tibia.i3479",
+          "oteryn:item.tibia.i3480"
+        ],
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "pour_fluid": 7,
+        "target_transform": {
+          "position": {
+            "x": 32801,
+            "y": 32336,
+            "floor": -11
+          },
+          "from": 622,
+          "to": 5770,
+          "reset_after_ms": 600000
+        }
+      }
     }
   ]
 }

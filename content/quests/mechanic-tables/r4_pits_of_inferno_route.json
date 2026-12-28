@@ -552,6 +552,88 @@
     },
     {
       "kind": "quest_script",
+      "key": "oteryn:quest-script/pits-of-inferno/oil-bridge",
+      "on": {
+        "callback": "oteryn:quest-callback/pits-of-inferno/oil-bridge"
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 32800,
+                "y": 32339,
+                "floor": -11
+              },
+              "appearance": 2772
+            }
+          }
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 32801,
+                "y": 32336,
+                "floor": -11
+              },
+              "appearance": 622
+            }
+          }
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 32800,
+                    "y": 32339,
+                    "floor": -11
+                  }
+                ],
+                "from": 2772,
+                "to": 2773
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 600000,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 32800,
+                    "y": 32339,
+                    "floor": -11
+                  }
+                ],
+                "from": 2773,
+                "to": 2772
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_oil.lua:1-37",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:550-553",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/fluids.lua:171-191",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:447",
+        "https://tibia.fandom.com/wiki/The_Pits_of_Inferno_Quest/Spoiler#Necromant%27s_House_and_Pits_of_Inferno_Dragon_Lair"
+      ]
+    },
+    {
+      "kind": "quest_script",
       "key": "oteryn:quest-script/pits-of-inferno/restore-stone",
       "on": {
         "step": {
