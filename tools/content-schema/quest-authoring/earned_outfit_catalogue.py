@@ -1,6 +1,7 @@
 """Promote the retained Wiki-only looks and the Crystal Task Board reward targets."""
 import hashlib
 import json
+from pathlib import Path
 
 
 OUTFIT_EVIDENCE = (
@@ -72,9 +73,12 @@ def append_task_board_outfit_mappings(outfits, mappings):
 def append_consumptive_outfit_grants(item_packet, outfits):
     # Retained TibiaWiki outfit quest revisions. Crystal has the item records
     # but no corresponding ordinary-USE action in its global cosmetic table.
+    root = Path(__file__).resolve().parents[3]
+    herald = json.loads((root / 'content/cosmetics/outfits/draccoon-herald.json').read_bytes())
     specs = (
         ('ancient_aucar', '101463:1045728', ((40578, 0),)),
-        ('draccoon_herald', '104371:1046106', ((44753, 2), (44754, 1))),
+        (herald['outfit'], herald['donor'].removeprefix('wiki:'),
+         tuple((row['item_id'], row['addon']) for row in herald['items'])),
         ('rootwalker', '107079:1065255', ((48514, 1), (48515, 2))),
     )
     definitions = {row['key']: row for row in outfits}
@@ -92,10 +96,14 @@ def append_consumptive_outfit_grants(item_packet, outfits):
             if addon:
                 grants.setdefault(key, {'key': key, 'kind': 'addon', 'look_types': looks,
                                         'addon': addon, 'donor': citation})
+            choice = {'grants': [key], 'owned': key, 'required': [base] if addon else [],
+                      'cues': []}
+            if slug == herald['outfit']:
+                choice['achievement_when_full'] = herald['achievement_when_full']
+                choice['complete_grants'] = sorted(f'{pair}.addon{part}' for _, part in items)
             item_packet['rules'].append({
                 'item_id': item, 'donor': citation, 'mode': 'direct', 'premium': True,
-                'choices': [{'grants': [key], 'owned': key, 'required': [base] if addon else [],
-                             'cues': []}],
+                'choices': [choice],
             })
     item_packet['grants'] = [grants[key] for key in sorted(grants)]
     item_packet['rules'].sort(key=lambda row: row['item_id'])
