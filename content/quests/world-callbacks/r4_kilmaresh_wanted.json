@@ -341,7 +341,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -388,7 +388,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -435,7 +435,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -482,7 +482,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -529,7 +529,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -576,7 +576,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -623,7 +623,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -670,7 +670,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -717,7 +717,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -764,7 +764,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -811,7 +811,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -858,7 +858,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -905,7 +905,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -952,7 +952,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -999,7 +999,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -1046,7 +1046,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -1093,7 +1093,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -1140,7 +1140,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -1187,7 +1187,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -1234,7 +1234,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -1281,7 +1281,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -1328,7 +1328,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -1375,7 +1375,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -1422,7 +1422,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -1469,7 +1469,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -1516,7 +1516,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -1563,7 +1563,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -1610,7 +1610,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -1657,7 +1657,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -1704,7 +1704,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -1751,7 +1751,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -1798,7 +1798,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -1845,7 +1845,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
@@ -1892,7 +1892,7 @@
         "item": "oteryn:item.tibia.i36875",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i36876"
+        "reusable": true
       },
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",

@@ -569,15 +569,8 @@ async fn shared_journal(h: &Harness, route: Treaty) -> TestResult {
     assert_eq!(stage(h, shared).await?, Some(1));
     // Kazzan and Arito pay 20 and 50 platinum respectively.
     assert_eq!(carried(h, 3035).await?, 20 + 50);
-    talk_expecting(
-        &mut owner,
-        &admitted,
-        arito,
-        op,
-        "acquitted",
-        NpcIntentDisposition::Rejected,
-    )
-    .await?;
+    // The paid stage leaves only Arito's ordinary answers, never a second payment.
+    talk(&mut owner, &admitted, arito, op, "acquitted").await?;
     assert_eq!(carried(h, 3035).await?, 20 + 50);
     // Start two more branches while retaining the completed assignments.
     // NPCs are placed near the player as in classic_quests_fixtures.

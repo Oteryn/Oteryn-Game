@@ -150,15 +150,15 @@ fn nomads_land_referral_to_cellar_postgres() -> TestResult {
             j.seat(beside(a)).await?;
             converse(j, arito, 120, &["hi", "yes", "acquitted"]).await?;
             assert_eq!(stage(j.h, task).await?, Some(3));
-            // The active Arito callback pays Crystal's 100 platinum, separate from Muhad.
-            assert_eq!(carried(j.h, 3035).await?, before + 100);
+            // The active Arito callback pays Fandom's 50 platinum, separate from Muhad.
+            assert_eq!(carried(j.h, 3035).await?, before + 50);
             // The paid stage leaves only Arito's ordinary answers, never a second payment.
             assert_eq!(
                 j.talk(arito, &["hi", "yes", "acquitted"]).await?,
                 NpcIntentDisposition::Ok
             );
             assert_eq!(stage(j.h, task).await?, Some(3));
-            assert_eq!(carried(j.h, 3035).await?, before + 100);
+            assert_eq!(carried(j.h, 3035).await?, before + 50);
             let payments: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM game_character_quest_receipts
                  WHERE transition_key='oteryn:quest-reward/nomads-land-arito-acquitted'",
