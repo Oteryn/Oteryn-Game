@@ -40,6 +40,7 @@ const STEPS: &[&str] = &[
     "glowing-mount-tamed",
     "mount-light-drawn",
     "player-logout",
+    "rider-logout",
 ];
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -49,6 +50,17 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 }
 
 async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
+    let own = character_prep::dedicated_slots(clients, &[(PLAYER, "NODE_BOOT_C17B_ACCOUNT")]);
+    let Some((accounts, characters)) = steps.check("own-character", 30, own).await else {
+        steps.blocked(&["player-online"], "own-character");
+        steps.blocked(STEPS, "own-character");
+        return;
+    };
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let Some((mut client, world)) = steps.check("player-online", 180, player(clients)).await else {
         steps.blocked(STEPS, "player-online");
         return;
@@ -81,42 +93,47 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
         }
         None => steps.blocked(&["perfect-shot-label"], "perfect-shot-target"),
     }
-    // Last, because a crawler that stays wild would fight through the other steps.
-    match steps
-        .check("glowing-mount-tamed", 90, tame(client, world))
-        .await
-    {
-        Some(state) => {
-            steps
-                .check("mount-light-drawn", 40, async {
-                    ride(client, state).await?;
-                    glow(client, CRAWLER_LIGHT).await
-                })
-                .await;
-        }
-        None => steps.blocked(&["mount-light-drawn"], "glowing-mount-tamed"),
-    }
     steps
         .check("player-logout", 120, leave_hunt(client, world))
         .await;
+    if steps
+        .check("glowing-mount-tamed", 200, tame(clients, world))
+        .await
+        .is_none()
+    {
+        steps.blocked(
+            &["mount-light-drawn", "rider-logout"],
+            "glowing-mount-tamed",
+        );
+        return;
+    }
+    // Back at the town start: the glow is read under the night sky.
+    let rider = async {
+        let mut rider = connect_character(clients, 0xbb, PLAYER).await?;
+        let state = full_row_s06::snapshot(&mut rider)?;
+        ride(&mut rider, state).await?;
+        glow(&mut rider, CRAWLER_LIGHT).await?;
+        Ok(rider)
+    };
+    match steps.check("mount-light-drawn", 90, rider).await {
+        Some(mut rider) => {
+            steps
+                .check("rider-logout", 120, leave_hunt(&mut rider, world))
+                .await;
+        }
+        None => steps.blocked(&["rider-logout"], "mount-light-drawn"),
+    }
 }
 
 async fn player(clients: &SeamClients<'_>) -> TestResult<(DevClientSession, &'static BundleWorld)> {
     full_row_a13::require_clock_control()?;
     let world = full_e2ef7::qualification_world(clients)?;
-    let (accounts, characters) =
-        character_prep::dedicated_slots(clients, &[(PLAYER, "NODE_BOOT_C17B_ACCOUNT")]).await?;
-    let clients = &SeamClients {
-        accounts: &accounts,
-        characters: &characters,
-        ..*clients
-    };
     character_prep::declare_seeded(
         ROW,
-        "level 300 sorcerer with a music box, a torch and an eldritch wand, placed creatures",
+        "level 800 sorcerer with a music box, a torch and an eldritch wand, a placed target, a start beside a wild crawler",
         "the drawing is under test, not the way to these items and creatures",
     );
-    character_prep::prepare_build(clients, PLAYER, 300, "w09-aid-audit").await?;
+    character_prep::prepare_build(clients, PLAYER, 800, "w09-aid-audit").await?;
     let mut supplied = connect_character(clients, 0xbe, PLAYER).await?;
     character_prep::grant_items(&supplied, &[(TORCH, 1), (MUSIC_BOX, 1), (WAND, 1)]).await?;
     harness_support::seed_logout(&mut supplied).await?;
@@ -136,16 +153,48 @@ async fn player(clients: &SeamClients<'_>) -> TestResult<(DevClientSession, &'st
     Ok((client, world))
 }
 
-/// Use the music box on a placed crawler until the mount is in the list of the player.
-async fn tame(
-    client: &mut DevClientSession,
-    world: &BundleWorld,
-) -> TestResult<appearance::Snapshot> {
-    let mut state = full_row_s06::snapshot(client)?;
+/// Use the music box on a wild crawler until its mount is in the list of the player. A crawler
+/// placed by the fixture would not do: the server lets nobody tame a creature of the operator.
+async fn tame(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
+    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let spawns = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.spawns;
+    // A crawler of its own: every other creature would keep the fight going after the tame.
+    let neighbours = |at: TilePos| {
+        spawns
+            .sources
+            .iter()
+            .filter(|source| source.floor == at.floor)
+            .flat_map(|source| &source.points)
+            .filter(|point| point.x.abs_diff(at.x).max(point.y.abs_diff(at.y)) <= 9)
+            .count()
+    };
+    let start = (1..12)
+        .find_map(|most| {
+            character_prep::spawn_start(world, &spawns, CRAWLER, |at| neighbours(at) <= most)
+        })
+        .ok_or("no wild crawler that can be reached")?;
+    let name = creature_sweep::display_name(CRAWLER)?;
     let music_box = provisioning::item_reference(&provisioning::item_index()?, MUSIC_BOX)?;
-    let crawler = full_row_p05::spawn_beside(client, world, CRAWLER, ROW)
-        .await?
-        .entity;
+    character_prep::place_released_character(clients, PLAYER, ROW, start, "wild-crawler").await?;
+    let admitted = connect_character(clients, 0xba, PLAYER).await;
+    character_prep::owe_town_start(clients, PLAYER);
+    let client = &mut admitted?;
+    let mut state = full_row_s06::snapshot(client)?;
+    let crawler = character_prep::await_state(client, "wild crawler in view", |client, _| {
+        client
+            .world_entities()?
+            .iter()
+            .find(|entry| {
+                entry.kind == oteryn_dev_client::EntityKind::Creature
+                    && entry.display_name.is_some_and(|label| {
+                        label
+                            .as_str()
+                            .is_ok_and(|shown| shown.eq_ignore_ascii_case(name))
+                    })
+            })
+            .map(|entry| entry.entity)
+    })
+    .await?;
     let payload = world_object::encode_item_use_intent(&world_object::UseIntent {
         target: world_object::UseTarget::ItemByDefinition(music_box),
         use_with: Some(crawler),
@@ -181,11 +230,12 @@ async fn tame(
             .iter()
             .any(|key| key == CRAWLER_MOUNT);
         if tamed && full_row_a18::position_of(client, crawler).is_none() {
-            return Ok(state);
+            break;
         }
         require(tokio::time::Instant::now() < deadline, (tamed, crawler))?;
         client.service_liveness(Duration::from_millis(50)).await?;
     }
+    full_row_p05::logout_after_combat(client).await
 }
 
 fn apply(state: &mut appearance::Snapshot, events: Vec<SessionEvent>) {

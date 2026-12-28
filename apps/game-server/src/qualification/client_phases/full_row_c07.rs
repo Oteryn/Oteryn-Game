@@ -57,12 +57,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    // Read the content and choose the shop before the login: a client that is silent that long is
+    // logged out by the server.
+    let index = provisioning::item_index()?;
+    let reference = provisioning::item_reference(&index, RUNE_ID)?;
+    let field = provisioning::item_reference(&index, FIELD_ID)?;
+    let seller = rune_seller(world, &metadata.npcs)?;
     let mut client = connect_world(clients, 0xc7)
         .await
         .map_err(|error| admission_error("initial-admission", error))?;
-    let reference = provisioning::item_reference(&provisioning::item_index()?, RUNE_ID)?;
-    let field = provisioning::item_reference(&provisioning::item_index()?, FIELD_ID)?;
-    let purchase_sequence = acquire(&mut client, world, &metadata.npcs, reference).await?;
+    let purchase_sequence = acquire(&mut client, world, seller, reference).await?;
     check("acquire", purchase_sequence);
 
     use oteryn_protocol_oteryn::actor_spell_catalog as spell_wire;
@@ -346,9 +350,12 @@ fn rune_budget(unit_price: u64) -> TestResult<u64> {
     unit_price.checked_mul(2).ok_or_else(|| "step=acquire observed=price-overflow".into())
 }
 
-async fn acquire(client: &mut DevClientSession, world: &BundleWorld, npcs: &oteryn_world_bundle::npc::Table, reference: std::num::NonZeroU32) -> TestResult<u64> {
-    use oteryn_dev_client::client_runtime::npc_shop;
-    use oteryn_protocol_oteryn::npc_service as wire;
+fn route_to_vendor(world: &BundleWorld, here: TilePos, npc: &oteryn_world_bundle::npc::Npc) -> Option<Vec<StepDirection>> {
+    route(world, here, |at| npc.placements.iter().any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3))
+}
+
+/// The cheapest rune seller that can be reached from the town start, with the price of one rune.
+fn rune_seller<'a>(world: &BundleWorld, npcs: &'a oteryn_world_bundle::npc::Table) -> TestResult<(&'a oteryn_world_bundle::npc::Npc, u64)> {
     let trades: serde_json::Value = crate::qualification::authored_trade_catalogue()?;
     let key = format!("oteryn:item.tibia.i{RUNE_ID}");
     let sellers: std::collections::BTreeMap<String, u64> = trades["records"].as_array().ok_or("C07 trade records absent")?.iter().filter_map(|r| {
@@ -356,19 +363,21 @@ async fn acquire(client: &mut DevClientSession, world: &BundleWorld, npcs: &oter
         let name = r["declaration"]["identity"]["key"].as_str()?.strip_prefix("oteryn:service.trade.")?;
         Some((format!("oteryn:npc.{name}"), offer["unit_price"].as_u64()?))
     }).collect();
-    let here = tile(client.world_spatial().actor_position)?;
-    let route_to_vendor = |here, npc: &oteryn_world_bundle::npc::Npc| {
-        route(world, here, |at| npc.placements.iter().any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3))
-    };
     let (npc, price, _) = npcs.npcs.iter().filter_map(|npc| {
         let price = *sellers.get(&npc.key)?;
-        Some((npc, price, route_to_vendor(here, npc)?.len()))
+        Some((npc, price, route_to_vendor(world, TOWN, npc)?.len()))
     }).min_by_key(|&(_, price, length)| (price, length))
         .ok_or("step=acquire observed=no-reachable-rune-seller need=compiled-vendor-route")?;
+    Ok((npc, price))
+}
+
+async fn acquire(client: &mut DevClientSession, world: &BundleWorld, (npc, price): (&oteryn_world_bundle::npc::Npc, u64), reference: std::num::NonZeroU32) -> TestResult<u64> {
+    use oteryn_dev_client::client_runtime::npc_shop;
+    use oteryn_protocol_oteryn::npc_service as wire;
     let budget = rune_budget(price)?;
     full_e2ef7::earn_gold(client, world, budget).await
         .map_err(|error| format!("step=acquire-funds item={RUNE_ID} price={budget} observed={error} need=rat-loot-gold"))?;
-    let path = route_to_vendor(tile(client.world_spatial().actor_position)?, npc)
+    let path = route_to_vendor(world, tile(client.world_spatial().actor_position)?, npc)
         .ok_or("step=acquire observed=no-route-from-hunting-ground need=compiled-vendor-route")?;
     walk(client, world, &path).await?;
     let actor = npc_lookup::live_npc(client, world, npc).await?;

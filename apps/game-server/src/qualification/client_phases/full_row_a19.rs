@@ -344,7 +344,8 @@ fn lane(
     order
         .iter()
         .copied()
-        .filter(|&at| plain(world, at) && target(at))
+        // The mover still stands on `from` when the target tile is taken.
+        .filter(|&at| at != from && plain(world, at) && target(at))
         .find_map(|at| {
             let to = around(at).find(|&next| to(at, next))?;
             let stand = around(at).find(|&next| {
@@ -388,8 +389,9 @@ async fn player_pushes(
             let lane = lane(
                 world,
                 here(mover)?,
-                |at| protected(world, at),
-                |at, to| wall(world, to) && protected(world, to) == protected(world, at),
+                // A wall has no zone of its own, and out of a zone nobody is pushed.
+                |at| !protected(world, at),
+                |_, to| wall(world, to),
             )?;
             let target = take_places(world, mover, watcher, &lane).await?;
             let answer = full_e2ef4::keep_alive(watcher, push(mover, target, lane.to)).await?;
@@ -816,57 +818,41 @@ async fn use_on_map(
     Ok(full_e2ef3::use_unless_busy(client, &payload).await?.1)
 }
 
-/// The grate starts the pause between two world actions, and the ladder under it is used within
-/// that pause. A slow reply can outlast the 200 ms; the ladder then works, and it starts over.
+/// Any use of a world object starts the 200 ms pause between two of them, a stale one too. It
+/// writes nothing, so the ladder is used again well within the pause. A slow reply can still
+/// outlast it; the ladder then works, and it starts over.
 async fn ladder_cooldown(
     client: &mut DevClientSession,
     world: &BundleWorld,
     shaft: &Shaft,
 ) -> TestResult {
-    let (grate, grate_at, grate_ordinal) = placement(world, shaft.down)?;
-    let (ladder, ladder_at, ladder_ordinal) = placement(world, shaft.up)?;
+    let (ladder, at, ordinal) = placement(world, shaft.up)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(100);
-    let mut ladder_revision = 0;
     let mut answers = Vec::new();
     loop {
         require(tokio::time::Instant::now() < deadline, &answers)?;
         walk_to(client, world, shaft.stand).await?;
+        town_actions::use_town_action(client, world, shaft.down).await?;
         client.service_liveness(Duration::from_millis(500)).await?;
-        let (_, revision) = town_actions::observed_object(client, world, grate_at, grate_ordinal)?;
-        let down = client.use_object(&grate, revision).await?.disposition;
-        if down != UseDisposition::Committed {
-            answers.push(down);
-            continue;
-        }
-        let quick = client
-            .use_object(&ladder, ladder_revision)
-            .await?
-            .disposition;
+        let (_, revision) = town_actions::observed_object(client, world, at, ordinal)?;
+        let stale = client.use_object(&ladder, revision + 1).await?.disposition;
+        let quick = client.use_object(&ladder, revision).await?.disposition;
+        require(stale == UseDisposition::StaleState, stale)?;
         answers.push(quick);
         if quick == UseDisposition::Exhausted {
-            arrives(client, shaft.below).await?;
             stays(client, shaft.below).await?;
             // The same ladder works once the pause is over.
-            town_actions::use_town_action(client, world, shaft.up).await?;
-            return Ok(());
+            return town_actions::use_town_action(client, world, shaft.up)
+                .await
+                .map(|_| ());
         }
-        if quick == UseDisposition::Committed {
-            character_prep::await_state(client, "back above", |client, _| {
-                here(client)
-                    .is_ok_and(|at| at.floor == shaft.above.floor)
-                    .then_some(())
-            })
-            .await?;
-            continue;
-        }
-        arrives(client, shaft.below).await?;
-        ladder_revision = character_prep::await_state(client, "ladder in view", |client, _| {
-            town_actions::observed_object(client, world, ladder_at, ladder_ordinal)
-                .ok()
-                .map(|(_, revision)| revision)
+        require(quick == UseDisposition::Committed, quick)?;
+        character_prep::await_state(client, "back above", |client, _| {
+            here(client)
+                .is_ok_and(|at| at.floor == shaft.above.floor)
+                .then_some(())
         })
         .await?;
-        town_actions::use_town_action(client, world, shaft.up).await?;
     }
 }
 

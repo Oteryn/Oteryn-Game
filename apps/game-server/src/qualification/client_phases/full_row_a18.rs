@@ -300,6 +300,8 @@ async fn zones(
         .await;
     steps
         .check("attack-into-protection-zone", 60, async {
+            // Secure mode refuses an unmarked player before the zone is looked at.
+            full_e2ef4::keep_alive(knight, attack_unmarked_players(shooter)).await?;
             let outside = tile(shooter.world_spatial().actor_position)?;
             let blocked = visible_blocking_tiles(knight);
             let path = route_avoiding(
