@@ -77,6 +77,7 @@
               "quest": "oteryn:quest.machinery_of_war_quest",
               "npc": "oteryn:npc.baxter",
               "keywords": [
+                "orc war",
                 "orc-war commission"
               ],
               "topic": 0,
@@ -98,7 +99,8 @@
               ],
               "sources": [
                 "content/quests/definitions/quests-00100-00199.json: selected recipe s1",
-                "tools/content-schema/quest-authoring/m01a_talk_routes.py: authored briefing choices"
+                "tools/content-schema/quest-authoring/m01a_talk_routes.py: authored briefing choices",
+                "https://tibia.fandom.com/index.php?curid=25591&oldid=898558#First_Meeting"
               ],
               "minimum_level": 50
             }
@@ -107,7 +109,8 @@
       ],
       "sources": [
         "content/quests/definitions/quests-00100-00199.json: selected recipe s1",
-        "tools/content-schema/quest-authoring/m01a_talk_routes.py: authored briefing choices"
+        "tools/content-schema/quest-authoring/m01a_talk_routes.py: authored briefing choices",
+        "https://tibia.fandom.com/index.php?curid=25591&oldid=898558#First_Meeting"
       ]
     },
     {
