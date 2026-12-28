@@ -3,6 +3,116 @@
   "rows": [
     {
       "kind": "quest_script",
+      "key": "oteryn:quest-script/pits-of-inferno/bazir-mirror",
+      "on": {
+        "callback": "oteryn:quest-callback/pits-of-inferno/bazir-mirror"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [
+            {
+              "check": {
+                "object": {
+                  "position": {
+                    "x": 32739,
+                    "y": 32392,
+                    "floor": -14
+                  },
+                  "appearance": 6433
+                }
+              },
+              "not": true
+            },
+            {
+              "check": {
+                "object": {
+                  "position": {
+                    "x": 32739,
+                    "y": 32391,
+                    "floor": -14
+                  },
+                  "appearance": 6433
+                }
+              },
+              "not": true
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 32739,
+                    "y": 32391,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 6433
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 0,
+          "only_if": [
+            {
+              "check": {
+                "object": {
+                  "position": {
+                    "x": 32739,
+                    "y": 32392,
+                    "floor": -14
+                  },
+                  "appearance": 6433
+                }
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 32739,
+                    "y": 32391,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 6433
+              }
+            },
+            {
+              "move": {
+                "to": {
+                  "position": {
+                    "x": 32712,
+                    "y": 32392,
+                    "floor": -13
+                  }
+                },
+                "effect": 11
+              }
+            },
+            {
+              "say": {
+                "text": "Beauty has to be rewarded! Muahahaha!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_bazir_mirror.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2339-2349",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
       "key": "oteryn:quest-script/pits-of-inferno/holy-tible-north",
       "on": {
         "step": {
