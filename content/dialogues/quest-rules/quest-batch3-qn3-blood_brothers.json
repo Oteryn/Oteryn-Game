@@ -11,6 +11,316 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:147-150"
       ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/blood_crystal_door",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1202"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/castle_entrance_stg",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1200"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/castle_hidden_entrance",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1203"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_page_2",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1210"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_page_3",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1211"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_page_4",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1212"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_page_5",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1213"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_page_6",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1214"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_page_7",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1215"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_stg",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 6,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1209"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_completed",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1216"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_marks_black_gap",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1217-1225"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_marks_bone_totems",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1217-1225"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_marks_burning_trees",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1217-1225"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_marks_castle_entrance",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1217-1225"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_marks_castle_garden",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1217-1225"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_marks_haunted_ruins",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1217-1225"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_marks_lonely_grave",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1217-1225"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_marks_old_shrine",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1217-1225"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/trust",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1180"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/armenius",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1189"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/lisander",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1186"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/maris",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1188"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/ortheus",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1187"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/serafin",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1185"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission02",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1183"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission03",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 3,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1191"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission04",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1192"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 4,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1194"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission06",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1195"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_4/blood_brothers/vengoth_access",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1193"
+      ]
     }
   ],
   "rules": [
@@ -25,7 +335,8 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:55-114",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:141-153"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:141-153",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
       ],
       "key": "oteryn:quest-npc/blood_brothers/julius/necklace-proof",
       "guards": [
@@ -108,6 +419,18 @@
       ],
       "reply": [
         "Hmm, I see, I see. That necklace is only a small indication though... I think I need another proof, just to make sure. Say... have you ever baked {garlic bread}?"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
       ]
     },
     {
@@ -121,7 +444,8 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:55-114",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:141-153"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:141-153",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
       ],
       "key": "oteryn:quest-npc/blood_brothers/julius/necklace-refusal",
       "guards": [
@@ -189,6 +513,5029 @@
       "effects": [],
       "reply": [
         "I fear that will not do. Sorry."
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/armenius/cookie",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.armenius",
+      "trigger": "say",
+      "keywords": [
+        "cookie"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission02",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/armenius",
+          "op": "lt",
+          "value": 0
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i8199",
+          "count": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "What kind of strange offer is this? You're actually offering me a cookie?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/armenius.lua:55-70"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/armenius/cookie-confirm",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.armenius",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission02",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/armenius",
+          "op": "lt",
+          "value": 0
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i8199",
+          "count": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i8199",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/armenius",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Errrkss - coughcough - what the - heck did you put in there? Get out of my sight!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/armenius.lua:55-70"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/armenius/spell-1",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.armenius",
+      "trigger": "say",
+      "keywords": [
+        "alori mort"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        0
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission03",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "...... ...... ...",
+        "HAHAHAHAHA! What the... HAHAHAHA! Come on, say it again, just because it's so funny - and then I'll get rid of you, little mouse!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/armenius.lua:81-86"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/armenius/spell-2",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.armenius",
+      "trigger": "say",
+      "keywords": [
+        "alori mort"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        5
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission03",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission03",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Oh, the nerve. Sod off."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/armenius.lua:87-104"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/accept-1",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/mission03",
+          "op": "lt",
+          "value": 6
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission01",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/trust",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission01",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Well, there's one problem. How would I know I can trust you? You might be one of them... hm. Can you think of something really unlikely for a vampire? If you know a way to prove it to me, ask me about your {mission}."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:307-318",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "armenius",
+        "maris",
+        "ortheus",
+        "serafin",
+        "lisander",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/accept-19",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        19
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/blood_crystal_door",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 20
+        }
+      ],
+      "reply": [
+        "Good, now listen to what I've thought of. From what I've heard, there's a strong magic barrier blocking the entrance to the castle. ...",
+        "If we could somehow redirect or focus that energy somewhere else, it might be possible to pass that door. I heard of a rare stone called 'blood crystal'. ...",
+        "It is said to have the power to store magic energy. If you could find such a stone we might be able to charge it with energy that will attract the dark power floating around the castle. ...",
+        "Unfortunately I have no idea where to look for a blood crystal. I think you might have to ask around in Yalahar, maybe someone knows where you could find one. Can you do that?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:364-375",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "armenius",
+        "maris",
+        "ortheus",
+        "serafin",
+        "lisander",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/accept-25",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        25
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i8225",
+          "count": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
+          "value": 3
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Great. You are impressing me more and more. Once you have been to the castle, come back and we will discuss further missions."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:408-419",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "armenius",
+        "maris",
+        "ortheus",
+        "serafin",
+        "lisander",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/accept-27",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        27
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
+          "op": "eq",
+          "value": 4
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/castle_entrance_stg",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/castle_hidden_entrance",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission06",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Fine. You know, those old castles sometimes have hidden passages and stuff like that. That's at least what they say in fairytales. Good luck!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:425-436",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "armenius",
+        "maris",
+        "ortheus",
+        "serafin",
+        "lisander",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/accept-3",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        3
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission01",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission01",
+          "value": 3
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Fine then. Talk to me again about your mission once you have the garlic bread. You can get holy water from a member of the inquisition."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:312-323",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "armenius",
+        "maris",
+        "ortheus",
+        "serafin",
+        "lisander",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/accept-6",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        6
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission01",
+          "op": "eq",
+          "value": 4
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission02",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission02",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Fine. Good luck! Talk to me again about your mission once you have confirmed the names of five suspects."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:324-335",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "armenius",
+        "maris",
+        "ortheus",
+        "serafin",
+        "lisander",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/accept-vampire-hunter",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/mission03",
+          "op": "ge",
+          "value": 6
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission01",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/trust",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission01",
+          "value": 4
+        },
+        {
+          "kind": "set_topic",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "So, are you ready for your first real task?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:164-166",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:307-311",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/henricus.lua:225-232",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/all-suspects",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "no"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        8
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/serafin",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/lisander",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/ortheus",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/maris",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/armenius",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission02",
+          "value": 2
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "I guess Armenius, Lisander, Maris, Ortheus and Serafin are all the names we can get for now. Let me think for a moment what we are going to do, talk to me about your mission again later."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:515-524",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/armenius-master",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "armenius"
+      ],
+      "topics": [
+        11
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission03",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission03",
+          "value": 3
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "I see... so Armenius is the master, and the spell didn't even cause a scratch on him... Well, that went worse than expected. Let me think for a moment and then ask me about a mission again."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:249-254",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/bread-check",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "note",
+        "vampire"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission01",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission02",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission03",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission04",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission06",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission07",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission08",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission09",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i8194",
+          "count": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 4
+        }
+      ],
+      "reply": [
+        "Let me check - yes indeed, there's garlic in it. Now eat one, in front of my eyes. Right now! Say '{aaah}' when you've chewed it all down so that I can see you're not hiding it!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:157-163",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/bread-missing",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "note",
+        "vampire"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission01",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission02",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission03",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission04",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission06",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission07",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission08",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission09",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i8194",
+          "count": 1,
+          "op": "lt"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "You don't have the garlic bread with you. Come back once you have baked it."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:157-163",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/bread-proof",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "aaah"
+      ],
+      "topics": [
+        4
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission01",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i8194",
+          "count": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i8194",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission01",
+          "value": 4
+        },
+        {
+          "kind": "set_topic",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "Very well. I think I can trust you now. Sorry that I had to put you through this embarassing procedure, but I'm sure you understand. So, are you ready for your first real task?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:233-241",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/bread-refusal",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "aaah"
+      ],
+      "topics": [
+        4
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission01",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i8194",
+          "count": 1,
+          "op": "lt"
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "No, no, you didn't eat it! Vampire Brood! Say '{aaah}' once you have eaten the bread or get out of here instantly!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:233-241",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/castle-confirmed",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        26
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/castle_entrance_stg",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
+          "value": 4
+        },
+        {
+          "kind": "set_topic",
+          "value": 27
+        }
+      ],
+      "reply": [
+        "Well anyway, as it seems there's more than that door protecting the castle, since you were not able to proceed any further - and those ghosts patrolling the hallway seem invulnerable. ...",
+        "I wonder what the story behind this place is. Maybe you can somehow find a way past the ghosts and deeper down into the castle. ...",
+        "If you could find some documents or books about this place there that would be a great help. Anything that tells us more about the master of this castle and how this place got so cursed. Could you do that?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:412-424",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "armenius",
+        "maris",
+        "ortheus",
+        "serafin",
+        "lisander",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/castle-not-confirmed",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        26
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/castle_entrance_stg",
+          "op": "ne",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Have you been inside the castle yet?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:412-424",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "armenius",
+        "maris",
+        "ortheus",
+        "serafin",
+        "lisander",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/diary-2",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "diary"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission06",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_page_2",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_stg",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i641",
+          "count": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i641",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_stg",
+          "value": 1
+        },
+        {
+          "kind": "experience",
+          "amount": 1000
+        }
+      ],
+      "reply": [
+        "Aha! That's the most interesting bit. They blamed Arthei for the curse..."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:573-620"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/diary-3",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "diary"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission06",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_page_3",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_stg",
+          "op": "lt",
+          "value": 2
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i641",
+          "count": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i641",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_stg",
+          "value": 2
+        },
+        {
+          "kind": "experience",
+          "amount": 1000
+        }
+      ],
+      "reply": [
+        "Let me see... that's very interesting. So Arthei was basically almost dead..."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:573-620"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/diary-4",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "diary"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission06",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_page_4",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_stg",
+          "op": "lt",
+          "value": 3
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i641",
+          "count": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i641",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_stg",
+          "value": 3
+        },
+        {
+          "kind": "experience",
+          "amount": 1000
+        }
+      ],
+      "reply": [
+        "Wow... now that is some story. A strange creature over Arthei's bed..."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:573-620"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/diary-5",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "diary"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission06",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_page_5",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_stg",
+          "op": "lt",
+          "value": 4
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i641",
+          "count": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i641",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_stg",
+          "value": 4
+        },
+        {
+          "kind": "experience",
+          "amount": 1000
+        }
+      ],
+      "reply": [
+        "Hmm... so after that incident, Arthei is a completely changed person..."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:573-620"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/diary-6",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "diary"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission06",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_page_6",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_stg",
+          "op": "lt",
+          "value": 5
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i641",
+          "count": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i641",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_stg",
+          "value": 5
+        },
+        {
+          "kind": "experience",
+          "amount": 1000
+        }
+      ],
+      "reply": [
+        "How very interesting... so that is how the four brothers got over to that island..."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:573-620"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/diary-7",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "diary"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission06",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_page_7",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_stg",
+          "op": "lt",
+          "value": 6
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i641",
+          "count": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i641",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/diary_stg",
+          "value": 6
+        },
+        {
+          "kind": "experience",
+          "amount": 1000
+        }
+      ],
+      "reply": [
+        "So... after their arrival, the green island of Vengoth seems to be under a curse... wow... thanks for helping me piece it together!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:573-620"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/garlic-instructions",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "garlic bread"
+      ],
+      "topics": [
+        2
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "reply": [
+        "Well, you need to mix flour with holy water and use that dough on garlic to create a special dough. Bake it like normal bread, but I guarantee that no vampire can eat that. Are you following me?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:228-232",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/give-map",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        12
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission03",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission04",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i8200",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission04",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/vengoth_access",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Here is the map. When you are standing near a remarkable spot, use it to mark that spot on the map. Don't forget, come back with at least five marks! ...",
+        "Also, they say there is a castle on this island. That mark HAS to be included, it's far too important to leave it out. Good luck!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:338-346",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/map-report-5",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        13
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission04",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_marks_castle_entrance",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_marks",
+          "op": "eq",
+          "value": 5
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i8200",
+          "count": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i8200",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission04",
+          "value": 2
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_completed",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Well done, you marked five places! Come back later and ask me about your next mission. I have to think."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:347-363",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:557-564",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/map-report-6",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        13
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission04",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_marks_castle_entrance",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_marks",
+          "op": "eq",
+          "value": 6
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i8200",
+          "count": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i8200",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission04",
+          "value": 2
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_completed",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Well done, you marked six places! Come back later and ask me about your next mission. I have to think."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:347-363",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:557-564",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/map-report-7",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        13
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission04",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_marks_castle_entrance",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_marks",
+          "op": "eq",
+          "value": 7
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i8200",
+          "count": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i8200",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission04",
+          "value": 2
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_completed",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Well done, you marked seven places! Come back later and ask me about your next mission. I have to think."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:347-363",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:557-564",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/map-report-8",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        13
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission04",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_marks_castle_entrance",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_marks",
+          "op": "eq",
+          "value": 8
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i8200",
+          "count": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i8200",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission04",
+          "value": 2
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/map_completed",
+          "value": 1
+        },
+        {
+          "kind": "experience",
+          "amount": 7500
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Well done, you marked eight places! Come back later and ask me about your next mission. I have to think."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:347-363",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:557-564",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/map-short",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        13
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission04",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "You haven't mapped enough places yet. Come back once you have found at least five remarkable places, including the castle."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:347-363",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/missing-crystal",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        21
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i8453",
+          "count": 1,
+          "op": "lt"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "You haven't found a blood crystal yet. Keep looking around Yalahar."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:377-389",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/mission-1-2",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "note",
+        "vampire"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission01",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission02",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission03",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission04",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission06",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission07",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission08",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission09",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "reply": [
+        "Have you baked the garlic bread yet? Remember, mix flour with holy water, use that dough on garlic, and bake it. Can you do that?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:55-117",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:154-161",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/mission-1-4",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "note",
+        "vampire"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission01",
+          "op": "eq",
+          "value": 4
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission02",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission03",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission04",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission06",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission07",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission08",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission09",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "So, are you ready for your first real task?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:55-117",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:164-171",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/mission-2-1",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "note",
+        "vampire"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission02",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission03",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission04",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission06",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission07",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission08",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission09",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 7
+        }
+      ],
+      "reply": [
+        "Are you back with confirmed names of possible vampires?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:55-117",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:167-174",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/mission-2-2",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "note",
+        "vampire"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission02",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission03",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission04",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission06",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission07",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission08",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission09",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 9
+        }
+      ],
+      "reply": [
+        "Listen, I thought of something. If we could somehow figure out who among those five is their leader and manage to defeat him, the others might give up too. ...",
+        "Without their leader they will at least be much weaker. Before I explain my plan, do you think you could do that?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:55-117",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:170-177",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/mission-3-2",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "note",
+        "vampire"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission03",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission04",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission06",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission07",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission08",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission09",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 11
+        }
+      ],
+      "reply": [
+        "Oh! You look horrible - I mean, rather weary. What happened? Who is the master vampire?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:55-117",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:176-183",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/mission-3-3",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "note",
+        "vampire"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission03",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission04",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission06",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission07",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission08",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission09",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 12
+        }
+      ],
+      "reply": [
+        "You know, I came to think that the spell didn't work because there is another, greater power behind all of this. I fear that if we don't find the source of the vampire threat we can't defeat them. ...",
+        "I heard that there is an island not far from here. Unholy and fearsome things are said to happen there, and maybe that means vampires are not far away. ...",
+        "I want you to try and convince someone with a boat to bring you to this island, Vengoth. I'll give you an empty map. Please map the area for me and pay special attention to unusual spots. ...",
+        "Mark them on my map and come back once you have found at least five remarkable places on Vengoth. Can you do that for me?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:55-117",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:179-186",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/mission-4-1",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "note",
+        "vampire"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission04",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission06",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission07",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission08",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission09",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 13
+        }
+      ],
+      "reply": [
+        "Are you back with a useful map of Vengoth?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:55-117",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:187-194",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/mission-4-2",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "note",
+        "vampire"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission04",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission06",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission07",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission08",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission09",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 19
+        }
+      ],
+      "reply": [
+        "The spots you found on Vengoth are really interesting, especially the castle. There's something dark and spooky surrounding all of these places. ...",
+        "I think if we found a way to get into the castle, we might get to the bottom of all this. Are you prepared to help me?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:55-117",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:190-197",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/mission-5-1",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "note",
+        "vampire"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission06",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission07",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission08",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission09",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 21
+        }
+      ],
+      "reply": [
+        "As I said, I don't know where you might get a blood crystal - but did you find one?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:55-117",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:196-203",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/mission-5-2",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "note",
+        "vampire"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission06",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission07",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission08",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission09",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 23
+        }
+      ],
+      "reply": [
+        "Ah! I can see in your eyes that you found someone! Do you have that charged crystal?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:55-117",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:199-206",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/mission-5-3",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "note",
+        "vampire"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission06",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission07",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission08",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission09",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 26
+        }
+      ],
+      "reply": [
+        "Ah! Welcome back! So you have been inside the castle? Was it as spooky as in the stories told by people?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:55-117",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:202-209",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/offer",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "note",
+        "vampire"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission01",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission02",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission03",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission04",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission06",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission07",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission08",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission09",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/trust",
+          "op": "ne",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Our nightly blood-sucking visitors put the inhabitants of Yalahar in constant danger. The worst thing is that anyone in this city could be a vampire. Maybe an outsider like you could help us. Would you try?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:55-117",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:141-145",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/repeat-armenius",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "armenius"
+      ],
+      "topics": [
+        8
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/armenius",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "You already reported that name. Any new ones?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:258-260",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/repeat-lisander",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "lisander"
+      ],
+      "topics": [
+        8
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/lisander",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "You already reported that name. Any new ones?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:300-302",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "armenius",
+        "maris",
+        "ortheus",
+        "serafin",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/repeat-maris",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "maris"
+      ],
+      "topics": [
+        8
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/maris",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "You already reported that name. Any new ones?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:269-271",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "armenius",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/repeat-serafin",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "serafin"
+      ],
+      "topics": [
+        8
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/serafin",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "You already reported that name. Any new ones?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:289-291",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "armenius",
+        "maris",
+        "ortheus",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/replace-map",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "map"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission04",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i8200",
+          "count": 1,
+          "op": "lt"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i8200",
+          "count": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Please map the area for me and pay special attention to unusual spots in Vengoth. When you are standing near a remarkable spot, use it to mark that spot on the map."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:539-555"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/report-armenius",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "armenius"
+      ],
+      "topics": [
+        8
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/armenius",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/armenius",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Ahh, I always thought something was suspicious about him. Noted down! Any other name?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:254-262",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/report-lisander",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "lisander"
+      ],
+      "topics": [
+        8
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/lisander",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/lisander",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Yes, that pale skin and those black eyes speak volumes. Noted down! Any other name?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:295-304",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "armenius",
+        "maris",
+        "ortheus",
+        "serafin",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/report-maris",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "maris"
+      ],
+      "topics": [
+        8
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/maris",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/maris",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "He really doesn't look like the man of the sea he pretends to be, does he? Noted down! Any other name?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:264-273",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "armenius",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/report-ortheus",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "ortheus"
+      ],
+      "topics": [
+        8
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/ortheus",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/ortheus",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "I always thought that there is not really a poor beggar hidden under those ragged clothes. Noted down! Any other name?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:275-282",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "armenius",
+        "maris",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/report-serafin",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "serafin"
+      ],
+      "topics": [
+        8
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/serafin",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/serafin",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Nice angelic name for a vampire. But he didn't escape your attention, well done. Noted down! Any other name?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:285-293",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "armenius",
+        "maris",
+        "ortheus",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/show-crystal",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        21
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i8453",
+          "count": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
+          "value": 2
+        },
+        {
+          "kind": "set_topic",
+          "value": 22
+        }
+      ],
+      "reply": [
+        "Oh, look how it shimmers... such a pretty sight... now we just need to get it filled with magic energy. Maybe if you could find someone ...",
+        "... someone who lost something or someone dear to him or her. Sometimes those people unknowingly emit massive amounts of energy - during their life and even after their death. ...",
+        "If you can find someone like that, I'm sure that you will be able to charge the blood crystal. That's the only help I can give you though. Are you willing to try?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:377-389",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/spell-ready",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "alori mort"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        10
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission03",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Good. Don't play around with the spell, only use it when standing in front of those vampires. Come back and report to me about your progress later."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:243-248",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/suspect-missing-armenius",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "no"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        8
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/serafin",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/lisander",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/ortheus",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/maris",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/armenius",
+          "op": "ne",
+          "value": 2
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "No, no, I was asking for one of the names."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:515-524",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/suspect-missing-lisander",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "no"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        8
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/serafin",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/lisander",
+          "op": "ne",
+          "value": 2
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "No, no, I was asking for one of the names."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:515-524",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/suspect-missing-maris",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "no"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        8
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/serafin",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/lisander",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/ortheus",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/maris",
+          "op": "ne",
+          "value": 2
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "No, no, I was asking for one of the names."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:515-524",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/suspect-missing-ortheus",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "no"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        8
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/serafin",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/lisander",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/ortheus",
+          "op": "ne",
+          "value": 2
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "No, no, I was asking for one of the names."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:515-524",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/suspect-missing-serafin",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "no"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        8
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/serafin",
+          "op": "ne",
+          "value": 2
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "No, no, I was asking for one of the names."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:515-524",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/unconfirmed-armenius",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "armenius"
+      ],
+      "topics": [
+        8
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/armenius",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "Hm. You don't look so sure about that one. You should not report suspects that you did not confirm yourself! Any others?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:260-262",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/unconfirmed-lisander",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "lisander"
+      ],
+      "topics": [
+        8
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/lisander",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "Hm. You don't look so sure about that one. You should not report suspects that you did not confirm yourself! Any others?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:302-304",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "armenius",
+        "maris",
+        "ortheus",
+        "serafin",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/unconfirmed-maris",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "maris"
+      ],
+      "topics": [
+        8
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/maris",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "Hm. You don't look so sure about that one. You should not report suspects that you did not confirm yourself! Any others?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:271-273",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "armenius",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/unconfirmed-ortheus",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "ortheus"
+      ],
+      "topics": [
+        8
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/ortheus",
+          "op": "ne",
+          "value": 1
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "Hm. You don't look so sure about that one. You should not report suspects that you did not confirm yourself! Any others?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:280-282",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "armenius",
+        "maris",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/unconfirmed-serafin",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "serafin"
+      ],
+      "topics": [
+        8
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/serafin",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "Hm. You don't look so sure about that one. You should not report suspects that you did not confirm yourself! Any others?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:291-293",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "armenius",
+        "maris",
+        "ortheus",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/yes-20",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        20
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Fine then. Good luck!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:374-382",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "armenius",
+        "maris",
+        "ortheus",
+        "serafin",
+        "lisander",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/yes-22",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        22
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Once you have a charged crystal, hurry back to me. I don't know how long that power will last. Good luck!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:390-398",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "armenius",
+        "maris",
+        "ortheus",
+        "serafin",
+        "lisander",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/yes-23",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        23
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 24
+        }
+      ],
+      "reply": [
+        "Very good, now don't lose that precious crystal! I doubt you'll be able to get another one. While you've been on the road, I wasn't lazy either. ...",
+        "I have good news and bad news. Do you want to hear it?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:393-401",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "armenius",
+        "maris",
+        "ortheus",
+        "serafin",
+        "lisander",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/yes-24",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        24
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 25
+        }
+      ],
+      "reply": [
+        "Well, in that case I'll tell you the good news first. I figured out how you can get into the castle using that blood crystal, quite easy actually. ...",
+        "The bad thing is, you can't do it alone, but you need three more people who are also in possession of a charged blood crystal. ...",
+        "The four of you have to stand on special spots around the castle. Unfortunately, in my books it doesn't say where exactly, but it mentions strange symbols. ...",
+        "Once all four of you are standing on those spots holding a crystal, each of you will attract the castle's dark energy and get attuned to it. ...",
+        "I don't know what will happen, but afterwards you should be able to pass the castle gate, if I'm not mistaken. Do you think you can do that?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:399-407",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "armenius",
+        "maris",
+        "ortheus",
+        "serafin",
+        "lisander",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/yes-5",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        5
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 6
+        }
+      ],
+      "reply": [
+        "As I already told you, anyone in this city could really be a vampire, even the most unsuspicious citizen. I want you to find that brood. ...",
+        "You can possibly identify the vampires by using a trick with hidden garlic, but better put it into something unsuspicious, like... cookies maybe! ...",
+        "Just bake a few by using holy water on flour, then use that holy water dough on garlic, use the garlic dough on a baking tray and finally place the tray on an oven. Then just play little girl scout and distribute some cookies to the citizens. ...",
+        "Watch their reaction! If it's suspicious, write down the name and let me know. Then we'll work something out against them. Agreed?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:316-324",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "armenius",
+        "maris",
+        "ortheus",
+        "serafin",
+        "lisander",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/yes-7",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        7
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 8
+        }
+      ],
+      "reply": [
+        "Alright, wait a moment. Tell me one name at a time so I can note them down carefully. Who is a suspect?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:328-336",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "armenius",
+        "maris",
+        "ortheus",
+        "serafin",
+        "lisander",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/julius/yes-9",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        9
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 10
+        }
+      ],
+      "reply": [
+        "Great, now here's my plan. As I said, my strength lies not on the battlefield, but it's theory and knowledge. While you were distributing cookies I developed a spell. ...",
+        "This spell is designed to reveal the identity of the master vampire and force him to show his true face. It is even likely that it instantly defeats him. ...",
+        "I want you to go to the five vampires you detected and try out the magic formula on them. One of them - the oldest and most powerful - will react to it, I'm sure of it. The words are: '{Alori Mort}'. Please repeat them."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:331-339",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-573"
+      ],
+      "exclude_keywords": [
+        "mission",
+        "note",
+        "vampire",
+        "garlic bread",
+        "aaah",
+        "armenius",
+        "maris",
+        "ortheus",
+        "serafin",
+        "lisander",
+        "distracted",
+        "job",
+        "yalahar",
+        "name",
+        "storkus",
+        "time",
+        "news",
+        "thank",
+        "map",
+        "diary"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/lisander/cookie",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.lisander",
+      "trigger": "say",
+      "keywords": [
+        "cookie"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission02",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/lisander",
+          "op": "lt",
+          "value": 0
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i8199",
+          "count": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "A cookie? Sure, is it for free?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lisander.lua:55-70"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/lisander/cookie-confirm",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.lisander",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission02",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/lisander",
+          "op": "lt",
+          "value": 0
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i8199",
+          "count": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i8199",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/lisander",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Errrkss - coughcough - what the - heck did you put in there? Get out of my sight!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lisander.lua:55-70"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/lisander/spell",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.lisander",
+      "trigger": "say",
+      "keywords": [
+        "alori mort"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission03",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "Hold your tongue."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lisander.lua:73-75"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/maris/cookie",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.maris",
+      "trigger": "say",
+      "keywords": [
+        "cookie"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission02",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/maris",
+          "op": "lt",
+          "value": 0
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i8199",
+          "count": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "The good thing about cookies is that they last for a long time. So they are well suited for a boat trip. I'll take some of those, okay?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/maris.lua:55-70"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/maris/cookie-confirm",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.maris",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission02",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/maris",
+          "op": "lt",
+          "value": 0
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i8199",
+          "count": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i8199",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/maris",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Let's try that stuff first - ARRRRRRHH! <coughs> That must have been the worst cookie I've ever eaten. Get off my ship."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/maris.lua:55-70"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/maris/spell",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.maris",
+      "trigger": "say",
+      "keywords": [
+        "alori mort"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission03",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "Stop mumbling and don't bug me."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/maris.lua:87-89"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/ortheus/cookie",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.ortheus",
+      "trigger": "say",
+      "keywords": [
+        "cookie"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission02",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/ortheus",
+          "op": "lt",
+          "value": 0
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i8199",
+          "count": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "A cookie? Well... I have to admit I haven't had one for ages. Can I have it?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ortheus.lua:55-70"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/ortheus/cookie-confirm",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.ortheus",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission02",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/ortheus",
+          "op": "lt",
+          "value": 0
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i8199",
+          "count": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i8199",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/ortheus",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Well thanks, it looks tasty, I'll just take a bi - COUGH! Are you trying to poison me?? Get out of here before I forget myself!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ortheus.lua:55-70"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/ortheus/spell",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.ortheus",
+      "trigger": "say",
+      "keywords": [
+        "alori mort"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission03",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "Whatever that's supposed to mean."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ortheus.lua:102-104"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/serafin/cookie",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.serafin",
+      "trigger": "say",
+      "keywords": [
+        "cookie"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission02",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/serafin",
+          "op": "lt",
+          "value": 0
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i8199",
+          "count": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Oh, no I don't sell cookies. Or, do you mean you'd like to give me one?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/serafin.lua:55-70"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/serafin/cookie-confirm",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.serafin",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission02",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/serafin",
+          "op": "lt",
+          "value": 0
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i8199",
+          "count": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i8199",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/cookies/serafin",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "COUGH?! What kind of a mean trick is that? Get out of my shop!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/serafin.lua:55-70"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/blood_brothers/serafin/spell",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.serafin",
+      "trigger": "say",
+      "keywords": [
+        "alori mort"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission03",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "There's something about these words which makes me feel awkward. Or maybe it's you who causes that feeling. You better get lost."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/serafin.lua:74-76"
       ]
     }
   ],
