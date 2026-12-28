@@ -36,7 +36,9 @@
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Eye-shaped_Frame",
         "https://tibia.fandom.com/wiki/Floating_Cask",
-        "https://tibia.fandom.com/wiki/Eye-Shaped_Frame"
+        "https://tibia.fandom.com/wiki/Eye-Shaped_Frame",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:28569",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:68153"
       ],
       "requires_world_admission": true,
       "item_reward": {
@@ -45,6 +47,49 @@
         "contents": []
       },
       "success_message": "You have found an eye-shaped frame."
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/honey",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {},
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/eighth/narsai",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/kilmaresh/honey",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/kilmaresh/honey": 0
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#The_Ingredients",
+        "https://tibia.fandom.com/wiki/Honey_Palm",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:58430-58437",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:58537"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i31331",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": "oteryn:item.tibia.i31332"
+      },
+      "success_message": "You fill the glass with honey."
     },
     {
       "key": "oteryn:quest-callback/kilmaresh/ritual-scissors",
@@ -81,7 +126,9 @@
       "sources": [
         "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#The_Ingredients",
         "https://tibia.fandom.com/wiki/Scissors",
-        "https://tibia.fandom.com/wiki/Sarcophagus"
+        "https://tibia.fandom.com/wiki/Sarcophagus",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:4045",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:58414"
       ],
       "requires_world_admission": true,
       "item_reward": {
