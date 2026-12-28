@@ -283,6 +283,15 @@ pub(super) async fn fight(
     client: &mut DevClientSession,
     instance: SessionId,
 ) -> TestResult<Victory> {
+    fight_until(client, instance, usize::MAX).await
+}
+
+/// As `fight`, but lay down the weapon after `enough` kills and stay inside.
+pub(super) async fn fight_until(
+    client: &mut DevClientSession,
+    instance: SessionId,
+    enough: usize,
+) -> TestResult<Victory> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(660);
     verdict::Harness::global().bounded_wait(deadline, "soulpit-waves");
     let modes = FightModes {
@@ -325,6 +334,10 @@ pub(super) async fn fight(
         client.service_liveness(Duration::from_millis(200)).await?;
         for event in client.take_events() {
             record(&mut victory, event);
+        }
+        if victory.kills >= enough && session_id(client) == instance {
+            client.session_mut().attack_target(None).await?;
+            return Ok(victory);
         }
     }
     let settled = tokio::time::Instant::now() + Duration::from_secs(2);
