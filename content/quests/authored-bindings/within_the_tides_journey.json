@@ -66,6 +66,12 @@
           "maximum": 9223372036854775807
         },
         {
+          "key": "oteryn:quest-progress/authored/within-the-tides/candra-pearl-clue",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
           "key": "oteryn:quest-progress/authored/within-the-tides/chart-smaller-rose",
           "initial": 0,
           "minimum": 0,
@@ -175,6 +181,12 @@
         },
         {
           "key": "oteryn:quest-progress/authored/within-the-tides/lovers-moonshine-pearl",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/within-the-tides/lovers-nihaka-advice",
           "initial": 0,
           "minimum": 0,
           "maximum": 1
@@ -6740,6 +6752,12 @@
                     "maximum": 1,
                     "set": 1,
                     "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/candra-pearl-clue",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
                   }
                 ],
                 "sources": [
@@ -7859,6 +7877,12 @@
                     "maximum": 1,
                     "set": 1,
                     "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/within-the-tides/lovers-nihaka-advice",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
                   }
                 ],
                 "take": [],
