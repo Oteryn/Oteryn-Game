@@ -44,9 +44,10 @@ fn nomads_land_entrance_requires_referral_and_allows_existing_task_stages() -> R
         .find(|row| row.key == "oteryn:quest-reward/nomads-land-arito-acquitted")
         .ok_or("peace payout callback")?;
     let reward = acquitted.give.as_ref().ok_or("peace payout")?;
+    // Fandom Arito's Task Quest/Spoiler outranks Crystal's 100 (arito.lua:105).
     assert_eq!(
         (&*reward.item, reward.count),
-        ("oteryn:item.tibia.i3035", 100)
+        ("oteryn:item.tibia.i3035", 50)
     );
     for (keyword, topic) in [("yes", 1), ("acquitted", 2)] {
         let offered = rewards
