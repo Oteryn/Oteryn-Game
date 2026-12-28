@@ -2054,7 +2054,7 @@
         "starter_male": false,
         "starter_addons_female": 0,
         "starter_addons_male": 0,
-        "premium": true,
+        "premium": false,
         "unlock_sources": [
           {
             "reference": "crystal:data/XML/outfits.xml",
@@ -76267,14 +76267,14 @@
     },
     {
       "path": "/outfits/45/premium",
-      "value": true,
+      "value": false,
       "state": "PROMOTED",
       "decision": "owner:QENGINE-2:canonical-donor-outfit-and-atomic-quest-grants:2026-11-06",
       "source_kind": "STRUCTURED_REFERENCE_DATA",
       "source": {
-        "reference": "crystal:data/XML/outfits.xml",
-        "revision": "9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d",
-        "sha256": "02a4f73b60237946109da1ec6ccb34257b246d9f3f746b5935caeacf2e9a0757"
+        "reference": "docs/reference/content-prep/outfits-content-1/admission-evidence/evidence-00000-00135.json#/records/45/facts/premium",
+        "revision": "wiki:109816:1143807",
+        "sha256": "19cf7673da3130ef4bfe690b18961ec51a5b341d2c7e92185ac4297cc06bcfc0"
       }
     },
     {

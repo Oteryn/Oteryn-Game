@@ -15,7 +15,7 @@
           "name": "Crocodile Hunt",
           "track": "oteryn:quest-progress/m01c-feral-trappers-route",
           "start_value": 1,
-          "end_value": 2,
+          "end_value": 8,
           "stages": [
             {
               "value": 1,
@@ -23,7 +23,31 @@
             },
             {
               "value": 2,
-              "text": "You completed the crocodile hunt."
+              "text": "You completed the crocodile hunt. Earn Hunting Task Points from weekly tasks and buy the Feral Trapper base outfit for 100,000 points in the Hunting Task Shop."
+            },
+            {
+              "value": 3,
+              "text": "You have the Feral Trapper outfit. Defeat 25 tarantulas for the next hunt."
+            },
+            {
+              "value": 4,
+              "text": "You completed the tarantula hunt. Buy the first Feral Trapper addon for 35,000 Hunting Task Points in the Hunting Task Shop."
+            },
+            {
+              "value": 5,
+              "text": "You have the first addon. Defeat 25 hydras for the final hunt."
+            },
+            {
+              "value": 6,
+              "text": "You completed the hydra hunt. Buy the second Feral Trapper addon for 35,000 Hunting Task Points in the Hunting Task Shop."
+            },
+            {
+              "value": 7,
+              "text": "You have both Feral Trapper addons."
+            },
+            {
+              "value": 8,
+              "text": "You completed all three hunts and earned the full Feral Trapper outfit and the Feral Trapper achievement."
             }
           ]
         }
