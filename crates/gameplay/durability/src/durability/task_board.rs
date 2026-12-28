@@ -108,6 +108,22 @@ pub enum TaskBoardRefusal {
     UnsupportedEntitlement,
 }
 
+/// Whether the receipt of `action` proves the step a quest asks of the board: an accepted
+/// weekly programme, or a shop offer the player owns. An offer bought before the quest asked for
+/// it cannot be bought again, so the refusal that names it as owned proves it too.
+pub fn proves_quest_step(action: &TaskBoardAction, refusal: Option<&TaskBoardRefusal>) -> bool {
+    matches!(
+        (action, refusal),
+        (
+            TaskBoardAction::StartWeekly { .. } | TaskBoardAction::BuyShop { .. },
+            None
+        ) | (
+            TaskBoardAction::BuyShop { .. },
+            Some(TaskBoardRefusal::Rule(RuleRefusal::AlreadyPurchased))
+        )
+    )
+}
+
 #[derive(Debug, Clone)]
 pub struct TaskBoardCommit {
     pub view: TaskBoardView,

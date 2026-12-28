@@ -396,3 +396,6 @@ async fn rope_spot(
     assert_eq!(position(owner, actor).await?, above);
     Ok(())
 }
+
+#[path = "plain_object_from_memory/ladder_cooldown.rs"]
+mod ladder_cooldown;

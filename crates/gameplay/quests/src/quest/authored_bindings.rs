@@ -285,7 +285,10 @@ impl Bindings {
                 }
                 if let Trigger::TaskBoardUse { usage } = &stage.trigger {
                     usage.validate(quest)?;
-                    if stage.completes || !transitions.insert(&usage.key) {
+                    if (stage.completes
+                        && matches!(usage.programme, task_board_use::Programme::Weekly))
+                        || !transitions.insert(&usage.key)
+                    {
                         return Err("authored Task Board entry collision/completion".into());
                     }
                     continue;

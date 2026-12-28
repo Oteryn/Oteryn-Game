@@ -1206,6 +1206,12 @@
       "guards": [
         {
           "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "op": "ge",
+          "value": 21
+        },
+        {
+          "kind": "storage",
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
           "op": "eq",
           "value": -1
@@ -1251,6 +1257,12 @@
         "ok"
       ],
       "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "op": "ge",
+          "value": 21
+        },
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
@@ -1414,6 +1426,12 @@
       "guards": [
         {
           "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "op": "ge",
+          "value": 21
+        },
+        {
+          "kind": "storage",
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
           "op": "eq",
           "value": -1
@@ -1459,6 +1477,12 @@
         "ok"
       ],
       "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "op": "ge",
+          "value": 21
+        },
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",

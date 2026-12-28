@@ -7,8 +7,8 @@
 //!    actor, and its corpse entity at the exact committed death position.
 //! 3. Remain in player interest through the authored respawn interval. This is the refusal path:
 //!    require the dead actor to stay absent and no new creature to enter at its authored point.
-//! 4. Use the cave ladder to leave interest, wait the next authored interval, return, and require
-//!    a new live creature generation at the authored point (the successful respawn).
+//! 4. Watch a new generation arrive within the authored spawn window, then use the cave ladder
+//!    to leave interest. On returning, require the same replacement to be visible.
 //! 5. Send LOGOUT and require Accepted, make a fresh admission, walk back to the point, and
 //!    re-check the session-independent World state: the replacement remains live and the killed
 //!    actor generation has not returned. Finish with another accepted LOGOUT.
@@ -529,6 +529,49 @@ async fn spawn_journey(
     }
     progress.pass("nearby-refusal", (spawn, respawn_ms));
 
+    progress.begin("timed-replacement");
+    // The spawn owner runs the authored period, then its 4.2 s warning. Allow
+    // owner polling and wire delivery slack, plus the existing occupied retry
+    // allowance only if the spawn tile is actually occupied during admission.
+    let expected = killed_at + Duration::from_millis(u64::from(respawn_ms) + SPAWN_WARNING_MS);
+    let earliest = expected - Duration::from_secs(1);
+    let latest = expected + Duration::from_secs(2);
+    let points: Vec<_> = rat_points(spawns).map(|(at, _)| at).collect();
+    let mut occupied = false;
+    let replacement = loop {
+        let events = pump(client).await?;
+        let now = tokio::time::Instant::now();
+        let entered = events.iter().find_map(|event| {
+            let SessionEvent::WorldSpatialEntities(delta) = event else {
+                return None;
+            };
+            entered_from(&delta.value.enter, spawn, &points, &previous_rats)
+        });
+        let deadline = latest + Duration::from_millis(if occupied { OCCUPIED_RETRY_MS } else { 0 });
+        if let Some(replacement) = entered {
+            if now < earliest || now > deadline {
+                return Err(format!(
+                    "Rat respawn outside its authored window: elapsed={:?}, period={respawn_ms}ms",
+                    now.duration_since(killed_at)
+                ).into());
+            }
+            progress.pass("timed-replacement", (replacement, now.duration_since(killed_at)));
+            break replacement;
+        }
+        if now >= earliest && now <= latest {
+            occupied |= client.world_entities().is_some_and(|entities| {
+                entities.iter().any(|entry| {
+                    matches!(entry.kind, EntityKind::Creature | EntityKind::Player | EntityKind::Npc)
+                        && tile(entry.position).ok() == Some(spawn)
+                })
+            });
+        }
+        verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
+        if now >= deadline {
+            return Err(format!("no replacement Rat entered within its authored window at {spawn:?}").into());
+        }
+    };
+
     progress.begin("leave-interest");
     walk_town_actions(client, world, &[exit]).await?;
     let outside = tile(client.world_spatial().actor_position)?;
@@ -536,85 +579,11 @@ async fn spawn_journey(
         return Err("retreat left the authored spawn in player interest".into());
     }
     progress.pass("leave-interest", outside);
-    // Keep answering liveness while the interval runs out; a bare sleep lets
-    // the server drop the session as unresponsive.
-    // The spawn warning runs after the interval. Coming back during it draws a
-    // neighbour onto the spawn tile, and an occupied tile postpones the replacement.
-    let until = tokio::time::Instant::now()
-        + Duration::from_millis(u64::from(respawn_ms) + SPAWN_WARNING_MS + 1_000);
-    verdict::Harness::global().bounded_wait(until, "bounded-observation");
-    while tokio::time::Instant::now() < until {
-        client.service_liveness(Duration::from_millis(500)).await?;
-    }
     progress.begin("return-to-spawn");
-    let back = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| {
-        at == stand
-    })
-    .ok_or("no legitimate return route to rat spawn")?;
-    // The replacement starts chasing as soon as it sees the returning player, so
-    // its authored tile is read from the delta that brings it into interest.
-    let points: Vec<_> = rat_points(spawns).map(|(at, _)| at).collect();
-    let mut replacement = None;
-    let mut remaining = back.as_slice();
-    while !remaining.is_empty() {
-        let elsewhere = tile(client.world_spatial().actor_position)?.floor != spawn.floor;
-        let (part, later) = remaining.split_at(if elsewhere { 1 } else { remaining.len() });
-        remaining = later;
-        town_actions::walk_town_actions_observed(client, world, part, None, |event| {
-            if replacement.is_none()
-                && let SessionEvent::WorldSpatialEntities(delta) = event
-            {
-                replacement = entered_from(&delta.value.enter, spawn, &points, &previous_rats);
-            }
-        })
-        .await?;
-        // The frame that brings the player to this floor can carry the Rat as part of the whole
-        // view instead of an enter delta. Only this first view counts: later a neighbour can
-        // walk up to the spawn.
-        if elsewhere
-            && replacement.is_none()
-            && tile(client.world_spatial().actor_position)?.floor == spawn.floor
-        {
-            let visible: Vec<_> = client
-                .world_entities()
-                .into_iter()
-                .flat_map(|entities| entities.iter())
-                .copied()
-                .collect();
-            replacement = entered_from(&visible, spawn, &points, &previous_rats);
-        }
-    }
+    let back = rat_followup_route(world, outside, |at| at == stand)
+        .ok_or("no legitimate return route to rat spawn")?;
+    walk_town_actions(client, world, &back).await?;
     progress.begin("replacement-delta");
-    if replacement.is_none() {
-        // An occupied spawn tile postpones the Rat by one server retry and its warning.
-        let deadline = tokio::time::Instant::now() + Duration::from_millis(OCCUPIED_RETRY_MS);
-        verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
-        while replacement.is_none() {
-            for event in pump(client).await? {
-                if replacement.is_none()
-                    && let SessionEvent::WorldSpatialEntities(delta) = event
-                {
-                    replacement = entered_from(&delta.value.enter, spawn, &points, &previous_rats);
-                }
-            }
-            if tokio::time::Instant::now() >= deadline {
-                break;
-            }
-        }
-    }
-    let Some(replacement) = replacement else {
-        let visible: Vec<_> = client
-            .world_entities()
-            .into_iter()
-            .flat_map(|entities| entities.iter())
-            .filter(|entity| is_rat(entity))
-            .map(|entity| (entity.entity, entity.position, previous_rats.contains(&entity.entity)))
-            .collect();
-        return Err(format!(
-            "no replacement Rat entered from the spawn: visible Rats (known before)={visible:?}"
-        )
-        .into());
-    };
     if client
         .world_entities()
         .is_none_or(|entities| entities.get(&replacement).is_none())

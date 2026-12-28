@@ -1,4 +1,4 @@
-//! Captures M05's real `WORLD_OBJECT_OVERLAY` payloads for the session replay test.
+//! Checks live bundle door poses and retains the legacy overlay capture path.
 
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
@@ -18,9 +18,8 @@ fn doors(bytes: &[u8], world: &BundleWorld) -> TestResult<Vec<Door>> {
     oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
         for tile in sector.tiles {
             for (ordinal, item) in tile.items.iter().filter(|item| item.depth == 0).enumerate() {
-                let appearance = crate::map::palette_appearance(
-                    &manifest.palette[item.palette as usize].key,
-                );
+                let appearance =
+                    crate::map::palette_appearance(&manifest.palette[item.palette as usize].key);
                 let at = TilePos {
                     x: tile.x,
                     y: tile.y,
@@ -52,14 +51,54 @@ fn placement(world: &BundleWorld, door: Door) -> TestResult<Vec<u8>> {
     Ok(placement)
 }
 
+/// A bundle door replaces its base-ordinal entry in the player's world map.
+pub(super) async fn expect_map_pose(
+    client: &mut DevClientSession,
+    at: TilePos,
+    ordinal: u8,
+    appearance: u16,
+    revision: u64,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_map::MapOrigin;
+
+    character_prep::await_state(
+        client,
+        &format!("door {at:?} ordinal {ordinal} appearance {appearance} revision {revision}"),
+        |client, _| {
+            let map = client.session_mut().world_map_snapshot()?;
+            let entry = map
+                .tiles
+                .iter()
+                .find(|entry| tile(entry.position).ok() == Some(at))?;
+            entry
+                .items
+                .iter()
+                .any(|item| {
+                    item.appearance_id == appearance
+                        && item.origin
+                            == MapOrigin::BaseOrdinal {
+                                ordinal,
+                                object_revision: revision,
+                            }
+                })
+                .then_some(())
+        },
+    )
+    .await
+}
+
 async fn next_overlay(client: &mut DevClientSession) -> TestResult<WorldObjectOverlayEntry> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         client.service_liveness(Duration::from_millis(50)).await?;
-        if let Some(entry) = client.take_events().into_iter().find_map(|event| match event {
-            SessionEvent::WorldObjectOverlay(delta) => Some(delta.value),
-            _ => None,
-        }) {
+        if let Some(entry) = client
+            .take_events()
+            .into_iter()
+            .find_map(|event| match event {
+                SessionEvent::WorldObjectOverlay(delta) => Some(delta.value),
+                _ => None,
+            })
+        {
             return Ok(entry);
         }
         if tokio::time::Instant::now() >= deadline {
@@ -108,22 +147,58 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_world(clients, 0xc5).await?;
     let mut captured = Vec::new();
     for (appearance, family) in [(1638, "basic"), (1629, "key")] {
-        let door = doors
+        let from = tile(client.world_spatial().actor_position)?;
+        let (door, path) = doors
             .iter()
             .copied()
-            .find(|door| door.appearance == appearance)
-            .ok_or_else(|| format!("M05 client capture found no {family} door"))?;
-        let from = tile(client.world_spatial().actor_position)?;
-        let path = route(world, from, |at| {
-            at.floor == door.at.floor
-                && at.x.abs_diff(door.at.x).max(at.y.abs_diff(door.at.y)) == 1
-        })
-        .ok_or_else(|| format!("M05 client capture has no route to {family} door"))?;
+            .filter(|door| door.appearance == appearance)
+            .find_map(|door| {
+                route(world, from, |at| {
+                    at.floor == door.at.floor
+                        && at.x.abs_diff(door.at.x) + at.y.abs_diff(door.at.y) == 1
+                })
+                .map(|path| (door, path))
+            })
+            .ok_or_else(|| format!("M05 client capture has no route to {family} door"))?;
         walk(&mut client, world, &path).await?;
         let placement = placement(world, door)?;
+        let bundle_map = client
+            .selected_capabilities()
+            .contains(&oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1);
+        let open_appearance = crate::map::door::open_of(u32::from(appearance))
+            .and_then(|id| u16::try_from(id).ok())
+            .ok_or("M05 authored door has no open counterpart")?;
+        if bundle_map {
+            expect_map_pose(&mut client, door.at, door.ordinal, appearance, 0).await?;
+        }
         let opened = client.use_object(&placement, 0).await?;
         if opened.disposition != UseDisposition::Committed {
             return Err(format!("M05 {family} open observed {:?}", opened.disposition).into());
+        }
+        if bundle_map {
+            // A successful toggle increments the door revision by exactly one.
+            expect_map_pose(&mut client, door.at, door.ordinal, open_appearance, 1).await?;
+            // Step into the open doorway and back out before trying to close it.
+            // These are paced player steps, so the close is past the world USE cooldown.
+            let beside = tile(client.world_spatial().actor_position)?;
+            let (enter, leave) = match (
+                i32::from(door.at.x) - i32::from(beside.x),
+                i32::from(door.at.y) - i32::from(beside.y),
+            ) {
+                (1, 0) => (StepDirection::East, StepDirection::West),
+                (-1, 0) => (StepDirection::West, StepDirection::East),
+                (0, 1) => (StepDirection::South, StepDirection::North),
+                (0, -1) => (StepDirection::North, StepDirection::South),
+                _ => return Err("M05 doorway is not one cardinal step away".into()),
+            };
+            harness_support::route_step_expected(&mut client, enter, door.at).await?;
+            harness_support::route_step_expected(&mut client, leave, beside).await?;
+            let closed = client.use_object(&placement, 1).await?;
+            if closed.disposition != UseDisposition::Committed {
+                return Err(format!("M05 {family} close observed {:?}", closed.disposition).into());
+            }
+            expect_map_pose(&mut client, door.at, door.ordinal, appearance, 2).await?;
+            continue;
         }
         let open = next_overlay(&mut client).await?;
         let closed = client.use_object(&placement, open.revision).await?;
@@ -131,6 +206,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             return Err(format!("M05 {family} close observed {:?}", closed.disposition).into());
         }
         let closed = next_overlay(&mut client).await?;
+        if open.placement != placement
+            || closed.placement != placement
+            || open.state == closed.state
+            || closed.revision <= open.revision
+        {
+            return Err(format!(
+                "M05 {family} overlays do not show this door open and then closed: \
+                 open={}@{} closed={}@{}",
+                String::from_utf8_lossy(&open.state),
+                open.revision,
+                String::from_utf8_lossy(&closed.state),
+                closed.revision
+            )
+            .into());
+        }
         captured.push((format!("{family}-open"), open));
         captured.push((format!("{family}-closed"), closed));
     }
@@ -138,7 +228,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .iter()
         .map(|(name, entry)| (name.as_str(), entry))
         .collect::<Vec<_>>();
-    capture(&entries);
+    if !entries.is_empty() {
+        capture(&entries);
+    }
     Ok(())
 }
 
