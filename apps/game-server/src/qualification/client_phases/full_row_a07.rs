@@ -1257,10 +1257,12 @@ async fn mute_relog(clients: &SeamClients<'_>) -> TestResult {
 
 /// The ranks are cut every 30 minutes, before this character became a knight. Append it to the
 /// published Experience cut in the All and Knight lists; the row proves the filter and Show Me.
+/// The other fixture character goes in front of it as a sorcerer, in the All list alone: a server
+/// that ignored the filter would show it.
 async fn seed_ranked_knight(clients: &SeamClients<'_>, name: &str) -> TestResult {
     character_prep::declare_seeded(
         ROW,
-        "the character's last place in the published Experience ranks",
+        "the last places of a sorcerer and of the character in the published Experience ranks",
         "the next ranking cut is up to 30 minutes away",
     );
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
@@ -1277,14 +1279,24 @@ async fn seed_ranked_knight(clients: &SeamClients<'_>, name: &str) -> TestResult
     .await?
     .flatten()
     .ok_or("no published Experience ranking")?;
+    let other: String = sqlx::query_scalar(
+        "SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[1].as_slice())
+    .fetch_one(&mut *tx)
+    .await?;
     // Stored list 0 is All and 2 is Knight.
-    for filter in [0_i16, 2] {
+    for (character, name, vocation, filter) in [
+        (clients.characters[1], other.as_str(), "sorcerer", 0_i16),
+        (clients.characters[0], name, "knight", 0),
+        (clients.characters[0], name, "knight", 2),
+    ] {
         sqlx::query(
             "DELETE FROM game_world_highscore_rows
              WHERE snapshot_id=$1 AND character_id=encode($2,'hex')::uuid AND filter=$3",
         )
         .bind(snapshot)
-        .bind(clients.characters[0].as_slice())
+        .bind(character.as_slice())
         .bind(filter)
         .execute(&mut *tx)
         .await?;
@@ -1293,14 +1305,15 @@ async fn seed_ranked_knight(clients: &SeamClients<'_>, name: &str) -> TestResult
              (snapshot_id,filter,position,rank,character_id,name,vocation,level,
               value_primary,value_progress)
              SELECT $1,$3,COALESCE(max(position),0)+1,COALESCE(max(rank),0)+1,
-                    encode($2,'hex')::uuid,$4,'knight',COALESCE(min(level),100),
+                    encode($2,'hex')::uuid,$4,$5,COALESCE(min(level),100),
                     COALESCE(min(value_primary),0),0
              FROM game_world_highscore_rows WHERE snapshot_id=$1 AND filter=$3",
         )
         .bind(snapshot)
-        .bind(clients.characters[0].as_slice())
+        .bind(character.as_slice())
         .bind(filter)
         .bind(name)
+        .bind(vocation)
         .execute(&mut *tx)
         .await?;
     }
@@ -1338,14 +1351,13 @@ async fn filtered_show_me(clients: &SeamClients<'_>, client: &mut DevClientSessi
     // Independently locate the player through the ranked pages, ignoring the own-page
     // hint used by Show Me. Global rank can differ from position in a vocation filter.
     let (expected_page, expected_row) = loop {
-        if let Some(row) = page.rows.iter().find(|row| row.name == name) {
-            if !row.vocation.eq_ignore_ascii_case("knight")
+        if let Some(row) = page.rows.iter().find(|row| {
+            !row.vocation.eq_ignore_ascii_case("knight")
                 && !row.vocation.eq_ignore_ascii_case("elite knight")
-            {
-                return Err(
-                    format!("Knight filter returned the player as {}", row.vocation).into(),
-                );
-            }
+        }) {
+            return Err(format!("Knight filter returned {} as {}", row.name, row.vocation).into());
+        }
+        if let Some(row) = page.rows.iter().find(|row| row.name == name) {
             break (page.page, row.clone());
         }
         if !page.has_more

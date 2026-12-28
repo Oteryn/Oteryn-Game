@@ -3,7 +3,7 @@
 //! `apps/client/src/features/0067-bestiary-charm-progression/protocol.rs`.
 use super::*;
 use oteryn_dev_client::{DevClientSession, EntityKind, SessionEvent, WorldSpatialEntity};
-use oteryn_protocol_oteryn::charm::{CharmAssignDisposition, CharmKind};
+use oteryn_protocol_oteryn::charm::{CharmAssignDisposition, CharmKind, CharmUnlockDisposition};
 use oteryn_protocol_oteryn::charm_progression::{
     self as wire, CharmProgressionAction, CharmProgressionOutcome, CharmProgressionReply,
 };
@@ -52,31 +52,120 @@ pub(super) fn capture(name: &str, bytes: &[u8]) -> TestResult {
     Ok(())
 }
 
+/// Whether the served view already holds what `action` asks for.
+fn holds(view: &CharmProgressionReply, action: &CharmProgressionAction) -> bool {
+    view.charms.charms.iter().any(|state| match *action {
+        CharmProgressionAction::Unlock {
+            charm,
+            expected_stage,
+        } => state.charm == charm && state.unlocked_stage > expected_stage,
+        CharmProgressionAction::Assign { charm, race } => {
+            state.charm == charm && state.assigned_race == Some(race)
+        }
+        _ => false,
+    })
+}
+
+/// One charm command with its request and its reply. The charm owner also answers Busy when only
+/// the view after its committed write was busy (`charm_progression.rs`, "can be refreshed with
+/// Query"), so an Unlock or Assign is sent again only after a Query shows that nothing changed.
+/// When the Query shows the change, its view stands for the lost reply, and the evidence says so.
+pub(super) async fn charm_command(
+    client: &mut DevClientSession,
+    action: &CharmProgressionAction,
+) -> TestResult<(
+    Vec<u8>,
+    oteryn_dev_client::native_session::GatedCommandResult,
+    CharmProgressionReply,
+)> {
+    use oteryn_dev_client::native_session::GatedCommandResult;
+    let encode = |action: &CharmProgressionAction| {
+        wire::encode_charm_progression_request(action)
+            .map_err(|error| format!("encode {action:?}: {error:?}"))
+    };
+    let decode = |reply: &GatedCommandResult| -> TestResult<CharmProgressionReply> {
+        require_mechanic_acceptance(reply.status, &format!("CHARM_PROGRESSION {action:?}"))?;
+        if reply.payload.is_empty() {
+            return Err(format!("{action:?} returned an empty reply").into());
+        }
+        wire::decode_charm_progression_reply(&reply.payload)
+            .map_err(|error| format!("decode {action:?}: {error:?}").into())
+    };
+    let payload = encode(action)?;
+    let written = match action {
+        CharmProgressionAction::Unlock { .. } => {
+            CharmProgressionOutcome::Unlock(CharmUnlockDisposition::Unlocked)
+        }
+        CharmProgressionAction::Assign { .. } => {
+            CharmProgressionOutcome::Assign(CharmAssignDisposition::Assigned)
+        }
+        _ => {
+            let reply = client
+                .session_mut()
+                .settled_reply(
+                    wire::CAPABILITY_BESTIARY_CHARM_PROGRESSION_V1,
+                    wire::COMMAND_TYPE_CHARM_PROGRESSION,
+                    &payload,
+                )
+                .await?;
+            let view = decode(&reply)?;
+            return Ok((payload, reply, view));
+        }
+    };
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        let (reply, frame) = client
+            .session_mut()
+            .gated_command_with_frame(
+                wire::CAPABILITY_BESTIARY_CHARM_PROGRESSION_V1,
+                wire::COMMAND_TYPE_CHARM_PROGRESSION,
+                &payload,
+            )
+            .await?;
+        let (_, raw) = GatedCommandResult::decode_wire_frame(&frame)?;
+        if !character_prep::is_busy_refusal(raw.status, &raw.payload) {
+            let view = decode(&reply)?;
+            return Ok((payload, reply, view));
+        }
+        let query = encode(&CharmProgressionAction::Query)?;
+        let current = client
+            .session_mut()
+            .settled_reply(
+                wire::CAPABILITY_BESTIARY_CHARM_PROGRESSION_V1,
+                wire::COMMAND_TYPE_CHARM_PROGRESSION,
+                &query,
+            )
+            .await?;
+        let mut view = decode(&current)?;
+        if holds(&view, action) {
+            evidence(&format!(
+                "CHARM busy after its commit action={action:?}; the view comes from a Query"
+            ));
+            view.outcome = written;
+            return Ok((query, current, view));
+        }
+        evidence(&format!(
+            "CHARM busy action={action:?} unchanged, sent again"
+        ));
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("{action:?} still answered busy after 15 s").into());
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    }
+}
+
 pub(super) async fn send(
     client: &mut DevClientSession,
     action: CharmProgressionAction,
     capture_name: &str,
     frames: &mut String,
 ) -> TestResult<CharmProgressionReply> {
-    let payload = wire::encode_charm_progression_request(&action)
-        .map_err(|error| format!("encode {action:?}: {error:?}"))?;
-    let command_id = client.session_mut().next_command_id();
-    let reply = client
-        .session_mut()
-        .settled_reply(
-            wire::CAPABILITY_BESTIARY_CHARM_PROGRESSION_V1,
-            wire::COMMAND_TYPE_CHARM_PROGRESSION,
-            &payload,
-        )
-        .await?;
+    let (payload, reply, view) = charm_command(client, &action).await?;
+    let command_id = character_prep::last_command_id(client.session_mut());
     evidence(&format!(
         "P01_CHARM_REPLY command={command_id} server_sequence={} action={action:?} status={:?}",
         reply.server_sequence, reply.status
     ));
-    require_mechanic_acceptance(reply.status, &format!("CHARM_PROGRESSION {action:?}"))?;
-    if reply.payload.is_empty() {
-        return Err(format!("{action:?} returned an empty reply").into());
-    }
     if reply.command_id != command_id {
         return Err(format!("{action:?} returned a different command ID").into());
     }
@@ -95,8 +184,7 @@ pub(super) async fn send(
         "{capture_name}={}:{}",
         command_id, reply.server_sequence
     )?;
-    wire::decode_charm_progression_reply(&reply.payload)
-        .map_err(|error| format!("decode {action:?}: {error:?}").into())
+    Ok(view)
 }
 
 pub(super) fn route_occupants(
@@ -118,6 +206,18 @@ pub(super) fn route_occupants(
 pub(super) fn occupied_rat_route_tiles(client: &DevClientSession) -> BTreeSet<TilePos> {
     route_occupants(client).map(|(at, _)| at).collect()
 }
+
+/// The landing of the next step stayed occupied; the caller may take another way.
+#[derive(Debug)]
+pub(super) struct LandingOccupied(String);
+
+impl std::fmt::Display for LandingOccupied {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for LandingOccupied {}
 
 pub(super) const VISIBILITY_TICK: Duration = Duration::from_millis(250);
 
@@ -141,9 +241,11 @@ pub(super) async fn walk_rat_route(
                 break;
             };
             if tokio::time::Instant::now() >= deadline {
-                return Err(
-                    format!("P01 landing {landing:?} occupied by {:?}", occupant.entity).into(),
-                );
+                return Err(LandingOccupied(format!(
+                    "P01 landing {landing:?} occupied by {:?} {:?}",
+                    occupant.kind, occupant.entity
+                ))
+                .into());
             }
             client.service_liveness(VISIBILITY_TICK).await?;
             client.take_events().iter().for_each(&mut observe);

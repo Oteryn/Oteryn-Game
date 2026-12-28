@@ -2,7 +2,7 @@
 //! 1. Walk to a group of town NPCs and only watch: they must step, and the entity update that
 //!    carries a step must carry the facing of that step.
 //! 2. Walk to an authored peaceful animal and do not attack it: it must step by itself, with the
-//!    same facing rule.
+//!    same facing rule. It keeps to a player it sees, so the player walks a few tiles now and then.
 //!
 //! A diagonal step faces east or west (Crystal `map.cpp` `moveCreature`: horizontal wins).
 use super::*;
@@ -22,6 +22,10 @@ const WATCH: Duration = Duration::from_secs(90);
 /// Steps in at least this many facings: one constant facing cannot match them all.
 const FACINGS: usize = 2;
 const STEPS: usize = 6;
+/// Time an animal gets to come closer or wander before the player walks on.
+const STROLL_EVERY: Duration = Duration::from_secs(5);
+/// Straight neighbours an animal needs so that its random steps show more than one facing.
+const ROOM: usize = 3;
 /// Tiles around the town start in which the NPC group is looked for.
 const NPC_RANGE: u16 = 60;
 
@@ -105,15 +109,27 @@ impl Watch {
         }
     }
 
+    fn event(&mut self, event: &SessionEvent, selected: impl Fn(&WorldSpatialEntity) -> bool) {
+        if let SessionEvent::WorldSpatialEntities(delta) = event {
+            for entry in delta.value.enter.iter().chain(&delta.value.update) {
+                if selected(entry) {
+                    self.observe(entry);
+                }
+            }
+        }
+    }
+
     fn enough(&self) -> bool {
         self.steps >= STEPS && self.facings.len() >= FACINGS
     }
 }
 
-/// Stand still and watch every actor that `selected` accepts.
+/// Watch every actor that `selected` accepts: standing still, or with `stroll` walking a few tiles
+/// between the looks, because a peaceful animal beside a standing player has nowhere to go.
 async fn watch(
     client: &mut DevClientSession,
     step: &str,
+    stroll: Option<&BundleWorld>,
     selected: impl Fn(&WorldSpatialEntity) -> bool,
 ) -> TestResult {
     client.take_events();
@@ -127,17 +143,38 @@ async fn watch(
         watch.observe(entry);
     }
     let deadline = tokio::time::Instant::now() + WATCH;
+    let mut last_walk = tokio::time::Instant::now();
     verdict::Harness::global().bounded_wait(deadline, "watched-movement");
     while !watch.enough() && tokio::time::Instant::now() < deadline {
         client.service_liveness(Duration::from_millis(250)).await?;
         for event in client.take_events() {
-            if let SessionEvent::WorldSpatialEntities(delta) = event {
-                for entry in delta.value.enter.iter().chain(&delta.value.update) {
-                    if selected(entry) {
-                        watch.observe(entry);
-                    }
-                }
-            }
+            watch.event(&event, &selected);
+        }
+        if let Some(world) = stroll
+            && last_walk.elapsed() >= STROLL_EVERY
+        {
+            let from = tile(client.world_spatial().actor_position)?;
+            let standing = visible_blocking_tiles(client);
+            let path = route_avoiding(
+                world,
+                from,
+                |at| {
+                    at.floor == from.floor && at.x.abs_diff(from.x).max(at.y.abs_diff(from.y)) == 4
+                },
+                |at| !standing.contains(&at),
+            )
+            .ok_or_else(|| format!("step={step} observed=no-room-to-walk-from-{from:?}"))?;
+            walk_with_landing_budget(
+                client,
+                &path,
+                |at, direction| destination(world, at, direction),
+                None,
+                None,
+                None,
+                |event| watch.event(event, &selected),
+            )
+            .await?;
+            last_walk = tokio::time::Instant::now();
         }
     }
     let Watch {
@@ -201,6 +238,27 @@ fn npc_group(world: &BundleWorld, npcs: &oteryn_world_bundle::npc::Table) -> Tes
         .ok_or_else(|| "step=npc-route observed=no-reachable-town-npc".into())
 }
 
+/// How many of the four straight neighbours a wild animal may step on. Protection zones and houses
+/// are closed to it (Crystal `tile.cpp` `queryAdd`).
+fn animal_room(world: &BundleWorld, at: TilePos) -> usize {
+    [
+        StepDirection::North,
+        StepDirection::East,
+        StepDirection::South,
+        StepDirection::West,
+    ]
+    .into_iter()
+    .filter_map(|direction| destination(world, at, direction))
+    .filter(|next| {
+        world
+            .base()
+            .tile(next.x, next.y, next.floor)
+            .is_some_and(|tile| !tile.protection_zone())
+            && world.facts().house_id(*next).is_none()
+    })
+    .count()
+}
+
 /// Close enough to see the NPC move, and not on a tile it may want to step on.
 fn beside(tile: TilePos, npc: TilePos) -> bool {
     tile.floor == npc.floor && matches!(tile.x.abs_diff(npc.x).max(tile.y.abs_diff(npc.y)), 2 | 3)
@@ -224,44 +282,55 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         let path = route(world, from, |at| beside(at, npc))
             .ok_or("step=npc-route observed=no-route-from-the-start")?;
         walk(&mut client, world, &path).await?;
-        watch(&mut client, "npc-movement", |entry| {
+        watch(&mut client, "npc-movement", None, |entry| {
             entry.kind == EntityKind::Npc
         })
         .await
     }
     .await;
     let animals: TestResult = async {
-        let from = tile(client.world_spatial().actor_position)?;
-        let animal = ANIMALS
-            .into_iter()
-            .find(|key| authored_spawn_path(world, from, &metadata.spawns, key).is_some())
-            .ok_or("step=animal-route observed=no-reachable-spawn")?;
-        travel_to_spawn(&mut client, world, &metadata.spawns, animal).await?;
-        let name = creature_sweep::display_name(animal)?;
+        // A yard may pen its animal in; the watch needs one that has room to walk.
+        let mut roomy = None;
+        for animal in ANIMALS {
+            let from = tile(client.world_spatial().actor_position)?;
+            if authored_spawn_path(world, from, &metadata.spawns, animal).is_none() {
+                evidence(&format!(
+                    "W25_ANIMAL key={animal} skipped=no-reachable-spawn"
+                ));
+                continue;
+            }
+            travel_to_spawn(&mut client, world, &metadata.spawns, animal).await?;
+            let name = creature_sweep::display_name(animal)?;
+            let room = client
+                .world_entities()
+                .into_iter()
+                .flat_map(|entities| entities.others())
+                .filter(|entry| creature_sweep::creature_named(entry, name))
+                .filter_map(|entry| tile(entry.position).ok())
+                .map(|at| animal_room(world, at))
+                .max()
+                .unwrap_or(0);
+            evidence(&format!("W25_ANIMAL key={animal} room={room}"));
+            if room >= ROOM {
+                roomy = Some((animal, name));
+                break;
+            }
+        }
+        let (animal, name) = roomy.ok_or("step=animal-route observed=no-animal-with-room")?;
         for entry in client
             .world_entities()
             .into_iter()
             .flat_map(|entities| entities.others())
             .filter(|entry| creature_sweep::creature_named(entry, name))
         {
-            let free = tile(entry.position).map(|at| {
-                [
-                    StepDirection::North,
-                    StepDirection::East,
-                    StepDirection::South,
-                    StepDirection::West,
-                ]
-                .into_iter()
-                .filter(|&direction| destination(world, at, direction).is_some())
-                .count()
-            });
+            let free = tile(entry.position).map(|at| animal_room(world, at));
             evidence(&format!(
                 "W25_ANIMAL key={animal} position={:?} open_neighbours={free:?} player={:?}",
                 entry.position,
                 client.world_spatial().actor_position
             ));
         }
-        watch(&mut client, "idle-monster-movement", |entry| {
+        watch(&mut client, "idle-monster-movement", Some(world), |entry| {
             creature_sweep::creature_named(entry, name)
         })
         .await

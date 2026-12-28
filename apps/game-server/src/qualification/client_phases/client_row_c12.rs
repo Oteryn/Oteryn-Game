@@ -715,6 +715,7 @@ pub(super) async fn build_harmony<S: SessionStream>(
     let path = PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);
     let offset = std::fs::metadata(&path)?.len();
     session.take_events();
+    let sent_at = tokio::time::Instant::now();
     let reply = session
         .cast_spell(spell, SpellTarget::AttackTarget, true)
         .await?;
@@ -743,13 +744,13 @@ pub(super) async fn build_harmony<S: SessionStream>(
             harmony_before + 1, delta.value.mana, delta.value.harmony
         ).into());
     }
+    // Swift Jab's authored attack-group cooldown is two seconds.
+    let cast_at_us = owner_cast_clock(session, &mut events, spell, 2_000, sent_at).await?;
     let mut hits = Vec::new();
     collect_hits(&events, own, target, spell, &mut hits)?;
     if probe_cooldown {
         require_cooldown(session, spell).await?;
     }
-    // Swift Jab's authored attack-group cooldown is two seconds.
-    let cast_at_us = owner_cast_clock(session, &path, offset, reply.command_id)?;
     session
         .service_liveness(cooldown_remaining(accepted_at, 2_000))
         .await?;
@@ -857,6 +858,7 @@ pub(super) async fn cast_at_authored_spawn<S: SessionStream>(
     let offset = std::fs::metadata(&path)?.len();
     session.take_events();
     let command = session.next_command_id();
+    let sent_at = tokio::time::Instant::now();
     let outcome = tokio::time::timeout(
         COMMAND_BUDGET,
         session.cast_spell(spell, SpellTarget::AttackTarget, true),
@@ -886,7 +888,7 @@ pub(super) async fn cast_at_authored_spawn<S: SessionStream>(
         .actor_vitals_delta
         .as_ref()
         .ok_or("C12 authored cast vitals missing")?;
-    let events = session.take_events();
+    let mut events = session.take_events();
     let mana = frame_capture::mana_before_cast(
         events.iter().filter_map(|event| match event {
             SessionEvent::ActorVitals(update) => Some((update.server_sequence, update.value.mana)),
@@ -921,9 +923,9 @@ pub(super) async fn cast_at_authored_spawn<S: SessionStream>(
         before.harmony,
         &damage,
     )?;
+    let clock = owner_cast_clock(session, &mut events, spell, 8_000, sent_at).await?;
     let mut hits = Vec::new();
     collect_authored_hits(&events, own, target, spell, &mut hits)?;
-    let clock = owner_cast_clock(session, &path, offset, outcome.command_id)?;
     let mut timers = validate_client_cast_timers(session, &events, spell, 8_000, clock)?;
     let until = tokio::time::Instant::now() + COMMAND_BUDGET;
     while let Some(remaining) = until.checked_duration_since(tokio::time::Instant::now()) {
@@ -1033,15 +1035,82 @@ fn c12_cooldown_rejects_wrong_attack_group() -> TestResult {
     Ok(())
 }
 
-pub(super) fn owner_cast_clock<S: SessionStream>(
-    session: &Session<S>,
-    path: &Path,
-    offset: u64,
-    command: u64,
+/// The server clock of the cast sent at `sent_at`, read from the cooldown frame it published.
+/// The spell deadline gives the clock; it may not lie further back than the client's own wait,
+/// so a deadline of the wrong length is refused, and the group deadline must agree with it.
+pub(super) async fn owner_cast_clock<S: SessionStream>(
+    session: &mut Session<S>,
+    events: &mut Vec<SessionEvent>,
+    spell: NonZeroU32,
+    spell_ms: u64,
+    sent_at: tokio::time::Instant,
 ) -> TestResult<u64> {
-    let id = full_row_c12::hex_bytes(session.join_snapshot().game_session_id.as_bytes());
-    let marker = format!("SEAM_EVIDENCE c12_cast_clock session={id} command={command} cast_at_us=");
-    full_row_c12::committed_cast_clock(path, offset, &marker)
+    let until = tokio::time::Instant::now() + COMMAND_BUDGET;
+    loop {
+        let waited = u64::try_from(sent_at.elapsed().as_millis())?;
+        let clock = events.iter().find_map(|event| match event {
+            SessionEvent::ActorCooldowns(update) => {
+                projected_cast_clock(&update.value.value, spell.get(), spell_ms, waited)
+            }
+            _ => None,
+        });
+        if let Some(clock) = clock {
+            return clock.map_err(Into::into);
+        }
+        if tokio::time::Instant::now() >= until {
+            return Err("C12 cast published no cooldown frame for its spell".into());
+        }
+        session.service_liveness(Duration::from_millis(25)).await?;
+        events.extend(session.take_events());
+    }
+}
+
+fn projected_cast_clock(
+    frame: &oteryn_protocol_oteryn::presentation::ActorCooldowns,
+    spell: u32,
+    spell_ms: u64,
+    waited_ms: u64,
+) -> Option<Result<u64, String>> {
+    use oteryn_protocol_oteryn::presentation::ActorCooldownKind;
+    let entry = frame.entries.iter().find(|entry| {
+        entry.kind == ActorCooldownKind::Spell && entry.id == spell && entry.expires_at_ms != 0
+    })?;
+    // Deadlines round up to a millisecond: the cast lies in the millisecond before `cast_ms`.
+    let clock = entry
+        .expires_at_ms
+        .checked_sub(spell_ms)
+        .filter(|cast_ms| {
+            *cast_ms > 0
+                && *cast_ms <= frame.server_now_ms + 1
+                && frame.server_now_ms <= cast_ms + waited_ms + 1
+        })
+        .map(|cast_ms| cast_ms * 1_000 - 999);
+    Some(clock.ok_or_else(|| {
+        format!("C12 cooldown is not {spell_ms}ms from a cast in the last {waited_ms}ms: {frame:?}")
+    }))
+}
+
+#[test]
+fn c12_cast_clock_refuses_a_deadline_of_the_wrong_length() {
+    use oteryn_protocol_oteryn::presentation::{ActorCooldown, ActorCooldownKind, ActorCooldowns};
+    let frame = |expires_at_ms| ActorCooldowns {
+        server_now_ms: 10_050,
+        rtt_ms: None,
+        entries: vec![ActorCooldown {
+            kind: ActorCooldownKind::Spell,
+            id: 9,
+            expires_at_ms,
+        }],
+    };
+    let clock = projected_cast_clock(&frame(18_000), 9, 8_000, 100);
+    assert_eq!(clock, Some(Ok(9_999_001)));
+    for wrong in [16_000, 17_900, 18_100, 20_000] {
+        assert!(matches!(
+            projected_cast_clock(&frame(wrong), 9, 8_000, 100),
+            Some(Err(_))
+        ));
+    }
+    assert_eq!(projected_cast_clock(&frame(18_000), 8, 8_000, 100), None);
 }
 
 pub(super) fn validate_client_cast_timers<S: SessionStream>(
@@ -1227,6 +1296,7 @@ async fn cast_checked<S: SessionStream>(
         .into());
     }
     session.take_events();
+    let sent_at = tokio::time::Instant::now();
     let reply = session
         .cast_spell(spell, SpellTarget::AttackTarget, true)
         .await?;
@@ -1234,7 +1304,7 @@ async fn cast_checked<S: SessionStream>(
     require_mechanic_acceptance(reply.status, "C12.client CAST")?;
     let delta = reply.actor_vitals_delta.ok_or("C12 cast vitals missing")?;
     let vitals = delta.value;
-    let events = session.take_events();
+    let mut events = session.take_events();
     let mana_before = frame_capture::mana_before_cast(
         events.iter().filter_map(|event| match event {
             SessionEvent::ActorVitals(update) => Some((update.server_sequence, update.value.mana)),
@@ -1263,10 +1333,10 @@ async fn cast_checked<S: SessionStream>(
         expected_harmony,
         &damage,
     )?;
+    let cast_at_us = owner_cast_clock(session, &mut events, spell, 8_000, sent_at).await?;
     let mut hits = Vec::new();
     collect_hits(&events, own, target, spell, &mut hits)?;
     let until = tokio::time::Instant::now() + COMMAND_BUDGET;
-    let cast_at_us = owner_cast_clock(session, &path, offset, reply.command_id)?;
     let mut timers = validate_client_cast_timers(session, &events, spell, 8_000, cast_at_us)?;
     while hits.is_empty() || !timers {
         if tokio::time::Instant::now() >= until {

@@ -6,7 +6,7 @@
 //! 3. Send `GroupAdd`, then `Edit(entry, comment, icon, notify, [group])`, `GroupRename`, and
 //!    `Query`; expect each accepted code-1 reply and the queried entry/group metadata changes.
 //! 4. Send duplicate `Add(target name)` as the refusal path; expect code 3 (ALREADY_LISTED),
-//!    no revision change, and a following query identical to the pre-refusal view.
+//!    the one revision every settled command takes, and a query identical to the pre-refusal view.
 //! 5. While the target is admitted, consume the native VIP-presence delta and expect ONLINE;
 //!    logout the target and expect OFFLINE, freshly admit it and expect ONLINE plus the login
 //!    notification bit. These are server-pushed deltas, not inferred socket state.
@@ -376,9 +376,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         "duplicate-add-refusal",
     )
     .await?;
-    if duplicate.code != 3 || duplicate.revision != retained.revision {
+    // Every settled command takes one revision, also a refused one: it spends a rate token.
+    if duplicate.code != 3 || Some(duplicate.revision) != retained.revision.checked_add(1) {
         return Err(format!(
-            "step=duplicate-refusal observed=reply:{duplicate:?} need=code-3-no-revision-delta"
+            "step=duplicate-refusal observed=reply:{duplicate:?} need=code-3-one-revision"
         )
         .into());
     }
@@ -392,6 +393,44 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("step=duplicate-refusal observed=view-changed need=atomic-refusal".into());
     }
     row.pass("duplicate-refusal", duplicate.code);
+
+    // Presence is shown only with the target's consent, so the target accepts the request.
+    let unconsented = watcher
+        .session_mut()
+        .vip_presence()
+        .and_then(|batch| batch.entries.into_iter().find(|item| item.entry == entry))
+        .map(|item| item.status);
+    if unconsented.is_some_and(|status| status != Status::Unconfirmed) {
+        return Err(format!(
+            "step=online-presence observed=status-before-consent:{unconsented:?} need=Unconfirmed"
+        )
+        .into());
+    }
+    let requester = peer_name(&target, &watcher)?;
+    let requests = ok(
+        &mut target,
+        &request(wire::Operation::Query, 0, ""),
+        "query-consent-requests",
+    )
+    .await?;
+    let requests = view(&requests, "query-consent-requests")?;
+    let invite = requests["consents"]
+        .as_array()
+        .and_then(|items| {
+            items
+                .iter()
+                .find(|item| item["name"].as_str() == Some(requester.as_str()))
+        })
+        .and_then(|item| item["handle"].as_u64())
+        .ok_or_else(|| {
+            format!("step=online-presence observed=view:{requests} need=consent-request")
+        })?;
+    ok(
+        &mut target,
+        &request(wire::Operation::Accept, invite, ""),
+        "accept-consent",
+    )
+    .await?;
 
     let online = wait_presence(
         &mut watcher,
@@ -440,7 +479,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         "fresh-query",
     )
     .await?;
-    if fresh.revision != retained.revision || view(&fresh, "fresh-query")? != retained_view {
+    if fresh.revision != duplicate.revision || view(&fresh, "fresh-query")? != retained_view {
         return Err(format!(
             "step=fresh-admission-durability observed=reply:{fresh:?} need=identical-durable-view"
         )

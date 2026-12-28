@@ -12,7 +12,13 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 }
 
 async fn capture(clients: &SeamClients<'_>) -> TestResult {
-    let mut client = connect_world(clients, 0xb4).await?;
+    character_prep::declare_seeded(
+        "I14.client",
+        "two pieces of meat",
+        "the capture proves the food debit, not the purchase",
+    );
+    let mut client =
+        character_prep::connect_world_with_items(clients, 0xb4, &[(3577, 2)]).await?;
     let index = provisioning::item_index()?;
     let meat = provisioning::item_reference(&index, 3577)?;
     let before = client.inventory().ok_or("I14 client inventory absent")?.clone();
@@ -23,18 +29,22 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         .map(|entry| entry.handle)
         .ok_or("I14 full journey left no server-issued meat")?;
     client.take_events();
-    let reply = client.use_item(handle).await?;
-    if reply.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
-        return Err(format!("I14 replay action reply={:?}", reply.disposition).into());
+    let (reply, disposition, _) =
+        character_prep::use_item_unless_busy(&mut client, handle, Duration::from_secs(5)).await?;
+    if disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
+        return Err(format!(
+            "I14 replay action reply={disposition:?} payload={:?}",
+            reply.payload
+        )
+        .into());
     }
-    let delta = client
-        .take_events()
-        .into_iter()
-        .find_map(|event| match event {
+    let delta = character_prep::await_state(&mut client, "I14 food debit", |_, events| {
+        events.into_iter().find_map(|event| match event {
             SessionEvent::Inventory(delta) => Some(delta),
             _ => None,
         })
-        .ok_or("I14 committed food use sent no inventory delta")?;
+    })
+    .await?;
     let after = client.inventory().ok_or("I14 inventory absent after use")?;
     let visible = |inventory: &oteryn_protocol_oteryn::item_view::CharacterInventory| {
         inventory

@@ -1294,7 +1294,7 @@ pub(crate) async fn reserve_p04_delivery_bag(
     .await
 }
 
-#[cfg(any(test, feature = "qualification-spawn"))]
+/// The content revision a weighed mint must carry: the digest its item weights come from.
 pub(crate) fn p04_delivery_weight_revision(digest: [u8; 32]) -> String {
     let hex = digest
         .iter()
@@ -1612,7 +1612,12 @@ async fn prepare_items(
                 root_fluid_subtype: None,
                 root_charges_remaining: None,
                 backpack: backpack.clone(),
-                content_revision: inventory.content_revision.clone(),
+                // A container is minted through the weighed claim, which is pinned to the weights.
+                content_revision: if item.container_capacity.is_some() {
+                    p04_delivery_weight_revision(native.source_digest())
+                } else {
+                    inventory.content_revision.clone()
+                },
                 ruleset_revision: inventory.ruleset_revision.clone(),
                 sim_revision: "qualification-v1".into(),
                 achievement: None,

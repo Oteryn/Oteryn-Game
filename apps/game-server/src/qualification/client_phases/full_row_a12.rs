@@ -61,7 +61,7 @@ pub(super) async fn run_packet(
     npcs: &oteryn_world_bundle::npc::Table,
 ) {
     let started = std::time::Instant::now();
-    // The longest path through the named step deadlines totals 472 seconds.
+    // The longest path through the named step deadlines totals 512 seconds.
     // Separate deadlines let setup or action failures reach later independent checks.
     let mut steps = Steps::default();
     journey(&mut steps, clients, world, npcs).await;
@@ -829,7 +829,8 @@ async fn assign_pouch(client: &mut DevClientSession) -> TestResult {
         .map_err(|error| format!("assign pouch input: {error:?}"))?;
     command(
         client,
-        wire::CAPABILITY_QUICK_LOOT_V2,
+        // Capability 799 owns the command; 800 only admits its second version.
+        wire::CAPABILITY_QUICK_LOOT_TARGET_HANDLES,
         wire::COMMAND_TYPE_QUICK_LOOT_V2,
         &payload,
     )
@@ -864,6 +865,19 @@ async fn assign_pouch(client: &mut DevClientSession) -> TestResult {
 }
 
 async fn store_journey(steps: &mut Steps, clients: &SeamClients<'_>) {
+    // The Store refuses goods the buyer cannot carry: 300 Health Potions weigh 810 oz.
+    character_prep::declare_seeded(
+        ROW,
+        "level 100 knight as the Store buyer",
+        "a starter cannot carry three full potion stacks",
+    );
+    steps
+        .check(
+            "store-buyer-capacity",
+            40,
+            character_prep::prepare_build(clients, 1, 100, "knight"),
+        )
+        .await;
     let Some((mut buyer, catalogue)) = steps
         .check("store-admission", 18, async {
             let catalogue: Value = serde_json::from_slice(STORE_ITEMS)?;
@@ -914,7 +928,10 @@ async fn pouch_journey(steps: &mut Steps, clients: &SeamClients<'_>) {
                     0xa4,
                     0,
                     &world_join_capabilities(
-                        &[oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_V2],
+                        &[
+                            oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_TARGET_HANDLES,
+                            oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_V2,
+                        ],
                         &[],
                     ),
                 )

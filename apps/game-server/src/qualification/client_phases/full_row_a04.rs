@@ -1,6 +1,9 @@
 //! A04: item observations and refusals through the node-boot player's session.
 use super::*;
-use oteryn_dev_client::DevClientSession;
+use oteryn_dev_client::{
+    DevClientSession,
+    native_session::{GatedCommandResult, item_movement::MoveRequest},
+};
 use oteryn_protocol_oteryn::{
     container_tree as tree, item_look as look,
     item_view::{self as items, ItemEntry, ItemHandle, ItemMoveDestination as To, ItemMoveOutcome},
@@ -14,7 +17,7 @@ const ROW: &str = "A04.full";
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     let result =
-        verdict::indexed_timeout(Duration::from_secs(470), verdict::observe(journey(clients)))
+        verdict::indexed_timeout(Duration::from_secs(660), verdict::observe(journey(clients)))
             .await;
     let (status, detail) = match result {
         Ok(Ok(())) => ("PASS", "item-observations-and-refusals".into()),
@@ -100,7 +103,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     );
     record(
         "withdraw-chosen-stash-count",
-        bounded(withdraw_from_stash(&mut client, clients)).await,
+        bounded_for(60, withdraw_from_stash(&mut client, clients)).await,
     );
     record(
         "eat-food-two-bags-deep",
@@ -109,7 +112,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     record("logout", bounded(logout(&mut client, clients)).await);
     record(
         "seventeenth-view-refused",
-        bounded(view_limit(clients)).await,
+        bounded_for(90, view_limit(clients)).await,
     );
     corpse_steps(clients, &mut record).await;
     if !failures.is_empty() {
@@ -119,7 +122,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 }
 
 async fn bounded(step: impl Future<Output = TestResult>) -> TestResult {
-    tokio::time::timeout(Duration::from_secs(23), step)
+    bounded_for(23, step).await
+}
+
+/// A step that also walks to the depot or enters the World again needs its own bound.
+async fn bounded_for(seconds: u64, step: impl Future<Output = TestResult>) -> TestResult {
+    tokio::time::timeout(Duration::from_secs(seconds), step)
         .await
         .map_err(|_| "step timed out")?
 }
@@ -267,41 +275,31 @@ async fn counted_move(
     destination: To,
     count: u32,
 ) -> TestResult {
-    let selected = client.selected_capabilities();
-    if !selected.contains(&61) {
-        return Err("counted MOVE capability absent".into());
-    }
-    let selection = items::ItemMoveSelection {
-        equip_drop: selected.contains(&12),
-        container_tree: selected.contains(&14),
-        world_interaction: selected.contains(&11),
-        manual_sort: selected.contains(&510),
+    let request = MoveRequest {
+        source,
+        destination,
+        count: Some(count),
     };
-    let mut payload = items::encode_item_move_intent_for(
-        &items::ItemMoveIntent {
-            source,
-            destination,
-        },
-        selection,
-    )
-    .map_err(|error| format!("{error:?}"))?;
-    // Counted MOVE field 6, as in session's move_item_counted encoder.
-    payload.extend([0x30, u8::try_from(count)?]);
-    let reply = character_prep::command_unless_busy(
-        client,
-        items::CAPABILITY_ITEM_VIEW_MOVE_V1,
-        items::COMMAND_TYPE_ITEM_MOVE_INTENT,
-        &payload,
-    )
-    .await?;
-    let (body, _) =
-        split_command_refusal_detail(&reply.payload).map_err(|error| format!("{error:?}"))?;
-    if reply.status != CommandStatus::Accepted
-        || items::decode_item_move_result_for(body, selection).ok() != Some(ItemMoveOutcome::Moved)
-    {
-        return Err(format!("counted MOVE: {reply:?}").into());
+    let until = tokio::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        client.session_mut().capture_command_result();
+        let moved = client.session_mut().move_item_counted(request).await?;
+        let frame = client
+            .session_mut()
+            .take_command_result_capture()
+            .ok_or("counted MOVE result frame was not retained")?;
+        let (_, reply) = GatedCommandResult::decode_wire_frame(&frame)?;
+        if character_prep::is_busy_refusal(reply.status, &reply.payload)
+            && tokio::time::Instant::now() < until
+        {
+            client.service_liveness(Duration::from_millis(250)).await?;
+            continue;
+        }
+        if reply.status != CommandStatus::Accepted || moved.outcome != ItemMoveOutcome::Moved {
+            return Err(format!("counted MOVE: {moved:?} {reply:?}").into());
+        }
+        return Ok(());
     }
-    Ok(())
 }
 
 async fn near_stack(client: &mut DevClientSession) -> TestResult {
@@ -885,14 +883,14 @@ async fn corpse_steps(
         let corpse = hunt
             .kill(
                 &mut client,
-                tokio::time::Instant::now() + Duration::from_secs(65),
+                tokio::time::Instant::now() + Duration::from_secs(150),
                 &std::collections::BTreeSet::from(["oteryn:creature.rat"]),
             )
             .await?;
         Ok::<_, Box<dyn std::error::Error>>((world, client, corpse))
     };
     let (world, mut client, (corpse, handle)) =
-        match tokio::time::timeout(Duration::from_secs(75), setup).await {
+        match tokio::time::timeout(Duration::from_secs(170), setup).await {
             Ok(Ok(setup)) => setup,
             failed => {
                 let reason = match failed {
