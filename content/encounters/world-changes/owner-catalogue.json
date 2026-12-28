@@ -499,8 +499,20 @@
           "locator": "flower_month.lua:28-55,63-64"
         },
         {
+          "path": "crates/gameplay/world-change/src/owner.rs",
+          "locator": "is_active: Flower Month falls through to false"
+        },
+        {
           "path": "content/encounters/raids/catalogue.json",
-          "locator": "oteryn:raid.raid.dryad_invasion:inactive_reasons and donor_cycle"
+          "locator": "oteryn:raid.raid.dryad_invasion:donor_cycle"
+        },
+        {
+          "path": "content/loot/loot-00000-00499.json",
+          "locator": "oteryn:loot.creature.dryad, 1-3 seeds (https://tibia.fandom.com/wiki/Dryad, 2026-06-25)"
+        },
+        {
+          "path": "docs/reference/WPKG-CONTRACT-NOTES.md",
+          "locator": "Flower Month follows Crystal, four areas until reset"
         },
         {
           "path": "tools/content-schema/quest-authoring/samples/donor-source/corpus.tar.gz",
@@ -508,9 +520,9 @@
         }
       ],
       "source_refs": [],
-      "reason": "June, four native donor rectangles, 25 dryads per wave, 15-minute rotation and 250 attempts are known. Raid catalogue explicitly holds wiki five waves/hour versus donor indefinite four-area cycle; accepted firing/end policy remains unresolved.",
+      "reason": "The approved June cycle rotates four areas every 15 minutes with 25 dryads per wave and 250 shared placement attempts. The raid is active, but the world-change owner still reports Flower Month as inactive.",
       "missing_facts": [
-        "June, four native donor rectangles, 25 dryads per wave, 15-minute rotation and 250 attempts are known. Raid catalogue explicitly holds wiki five waves/hour versus donor indefinite four-area cycle; accepted firing/end policy remains unresolved."
+        "Connect the world-change owner's flower_month predicate to the committed June reset snapshot."
       ]
     },
     {

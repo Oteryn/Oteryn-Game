@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "tracks": [],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/flower-month/rosemarie-seeds",
+      "quest": "oteryn:quest.flower_month",
+      "npc": "oteryn:npc.rosemarie",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i647",
+          "count": 5
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i316",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here, I planted this little baby in a flowerpot for you. Don't forget to water it regularly - buy a watering can somewhere!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rosemarie.lua:55-64,97-115:sha256:e96bd8db17c9fa763a6e38a7dffa1df0f3e02f09110f4b13b32accfecd58aa84",
+        "https://tibia.fandom.com/wiki/Rosemarie/Transcripts",
+        "https://tibia.fandom.com/wiki/Flower_Month",
+        "https://tibia.fandom.com/wiki/Flower_Pot_(Something)"
+      ],
+      "failure_reply": [
+        "You don't have enough seeds."
+      ],
+      "msg_contains": true,
+      "clear_topic_on_refusal": true,
+      "repeatable": true
+    }
+  ]
+}

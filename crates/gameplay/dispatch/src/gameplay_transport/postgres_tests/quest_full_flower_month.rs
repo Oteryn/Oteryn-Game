@@ -1,4 +1,4 @@
-//! Flower Month slice. Seeds are tradeable, so take the bought-seeds route.
+//! Flower Month. Seeds are tradeable, so take the bought-seeds route.
 //! The garden is an optional hunting ground, not a prerequisite for Rosemarie.
 use super::classic_quests_fixtures::{install_positions, talk};
 use super::fixture::{Harness, debug, id, run};
@@ -12,20 +12,20 @@ use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use std::time::Instant;
 
 // Crystal 201189f8 data-global/npc/rosemarie.lua and Fandom Rosemarie/Transcripts.
-// There is no authored exchange row to read these from yet.
 const SEEDS: u32 = 647;
-const PRICE: u16 = 5;
+const PRICE: i64 = 5;
+const BOUGHT: i64 = 3 * PRICE - 1;
 
 // The donor gives 306 (empty), but describes a planted pot (316).
-async fn assert_unspent(h: &Harness) -> TestResult {
+async fn assert_inventory(h: &Harness, trades: i64) -> TestResult {
     let pots: serde_json::Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../../content/items/watering-pots.json"
     )))?;
-    assert_eq!(carried(h, SEEDS).await?, i64::from(PRICE));
-    for kind in ["empty_pot", "seed_pot"] {
+    assert_eq!(carried(h, SEEDS).await?, BOUGHT - PRICE * trades);
+    for (kind, count) in [("empty_pot", 0), ("seed_pot", trades)] {
         let id = u32::try_from(pots[kind].as_u64().ok_or("missing pot id")?)?;
-        assert_eq!(carried(h, id).await?, 0, "{kind}");
+        assert_eq!(carried(h, id).await?, count, "{kind}");
     }
     Ok(())
 }
@@ -125,34 +125,58 @@ async fn visit(h: &Harness) -> TestResult {
         .map_err(debug)?;
     super::item_look_fixtures::seed_main_backpack(
         h,
-        &[(&format!("oteryn:item.tibia.i{SEEDS}"), i64::from(PRICE))],
+        &[(&format!("oteryn:item.tibia.i{SEEDS}"), BOUGHT)],
     )
     .await?;
     owner.admit_progression_session(&mut admitted).await;
     deps.initialize(&owner).await;
     owner.admit_quest_session(&admitted).await;
-    assert_unspent(h).await?;
+    assert_inventory(h, 0).await?;
     let greeting = talk(&mut owner, &admitted, npc, 601, "hi").await?;
     assert_eq!(greeting, ["Greetings and nature's blessing, traveller!"]);
-    // A premature yes, then the missing offer, confirmation and retry.
-    // Check that the NPC stays in range and focused throughout the slice.
-    for (id, word) in [
-        (602, "yes"),
-        (603, "offer"),
-        (604, "seeds"),
-        (605, "yes"),
-        (606, "yes"),
+    // Two purchases and four spare seeds exercise the exact refusal boundary.
+    let mut trades = 0;
+    for (id, word, expected) in [
+        (602, "yes", None),
+        (603, "offer", Some("I exchange")),
+        (604, "seeds", Some("For every 5 seeds")),
+        (
+            605,
+            "no",
+            Some("Perhaps you are interested when you have more seeds."),
+        ),
+        (606, "yes", None),
+        (607, "seed", Some("For every 5 seeds")),
+        (608, "yes", Some("Here, I planted")),
+        (609, "yes", None),
+        (610, "seeds", Some("For every 5 seeds")),
+        (611, "yes", Some("Here, I planted")),
+        (612, "seeds", Some("For every 5 seeds")),
+        (613, "yes", Some("You don't have enough seeds.")),
+        (614, "yes", None),
     ] {
         let reply = talk_outcome(&mut owner, &mut admitted, npc, id, word).await?;
-        eprintln!(
-            "POSTGRES_FLOWER_MONTH {word} disposition={:?} reply={:?}",
-            reply.disposition,
-            reply.conversation.as_ref().map(|c| &c.lines)
-        );
-        assert_eq!(reply.disposition, NpcIntentDisposition::Ok, "{word}");
-        assert!(reply.conversation.is_none(), "unexpected reply at {word}");
-        assert!(!reply.inventory_changed, "{word}");
-        assert_unspent(h).await?;
+        assert_eq!(reply.disposition, NpcIntentDisposition::Ok, "{id} {word}");
+        if let Some(text) = expected {
+            let lines = reply.conversation.ok_or("missing Rosemarie reply")?.lines;
+            assert!(
+                lines.iter().any(|line| line.contains(text)),
+                "{id} {lines:?}"
+            );
+            if matches!(word, "seed" | "seeds") {
+                assert_eq!(lines.len(), 2);
+                assert_eq!(
+                    lines[1],
+                    "Do you have any seeds that you would like to exchange?"
+                );
+            }
+        } else {
+            assert!(reply.conversation.is_none(), "unexpected reply at {id}");
+        }
+        let bought = matches!(id, 608 | 611);
+        assert_eq!(reply.inventory_changed, bought, "{id}");
+        trades += i64::from(bought);
+        assert_inventory(h, trades).await?;
     }
     Ok(())
 }
