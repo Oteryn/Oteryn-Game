@@ -93,8 +93,7 @@ async fn scenario(admin: String, place: Place, case: Case, premium: bool) -> Tes
         )?;
     let generation = controller.active().ok_or("native generation")?;
     let native = generation.native_gameplay().ok_or("native items")?;
-    let world =
-        super::source_world_crop::compiled_region(place.from, place.to, place.start, native)?;
+    let world = super::source_world_crop::node_regions(place.from, place.to, place.start, native)?;
     let cells = world
         .movement_cells(content_pin.qualified_room().movement_cells())
         .map_err(debug)?;

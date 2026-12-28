@@ -1039,6 +1039,17 @@ pub(super) async fn apply<H: NpcHost>(
         .await;
     drop(slot);
     drop(item_permit);
+    #[cfg(any(test, feature = "test-support"))]
+    match &outcome {
+        Ok(commit) => {
+            if let QuestTransitionOutcome::Refused(reason) = &commit.transition
+                && !commit.read_only
+            {
+                eprintln!("npc program commit refused: {reason:?}");
+            }
+        }
+        Err(error) => eprintln!("npc program commit: {error:?}"),
+    }
     match outcome {
         Ok(commit)
             if commit.read_only

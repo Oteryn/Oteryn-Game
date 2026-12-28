@@ -52,8 +52,11 @@ const DRUID_CHAIN: Position = p(32939, 31776, 9);
 const EDRON_GOBLIN_CHESTS: [Position; 2] = [p(33095, 31800, 10), p(33095, 31801, 10)];
 const ELEPHANT_TUSK_CHEST: Position = p(32922, 32755, 7);
 const EXPLORER_BROOCH_BODY: Position = p(32636, 31873, 10);
-const GRIFFIN_SHIELD_CHESTS: [Position; 3] =
-    [p(32498, 31721, 15), p(32500, 31721, 15), p(32503, 31724, 15)];
+const GRIFFIN_SHIELD_CHESTS: [Position; 3] = [
+    p(32498, 31721, 15),
+    p(32500, 31721, 15),
+    p(32503, 31724, 15),
+];
 const HEAVEN_BLOSSOM_BARREL: Position = p(33104, 32154, 8);
 const HEAVEN_BLOSSOM_START: Position = p(33058, 32157, 7);
 const EXPLORER_BROOCH_START: Position = p(32636, 31874, 9);
@@ -112,7 +115,9 @@ fn start(route: &str) -> TestResult<Position> {
         "vampire-shield-journey" => p(33115, 31674, 13),
         "waterfall-pool" => WATERFALL_UPPER_POOL,
         "portals" => p(32670, 31653, 10),
-        "key-door-recovery" | "key-door-rollback" | "key-door-rollback-grace" => p(32679, 31673, 10),
+        "key-door-recovery" | "key-door-rollback" | "key-door-rollback-grace" => {
+            p(32679, 31673, 10)
+        }
         "keys" => p(32793, 31572, 7),
         "puzzle" => p(32804, 31587, 1),
         "devil" => p(32575, 32216, 15),
@@ -278,7 +283,10 @@ pub(super) fn world(
         "double-hero-journey" => &[(DOUBLE_HERO_CHESTS[0].x, DOUBLE_HERO_CHESTS[0].y)],
         "doublet-journey" => &[(DOUBLET_BARREL.x, DOUBLET_BARREL.y)],
         "druid-outfits-journey" => &[(DRUID_CHAIN.x, DRUID_CHAIN.y)],
-        "edron-goblin-journey" => &[(33101, 31822), (EDRON_GOBLIN_CHESTS[0].x, EDRON_GOBLIN_CHESTS[0].y)],
+        "edron-goblin-journey" => &[
+            (33101, 31822),
+            (EDRON_GOBLIN_CHESTS[0].x, EDRON_GOBLIN_CHESTS[0].y),
+        ],
         "elephant-tusk-journey" => &[(ELEPHANT_TUSK_CHEST.x, ELEPHANT_TUSK_CHEST.y)],
         "explorer-brooch-journey" => &[
             (EXPLORER_BROOCH_START.x, EXPLORER_BROOCH_START.y),
@@ -360,7 +368,9 @@ pub(super) fn world(
                 crop(5, (32812, 31576, 32814, 31578))?,
             ]
         }
-        "key-door-recovery" | "key-door-rollback" | "key-door-rollback-grace" => vec![crop(10, (32674, 31669, 32681, 31675))?],
+        "key-door-recovery" | "key-door-rollback" | "key-door-rollback-grace" => {
+            vec![crop(10, (32674, 31669, 32681, 31675))?]
+        }
         "keys" => {
             extras = &[2773, 1282, 1772];
             let around = |point: Position| {
@@ -959,9 +969,15 @@ pub(super) async fn exercise(
                 assert_eq!(at(owner, admitted).await?, destination);
             }
         }
-        "key-door-recovery" => key_door_recovery(owner, *admitted, h, KeyDoorFault::CommitAcknowledgement).await?,
-        "key-door-rollback" => key_door_recovery(owner, *admitted, h, KeyDoorFault::Rollback).await?,
-        "key-door-rollback-grace" => key_door_recovery(owner, *admitted, h, KeyDoorFault::RollbackAtGrace).await?,
+        "key-door-recovery" => {
+            key_door_recovery(owner, *admitted, h, KeyDoorFault::CommitAcknowledgement).await?
+        }
+        "key-door-rollback" => {
+            key_door_recovery(owner, *admitted, h, KeyDoorFault::Rollback).await?
+        }
+        "key-door-rollback-grace" => {
+            key_door_recovery(owner, *admitted, h, KeyDoorFault::RollbackAtGrace).await?
+        }
         "keys" => {
             for ((position, number, ordinal), door) in KEY_SOURCES.into_iter().zip(KEY_DOORS) {
                 if number == 3003 {
@@ -1014,31 +1030,73 @@ async fn fanfare(
     h: &Harness,
 ) -> TestResult {
     const QUEST: &str = "oteryn:quest.fanfare_quest";
-    expect_step(owner, admitted, StepDirection::North, StepDisposition::Blocked).await?;
-    assert_eq!(use_object(owner, admitted, FANFARE_HOUSE_DOOR, 1).await?, UseDisposition::Committed);
+    expect_step(
+        owner,
+        admitted,
+        StepDirection::North,
+        StepDisposition::Blocked,
+    )
+    .await?;
+    assert_eq!(
+        use_object(owner, admitted, FANFARE_HOUSE_DOOR, 1).await?,
+        UseDisposition::Committed
+    );
     step(owner, admitted, StepDirection::North).await?;
     assert_eq!(at(owner, admitted).await?, FANFARE_HOUSE_DOOR);
     walk_to(owner, admitted, p(FANFARE_KEY.x, FANFARE_KEY.y + 1, 7), 0).await?;
     reward(owner, admitted, FANFARE_KEY, 1).await?;
     assert!(!completed(owner, admitted, QUEST).await?);
 
-    walk_to(owner, admitted, p(FANFARE_CEMETERY_DOOR.x, FANFARE_CEMETERY_DOOR.y - 1, 7), 0).await?;
-    expect_step(owner, admitted, StepDirection::South, StepDisposition::Blocked).await?;
-    assert_eq!(use_object(owner, admitted, FANFARE_CEMETERY_DOOR, 1).await?, UseDisposition::Committed);
+    walk_to(
+        owner,
+        admitted,
+        p(FANFARE_CEMETERY_DOOR.x, FANFARE_CEMETERY_DOOR.y - 1, 7),
+        0,
+    )
+    .await?;
+    expect_step(
+        owner,
+        admitted,
+        StepDirection::South,
+        StepDisposition::Blocked,
+    )
+    .await?;
+    assert_eq!(
+        use_object(owner, admitted, FANFARE_CEMETERY_DOOR, 1).await?,
+        UseDisposition::Committed
+    );
     step(owner, admitted, StepDirection::South).await?;
     assert_eq!(at(owner, admitted).await?, FANFARE_CEMETERY_DOOR);
-    walk_to(owner, admitted, p(FANFARE_STAIRS.x, FANFARE_STAIRS.y - 1, 7), 0).await?;
+    walk_to(
+        owner,
+        admitted,
+        p(FANFARE_STAIRS.x, FANFARE_STAIRS.y - 1, 7),
+        0,
+    )
+    .await?;
     step(owner, admitted, StepDirection::South).await?;
-    assert_eq!(at(owner, admitted).await?, p(FANFARE_STAIRS.x, FANFARE_STAIRS.y + 1, 8));
+    assert_eq!(
+        at(owner, admitted).await?,
+        p(FANFARE_STAIRS.x, FANFARE_STAIRS.y + 1, 8)
+    );
     walk_to(owner, admitted, p(FANFARE_LOCK.x + 1, FANFARE_LOCK.y, 8), 0).await?;
-    expect_step(owner, admitted, StepDirection::West, StepDisposition::Blocked).await?;
+    expect_step(
+        owner,
+        admitted,
+        StepDirection::West,
+        StepDisposition::Blocked,
+    )
+    .await?;
     use_carried_key(owner, admitted, h, FANFARE_LOCK, 3520).await?;
     step(owner, admitted, StepDirection::West).await?;
     assert_eq!(at(owner, admitted).await?, FANFARE_LOCK);
 
     walk_to(owner, admitted, p(FANFARE_HOLE.x + 1, FANFARE_HOLE.y, 8), 0).await?;
     step(owner, admitted, StepDirection::West).await?;
-    assert_eq!(at(owner, admitted).await?, p(FANFARE_HOLE.x, FANFARE_HOLE.y, 9));
+    assert_eq!(
+        at(owner, admitted).await?,
+        p(FANFARE_HOLE.x, FANFARE_HOLE.y, 9)
+    );
     walk_to(owner, admitted, FANFARE_CHEST, 1).await?;
     assert!(!completed(owner, admitted, QUEST).await?);
     reward(owner, admitted, FANFARE_CHEST, 1).await?;
@@ -1086,24 +1144,39 @@ async fn panpipe(
     );
     assert!(has(owner, PANPIPE_ENTRANCE, 607)?);
     step(owner, admitted, StepDirection::South).await?;
-    assert_eq!(at(owner, admitted).await?, p(PANPIPE_ENTRANCE.x, PANPIPE_ENTRANCE.y, 8));
+    assert_eq!(
+        at(owner, admitted).await?,
+        p(PANPIPE_ENTRANCE.x, PANPIPE_ENTRANCE.y, 8)
+    );
 
     let first_ladder = p(32644, 32121, 12);
     walk_to(owner, admitted, first_ladder, 1).await?;
-    assert_eq!(use_object(owner, admitted, first_ladder, 1).await?, UseDisposition::Committed);
+    assert_eq!(
+        use_object(owner, admitted, first_ladder, 1).await?,
+        UseDisposition::Committed
+    );
     assert_eq!(at(owner, admitted).await?.floor, -11);
     for spot in [p(32616, 32095, 11), p(32615, 32095, 10)] {
         walk_to(owner, admitted, spot, 1).await?;
-        assert_eq!(use_tool(owner, admitted, 3003, spot, 0, 0).await?, UseDisposition::Committed);
+        assert_eq!(
+            use_tool(owner, admitted, 3003, spot, 0, 0).await?,
+            UseDisposition::Committed
+        );
         assert_eq!(at(owner, admitted).await?.floor, spot.floor + 1);
     }
     let last_ladder = p(32624, 32112, 9);
     walk_to(owner, admitted, last_ladder, 1).await?;
-    assert_eq!(use_object(owner, admitted, last_ladder, 1).await?, UseDisposition::Committed);
+    assert_eq!(
+        use_object(owner, admitted, last_ladder, 1).await?,
+        UseDisposition::Committed
+    );
     assert_eq!(at(owner, admitted).await?.floor, -8);
 
     walk_to(owner, admitted, p(PANPIPE_LOCK.x, PANPIPE_LOCK.y - 1, 8), 0).await?;
-    assert_eq!(use_object(owner, admitted, PANPIPE_LOCK, 1).await?, UseDisposition::Locked);
+    assert_eq!(
+        use_object(owner, admitted, PANPIPE_LOCK, 1).await?,
+        UseDisposition::Locked
+    );
     use_carried_key(owner, admitted, h, PANPIPE_LOCK, 4055).await?;
     step(owner, admitted, StepDirection::South).await?;
     assert_eq!(at(owner, admitted).await?, PANPIPE_LOCK);
@@ -1256,7 +1329,10 @@ async fn crusader_helmet(
         false,
         None,
     ));
-    assert!(walkable(owner, web), "the cleared source passage is walkable");
+    assert!(
+        walkable(owner, web),
+        "the cleared source passage is walkable"
+    );
     walk_to(owner, admitted, CRUSADER_CHEST, 1).await?;
     reward(owner, admitted, CRUSADER_CHEST, 1).await?;
     assert_minted(h, &["oteryn:item.tibia.i3391"]).await
@@ -1468,7 +1544,14 @@ async fn druid_outfits(
     );
     // Ceiron's chain task follows the completed hat errands.
     super::rottin_rewards_fixtures::seed_tracks(h, owner, admitted, &[(HAT, 6)]).await?;
-    outfit_npc(owner, admitted, "oteryn:npc.ceiron", (0, -1), &["hi", "task", "yes"]).await?;
+    outfit_npc(
+        owner,
+        admitted,
+        "oteryn:npc.ceiron",
+        (0, -1),
+        &["hi", "task", "yes"],
+    )
+    .await?;
     assert_eq!(
         quest_tracks(h, ADDONS).await?,
         vec![(DOOR.to_owned(), 1), (HAT.to_owned(), 7)]
@@ -1642,7 +1725,10 @@ async fn hunter_outfits(
     assert_eq!(
         quest_tracks(h, ADDONS).await?,
         vec![
-            ("oteryn:quest-progress/outfit_quest/default_start".to_owned(), 1),
+            (
+                "oteryn:quest-progress/outfit_quest/default_start".to_owned(),
+                1
+            ),
             (
                 "oteryn:quest-progress/quest/u7_8/hunter_outfits/hunter_hat_addon".to_owned(),
                 1
@@ -1654,11 +1740,21 @@ async fn hunter_outfits(
         UseDisposition::Committed
     );
     assert_eq!(at(owner, admitted).await?, HUNTER_HAT_DOOR);
-    outfit_chest(owner, admitted, h, HUNTER_CROSSBOW, "oteryn:item.tibia.i5947").await?;
+    outfit_chest(
+        owner,
+        admitted,
+        h,
+        HUNTER_CROSSBOW,
+        "oteryn:item.tibia.i5947",
+    )
+    .await?;
     assert_eq!(
         quest_tracks(h, ADDONS).await?,
         vec![
-            ("oteryn:quest-progress/outfit_quest/default_start".to_owned(), 1),
+            (
+                "oteryn:quest-progress/outfit_quest/default_start".to_owned(),
+                1
+            ),
             (
                 "oteryn:quest-progress/quest/u7_8/hunter_outfits/elane_crossbow".to_owned(),
                 1
@@ -2016,9 +2112,21 @@ pub(super) async fn walk_to(
     ];
     let mut queue = VecDeque::from([origin]);
     let mut seen = BTreeMap::from([(origin, None)]);
-    // A player walks around the base map's energy fields (i2126, 100 damage each) and crosses
-    // one only when no other route exists.
+    // A player walks around the base map's energy fields (i2126, 100 damage each) and around
+    // standing creatures, and tries such a tile only when no other route exists.
     let mut avoid_energy = true;
+    let standing: std::collections::BTreeSet<_> = {
+        let entities = owner.runtime.lock().await.visible_entities();
+        entities
+            .creatures
+            .iter()
+            .chain(&entities.npcs)
+            .map(|c| {
+                let at = c.position;
+                (at.x, at.y, -i32::from(at.floor))
+            })
+            .collect()
+    };
     let goal = loop {
         let Some(point) = queue.pop_front() else {
             if !avoid_energy {
@@ -2068,7 +2176,13 @@ pub(super) async fn walk_to(
             };
             let next = p(x.try_into()?, y.try_into()?, z.try_into()?);
             if let std::collections::btree_map::Entry::Vacant(entry) = seen.entry(next)
-                && !(avoid_energy && has(owner, next, 2126).unwrap_or(false))
+                && !(avoid_energy
+                    && (has(owner, next, 2126).unwrap_or(false)
+                        || standing.contains(&(
+                            i32::from(next.x),
+                            i32::from(next.y),
+                            i32::from(next.floor),
+                        ))))
             {
                 entry.insert(Some((point, direction)));
                 queue.push_back(next);
@@ -2453,7 +2567,9 @@ async fn key_door_recovery(
 ) -> TestResult {
     let roll_back = fault != KeyDoorFault::CommitAcknowledgement;
     use super::item_craft_fixtures::{ExchangeOperands, exchange_for_receipt};
-    use crate::durability::quest_state::native_doors::{with_native_door_commit_transport_loss, with_stalled_native_door_commit};
+    use crate::durability::quest_state::native_doors::{
+        with_native_door_commit_transport_loss, with_stalled_native_door_commit,
+    };
     use oteryn_protocol_oteryn::item_view::ItemHandle;
     use oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
     use std::time::Duration;
@@ -2463,7 +2579,8 @@ async fn key_door_recovery(
     let key = "oteryn:item.tibia.i2972";
     super::outlaw_camp_treasure_fixtures::seed_carried_key(h, key, 3012).await?;
     approach(owner, &admitted, door).await?;
-    let source = owner.active_generation
+    let source = owner
+        .active_generation
         .and_then(crate::content::ActiveGeneration::native_gameplay)
         .and_then(NativeGameplayState::item_index)
         .and_then(|index| index.definition_ref("Item", key, index.revision(key)?))
@@ -2476,10 +2593,18 @@ async fn key_door_recovery(
         use_with: None,
         use_with_map_item: Some(MapUseTarget::Object(target(owner, door, 1)?)),
         use_with_position: None,
-    }).map_err(debug)?;
+    })
+    .map_err(debug)?;
     let ordinal = admitted.continuity.next_command_id;
     let exchange = exchange_for_receipt(
-        owner, admitted, ordinal, &payload, ExchangeOperands { current_source: Some(source), ..Default::default() },
+        owner,
+        admitted,
+        ordinal,
+        &payload,
+        ExchangeOperands {
+            current_source: Some(source),
+            ..Default::default()
+        },
     );
     let (exchanged, reached) = if roll_back {
         with_native_door_commit_transport_loss(exchange).await
@@ -2489,45 +2614,93 @@ async fn key_door_recovery(
     let (lost, immediate, actual) = exchanged?;
     assert!(reached, "actual numbered-door quest COMMIT response held");
     assert_eq!(immediate, None);
-    assert!(!walkable(owner, door), "the shared movement index must block other players before quest receipt recovery");
+    assert!(
+        !walkable(owner, door),
+        "the shared movement index must block other players before quest receipt recovery"
+    );
     super::maintain_ready(owner.root).await?;
     if fault == KeyDoorFault::RollbackAtGrace {
-        super::seed_control_loss(&h.pool, &owner.runtime, lost.runtime_actor.ok_or("door actor")?, lost.game_session_id, -1).await?;
+        super::seed_control_loss(
+            &h.pool,
+            &owner.runtime,
+            lost.runtime_actor.ok_or("door actor")?,
+            lost.game_session_id,
+            -1,
+        )
+        .await?;
     } else {
-        assert_eq!(owner.lose_control_for_cause(lost, Duration::ZERO, None).await,
-            crate::gameplay_transport::connection::ControlLossResult::Recorded);
+        assert_eq!(
+            owner
+                .lose_control_for_cause(lost, Duration::ZERO, None)
+                .await,
+            crate::gameplay_transport::connection::ControlLossResult::Recorded
+        );
     }
-    let (original, retained, _) = ingress.pending_use_receipt(lost.game_session_id, lost.item_fence)
-        .flatten().ok_or("numbered-door USE binding")?;
+    let (original, retained, _) = ingress
+        .pending_use_receipt(lost.game_session_id, lost.item_fence)
+        .flatten()
+        .ok_or("numbered-door USE binding")?;
     assert_eq!(retained, actual);
-    sqlx::query("ALTER TABLE game_character_quest_receipts RENAME TO unreadable_door_quest_receipts")
-        .execute(&h.pool).await?;
+    sqlx::query(
+        "ALTER TABLE game_character_quest_receipts RENAME TO unreadable_door_quest_receipts",
+    )
+    .execute(&h.pool)
+    .await?;
     let unavailable = owner.recover_pending_use_receipt(&lost).await;
-    sqlx::query("ALTER TABLE unreadable_door_quest_receipts RENAME TO game_character_quest_receipts")
-        .execute(&h.pool).await?;
+    sqlx::query(
+        "ALTER TABLE unreadable_door_quest_receipts RENAME TO game_character_quest_receipts",
+    )
+    .execute(&h.pool)
+    .await?;
     assert_eq!(unavailable, None);
     assert!(ingress.pending_reconciliation(original));
-    assert!(!walkable(owner, door), "the shared movement index must block other players while the receipt is unreadable");
+    assert!(
+        !walkable(owner, door),
+        "the shared movement index must block other players while the receipt is unreadable"
+    );
     if fault == KeyDoorFault::RollbackAtGrace {
         use crate::gameplay_transport::connection::GraceExpiryResult;
         assert_eq!(
             tokio::time::timeout(Duration::from_secs(30), owner.expire_control_loss(lost)).await?,
             GraceExpiryResult::Released,
         );
-        assert!(!walkable(owner, door), "grace expiry must settle an absent quest transition");
+        assert!(
+            !walkable(owner, door),
+            "grace expiry must settle an absent quest transition"
+        );
         return Ok(());
     }
     let (_, replay) = if roll_back {
         let replay = super::item_mutation_receipt::recover(owner, lost, original).await?;
-        assert!(!walkable(owner, door), "confirmed absence must roll back the live opening");
+        assert!(
+            !walkable(owner, door),
+            "confirmed absence must roll back the live opening"
+        );
         replay
     } else {
         super::item_mutation_receipt::resume_replay_command(
-            owner, lost, original, COMMAND_TYPE_USE_INTENT, &actual, lost.continuity.server_sequence,
-        ).await?
+            owner,
+            lost,
+            original,
+            COMMAND_TYPE_USE_INTENT,
+            &actual,
+            lost.continuity.server_sequence,
+        )
+        .await?
     };
-    assert_eq!(decode_use_result(&replay).map_err(debug)?, if roll_back { UseDisposition::Rejected } else { UseDisposition::Committed });
-    assert_eq!(walkable(owner, door), !roll_back, "live door must agree with the proven quest outcome");
+    assert_eq!(
+        decode_use_result(&replay).map_err(debug)?,
+        if roll_back {
+            UseDisposition::Rejected
+        } else {
+            UseDisposition::Committed
+        }
+    );
+    assert_eq!(
+        walkable(owner, door),
+        !roll_back,
+        "live door must agree with the proven quest outcome"
+    );
     assert!(!ingress.pending_reconciliation(original));
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE transition_key = 'oteryn:quest-door-use/m01c-draconia-32676-31671'")
         .fetch_one(&h.pool).await?;
