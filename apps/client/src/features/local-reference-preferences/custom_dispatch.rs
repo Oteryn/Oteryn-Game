@@ -152,6 +152,7 @@ impl PlayLink {
             UtilityAction::ToggleCreatureHuds
             | UtilityAction::ToggleFpsLagIndicator
             | UtilityAction::ToggleDiagnosticsOverlay
+            | UtilityAction::ToggleSound
             | UtilityAction::NextHotkeyPreset
             | UtilityAction::ShowOptionsHotkeys => false,
         }
