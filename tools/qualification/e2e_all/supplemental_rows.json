@@ -84,7 +84,8 @@
     ["A12", "Market sell offer, partial fill, coin buy offer and Store claims"],
     ["A13", "Clock, rain, personal light and damage number in the desktop scene"],
     ["A01", "Level door and earned quest door"],
-    ["A14", "House auction, rent, completed transfer and hireling"]
+    ["A14", "House auction, rent, completed transfer and hireling"],
+    ["A15", "Token exchange, weight limit, full backpack, postman and a crowded NPC"]
   ],
   "client": [
     ["N01", "House guest list capture"],
