@@ -1492,7 +1492,9 @@ async fn wedding(
     step(owner, admitted, command, StepDirection::South).await?;
     assert_eq!(track(h, "lovers-damselfly-discovery").await?, 1);
     travel(owner, admitted, START).await?;
-    speak_quest_wire(owner, admitted, nihaka, &["hi", "damselfly"]).await?;
+    talk(owner, admitted, nihaka, 3620, "hi").await?;
+    let advice = talk(owner, admitted, nihaka, 3621, "damselfly").await?;
+    assert!(advice.join(" ").contains("honeyed mango juice"));
     assert_eq!(quantity(h, owner, BUTTERFLY_KIT).await?, 1);
     travel(owner, admitted, REEF_APPROACH).await?;
     loot_venerable_spume(owner, admitted, h, &world.spawns).await?;
