@@ -579,6 +579,9 @@ def apply_corrections(generated):
             target = document[name]
             positions = {correction_key(row): i for i, row in enumerate(target)}
             for row in rows:
+                if name == "offers":
+                    # The closed runtime Offer schema keeps provenance in the authoring input.
+                    row.pop("sources", None)
                 position = positions.get(correction_key(row))
                 if position is None:
                     target.append(row)

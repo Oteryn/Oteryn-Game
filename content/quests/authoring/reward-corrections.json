@@ -4526,8 +4526,19 @@
           "topic": 0,
           "next_topic": 1,
           "storage": [],
+          "msg_contains": true,
+          "inventory": [
+            {
+              "item": "oteryn:item.tibia.i12517",
+              "minimum": 1,
+              "maximum": 4294967295
+            }
+          ],
           "reply": [
             "Did you bring me the medicine pouch?"
+          ],
+          "sources": [
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ottokar.lua:61-68:sha256:fe8c4a6740a75448c3af035f27c3b2783b9fe91ecad7ba4d255544003370a951"
           ]
         },
         {
