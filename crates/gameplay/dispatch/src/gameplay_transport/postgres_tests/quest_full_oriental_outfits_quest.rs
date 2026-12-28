@@ -1,4 +1,5 @@
 //! One continuous Calassa trip and both Darashia addons for each creation sex.
+use super::classic_quests_fixtures::talk;
 use super::fixture::{Harness, debug, id, run};
 use super::qengine_outfit_stories_fixtures::{quantity, supply};
 use super::questpc7_ferumbras_fixtures::walk;
@@ -210,11 +211,11 @@ async fn play(h: &Harness, sex: &str) -> TestResult {
     .await?;
     owner.refresh_quest_session(session, false).await;
 
-    // Stage the two distant NPC contacts next to the native Calassa crop.
-    let [first, second] = super::classic_quests_fixtures::install_positions(
+    // Stage the three distant NPC contacts next to the native Calassa crop.
+    let [first, second, marina] = super::classic_quests_fixtures::install_positions(
         &owner,
         &admitted,
-        [&intro.npc, &task.npc],
+        [&intro.npc, &task.npc, "oteryn:npc.marina"],
         [
             Position {
                 x: start.x - 1,
@@ -222,6 +223,10 @@ async fn play(h: &Harness, sex: &str) -> TestResult {
             },
             Position {
                 x: start.x + 1,
+                ..start
+            },
+            Position {
+                y: start.y - 1,
                 ..start
             },
         ],
@@ -243,6 +248,12 @@ async fn play(h: &Harness, sex: &str) -> TestResult {
         .await?
         .0,
         NpcIntentDisposition::Ok
+    );
+    talk(&mut owner, &admitted, marina, 9301, "hi").await?;
+    let hint = talk(&mut owner, &admitted, marina, 9302, "comb").await?;
+    assert!(
+        hint.iter()
+            .any(|line| line.contains("diving around in Calassa"))
     );
     state(h, 1, None).await?;
     assert_eq!(
@@ -291,7 +302,11 @@ async fn play(h: &Harness, sex: &str) -> TestResult {
     let mut bags = Vec::new();
     let mut occurrence = 500;
     for (suffix, words, stage) in [
-        ("second-start", vec!["hi", "task", "yes", "yes"], 1),
+        (
+            "second-start",
+            vec!["hi", "outfit", "task", "yes", "yes"],
+            1,
+        ),
         ("ape-fur", vec!["hi", "ape fur", "yes"], 2),
         ("fish-fins", vec!["hi", "fish fins", "yes"], 3),
         ("wings", vec!["hi", "enchanted chicken wings", "yes"], 4),
