@@ -1236,7 +1236,8 @@
       "npc": "oteryn:npc.gnomission",
       "trigger": "say",
       "keywords": [
-        "heroes"
+        "heroes",
+        "hero"
       ],
       "guards": [],
       "reply": [
@@ -1253,6 +1254,8 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomission.lua:73"
       ],
       "topics": [
+        0,
+        1,
         2
       ]
     },
@@ -1982,8 +1985,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
-          "op": "lt",
-          "value": 30
+          "op": "ge",
+          "value": 0
         },
         {
           "kind": "storage",
@@ -2037,8 +2040,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
-          "op": "lt",
-          "value": 30
+          "op": "ge",
+          "value": 0
         },
         {
           "kind": "storage_time",
@@ -2067,8 +2070,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
-          "op": "lt",
-          "value": 30
+          "op": "ge",
+          "value": 0
         },
         {
           "kind": "storage",
@@ -2182,8 +2185,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
-          "op": "lt",
-          "value": 30
+          "op": "ge",
+          "value": 0
         },
         {
           "kind": "storage",
@@ -2301,8 +2304,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
-          "op": "lt",
-          "value": 30
+          "op": "ge",
+          "value": 0
         },
         {
           "kind": "storage",
@@ -2424,8 +2427,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
-          "op": "lt",
-          "value": 30
+          "op": "ge",
+          "value": 0
         },
         {
           "kind": "storage",
@@ -2551,8 +2554,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
-          "op": "lt",
-          "value": 30
+          "op": "ge",
+          "value": 0
         },
         {
           "kind": "storage",
@@ -2639,8 +2642,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
-          "op": "lt",
-          "value": 30
+          "op": "ge",
+          "value": 0
         },
         {
           "kind": "storage",
@@ -2678,8 +2681,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
-          "op": "lt",
-          "value": 30
+          "op": "ge",
+          "value": 0
         },
         {
           "kind": "storage",
@@ -2713,8 +2716,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
-          "op": "lt",
-          "value": 30
+          "op": "ge",
+          "value": 0
         }
       ],
       "reply": [],
@@ -2752,8 +2755,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
-          "op": "lt",
-          "value": 30
+          "op": "ge",
+          "value": 0
         },
         {
           "kind": "storage",
@@ -2808,8 +2811,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
-          "op": "lt",
-          "value": 30
+          "op": "ge",
+          "value": 0
         },
         {
           "kind": "storage_time",
@@ -2838,8 +2841,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
-          "op": "lt",
-          "value": 30
+          "op": "ge",
+          "value": 0
         },
         {
           "kind": "storage",
@@ -2953,8 +2956,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
-          "op": "lt",
-          "value": 30
+          "op": "ge",
+          "value": 0
         },
         {
           "kind": "storage",
@@ -3072,8 +3075,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
-          "op": "lt",
-          "value": 30
+          "op": "ge",
+          "value": 0
         },
         {
           "kind": "storage",
@@ -3195,8 +3198,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
-          "op": "lt",
-          "value": 30
+          "op": "ge",
+          "value": 0
         },
         {
           "kind": "storage",
@@ -3322,8 +3325,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
-          "op": "lt",
-          "value": 30
+          "op": "ge",
+          "value": 0
         },
         {
           "kind": "storage",
@@ -3410,8 +3413,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
-          "op": "lt",
-          "value": 30
+          "op": "ge",
+          "value": 0
         },
         {
           "kind": "storage",
@@ -3449,8 +3452,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
-          "op": "lt",
-          "value": 30
+          "op": "ge",
+          "value": 0
         },
         {
           "kind": "storage",
@@ -3484,8 +3487,8 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
-          "op": "lt",
-          "value": 30
+          "op": "ge",
+          "value": 0
         }
       ],
       "reply": [],
@@ -12622,6 +12625,28 @@
       "exclude_keywords": [
         "equipment",
         "major"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/bigfoot_s_burden_quest/doctor_gnomedix/greet",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "npc": "oteryn:npc.doctor_gnomedix",
+      "trigger": "greet",
+      "keywords": [],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "op": "eq",
+          "value": 10
+        }
+      ],
+      "reply": [
+        "Stand still on the examination platform |PLAYERNAME|."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_gnomedix.lua:42"
       ]
     }
   ],

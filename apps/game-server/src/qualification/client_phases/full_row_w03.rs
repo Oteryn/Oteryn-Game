@@ -131,7 +131,7 @@ async fn approach_chest(
     world: &BundleWorld,
 ) -> TestResult {
     const CHEST: &str = "oteryn:item.tibia.i19250";
-    const OWNER: &str = "crates/gameplay/dispatch/src/gameplay_transport/boss_rewards/physical.rs:10";
+    const OWNER: &str = "crates/gameplay/dispatch-quests/src/gameplay_transport/boss_rewards/physical.rs:12";
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let placements = crate::qualification::client_world::walk_off_session(client, &bytes, |bytes| {
         let mut placements = Vec::new();
@@ -325,7 +325,7 @@ async fn journey(
     }
 
     if let Some(repeated) = repeated_collection {
-        return Err(format!("step=expiry-refusal observed=death:{death:?},collect:{collect_reply:?},repeat:{repeated:?},fresh-server-now:{},expiry:{}; need=separate-uncollected-player-earned-death-past-seven-day-expiry source=crates/gameplay/dispatch/src/gameplay_transport/boss_rewards.rs:49", after.now, group.expires_at_unix_ms).into());
+        return Err(format!("step=expiry-refusal observed=death:{death:?},collect:{collect_reply:?},repeat:{repeated:?},fresh-server-now:{},expiry:{}; need=separate-uncollected-player-earned-death-past-seven-day-expiry source=crates/gameplay/dispatch-quests/src/gameplay_transport/boss_rewards.rs:49", after.now, group.expires_at_unix_ms).into());
     }
     Err(format!(
         "step=collect-all-inventory-delta observed={collect_reply:?};need=reward-collected-at-authored-reward-chest"
