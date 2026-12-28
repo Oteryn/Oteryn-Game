@@ -71,7 +71,7 @@ fn gap_detail(step: usize, error: Option<&str>) -> String {
     if step != 8 {
         return format!("step={} observed=incomplete-journey", step + 1);
     }
-    "step=swimming-look-type missing=served-look-type-267 condition-status exposes outfit icon and duration only owner=crates/gameplay/dispatch/src/gameplay_transport/world_spatial.rs:174".to_owned()
+    "step=swimming-look-type missing=served-look-type-267 condition-status exposes outfit icon and duration only owner=crates/gameplay/dispatch-movement/src/gameplay_transport/world_spatial.rs:133".to_owned()
 }
 
 pub(super) async fn run_packet(
@@ -318,7 +318,7 @@ async fn observe_step_tile(
     };
     let mut path = route_avoiding(world, start, goal, |at| {
         dry(at) && ((!placements.contains_key(&at) && !spikes.contains(&at)) || goal(at))
-    }).ok_or_else(|| format!("step={name}-route missing=reachable-authored-placement-with-safe-exit owner=crates/gameplay/dispatch/src/gameplay_transport/paced_movement/special_movement.rs:409"))?;
+    }).ok_or_else(|| format!("step={name}-route missing=reachable-authored-placement-with-safe-exit owner=crates/gameplay/dispatch-movement/src/gameplay_transport/paced_movement/special_movement.rs:164"))?;
     let enter = path
         .pop()
         .ok_or_else(|| format!("step={name}-route observed=already-on-placement"))?;

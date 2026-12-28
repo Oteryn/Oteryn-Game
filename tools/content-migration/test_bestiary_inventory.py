@@ -17,7 +17,7 @@ spec.loader.exec_module(module)
 TARGET = 'crates/gameplay/content/src/content/project/bestiary.rs'
 VALIDATOR = 'tools/content-migration/validate_world_project_v2_to_tree.py'
 GOLDEN = 'tools/content-migration/test_world_project_v2_to_tree.py'
-CHARM = 'crates/gameplay/dispatch/src/gameplay_transport/charm_progression_tests.rs'
+CHARM = 'crates/gameplay/dispatch-progression/src/gameplay_transport/charm_progression_tests.rs'
 SHARD = 'content/creatures/definitions/creatures-00000-00002.json'
 
 class InventoryTests(unittest.TestCase):
