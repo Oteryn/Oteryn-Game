@@ -70,6 +70,46 @@ def elemental():
              [{'kind':'take_item','item':'oteryn:item.tibia.i954','count':1,'optional':False},
               {'kind':'give_item','item':f'oteryn:item.tibia.i{reward}','count':1},*effects(3)],
              ['AMAZING!! I\'m going to start immediately with the research. If it turns out the way I expect it, Alverus will be revived soon!! Here, take this as a reward and try to collect more of this substance. I\'ll make you a good offer, I promise. '])
+    # Arkulius' plain topics answer before the quest line (arkulius.lua:85-103), and a
+    # character below level 80 hears the refusal (136-140).
+    def topic(key, first, last, keywords, guards, reply):
+        return {'key': f'oteryn:quest-npc/elemental_spheres/arkulius/{key}',
+                'quest': quest, 'npc': 'oteryn:npc.arkulius', 'trigger': 'say',
+                'keywords': keywords, 'guards': guards,
+                'effects': [{'kind': 'set_topic', 'value': 0}],
+                'reply': [text.replace('{', '').replace('}', '') for text in reply],
+                'sources': [ref(f'{first}-{last}')]}
+    # A character holding any elemental substance cannot start the first task.
+    absent = [{'kind':'item','item':f'oteryn:item.tibia.i{soil}','count':1,'op':'lt'}
+              for soil in (940, 941, 944, 945, 51276, 942, 946, 947, 948, 51259)]
+    overlord = 'oteryn:quest-progress/quest/u8_2/elemental_spheres/boss_storage'
+    for row in rules:
+        step = row['key'].rsplit('-', 1)[1]
+        if step in ('offer', 'accept'):
+            row['guards'].extend(guard.copy() for guard in absent)
+        elif step == 'soil':
+            row['guards'].append({'kind': 'storage', 'track': overlord, 'op': 'eq', 'value': 1})
+            row['sources'].append(f'{PIN}data-global/scripts/quests/elemental_spheres/'
+                                  'creaturescripts_overlord_kill.lua:24-26')
+        else:
+            row['effects'].append({'kind': 'achievement', 'name': 'Lord of the Elements'})
+            row['completes'] = True
+    rules[:0] = [
+        topic('alverus', 85, 91, ['alverus'], [], say(87, 89)),
+        topic('shrines', 92, 97, ['shrine', 'shrines'], [], say(94, 95)),
+        topic('sphere', 98, 103, ['sphere'], [{'kind':'level','op':'ge','value':80}], say(100, 101)),
+        topic('inexperienced', 136, 140, ['mission', 'quest'],
+              [storage('lt', 1), {'kind':'level','op':'lt','value':80}],
+              ["I'm sorry this task is highly dangerous and I need experienced people for it."]),
+    ]
+    for vocation, soil, overlord_name in [('sorcerer', 946, 'Fire'), ('druid', 947, 'Earth'),
+                                          ('paladin', 942, 'Ice'), ('knight', 948, 'Energy')]:
+        rule(vocation+'-missing-soil', 158, [storage('eq', 1),
+             {'kind':'vocation','value':f'oteryn:vocation.{vocation}'},
+             {'kind':'item','item':f'oteryn:item.tibia.i{soil}','count':1,'op':'lt'}],
+             [{'kind':'set_topic','value':0}],
+             [f"You need some kind of pure elemental soil from the {overlord_name} Overlord. "
+              "Come back when you've got it."])
     return {'schema':1,'quest':quest,'tracks':[{'key':track,'quest':quest,'initial':-1,
              'min':-1,'max':3,'sources':[ref(105)]}], 'rules':rules,
              'source_files':[{'path':'data-global/npc/arkulius.lua','sha256':digest,

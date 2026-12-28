@@ -1,6 +1,8 @@
 //! EVENTS-WORLD-1 selection sources and basic reset-boundary announcement rules.
+pub mod announcements;
 pub mod bindings;
 pub mod breach;
+pub mod cake_news;
 pub mod content;
 pub mod contribution;
 pub mod counter;

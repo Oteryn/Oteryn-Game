@@ -336,17 +336,19 @@ pub(super) async fn grant_return(
 ) -> Result<(), DurabilityError> {
     let returns: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM (SELECT 1 FROM game_carried_quest_demands
-           WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 AND returned_at IS NOT NULL LIMIT 5) years",
-    ).bind(fence.character_id.as_bytes().as_slice()).bind(DEMONS_LULLABY.quest).fetch_one(&mut **tx).await?;
-    let achievements = [
-        "oteryn:achievement/baby_sitter",
-        "oteryn:achievement/i_did_my_part",
-        "oteryn:achievement/nanny_from_hell",
-    ];
+           WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 AND returned_at IS NOT NULL LIMIT $3) years",
+    ).bind(fence.character_id.as_bytes().as_slice()).bind(DEMONS_LULLABY.quest)
+        .bind(DEMONS_LULLABY.last_achievement_returns).fetch_one(&mut **tx).await?;
+    let achievements = &DEMONS_LULLABY.achievements;
+    let granted = if returns >= DEMONS_LULLABY.last_achievement_returns {
+        achievements.len()
+    } else {
+        achievements.len() - 1
+    };
     super::super::account_achievement::grant_missing(
         tx,
         fence.character_id,
-        &achievements[..if returns >= 5 { 3 } else { 2 }],
+        &achievements[..granted],
         "oteryn:carried-quest-return",
         event,
     )

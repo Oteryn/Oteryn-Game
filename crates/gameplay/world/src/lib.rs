@@ -3,6 +3,7 @@
 pub mod bank_robbery;
 pub mod creature_cycle;
 pub mod house_scope;
+pub mod item_light;
 pub mod map;
 pub mod map_view_diff;
 pub mod movement;
