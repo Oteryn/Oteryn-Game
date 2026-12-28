@@ -230,6 +230,10 @@
       "oteryn:quest-callback/kilmaresh/wanted-fire-"
     ],
     [
+      "oteryn:quest.primal_ordeal_quest",
+      "oteryn:quest-callback/primal-ordeal/lazyfairy-"
+    ],
+    [
       "oteryn:quest.roshamuul_quest",
       "oteryn:quest-callback/authored-q115-face-"
     ],

@@ -1,0 +1,383 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/primal-ordeal/lazyfairy-1",
+      "quest": "oteryn:quest.primal_ordeal_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33634,
+          "y": 32851,
+          "floor": -14
+        },
+        "native": {
+          "position": {
+            "x": 33634,
+            "y": 32851,
+            "floor": -14
+          },
+          "ordinal": 2,
+          "appearance": 39537
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/stage",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/lazyfairy-1",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Primal_Ordeal_Quest/Spoiler#Fairy_Trails!",
+        "https://tibia.fandom.com/wiki/Candy_Lure",
+        "https://tibia.fandom.com/wiki/Lazyfairy",
+        "content/world/placements/region-z14-x131-y128.b3#33634,32851,14",
+        "canonical:content/quests/definitions/quests-00100-00199.json:sha256:242037a9a03ee728ee567b1f7f3e4cef92c3541b3642099634b8de53cf384874"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i39536",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/primal-ordeal/lazyfairy-2",
+      "quest": "oteryn:quest.primal_ordeal_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33661,
+          "y": 32893,
+          "floor": -14
+        },
+        "native": {
+          "position": {
+            "x": 33661,
+            "y": 32893,
+            "floor": -14
+          },
+          "ordinal": 2,
+          "appearance": 39537
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/stage",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/lazyfairy-2",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Primal_Ordeal_Quest/Spoiler#Fairy_Trails!",
+        "https://tibia.fandom.com/wiki/Candy_Lure",
+        "https://tibia.fandom.com/wiki/Lazyfairy",
+        "content/world/placements/region-z14-x131-y128.b3#33661,32893,14",
+        "canonical:content/quests/definitions/quests-00100-00199.json:sha256:242037a9a03ee728ee567b1f7f3e4cef92c3541b3642099634b8de53cf384874"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i39536",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/primal-ordeal/lazyfairy-3",
+      "quest": "oteryn:quest.primal_ordeal_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33776,
+          "y": 32902,
+          "floor": -14
+        },
+        "native": {
+          "position": {
+            "x": 33776,
+            "y": 32902,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 39537
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/stage",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/lazyfairy-3",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Primal_Ordeal_Quest/Spoiler#Fairy_Trails!",
+        "https://tibia.fandom.com/wiki/Candy_Lure",
+        "https://tibia.fandom.com/wiki/Lazyfairy",
+        "content/world/placements/region-z14-x131-y128.b3#33776,32902,14",
+        "canonical:content/quests/definitions/quests-00100-00199.json:sha256:242037a9a03ee728ee567b1f7f3e4cef92c3541b3642099634b8de53cf384874"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i39536",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/primal-ordeal/lazyfairy-4",
+      "quest": "oteryn:quest.primal_ordeal_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33562,
+          "y": 32981,
+          "floor": -14
+        },
+        "native": {
+          "position": {
+            "x": 33562,
+            "y": 32981,
+            "floor": -14
+          },
+          "ordinal": 3,
+          "appearance": 39537
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/stage",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/lazyfairy-4",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Primal_Ordeal_Quest/Spoiler#Fairy_Trails!",
+        "https://tibia.fandom.com/wiki/Candy_Lure",
+        "https://tibia.fandom.com/wiki/Lazyfairy",
+        "content/world/placements/region-z14-x131-y128.b3#33562,32981,14",
+        "canonical:content/quests/definitions/quests-00100-00199.json:sha256:242037a9a03ee728ee567b1f7f3e4cef92c3541b3642099634b8de53cf384874"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i39536",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/primal-ordeal/lazyfairy-5",
+      "quest": "oteryn:quest.primal_ordeal_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33682,
+          "y": 32841,
+          "floor": -15
+        },
+        "native": {
+          "position": {
+            "x": 33682,
+            "y": 32841,
+            "floor": -15
+          },
+          "ordinal": 3,
+          "appearance": 39537
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/stage",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/lazyfairy-5",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Primal_Ordeal_Quest/Spoiler#Fairy_Trails!",
+        "https://tibia.fandom.com/wiki/Candy_Lure",
+        "https://tibia.fandom.com/wiki/Lazyfairy",
+        "content/world/placements/region-z15-x131-y128.b3#33682,32841,15",
+        "canonical:content/quests/definitions/quests-00100-00199.json:sha256:242037a9a03ee728ee567b1f7f3e4cef92c3541b3642099634b8de53cf384874"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i39536",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/primal-ordeal/lazyfairy-6",
+      "quest": "oteryn:quest.primal_ordeal_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33596,
+          "y": 32871,
+          "floor": -15
+        },
+        "native": {
+          "position": {
+            "x": 33596,
+            "y": 32871,
+            "floor": -15
+          },
+          "ordinal": 2,
+          "appearance": 39537
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/stage",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/lazyfairy-6",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Primal_Ordeal_Quest/Spoiler#Fairy_Trails!",
+        "https://tibia.fandom.com/wiki/Candy_Lure",
+        "https://tibia.fandom.com/wiki/Lazyfairy",
+        "content/world/placements/region-z15-x131-y128.b3#33596,32871,15",
+        "canonical:content/quests/definitions/quests-00100-00199.json:sha256:242037a9a03ee728ee567b1f7f3e4cef92c3541b3642099634b8de53cf384874"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i39536",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/primal-ordeal/lazyfairy-7",
+      "quest": "oteryn:quest.primal_ordeal_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33706,
+          "y": 32919,
+          "floor": -15
+        },
+        "native": {
+          "position": {
+            "x": 33706,
+            "y": 32919,
+            "floor": -15
+          },
+          "ordinal": 2,
+          "appearance": 39537
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/stage",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/lazyfairy-7",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Primal_Ordeal_Quest/Spoiler#Fairy_Trails!",
+        "https://tibia.fandom.com/wiki/Candy_Lure",
+        "https://tibia.fandom.com/wiki/Lazyfairy",
+        "content/world/placements/region-z15-x131-y128.b3#33706,32919,15",
+        "canonical:content/quests/definitions/quests-00100-00199.json:sha256:242037a9a03ee728ee567b1f7f3e4cef92c3541b3642099634b8de53cf384874"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i39536",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      }
+    }
+  ]
+}
