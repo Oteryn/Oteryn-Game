@@ -661,7 +661,7 @@ async fn transfer_journey(steps: &mut Steps, clients: &SeamClients<'_>) {
         .await;
 }
 
-fn entrance() -> TestResult<TilePos> {
+pub(super) fn entrance() -> TestResult<TilePos> {
     let house = full_row_g01::authored_house()?;
     let coordinate = |name: &str| {
         house["entrance"][name]
