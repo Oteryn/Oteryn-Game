@@ -25,6 +25,18 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:6-18",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:82-85"
       ]
+    },
+    {
+      "key": "oteryn:quest-progress/fa/sin-devourer-driven-out",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "writable": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/purified-soul-receipt",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_purified_soul.lua:1-16"
+      ]
     }
   ],
   "callbacks": [
@@ -330,6 +342,53 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:2-31"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ferumbras-purified-soul/sin-devourer",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "npc": "oteryn:npc.mazarius",
+      "repeatable": true,
+      "carried_item": "oteryn:item.tibia.i22698",
+      "creature_target": "oteryn:creature.sin_devourer",
+      "capture_creature": true,
+      "driven_out": {
+        "says": "The Sin Devourer has been driven out!",
+        "summoned": true
+      },
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/sin-devourer-driven-out",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i22698",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_HOLYAREA",
+          "target": "creature"
+        }
+      ],
+      "reply": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_purified_soul.lua:1-16"
       ]
     }
   ]

@@ -204,7 +204,9 @@ fn pending(channel: u8, session_seed: u8, lease: u64, drops: usize) -> PendingKi
 #[test]
 fn a_reward_waits_for_a_late_prey_and_not_for_ever() {
     use crate::durability::prey::PreyCheckpoint;
-    use late_prey::{LatePrey, PreyAtDeath};
+    use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::late_prey::{
+        LatePrey, PreyAtDeath,
+    };
     use std::time::{Duration, Instant};
     let late = |channel| {
         let mut entry = pending(channel, 50, 3, 2);

@@ -1,4 +1,5 @@
 use super::*;
+use oteryn_gameplay_dispatch_quests::gameplay_transport::composed_admission::quest::cadence_refresh;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// QUEST-STATE-0 §7 and §5.4: load the admitted session's quest copy and request its
@@ -60,44 +61,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if let Some(controller) = terrain {
                     self.retry_recovered_terrain_use(controller).await;
                 }
-                if self.wheel_load_is_owed(session) {
-                    self.admit_wheel_session(session).await;
-                }
             })
             .await;
+            // The player already plays without the Wheel, and its load takes several passes: the
+            // short background turn above, or none while other players use the database, never
+            // finished it. It waits in line like any request of a player.
+            if self.wheel_load_is_owed(session) {
+                crate::durability::DurabilityRoot::with_holder_owner(Box::pin(
+                    self.admit_wheel_session(session),
+                ))
+                .await;
+            }
         }
     }
 
-    /// Refresh `session` on the owner cadence after the backoff.
     pub(in crate::gameplay_transport) fn schedule_quest_refresh(&self, session: GameSessionId) {
-        if let Ok(mut sessions) = self.states.quest_sessions.lock()
-            && let Some(entry) = sessions.get_mut(&session)
-        {
-            entry.retry_at = Some(std::time::Instant::now() + QUEST_OBLIGATION_RETRY);
-        }
+        self.quests().schedule_quest_refresh(session);
     }
 
-    /// As [`Self::schedule_quest_refresh`] after a read that a busy database did not answer: soon.
     pub(super) fn schedule_unread_refresh(&self, session: GameSessionId) {
-        if let Ok(mut sessions) = self.states.quest_sessions.lock()
-            && let Some(entry) = sessions.get_mut(&session)
-        {
-            let soon = std::time::Instant::now() + super::super::QUEST_UNREAD_RETRY;
-            entry.retry_at = Some(entry.retry_at.map_or(soon, |at| at.min(soon)));
-        }
+        self.quests().schedule_unread_refresh(session);
     }
-}
-
-/// `Some(recover)` when the owner cadence refreshes a session now: a terrain controller is
-/// queued or the retry backoff has passed. Taking the session clears its retry, so the refresh
-/// reads the Makeshift consume receipts (`recover`) whenever a retry was pending, due or not: a
-/// Makeshift use arms one before its consume ([`ComposedFreshAdmission::schedule_quest_refresh`]).
-fn cadence_refresh(
-    terrain: bool,
-    retry_at: Option<std::time::Instant>,
-    now: std::time::Instant,
-) -> Option<bool> {
-    (terrain || retry_at.is_some_and(|at| at <= now)).then_some(retry_at.is_some())
 }
 
 #[cfg(test)]
