@@ -528,6 +528,33 @@ async fn verify_server_rat_decay(
     .fetch_all(&mut database)
     .await?;
     let [(item, reserved_ms, minted_ms, due_ms, transformed_ms)] = receipts.as_slice() else {
+        // Name what the database holds for this death, so a missing receipt can be told apart
+        // from another definition, stage or scope.
+        let stored: Vec<String> = sqlx::query_scalar(
+            "SELECT concat_ws(' ','purpose='||m.loot_purpose_key,'draw='||m.draw_ordinal::text,
+                    'definition='||m.loot_table_production_key,'scope='||m.death_scope_kind::text,
+                    'generation='||m.death_scope_ownership_generation::text,
+                    'actor_generation='||m.death_actor_local_generation::text,
+                    'stage='||s.source_stage::text,'duration='||s.duration_millis::text,
+                    'from='||s.definition_production_key,'to='||s.target_production_key,
+                    'same_transaction='||(s.source_transaction_id=m.transaction_id)::text,
+                    'due='||s.expires_at_unix_ms::text,'done='||r.occurred_at_unix_ms::text)
+             FROM game_item_mint_receipts m
+             LEFT JOIN game_spell_field_temporal_schedules s
+               ON s.item_instance_id=m.item_instance_id
+             LEFT JOIN game_spell_field_temporal_receipts r
+               ON r.item_instance_id=s.item_instance_id AND r.source_stage=s.source_stage
+             WHERE m.death_actor_local_id=$1
+             ORDER BY m.occurred_at DESC LIMIT 6",
+        )
+        .bind(i64::from(actor.actor_local_id()))
+        .fetch_all(&mut database)
+        .await?;
+        evidence(&format!(
+            "P01_RAT_DECAY_STORED scope_generation={} actor_generation={} rows={stored:?}",
+            actor.scope_generation().get(),
+            actor.actor_local_generation()
+        ));
         return Err(format!(
             "expected one fresh Rat transform receipt, got {}",
             receipts.len()
@@ -538,7 +565,10 @@ async fn verify_server_rat_decay(
         "P01_RAT_DECAY corpse={item} identity={:?} reservation_ms={reserved_ms} mint_ms={minted_ms} due_ms={due_ms} transform_ms={transformed_ms} authored_ms={RAT_FRESH_DECAY_MS}",
         actor.corpse_identity()
     ));
-    if minted_ms.checked_add(RAT_FRESH_DECAY_MS) != Some(*due_ms) || transformed_ms != due_ms {
+    // The server changes the corpse at its first pass after the deadline, never before it.
+    if minted_ms.checked_add(RAT_FRESH_DECAY_MS) != Some(*due_ms)
+        || !(*due_ms..=due_ms + RAT_FRESH_DECAY_MS).contains(transformed_ms)
+    {
         return Err(format!(
             "BLOCKER-SERVER exact Rat corpse {item} mint_ms={minted_ms} due_ms={due_ms} transform_ms={transformed_ms} authored_ms={RAT_FRESH_DECAY_MS}"
         ).into());

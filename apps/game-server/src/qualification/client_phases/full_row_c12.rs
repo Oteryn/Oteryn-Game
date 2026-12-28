@@ -1255,14 +1255,21 @@ pub(super) async fn walk_exact_route(
         ));
         let mut step = client.step(direction).await?;
         // A walking NPC or creature can stand on the next tile. Wait until it moves on and take
-        // the same step again, as a player does. A tile blocked without a visible occupant, or
-        // one that stays occupied, still fails below.
+        // the same step again, as a player does. The one that blocked the step may have left the
+        // tile before its answer arrived, so an empty tile is tried again twice. A tile that
+        // stays blocked, or stays occupied, still fails below.
+        let mut empty_retries = 2_u8;
         let occupied_until = tokio::time::Instant::now() + Duration::from_secs(20);
         while step.disposition == oteryn_protocol_oteryn::world_spatial::StepDisposition::Blocked
             && tile(client.world_spatial().actor_position)? == from
-            && !return_occupants(client, expected)?.is_empty()
             && tokio::time::Instant::now() < occupied_until
         {
+            if return_occupants(client, expected)?.is_empty() {
+                if empty_retries == 0 {
+                    break;
+                }
+                empty_retries -= 1;
+            }
             evidence(&format!(
                 "C12_STEP_OCCUPIED from={from:?} expected={expected:?}"
             ));

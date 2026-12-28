@@ -71,7 +71,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "a level 100 sorcerer and bank gold for the two runes",
         "the rune needs a magic level, and the loot of a rat hunt is random",
     );
-    character_prep::prepare_build(clients, 1, 100, "sorcerer").await?;
+    character_prep::prepare_build(clients, 1, 100, "rune-sorcerer").await?;
     let budget = i64::try_from(rune_budget(seller.1)?)?;
     full_row_e06::deposit_bank_gold(clients, 1, "C07", budget).await?;
     let mut client = connect_world(clients, 0xc7)
