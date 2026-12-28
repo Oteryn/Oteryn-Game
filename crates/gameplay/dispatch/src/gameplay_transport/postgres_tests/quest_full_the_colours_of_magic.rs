@@ -1,7 +1,7 @@
 //! The authored green route. Prepare one looted envelope and two adjacent
 //! fresh characters with starter bags. Neither character has a quest save.
 use super::{
-    AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, bind_admitted_lease,
+    AdmittedSession, ComposedFreshAdmission, TestResult, bind_admitted_lease,
     boss_rewards_fixtures::privacy,
     classic_quests_fixtures::install_positions,
     fixture::{Harness, debug, id},
@@ -154,9 +154,29 @@ async fn participant(
         ..*admitted
     };
     owner.admit_progression_session(&mut guest).await;
-    Dependencies::new()?
-        .initialize_player(owner, actor, session)
-        .await;
+    {
+        // The peer lives on the owner's runtime, not on one of new dependencies.
+        let runtime = owner.runtime.lock().await;
+        assert!(
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .initialize(
+                    &runtime,
+                    actor,
+                    session,
+                    crate::spell::cast::CharacterCastFacts {
+                        vocation: crate::spell::Vocation::Monk,
+                        ..crate::gameplay_transport::actor_spell::tests::FACTS
+                    },
+                    (3, 7_000_000),
+                    owner.owner_now(),
+                )
+                .is_some()
+        );
+    }
     owner.admit_quest_session(&guest).await;
     guest.continuity.selected_capabilities = admitted.continuity.selected_capabilities;
     owner

@@ -46,7 +46,7 @@ fn cursed_crypt_through_white_gem() -> TestResult {
         256 << 20,
         async |admin| {
             super::reset();
-            let h = Harness::create_with_admission_seed(admin, NAME, false, false).await?;
+            let h = Harness::create_quest_reward(admin, NAME, false).await?;
             eprintln!("POSTGRES_CASE_STARTED {NAME}");
             super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(h, play).await
         },
