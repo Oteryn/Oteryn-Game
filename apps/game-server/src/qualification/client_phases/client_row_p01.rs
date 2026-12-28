@@ -236,24 +236,33 @@ pub(super) async fn walk_rat_route(
             return Err(format!("P01 route enters reserved tile {landing:?}").into());
         }
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-        loop {
-            let Some((_, occupant)) = route_occupants(client).find(|(at, _)| *at == landing) else {
-                break;
-            };
-            if tokio::time::Instant::now() >= deadline {
-                return Err(LandingOccupied(format!(
-                    "P01 landing {landing:?} occupied by {:?} {:?}",
-                    occupant.kind, occupant.entity
-                ))
-                .into());
+        let step_wait_ms = loop {
+            let occupant = route_occupants(client).find(|(at, _)| *at == landing);
+            if let Some((_, occupant)) = occupant {
+                if tokio::time::Instant::now() >= deadline {
+                    return Err(LandingOccupied(format!(
+                        "P01 landing {landing:?} occupied by {:?} {:?}",
+                        occupant.kind, occupant.entity
+                    ))
+                    .into());
+                }
+                client.service_liveness(VISIBILITY_TICK).await?;
+                client.take_events().iter().for_each(&mut observe);
+                continue;
             }
-            client.service_liveness(VISIBILITY_TICK).await?;
-            client.take_events().iter().for_each(&mut observe);
-        }
-        let step_wait_ms =
-            harness_support::route_step_observed(client, direction, before, landing)
-                .await?
-                .step_wait_ms;
+            match harness_support::route_step_observed(client, direction, before, landing).await {
+                Ok(outcome) => break outcome.step_wait_ms,
+                // The occupant left between the refusal and this view; the step was not taken.
+                Err(error)
+                    if error.to_string().contains("has no visible occupant")
+                        && tokio::time::Instant::now() < deadline =>
+                {
+                    client.service_liveness(VISIBILITY_TICK).await?;
+                    client.take_events().iter().for_each(&mut observe);
+                }
+                Err(error) => return Err(error),
+            }
+        };
         verdict::Harness::global().progress("p01-walk");
         client.take_events().iter().for_each(&mut observe);
         client
