@@ -868,6 +868,61 @@
       "success_message": "You mark the way onto Silencer Plateau."
     },
     {
+      "key": "oteryn:quest-callback/roshamuul-morax-pillow",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33580,
+            "y": 32367,
+            "floor": -5
+          },
+          "ordinal": 3,
+          "appearance": 20091
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/pillow",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/stir",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/dream-warden/pillow": 0,
+        "oteryn:quest-progress/roshamuul/dream-warden/stir": 0
+      },
+      "requires_world_admission": true,
+      "premium_required": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "completes": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:5139-5147",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:40590",
+        "https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#A_Cup_of_Tea",
+        "https://tibia.fandom.com/wiki/Morax"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/roshamuul-mouthpiece",
       "quest": "oteryn:quest.roshamuul_quest",
       "trigger": "use",
@@ -923,61 +978,6 @@
           "contents": []
         }
       }
-    },
-    {
-      "key": "oteryn:quest-callback/roshamuul-morax-pillow",
-      "quest": "oteryn:quest.roshamuul_quest",
-      "trigger": "use",
-      "selector": {
-        "position": null,
-        "unique": null,
-        "action": null,
-        "appearance": null,
-        "native": {
-          "position": {
-            "x": 33580,
-            "y": 32367,
-            "floor": -5
-          },
-          "ordinal": 3,
-          "appearance": 20091
-        }
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": null,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/roshamuul/dream-warden/pillow",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1
-        },
-        {
-          "track": "oteryn:quest-progress/roshamuul/dream-warden/stir",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1
-        }
-      ],
-      "offerings": [],
-      "item_on_target": null,
-      "track_initials": {
-        "oteryn:quest-progress/roshamuul/dream-warden/pillow": 0,
-        "oteryn:quest-progress/roshamuul/dream-warden/stir": 0
-      },
-      "requires_world_admission": true,
-      "premium_required": true,
-      "return_on_failure": false,
-      "failure_message": null,
-      "completes": false,
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:5139-5147",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:40590",
-        "https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#A_Cup_of_Tea",
-        "https://tibia.fandom.com/wiki/Morax"
-      ]
     },
     {
       "key": "oteryn:quest-callback/roshamuul-pond-chest",
