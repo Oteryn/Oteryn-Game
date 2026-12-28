@@ -20,6 +20,8 @@ const MAX_NAMES: usize = 32;
 const MAX_TEXT: usize = 255;
 /// The callback rows that one `credit` with dice can choose from.
 const MAX_CHOICES: usize = 4_096;
+/// How far a wave reaches.
+const MAX_WAVE: usize = 14;
 /// The longest side of an area.
 const MAX_SIDE: u16 = 256;
 /// The latest delayed step, and the longest lock.
@@ -192,6 +194,19 @@ pub enum Check {
     },
     /// The player stands in a protection zone.
     ProtectionZone {},
+    /// The player attacked or killed another player shortly before and may not enter a
+    /// protection zone.
+    ZoneLocked {},
+    /// The player has current Premium.
+    Premium {},
+    /// The player has one of these vocations, promoted ones named on their own.
+    Vocation {
+        any_of: Vec<String>,
+    },
+    /// The player has learned one of these spells.
+    KnowsSpell {
+        any_of: Vec<String>,
+    },
     /// The player may fight this boss again. Only in `require`.
     BossReady {
         boss: String,
@@ -322,6 +337,7 @@ pub enum Action {
         #[serde(default)]
         area: Option<Area>,
     },
+    Wave(Wave),
     /// Holds the lock from now on. Zero opens it.
     Lock {
         lock: String,
@@ -372,7 +388,9 @@ pub enum Action {
         killers: Option<Killers>,
     },
     /// One of these items that the player wears falls to the tile under the player.
-    DropWorn { items: Vec<String> },
+    DropWorn {
+        items: Vec<String>,
+    },
     /// Takes the player, or every player in the area, to another tile on any floor.
     Move {
         to: Landing,
@@ -433,7 +451,10 @@ pub enum Action {
     },
     /// The player looks like this creature look for a while, as a costume does. An earlier
     /// temporary look is replaced.
-    Disguise { look: u16, for_ms: u32 },
+    Disguise {
+        look: u16,
+        for_ms: u32,
+    },
     /// Ends the temporary look of the player.
     Undisguise {},
     /// Another picture of the map for a while: every listed tile shows its new stack in one
@@ -561,6 +582,74 @@ impl Landing {
     }
 }
 
+/// Every living creature of this kind in the area strikes the players in the shape before it.
+/// Something that stops a missile also stops the wave.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wave {
+    pub creature: String,
+    pub area: Area,
+    /// How many tiles wide the wave is, from the tile before the creature on. Odd numbers.
+    pub widths: Vec<u8>,
+    /// The magic effect on every tile that the wave reaches.
+    #[serde(default)]
+    pub effect: Option<u16>,
+    pub harm: Harm,
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub guard: Option<WaveGuard>,
+}
+
+/// What a wave does to a player who holds this player lock.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WaveGuard {
+    pub lock: String,
+    /// Each strike uses the lock once. The strike that uses it up is not weakened any more.
+    pub uses: u16,
+    pub harm: Harm,
+    #[serde(default)]
+    pub text: Option<String>,
+}
+
+impl Wave {
+    fn valid(&self) -> bool {
+        name(&self.creature, "oteryn:creature.")
+            && self.area.valid()
+            && (1..=MAX_WAVE).contains(&self.widths.len())
+            && self
+                .widths
+                .iter()
+                .all(|width| width % 2 == 1 && usize::from(*width) <= 2 * MAX_WAVE + 1)
+            && magic(self.effect)
+            && self.harm.valid()
+            && self.text.as_deref().is_none_or(text)
+            && self.guard.as_ref().is_none_or(|guard| {
+                lock_name(&guard.lock)
+                    && guard.uses != 0
+                    && guard.harm.valid()
+                    && guard.text.as_deref().is_none_or(text)
+            })
+    }
+
+    /// The tiles of the shape for a creature that stands here and looks this way.
+    pub fn tiles(&self, from: Position, look: Direction) -> impl Iterator<Item = Position> {
+        (1_i16..).zip(&self.widths).flat_map(move |(ahead, width)| {
+            let side = i16::from(*width / 2);
+            (-side..=side).filter_map(move |across| {
+                let (x, y) = match look {
+                    Direction::North => (across, -ahead),
+                    Direction::East => (ahead, across),
+                    Direction::South => (across, ahead),
+                    Direction::West => (-ahead, across),
+                };
+                Landing::Shift { x, y, floors: 0 }.resolve(from)
+            })
+        })
+    }
+}
+
 /// The life of a creature in its new form.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -605,6 +694,9 @@ pub struct ToolOnOther {
     pub targets: Vec<u16>,
     #[serde(default)]
     pub area: Option<Area>,
+    /// The item answers only while it holds this fluid. None means full or empty.
+    #[serde(default)]
+    pub fluid: Option<u8>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -683,6 +775,22 @@ pub struct Exchange {
     pub to: String,
 }
 
+/// Which way a bank visit moved the balance of the player.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum BalanceMove {
+    Raised,
+    Lowered,
+}
+
+/// This banker just changed the balance of a player.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BankVisit {
+    pub npc: String,
+    pub balance: BalanceMove,
+}
+
 /// Again and again while a player is in the area.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -696,7 +804,7 @@ pub struct Every {
 pub enum On {
     /// `require` runs before this callback row, `then` after its commit.
     Callback(String),
-    /// The same around an NPC-callback row that a carried item starts.
+    /// The same around an NPC-callback row, which a talk or a carried item starts.
     Reward(String),
     Tool(ToolOnOther),
     Use(UsedItem),
@@ -706,6 +814,7 @@ pub enum On {
     /// trigger is the object's.
     Missed(String),
     Exchanged(Exchange),
+    Banked(BankVisit),
     /// A step that belongs to no callback row.
     Step(StepOn),
     CreatureStep(CreatureOn),
@@ -772,7 +881,7 @@ fn lock_name(lock: &str) -> bool {
 }
 
 fn magic(effect: Option<u16>) -> bool {
-    effect.is_none_or(|effect| (1..=255).contains(&effect))
+    effect.is_none_or(|effect| (1..=super::world_callbacks::MAX_MAGIC_EFFECT).contains(&effect))
 }
 
 fn places(positions: &[Position]) -> bool {
@@ -807,6 +916,21 @@ impl Area {
                 .is_some_and(|side| side < MAX_SIDE)
     }
 }
+
+/// The vocation keys that a condition may name.
+const VOCATIONS: [&str; 11] = [
+    "none",
+    "druid",
+    "elder_druid",
+    "sorcerer",
+    "master_sorcerer",
+    "knight",
+    "elite_knight",
+    "paladin",
+    "royal_paladin",
+    "monk",
+    "exalted_monk",
+];
 
 impl Check {
     fn valid(&self) -> bool {
@@ -855,7 +979,21 @@ impl Check {
             Self::Roll { from, to, of, .. } => {
                 *from != 0 && from <= to && to <= of && !(*from == 1 && to == of)
             }
-            Self::Facing(_) | Self::ProtectionZone {} => true,
+            Self::Facing(_) | Self::ProtectionZone {} | Self::ZoneLocked {} | Self::Premium {} => {
+                true
+            }
+            Self::Vocation { any_of } => {
+                !any_of.is_empty()
+                    && any_of.iter().enumerate().all(|(at, key)| {
+                        VOCATIONS.contains(&key.as_str()) && !any_of[..at].contains(key)
+                    })
+            }
+            Self::KnowsSpell { any_of } => {
+                (1..=MAX_NAMES).contains(&any_of.len())
+                    && any_of.iter().enumerate().all(|(at, key)| {
+                        (1..=MAX_TEXT).contains(&key.len()) && !any_of[..at].contains(key)
+                    })
+            }
             Self::Outfit { looks } => (1..=MAX_NAMES).contains(&looks.len()) && !looks.contains(&0),
             Self::BossReady { boss, days } => {
                 name(boss, "oteryn:boss.")
@@ -893,6 +1031,10 @@ impl Check {
             | Self::Carries { .. }
             | Self::Wears { .. }
             | Self::ProtectionZone {}
+            | Self::ZoneLocked {}
+            | Self::Premium {}
+            | Self::Vocation { .. }
+            | Self::KnowsSpell { .. }
             | Self::BossReady { .. } => true,
             Self::Unlocked { scope, .. } => *scope == LockScope::Player,
             Self::Any(checks) => checks.iter().any(Self::needs_player),
@@ -916,6 +1058,10 @@ impl Check {
 
     fn asks_carried(&self) -> bool {
         self.has(|check| matches!(check, Self::Carries { .. }))
+    }
+
+    fn asks_premium(&self) -> bool {
+        self.has(|check| matches!(check, Self::Premium {}))
     }
 
     fn asks_target(&self) -> bool {
@@ -990,6 +1136,7 @@ impl Action {
                 area,
                 ..
             } => (1..=100).contains(percent) && magic(*effect) && area_or_none(area),
+            Self::Wave(wave) => wave.valid(),
             Self::Lock { lock, for_ms, .. } => lock_name(lock) && *for_ms <= MAX_LOCK_MS,
             Self::Credit {
                 callback,
@@ -1186,6 +1333,7 @@ impl On {
                     && tool.targets.len() <= MAX_POSITIONS
                     && area_or_none(&tool.area)
                     && (tool.area.is_some() || !tool.targets.is_empty())
+                    && tool.fluid.is_none_or(|fluid| (1..=20).contains(&fluid))
             }
             Self::Step(step) => {
                 tiles_of(&step.positions, &step.area, step.appearance)
@@ -1198,6 +1346,7 @@ impl On {
             Self::Use(on) => !on.items.is_empty() && item_names(&on.items),
             Self::Credited(key) | Self::Missed(key) => name(key, "oteryn:quest-callback/"),
             Self::Exchanged(on) => exchange(&on.from, &on.to),
+            Self::Banked(on) => name(&on.npc, "oteryn:npc."),
             Self::CreatureStep(on) => {
                 creature_names(&on.creatures) && tiles_of(&on.positions, &on.area, on.appearance)
             }
@@ -1277,11 +1426,11 @@ impl Script {
         if asks_target && !knows_target {
             return false;
         }
-        // The bags are read before the trigger, which nobody waits for here.
-        if self.asks_carried()
+        // The bags and the Premium time are read before the trigger, which nobody waits for here.
+        if (self.asks_carried() || self.asks_premium())
             && matches!(
                 self.on,
-                On::Worn(_) | On::Credited(_) | On::Missed(_) | On::Exchanged(_)
+                On::Worn(_) | On::Credited(_) | On::Missed(_) | On::Exchanged(_) | On::Banked(_)
             )
         {
             return false;
@@ -1306,7 +1455,7 @@ impl Script {
                     && (!matches!(self.on, On::Every(_)) || !self.uses_trigger_tile())
             }
             // The retry times are read before the trigger, and nobody waits for them here.
-            On::Worn(_) | On::Credited(_) | On::Missed(_) | On::Exchanged(_) => {
+            On::Worn(_) | On::Credited(_) | On::Missed(_) | On::Exchanged(_) | On::Banked(_) => {
                 !behind && self.bosses().next().is_none()
             }
             _ => !behind,
@@ -1357,6 +1506,12 @@ impl Script {
     #[must_use]
     pub fn asks_carried(&self) -> bool {
         self.checks().any(Check::asks_carried)
+    }
+
+    /// Whether the Premium time of the player has to be read before the script starts.
+    #[must_use]
+    pub fn asks_premium(&self) -> bool {
+        self.checks().any(Check::asks_premium)
     }
 
     /// The bosses whose retry time the conditions of the trigger ask for, with their weekdays.
@@ -1449,6 +1604,12 @@ impl ToolOnOther {
         self.area.is_none_or(|area| area.contains(at))
             && (self.targets.is_empty() || self.targets.contains(&appearance))
     }
+
+    /// Whether an item that holds this fluid, or none, may answer.
+    #[must_use]
+    pub fn accepts_fluid(&self, held: Option<u8>) -> bool {
+        self.fluid.is_none() || self.fluid == held
+    }
 }
 
 /// The scripts by what starts them.
@@ -1468,6 +1629,7 @@ struct Index {
     paid: BTreeMap<&'static str, Vec<&'static Script>>,
     missed: BTreeMap<&'static str, Vec<&'static Script>>,
     exchanges: BTreeMap<(&'static str, &'static str), Vec<&'static Script>>,
+    banks: BTreeMap<&'static str, Vec<(BalanceMove, &'static Script)>>,
     credited: BTreeSet<String>,
 }
 
@@ -1486,6 +1648,10 @@ fn index_of(scripts: &'static [Script]) -> Index {
             On::Exchanged(on) => {
                 let scripts = index.exchanges.entry((&on.from, &on.to)).or_default();
                 scripts.push(script);
+            }
+            On::Banked(on) => {
+                let scripts = index.banks.entry(&on.npc).or_default();
+                scripts.push((on.balance, script));
             }
             On::Step(step) => {
                 if step.area.is_some() {
@@ -1632,6 +1798,18 @@ pub fn after_exchange(from: &'static str, to: &'static str) -> &'static [&'stati
         .get(&(from, to))
         .map(Vec::as_slice)
         .unwrap_or_default()
+}
+
+/// The scripts after this banker moved the balance of a player that way.
+#[must_use]
+pub fn after_bank(npc: &str, balance: BalanceMove) -> Vec<&'static Script> {
+    let scripts = index().banks.get(npc).map(Vec::as_slice);
+    scripts
+        .unwrap_or_default()
+        .iter()
+        .filter(|(moved, _)| *moved == balance)
+        .map(|(_, script)| *script)
+        .collect()
 }
 
 /// A row that a script names and that nothing provides.
