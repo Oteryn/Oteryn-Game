@@ -813,15 +813,6 @@
           "only_if": [
             {
               "check": {
-                "roll": {
-                  "of": 3,
-                  "from": 1,
-                  "to": 1
-                }
-              }
-            },
-            {
-              "check": {
                 "any": [
                   {
                     "object": {
@@ -857,111 +848,12 @@
               }
             }
           ]
-        },
-        {
-          "after_ms": 0,
-          "only_if": [
-            {
-              "check": {
-                "roll": {
-                  "of": 3,
-                  "from": 2,
-                  "to": 2
-                }
-              }
-            },
-            {
-              "check": {
-                "any": [
-                  {
-                    "object": {
-                      "appearance": 15705
-                    }
-                  },
-                  {
-                    "object": {
-                      "appearance": 15706
-                    }
-                  },
-                  {
-                    "object": {
-                      "appearance": 15707
-                    }
-                  },
-                  {
-                    "object": {
-                      "appearance": 15708
-                    }
-                  }
-                ]
-              }
-            }
-          ],
-          "otherwise": "skip",
-          "do": [
-            {
-              "lock": {
-                "lock": "bigfoot/mushroom",
-                "scope": "tile",
-                "for_ms": 180000
-              }
-            }
-          ]
-        },
-        {
-          "after_ms": 0,
-          "only_if": [
-            {
-              "check": {
-                "roll": {
-                  "of": 3,
-                  "from": 3,
-                  "to": 3
-                }
-              }
-            },
-            {
-              "check": {
-                "any": [
-                  {
-                    "object": {
-                      "appearance": 15705
-                    }
-                  },
-                  {
-                    "object": {
-                      "appearance": 15706
-                    }
-                  },
-                  {
-                    "object": {
-                      "appearance": 15707
-                    }
-                  },
-                  {
-                    "object": {
-                      "appearance": 15708
-                    }
-                  }
-                ]
-              }
-            }
-          ],
-          "otherwise": "skip",
-          "do": [
-            {
-              "lock": {
-                "lock": "bigfoot/mushroom",
-                "scope": "tile",
-                "for_ms": 240000
-              }
-            }
-          ]
         }
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_mushroom.lua:1-25",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:33657-33679"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:33657-33679",
+        "https://tibia.fandom.com/wiki/Bigfoot%27s_Burden_Quest/Spoiler#Spore_Gathering"
       ]
     },
     {
