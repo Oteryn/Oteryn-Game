@@ -588,6 +588,38 @@ def apply_corrections(generated):
     return generated
 
 
+def krailos_shops():
+    # Keep the existing stock, directions and prices. Only the unlocks come
+    # from the mission reports in the Krailos Quest transcript.
+    for npc, mission, track, final in (
+        ("ghorza", "The_Great_Hunger", "hunger", 12),
+        ("mugruu", "The_Thunder_Tusk_Clan", "thunder", 2),
+    ):
+        service = f"oteryn:service.trade.{npc}"
+        stock = next(
+            row["declaration"]["offers"]
+            for shard in sorted((ROOT / "content/services/trade").glob("trade-*.json"))
+            for row in json.loads(shard.read_bytes())["records"]
+            if row["declaration"]["identity"]["key"] == service
+        )
+        requirement = {
+            "quest": "oteryn:quest.krailos_quest",
+            "track": f"oteryn:quest-progress/krailos/{track}",
+            "initial": 0,
+            "minimum": final,
+            "maximum": final,
+        }
+        yield {
+            "npc": f"oteryn:npc.{npc}",
+            "service": service,
+            "offers": [row | {"requirements": [requirement]} for row in stock],
+            "sources": [
+                f"https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#{mission}",
+                f"content/services/trade/trade-00000-00323.json#{service}",
+            ],
+        }
+
+
 def build():
     rottin = ROOT / "content/quests/npc-callbacks/rottin-wood.json"
     validate_callbacks(json.loads(rottin.read_bytes()))
@@ -5763,6 +5795,7 @@ def build():
         gnomux if shop["npc"] == gnomux["npc"] else shop
         for shop in ape_and_rook["shops"]
     )
+    quest_shops.extend(krailos_shops())
     quest_shops.append(lost_brother_shop())
     quest_shops.append(
         json.loads(
