@@ -1,5 +1,6 @@
 //! Live analyser reports over the retained session measurements.
 mod boss_rows;
+mod drop_rows;
 mod highs;
 mod labels;
 mod menu;
@@ -112,6 +113,8 @@ enum ConfigKind {
     BossOrder(bool),
     Copy,
     Save(bool),
+    /// Saves the hunt session, as text or JSON, under a name of its own.
+    Export(bool),
     Handoff,
     CopySplit,
     Toggle(Section),
@@ -223,10 +226,20 @@ fn finish_configuration(
                 commands.trigger(CopyReport(text));
             }
             ConfigKind::Save(json) => {
-                let status = if export.submit(generation, panel, values[7].trim().into(), json) {
-                    labels::translate("Saving hunt report")
+                let path = values[7].trim().into();
+                let status = export.submit(generation, panel, path, json, false);
+                play.link.analyser_feedback(status);
+            }
+            ConfigKind::Export(json) => {
+                let folder = owner
+                    .window_layouts_path()
+                    .and_then(|path| path.parent().map(std::path::Path::to_path_buf))
+                    .or_else(crate::crash_report::user_data_directory);
+                let status = if let Some(folder) = folder {
+                    let path = folder.join(output::session_name(&panel, json));
+                    export.submit(generation, panel, path, json, true)
                 } else {
-                    labels::translate("A hunt report is being saved")
+                    labels::translate("Choose a new writable file path")
                 };
                 play.link.analyser_feedback(status);
             }
@@ -315,7 +328,14 @@ pub(super) fn install(app: &mut App) {
         .add_message::<bevy::input::keyboard::KeyboardInput>()
         .add_systems(
             Update,
-            (keyboard, resolve_items, highs::sync, project).chain(),
+            (
+                keyboard,
+                resolve_items,
+                highs::sync,
+                project,
+                drop_rows::project,
+            )
+                .chain(),
         )
         .add_observer(activate)
         .add_observer(refresh);

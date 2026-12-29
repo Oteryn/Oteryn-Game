@@ -352,6 +352,16 @@ fn click_caption(app: &mut App, caption: &str) -> TestResult {
     app.update();
     Ok(())
 }
+/// Opens the menu of the only open analyser and chooses the entry with this caption.
+fn choose_from_menu(app: &mut App, caption: &str) -> TestResult {
+    let trigger = app
+        .world_mut()
+        .query_filtered::<Entity, With<menu::Trigger>>()
+        .single(app.world())?;
+    app.world_mut().trigger(Activate { entity: trigger });
+    app.update();
+    click_caption(app, caption)
+}
 fn tracker_item(app: &mut App, value: &str) -> TestResult {
     let mut field = app
         .world_mut()
@@ -565,6 +575,8 @@ fn boss_tracker_query_controls_reach_retained_owner() -> TestResult {
 mod batch17_hour;
 #[path = "batch24_cooldown.rs"]
 mod batch24_cooldown;
+#[path = "menu_tests.rs"]
+mod menu_clicks;
 
 #[path = "boss_presentation_tests.rs"]
 mod boss_presentation;

@@ -1,9 +1,10 @@
 //! Exports take their measurements from the activated analyser window.
 use super::*;
+use crate::bevy_shell::gameplay_dialogs::popup;
 use oteryn_client_ui::analyser::Panel;
 use std::{
     io::{self, Write},
-    path::Path,
+    path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -56,42 +57,84 @@ pub(super) fn finish_copy(mut copy: ResMut<CopyTask>, owner: NonSend<HostOwner>)
 }
 
 #[derive(Resource, Default)]
-pub(super) struct ExportTask(Option<(u64, bevy_tasks::Task<io::Result<()>>)>);
+pub(super) struct ExportTask(Option<Export>);
+struct Export {
+    generation: u64,
+    /// The file that the client named itself, to tell the player.
+    named: Option<PathBuf>,
+    task: bevy_tasks::Task<io::Result<()>>,
+}
+
+/// `Hunting_Session_<date>_<start>.txt`, as OTClient names the file.
+pub(super) fn session_name(panel: &Panel, json: bool) -> String {
+    let start = SystemTime::now()
+        .checked_sub(std::time::Duration::from_secs(elapsed(panel)))
+        .unwrap_or(UNIX_EPOCH);
+    let seconds = start.duration_since(UNIX_EPOCH).unwrap_or_default();
+    format!(
+        "Hunting_Session_{}_{}.{}",
+        crate::crash_report::Utc::at(start).date(),
+        seconds.as_secs(),
+        if json { "json" } else { "txt" }
+    )
+}
+
+fn elapsed(panel: &Panel) -> u64 {
+    let hunting = Tool::ALL.iter().position(|tool| *tool == Tool::Hunting);
+    let reset = hunting.and_then(|index| panel.reset_at.get(index));
+    panel
+        .clock
+        .seconds()
+        .saturating_sub(reset.copied().unwrap_or_default())
+}
 impl ExportTask {
     pub(super) fn submit(
         &mut self,
         generation: u64,
         panel: Panel,
-        path: std::path::PathBuf,
+        path: PathBuf,
         json: bool,
-    ) -> bool {
+        own_name: bool,
+    ) -> &'static str {
         if self.0.is_some() {
-            return false;
+            return labels::translate("A hunt report is being saved");
         }
         let seconds = panel.clock.seconds();
         let end = SystemTime::now();
         let language = oteryn_client_ui::localization::current();
-        self.0 = Some((
+        self.0 = Some(Export {
             generation,
-            bevy_tasks::IoTaskPool::get().spawn(async move {
+            named: own_name.then(|| path.clone()),
+            task: bevy_tasks::IoTaskPool::get().spawn(async move {
                 oteryn_client_ui::localization::with_language(language, || {
-                    save(&panel, &path, json, seconds, end)
+                    let content = content(&panel, json, seconds, end)?;
+                    write(&content, &path, own_name)
                 })
             }),
-        ));
-        true
+        });
+        labels::translate("Saving hunt report")
     }
 }
 pub(super) fn finish(mut job: ResMut<ExportTask>, owner: NonSend<HostOwner>) {
-    let Some((generation, task)) = &mut job.0 else {
+    let Some(export) = &mut job.0 else {
         return;
     };
-    let Some(result) = bevy_tasks::futures::check_ready(task) else {
+    let Some(result) = bevy_tasks::futures::check_ready(&mut export.task) else {
         return;
     };
-    if *generation == owner.generation()
+    if export.generation == owner.generation()
         && let Some(play) = &owner.play
     {
+        if result.is_ok()
+            && let Some(path) = &export.named
+        {
+            let saved = popup::context_caption(
+                "Hunting Session data has been saved to location",
+                "Dane sesji polowania zapisano w",
+            );
+            play.link
+                .local_persistence_notice(format!("{saved} '{}'", path.display()));
+        }
         play.link.analyser_feedback(if result.is_ok() {
             labels::translate("Hunt report saved")
         } else {
@@ -100,8 +143,8 @@ pub(super) fn finish(mut job: ResMut<ExportTask>, owner: NonSend<HostOwner>) {
     }
     job.0 = None;
 }
-fn save(panel: &Panel, path: &Path, json: bool, seconds: u64, end: SystemTime) -> io::Result<()> {
-    let content = if json {
+fn content(panel: &Panel, json: bool, seconds: u64, end: SystemTime) -> io::Result<String> {
+    Ok(if json {
         let elapsed = seconds.saturating_sub(
             panel.reset_at[Tool::ALL
                 .iter()
@@ -137,13 +180,22 @@ fn save(panel: &Panel, path: &Path, json: bool, seconds: u64, end: SystemTime) -
         }))?
     } else {
         oteryn_client_ui::analyser::session_text_at(panel, seconds)
-    };
+    })
+}
+fn write(content: &str, path: &Path, replace: bool) -> io::Result<()> {
     let directory = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
+    if replace {
+        std::fs::create_dir_all(directory)?;
+    }
     let mut file = tempfile::NamedTempFile::new_in(directory)?;
     file.write_all(content.as_bytes())?;
-    file.persist_noclobber(path)?;
+    if replace {
+        file.persist(path)?;
+    } else {
+        file.persist_noclobber(path)?;
+    }
     Ok(())
 }

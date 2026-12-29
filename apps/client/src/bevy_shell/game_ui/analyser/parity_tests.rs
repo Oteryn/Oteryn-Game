@@ -254,11 +254,11 @@ fn boss_cooldown_controls_filter_sort_and_open_the_selected_boss() -> TestResult
         ],
     });
     app.update();
-    click_caption(&mut app, "Sort by name")?;
+    choose_from_menu(&mut app, "sort by name")?;
     app.update();
     let text = report(&mut app)?;
     assert!(text.find("A:").ok_or("a")? < text.find("B:").ok_or("b")?);
-    click_caption(&mut app, "Sort by cooldown")?;
+    choose_from_menu(&mut app, "sort by cooldown")?;
     app.update();
     let text = report(&mut app)?;
     assert!(text.find("B:").ok_or("b")? < text.find("A:").ok_or("a")?);

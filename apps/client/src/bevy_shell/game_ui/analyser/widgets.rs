@@ -525,6 +525,9 @@ pub(super) fn build(
         })
         .id();
     commands.entity(scroll).add_child(summary_root);
+    if tool == Tool::LootTracker {
+        drop_rows::spawn(commands, scroll, generation);
+    }
     let report = commands
         .spawn((
             Report,
@@ -698,11 +701,7 @@ pub(super) fn build(
             controls.push((ConfigKind::NpcPrices, "NPC mean buy prices"));
         }
         if tool == Tool::Bosses {
-            controls.extend([
-                (ConfigKind::BossSearch, "Search bosses"),
-                (ConfigKind::BossOrder(true), "Sort by name"),
-                (ConfigKind::BossOrder(false), "Sort by cooldown"),
-            ]);
+            controls.push((ConfigKind::BossSearch, "Search bosses"));
         }
         if tool == Tool::Kills {
             controls.extend([
