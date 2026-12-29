@@ -859,15 +859,22 @@
       },
       "achievement": "oteryn:achievement/swift_death",
       "reply": [
-        "Thank you for your help."
+        "I see you brought my stuff. Good. I'll keep my promise: Here's a katana in return.."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/atrad.lua:60-105:sha256:ffdc0e1b8d0d5455be4be4c6875b3f832dca3a488440ed08020bfa20bd7bde01",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler",
         "https://tibia.fandom.com/index.php?curid=62886&oldid=753279"
       ],
       "requires_actor_conditions": [
         "fire"
       ],
+      "requires_premium": true,
+      "failure_reply": [
+        "You don't have it..."
+      ],
+      "failure_topic": 0,
       "requires": [
         {
           "track": "oteryn:quest-progress/quest/u7_8/assassin_outfits/assassin_first_addon",
@@ -906,11 +913,24 @@
       },
       "achievement": "oteryn:achievement/swift_death",
       "reply": [
-        "Thank you for your help."
+        "Thanks. That's it, you're done. Good job, |PLAYERNAME|. I keep my promise. Here's my old assassin head piece."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler",
         "https://tibia.fandom.com/index.php?curid=62886&oldid=753279"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "You don't have the required items."
+      ],
+      "failure_topic": 0,
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE",
+          "target": "player"
+        }
       ],
       "requires": [
         {
