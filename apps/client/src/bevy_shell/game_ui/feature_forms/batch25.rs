@@ -11,6 +11,7 @@ mod batch32_animus;
 mod batch32_podium;
 mod batch32_public_channels;
 mod batch32_raids;
+mod batch32_rotation;
 mod boss_rewards;
 mod every_form;
 mod guild;
