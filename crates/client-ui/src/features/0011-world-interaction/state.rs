@@ -84,6 +84,8 @@ pub fn context_entries(
 pub struct State {
     pub targeting: Option<oteryn_client_runtime::inventory::ItemHandle>,
     pub targeting_definition: Option<std::num::NonZeroU32>,
+    /// The item "Trade with ..." offers to the next clicked player.
+    pub trading: Option<oteryn_client_runtime::inventory::ItemHandle>,
     pub rune_targeting: bool,
     pub use_with: bool,
     pub look: bool,

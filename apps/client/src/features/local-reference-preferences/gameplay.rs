@@ -128,7 +128,7 @@ impl PlayView {
         }
         let mailbox = crate::play::mailbox::lock(&link.mailbox);
         mailbox.discovery.loot.selected
-            && mailbox.world_context.targeting_action().is_none()
+            && !mailbox.world_context.armed()
             && !mailbox.use_with_pending
             && !mailbox.hireling_picking
     }

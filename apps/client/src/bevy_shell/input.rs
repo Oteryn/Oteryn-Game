@@ -15,6 +15,7 @@ pub(super) struct WorldInputUi<'w, 's> {
     regions: Res<'w, GameRegions>,
     guard: ModalGuard<'w, 's>,
     hits: hits::WorldPointerHits<'w, 's>,
+    buttons: Query<'w, 's, (), With<bevy::ui_widgets::Button>>,
     #[cfg(feature = "live-ui")]
     editor: Option<Res<'w, super::ui::toolbar::editor::Editor>>,
 }
@@ -198,6 +199,14 @@ pub(super) fn route(
                             | NormalizedInputEvent::CaptureChanged { captured: false }
                     ) {
                         input.physical_pointer = None;
+                    }
+                    // Enter activates a focused button; it must not open the chat as well.
+                    if focus
+                        .get()
+                        .is_some_and(|entity| ui.buttons.contains(entity))
+                        && oteryn_client_ui::chat::enter_key(std::slice::from_ref(&event))
+                    {
+                        continue;
                     }
                     route_keyboard(&mut owner, event, blocked, editing.then_some(composer));
                 }

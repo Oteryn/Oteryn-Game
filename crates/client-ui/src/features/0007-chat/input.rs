@@ -18,3 +18,9 @@ pub fn temporary_mode_key(events: &[NormalizedInputEvent]) -> bool {
     events.iter().any(|event| matches!(event, NormalizedInputEvent::Key { code, state: ButtonState::Pressed, modifiers, repeat: false }
         if code.get() == 88 && *modifiers == Modifiers::NONE))
 }
+/// Enter opens the switched-off chat for one message, as in the reference client.
+#[must_use]
+pub fn enter_key(events: &[NormalizedInputEvent]) -> bool {
+    events.iter().any(|event| matches!(event, NormalizedInputEvent::Key { code, state: ButtonState::Pressed, modifiers, repeat: false }
+        if code.get() == 40 && *modifiers == Modifiers::NONE))
+}

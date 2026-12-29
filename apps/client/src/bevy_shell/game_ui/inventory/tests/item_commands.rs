@@ -19,10 +19,23 @@ const BAG: u64 = 50;
 /// The item the player clicks; another one lies before it.
 const ITEM: u64 = 8;
 
+fn bag() -> TestResult<ContainerViews> {
+    Ok(ContainerViews {
+        views: vec![ContainerView {
+            view_id: 0,
+            container_handle: BAG.try_into()?,
+            parent_handle: Some(BACKPACK.try_into()?),
+            capacity: 8,
+            entries: vec![entry(7, 1)?, entry(ITEM, 1)?],
+            browse: None,
+        }],
+    })
+}
+
 /// A bag inside the backpack, with two items; the server allows Use, Use with, Look and Stow.
 fn client(size: [u32; 2], scheme: crate::play::MouseScheme) -> TestResult<Client> {
-    let items = vec![entry(7, 1)?, entry(ITEM, 1)?];
-    let clicked = items[1].handle;
+    let bag = bag()?;
+    let clicked = ITEM.try_into()?;
     Client::new(size, move |owner, outbox| {
         let preferences = &mut owner.settings.preferences;
         // The battle list would share the sidebar's height with the container.
@@ -35,16 +48,7 @@ fn client(size: [u32; 2], scheme: crate::play::MouseScheme) -> TestResult<Client
                 entries: Vec::new(),
                 equipment: Vec::new(),
             }),
-            Some(ContainerViews {
-                views: vec![ContainerView {
-                    view_id: 0,
-                    container_handle: BAG.try_into()?,
-                    parent_handle: Some(BACKPACK.try_into()?),
-                    capacity: 8,
-                    entries: items,
-                    browse: None,
-                }],
-            }),
+            Some(bag),
             false,
             true,
         );
@@ -162,16 +166,66 @@ fn item_menu_stow_puts_the_clicked_item_into_the_stash() -> TestResult {
     })
 }
 
+/// The item's open menu in a session whose server supports trades between players.
+fn trading() -> TestResult<Client> {
+    let mut client = client(SIZES[0], crate::play::MouseScheme::Regular)?;
+    client.outbox.bevy_trade_initialize(None);
+    client
+        .outbox
+        .push(vec![SessionEvent::ContainerViews(AppliedDelta {
+            server_sequence: 1,
+            base_revision: 0,
+            new_revision: 1,
+            value: bag()?,
+        })]);
+    client.player_right_click("the item", item)?;
+    Ok(client)
+}
+
 /// The reference offers "Trade with ..." for every item that can be picked up.
 #[test]
 fn item_menu_offers_a_trade_of_the_clicked_item() -> TestResult {
     scenario(|| {
-        let mut client = client(SIZES[0], crate::play::MouseScheme::Regular)?;
-        client.player_right_click("the item", item)?;
+        let mut client = trading()?;
         client.shown("the Look entry", |app| button_captioned(app, "Look"))?;
         client.shown("the trade entry", |app| {
             button_captioned(app, "Trade with ...")
         })?;
+        Ok(())
+    })
+}
+
+/// The reference then takes the clicked player as the partner and requests the trade at once.
+#[test]
+fn item_menu_trade_with_offers_the_clicked_item_to_the_clicked_player() -> TestResult {
+    use oteryn_client_runtime::player_trade::player_trade::Intent;
+    scenario(|| {
+        let mut client = trading()?;
+        client.click("Trade with ...", |app| {
+            button_captioned(app, "Trade with ...")
+        })?;
+        let mut partner = creature(5, 102, 99);
+        partner.kind = oteryn_session::EntityKind::Player;
+        {
+            let mut owner = client.app.world_mut().non_send_mut::<HostOwner>();
+            let view = &mut owner.play.as_mut().ok_or("play")?.view;
+            *view = view.clone().with_entities(vec![partner])?;
+        }
+        assert!(client.link()?.use_with_armed(), "no crosshair");
+        client.drain();
+        client.player_tile_click(partner.position.x, partner.position.y)?;
+        let command = client.command("player trade", |command| match command {
+            PlayCommand::PlayerTrade(command) => Some(command),
+            _ => None,
+        })?;
+        assert_eq!(
+            command.intent,
+            Intent::Offer {
+                partner: partner.entity,
+                item: ITEM,
+            }
+        );
+        assert!(!client.link()?.use_with_armed());
         Ok(())
     })
 }

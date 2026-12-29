@@ -271,6 +271,14 @@ pub(super) fn choose(control: Control, owner: &HostOwner, ui: &mut InventoryUi) 
                 ui.menu = None;
             }
         }
+        Control::TradeWith(slot) => {
+            if ItemExtras::of(slot, owner).trade
+                && let Some((play, item)) = owner.play.as_ref().zip(slot.current_item(owner))
+            {
+                play.link.player_trade_pick_partner(item.handle);
+            }
+            ui.menu = None;
+        }
         Control::MoveUp(slot, parent) => {
             if let Some(play) = &owner.play
                 && let Some(item) = slot.current_item(owner)

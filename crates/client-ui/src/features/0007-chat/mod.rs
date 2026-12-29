@@ -19,7 +19,7 @@ pub use presentation::Presentation;
 mod state;
 mod view;
 pub use crate::chat_public_channels::apply_result;
-pub use input::{default_channel_key, open_key, temporary_mode_key};
+pub use input::{default_channel_key, enter_key, open_key, temporary_mode_key};
 pub use protocol::{
     channel_request, close_current, close_room, console_request, inline_text, open_conversation,
     open_entry, open_help, private_result, request,

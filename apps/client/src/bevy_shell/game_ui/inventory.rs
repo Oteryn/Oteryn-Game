@@ -190,6 +190,8 @@ enum Control {
     Open(Slot),
     OpenSeparate(Slot),
     MoveUp(Slot, oteryn_session::ItemHandle),
+    /// Offer the item to the player clicked next.
+    TradeWith(Slot),
     Context(Slot, oteryn_client_ui::world_interaction::menu::Action),
     QuickLoot(Slot),
     Rotate(Slot),
