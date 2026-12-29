@@ -606,6 +606,11 @@ fn private_message_received_before_activity_presentation_opens_unread_tab() -> R
         let mut session = session?;
         let mut view = super::super::PlayView::from_join(session.join_snapshot())?;
         let (link, _commands, outbox) = play_channel();
+        crate::play::mailbox::lock(&link.mailbox)
+            .chat
+            .console
+            .filters
+            .auto_private_tabs = true;
         let mut held = Vec::new();
         session_initialize::initialize_admission(&session, &outbox)?;
         assert!(!publish(&mut session, &outbox, &mut held));

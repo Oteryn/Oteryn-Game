@@ -217,7 +217,7 @@ async fn exercise() -> TestResult {
     assert_eq!(projected["entries"][0]["groups"], serde_json::json!([3]));
     assert_eq!(
         presence_notices(&names, &hidden, &login),
-        ["Fixture Hero has logged in on channel —."]
+        ["Fixture Hero has logged in."]
     );
     tokio::time::advance(Duration::from_millis(u64::from(presence::CONFIRMED_FOR_MS))).await;
     let expired = session.vip_presence().ok_or("expired VIP observation")?;

@@ -165,7 +165,7 @@ impl PlayView {
         let previous_target = self.combat_target.current;
         {
             let mailbox = super::mailbox::lock(&link.mailbox);
-            self.combat_target.current = mailbox.battle.combat.and_then(|combat| combat.target);
+            self.combat_target.current = mailbox.battle.shown().and_then(|combat| combat.target);
             self.combat_target.follow = mailbox.actor_live_state.follow_target();
             self.party_summons.clone_from(&mailbox.party_summons);
         }

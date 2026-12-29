@@ -1,7 +1,7 @@
 //! Channel on social rows (capability 513, owner decision 2026-11-17): Party, VIP and Guild rows
 //! show the member's Channel of the same World; a Party member on another Channel is greyed
-//! out, since shared experience, loot and Party spells need the same Channel; VIP notices name
-//! the Channel of a login, logout or Channel change.
+//! out, since shared experience, loot and Party spells need the same Channel; a VIP notice
+//! names only the Channel of a Channel change.
 mod protocol;
 mod view;
 pub use protocol::presence_notices;

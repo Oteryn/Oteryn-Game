@@ -1,5 +1,6 @@
 //! Local list preferences and actions over authoritative contacts and presence.
 use super::*;
+use crate::play::VipSort;
 use bevy::{
     asset::RenderAssetUsages,
     picking::{events::PointerClick, pointer::PointerButton},
@@ -7,34 +8,63 @@ use bevy::{
 };
 use oteryn_session::VipPresenceStatus;
 
-#[derive(Clone, Copy, Default)]
-pub(super) enum Sort {
-    Name,
-    #[default]
-    Status,
-    Icon,
+fn sort_label(sort: VipSort) -> &'static str {
+    match sort {
+        VipSort::Name => "Sort: Name",
+        VipSort::Status => "Sort: Status",
+        VipSort::Icon => "Sort: Icon",
+    }
 }
-impl Sort {
-    pub fn next(self) -> Self {
-        match self {
-            Self::Name => Self::Status,
-            Self::Status => Self::Icon,
-            Self::Icon => Self::Name,
+/// The list menu changes the saved list settings, as the reference does.
+pub(super) fn change(owner: &mut HostOwner, command: Action) {
+    let mut preferences = owner.settings.preferences.clone();
+    let list = &mut preferences.vip_list;
+    match command {
+        Action::Sort => {
+            list.sort = match list.sort {
+                VipSort::Name => VipSort::Status,
+                VipSort::Status => VipSort::Icon,
+                VipSort::Icon => VipSort::Name,
+            }
         }
+        Action::HideOffline => list.hide_offline = !list.hide_offline,
+        Action::Grouped => list.grouped = !list.grouped,
+        _ => return,
     }
-    fn label(self) -> &'static str {
-        match self {
-            Self::Name => "Sort: Name",
-            Self::Status => "Sort: Status",
-            Self::Icon => "Sort: Icon",
-        }
-    }
+    owner.settings.apply(preferences);
+}
+/// The heading over the members of one group (viplist.otui, `VipGroupList`).
+#[derive(Component)]
+pub(super) struct GroupHeading {
+    group: Option<u8>,
+    name: String,
+}
+fn heading(commands: &mut Commands, skins: &Skins, group: Option<u8>, name: &str) -> Entity {
+    let mut font = source::font(skins.font.clone(), false);
+    font.font_size = bevy::text::FontSize::Px(11.);
+    commands
+        .spawn((
+            GroupHeading {
+                group,
+                name: name.to_owned(),
+            },
+            Name::new("vip.group_heading"),
+            source::text(name, font),
+            Node {
+                width: percent(100.),
+                margin: UiRect::top(px(3.)),
+                border: UiRect::bottom(px(1.)),
+                overflow: Overflow::clip_x(),
+                flex_shrink: 0.,
+                ..default()
+            },
+            BorderColor::all(Color::srgb_u8(120, 120, 120)),
+        ))
+        .try_insert(TextColor(Color::srgb_u8(247, 247, 247)))
+        .id()
 }
 #[derive(Resource, Default)]
 pub(super) struct Preferences {
-    pub sort: Sort,
-    pub hide_offline: bool,
-    pub grouped: bool,
     pub context: Option<(u64, u64, u64)>,
     atlas: Handle<Image>,
 }
@@ -199,6 +229,7 @@ pub(super) fn project(
     mut preferences: ResMut<Preferences>,
     mut rows: Query<(Entity, &Row, &mut Node)>,
     lists: Query<(Entity, &Children), With<List>>,
+    headings: Query<(Entity, &GroupHeading)>,
     mut icons: Query<(&Icon, &mut ImageNode)>,
     mut captions: Query<(&Caption, &mut Text)>,
     mut menu: Local<Option<(((u64, u64, u64), bool), Entity)>>,
@@ -210,6 +241,7 @@ pub(super) fn project(
         }
         return;
     };
+    let settings = owner.settings.preferences.vip_list;
     let panel = play.link.vip_panel();
     let snapshot = Snapshot::read(&panel).ok();
     let presence = play.link.vip_presence_panel();
@@ -236,7 +268,7 @@ pub(super) fn project(
             continue;
         };
         let display =
-            if preferences.hide_offline && status(row.entry) == Some(VipPresenceStatus::Offline) {
+            if settings.hide_offline && status(row.entry) == Some(VipPresenceStatus::Offline) {
                 Display::None
             } else {
                 Display::Flex
@@ -257,25 +289,54 @@ pub(super) fn project(
             contact,
             (group_name.is_none(), group_name, row.group),
             contact.name.to_lowercase(),
+            display != Display::None,
         ));
     }
-    order.sort_by(|(_, a, ga, name_a), (_, b, gb, name_b)| {
-        let primary = match preferences.sort {
-            Sort::Name => std::cmp::Ordering::Equal,
-            Sort::Status => rank(a.entry).cmp(&rank(b.entry)),
-            Sort::Icon => b.icon.cmp(&a.icon),
+    order.sort_by(|(_, a, ga, name_a, _), (_, b, gb, name_b, _)| {
+        let primary = match settings.sort {
+            VipSort::Name => std::cmp::Ordering::Equal,
+            VipSort::Status => rank(a.entry).cmp(&rank(b.entry)),
+            VipSort::Icon => b.icon.cmp(&a.icon),
         };
         ga.cmp(gb)
             .then(primary)
             .then_with(|| name_a.cmp(name_b))
             .then_with(|| a.entry.cmp(&b.entry))
     });
+    // One heading over each group with a member to show; the members without a group come last.
+    let mut sections: Vec<(Option<u8>, &str)> = Vec::new();
+    if settings.grouped {
+        for (_, _, (_, name, group), _, shown) in &order {
+            if *shown && sections.last().is_none_or(|(last, _)| last != group) {
+                sections.push((*group, name.unwrap_or(vip_label("No Group"))));
+            }
+        }
+    }
+    let mut placed: std::collections::HashMap<_, _> = std::collections::HashMap::new();
+    for (entity, heading) in &headings {
+        if sections.contains(&(heading.group, heading.name.as_str())) {
+            placed.insert(heading.group, entity);
+        } else {
+            commands.entity(entity).despawn();
+        }
+    }
     for (list, children) in &lists {
         let mut next: Vec<_> = children
             .iter()
-            .filter(|entity| rows.get(*entity).is_err())
+            .filter(|entity| rows.get(*entity).is_err() && headings.get(*entity).is_err())
             .collect();
-        next.extend(order.iter().map(|(entity, _, _, _)| *entity));
+        for (entity, _, (_, _, group), _, shown) in &order {
+            if *shown && let Some(at) = sections.iter().position(|(section, _)| section == group) {
+                let (group, name) = sections.remove(at);
+                next.push(
+                    placed
+                        .get(&group)
+                        .copied()
+                        .unwrap_or_else(|| heading(&mut commands, &skins, group, name)),
+                );
+            }
+            next.push(*entity);
+        }
         if children.iter().ne(next.iter().copied()) {
             commands.entity(list).replace_children(&next);
         }
@@ -299,13 +360,13 @@ pub(super) fn project(
     }
     for (caption, mut text) in &mut captions {
         let label = if caption.0 {
-            if preferences.hide_offline {
+            if settings.hide_offline {
                 "Show offline"
             } else {
                 "Hide offline"
             }
         } else {
-            preferences.sort.label()
+            sort_label(settings.sort)
         };
         let label = vip_label(label);
         if text.0 != label {

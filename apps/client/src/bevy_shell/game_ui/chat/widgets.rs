@@ -39,6 +39,7 @@ use bevy::ui_widgets::{ScrollArea, TextInput};
 pub(super) struct CopyText(pub(super) String);
 
 pub(super) mod copy_link;
+mod selection;
 pub(super) fn setup(
     mut commands: Commands,
     regions: Res<GameRegions>,
@@ -234,6 +235,7 @@ pub(super) fn setup(
             line: None,
             recipient: None,
             npc: None,
+            notice: None,
             font_px: oteryn_client_ui::chat::ConsoleDisplay::default().font_px,
         },
     );
@@ -340,11 +342,30 @@ pub(super) fn setup(
             },
         ))
         .id();
+    // The client's answer to a line it could not send lies over the end of the log, above
+    // the input: it is no message, so it is not in the log.
+    let feedback = commands
+        .spawn((
+            ComposerFeedback,
+            Pickable::IGNORE,
+            source::text("", source::font(skins.font.clone(), false)),
+            chat_font(11.),
+            Node {
+                display: Display::None,
+                position_type: PositionType::Absolute,
+                left: px(0.),
+                bottom: percent(100.),
+                max_width: percent(100.),
+                padding: UiRect::axes(px(4.), px(2.)),
+                ..default()
+            },
+            BackgroundColor(Color::srgb_u8(20, 20, 20)),
+        ))
+        .id();
     commands
         .entity(compose)
-        .add_children(&[mode, frame, typing, chat_mode]);
-    // The read-only mirror takes the right third of the console, as the drop target did; the
-    // transcript shrinks to the rest while it is open.
+        .add_children(&[mode, frame, typing, chat_mode, feedback]);
+    // The read-only copy of a tab takes the right half of the console (`toggleReadOnlyMode`).
     let mirror = commands
         .spawn((
             MirrorPane,
@@ -358,7 +379,7 @@ pub(super) fn setup(
                 right: px(0.),
                 top: px(TAB_HEIGHT + BUFFER_GAP),
                 bottom: px(INPUT_HEIGHT + INPUT_BOTTOM),
-                width: percent(100. / 3.),
+                width: percent(50.),
                 overflow: Overflow::scroll(),
                 padding: UiRect {
                     left: px(4.),
@@ -374,9 +395,12 @@ pub(super) fn setup(
     let mirror_text = commands
         .spawn((
             MirrorText,
-            source::text("", source::font(skins.font.clone(), false)),
+            Node {
+                width: percent(100.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
         ))
-        .try_insert(TextLayout::default())
         .id();
     commands.entity(mirror).add_child(mirror_text);
     commands
@@ -589,7 +613,11 @@ pub(super) fn typing_status(
     }
 }
 
+#[derive(Component)]
+pub(super) struct ComposerFeedback;
+
 mod input_hint;
+pub(super) use input_hint::composer_feedback;
 pub(super) use input_hint::{auto_release, placeholder, tab_colors, tab_cycle};
 
 /// The input frame of the chat; in Chat Auto a press anywhere else gives the keyboard back
@@ -686,10 +714,9 @@ pub(super) fn text_input(
     field: Field,
     limit: usize,
 ) -> Entity {
-    commands
+    let entity = commands
         .spawn((
             field,
-            crate::bevy_shell::input::ChatComposer,
             TextInput,
             EditableText {
                 max_characters: Some(limit),
@@ -710,7 +737,13 @@ pub(super) fn text_input(
                 ..default()
             },
         ))
-        .id()
+        .id();
+    if field == Field::Message {
+        commands
+            .entity(entity)
+            .try_insert(crate::bevy_shell::input::ChatComposer);
+    }
+    entity
 }
 
 pub(super) fn activate(
@@ -749,6 +782,11 @@ pub(super) fn activate(
                 }
             } else {
                 focus.clear();
+                for (_, field, mut text) in &mut fields {
+                    if *field == Field::Message {
+                        set_text(&mut text, "");
+                    }
+                }
             }
         }
         Action::Tab(tab) if control.generation == owner.generation() => {
@@ -834,18 +872,22 @@ pub(super) struct RenderedRow {
     line: Option<oteryn_session::ChatLine>,
     recipient: Option<String>,
     npc: Option<NpcKeywords>,
+    /// The kind of a server notice; it gives the row its colour.
+    notice: Option<oteryn_client_ui::chat::NoticeClass>,
     /// The console font size in pixels; a change re-renders the transcript.
     font_px: u16,
 }
 #[derive(Clone, PartialEq)]
 struct NpcKeywords {
     source: String,
+    /// The player's own line.
+    own: bool,
     spans: Vec<std::ops::Range<usize>>,
 }
 
 pub(super) mod messages;
 mod transcript;
-pub(super) use messages::message_row;
+pub(super) use messages::{message_row, mirror_row};
 pub(super) use transcript::transcript_rows;
 
 #[cfg(test)]

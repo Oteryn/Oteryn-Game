@@ -7,6 +7,7 @@ use super::modal::ModalGuard;
 use bevy::{prelude::*, ui_widgets::Activate};
 use oteryn_client_ui::party_skull::{Intent, Panel};
 use oteryn_client_ui_bevy as source;
+mod summary;
 #[cfg(test)]
 mod tests;
 #[derive(Resource, Default)]
@@ -15,19 +16,13 @@ struct State {
     panel: Option<Panel>,
     root: Option<Entity>,
     content: Option<Entity>,
-    refresh: Option<Entity>,
     expanded: bool,
     last_query: Option<(u64, std::time::Duration)>,
 }
 #[derive(Component)]
-struct Control {
-    generation: u64,
-    close: bool,
-}
+struct Control(u64);
 #[derive(Component)]
 struct RiskFill;
-#[derive(Component)]
-struct Summary;
 #[derive(Component)]
 struct Details;
 #[derive(Component)]
@@ -35,8 +30,10 @@ struct Toggle(u64);
 #[derive(Component)]
 struct TimerLabel;
 pub(super) fn install(app: &mut App) {
-    app.init_resource::<State>()
-        .add_systems(Update, (observe, project).chain());
+    app.init_resource::<State>().add_systems(
+        Update,
+        (observe, project, summary::draw, summary::hint).chain(),
+    );
 }
 // Read-only polling is bounded and never overlaps the owning query.
 fn observe(owner: NonSend<HostOwner>, time: Res<Time<Real>>, mut state: ResMut<State>) {
@@ -163,7 +160,6 @@ fn project(
     {
         commands.entity(root).despawn();
         state.content = None;
-        state.refresh = None;
         state.expanded = false;
     }
     state.generation = owner.generation();
@@ -217,29 +213,21 @@ fn project(
             })
             .id();
         commands.entity(root).add_child(actions);
-        for (caption, close) in [("Refresh", false), ("Close", true)] {
-            let button = commands
-                .spawn((
-                    source::button(skins.buttons.clone(), 56.),
-                    Control {
-                        generation: owner.generation(),
-                        close,
-                    },
-                ))
-                .observe(activate)
-                .id();
-            if !close {
-                state.refresh = Some(button);
-            }
-            let text = commands
-                .spawn(source::button_caption(
-                    crate::bevy_shell::ui::toolbar::shortcut_label(caption),
-                    skins.font.clone(),
-                ))
-                .id();
-            commands.entity(button).add_child(text);
-            commands.entity(actions).add_child(button);
-        }
+        let close = commands
+            .spawn((
+                source::button(skins.buttons.clone(), 56.),
+                Control(owner.generation()),
+            ))
+            .observe(activate)
+            .id();
+        let caption = commands
+            .spawn(source::button_caption(
+                crate::bevy_shell::ui::toolbar::shortcut_label("Close"),
+                skins.font.clone(),
+            ))
+            .id();
+        commands.entity(close).add_child(caption);
+        commands.entity(actions).add_child(close);
         let toggle = commands
             .spawn((
                 source::button(skins.buttons.clone(), 60.),
@@ -255,20 +243,11 @@ fn project(
             .id();
         commands.entity(toggle).add_child(caption);
         commands.entity(actions).add_child(toggle);
+        let summary = summary::spawn(&mut commands, &skins);
+        commands.entity(root).add_child(summary);
         state.root = Some(root);
         root
     };
-    if let Some(refresh) = state.refresh {
-        if !panel.selected || panel.pending {
-            commands
-                .entity(refresh)
-                .try_insert(bevy::ui::InteractionDisabled);
-        } else {
-            commands
-                .entity(refresh)
-                .remove::<bevy::ui::InteractionDisabled>();
-        }
-    }
     if let Some(content) = state.content.take() {
         commands.entity(content).despawn();
     }
@@ -283,57 +262,8 @@ fn project(
         .id();
     commands.entity(root).add_child(content);
     state.content = Some(content);
-    // Continue to show server errors even if details were collapsed.
+    // A server error is told even while the details are closed.
     let compact = panel.selected && panel.unjustified.is_some();
-    if let Some(snapshot) = panel.unjustified.as_ref().filter(|_| compact) {
-        let summary = commands
-            .spawn((
-                Summary,
-                Node {
-                    display: if state.expanded {
-                        Display::None
-                    } else {
-                        Display::Flex
-                    },
-                    width: percent(100.),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(4.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ))
-            .id();
-        commands.entity(content).add_child(summary);
-        for (i, window) in snapshot.windows.iter().enumerate() {
-            let track = commands
-                .spawn((
-                    Node {
-                        width: percent(100.),
-                        height: px(6.),
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgb_u8(14, 14, 14)),
-                ))
-                .id();
-            commands.entity(summary).add_child(track);
-            if window.limit_milli > 0 && window.points_milli > 0 {
-                let used = window.points_milli.min(window.limit_milli);
-                let fill = commands
-                    .spawn((
-                        Node {
-                            width: percent((100. * used as f64 / window.limit_milli as f64) as f32),
-                            height: px(2.),
-                            margin: UiRect::top(px(2.)),
-                            ..default()
-                        },
-                        BackgroundColor(period_color(i, used as f64 / window.limit_milli as f64)),
-                    ))
-                    .id();
-                commands.entity(track).add_child(fill);
-            }
-        }
-    }
     let root = commands
         .spawn((
             Details,
@@ -472,9 +402,9 @@ fn project(
             &skins,
             root,
             if pl() {
-                "Brak danych PvP. Kliknij Odśwież."
+                "Brak danych PvP."
             } else {
-                "No PvP observation received. Refresh to request status."
+                "No PvP observation received."
             },
         );
     }
@@ -538,17 +468,13 @@ fn activate(
     let Ok(control) = controls.get(event.entity) else {
         return;
     };
-    if control.generation != owner.generation() {
+    if control.0 != owner.generation() {
         return;
     }
     if let Some(play) = &owner.play {
         if !play.link.party_skull_panel().open {
             return;
         }
-        if control.close {
-            play.link.party_skull_close();
-        } else if !play.view.gameplay_input_blocked(&play.link) {
-            play.link.party_skull_request(Intent::PvpStatus);
-        }
+        play.link.party_skull_close();
     }
 }

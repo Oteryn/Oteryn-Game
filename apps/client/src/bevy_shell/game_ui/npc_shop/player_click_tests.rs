@@ -3,13 +3,14 @@ use super::*;
 use crate::{
     bevy_shell::click_harness::{Client, SIZES, TestResult, actor, scenario, show_actors},
     combat_input::PlayCommand,
-    play::Outbox,
+    play::{Outbox, feature_0007_chat::protocol::bevy_chat_fixture},
 };
 use bevy::{
     input::{ButtonState, keyboard::Key},
     ui::{InteractionDisabled, UiGlobalTransform},
 };
 use oteryn_client_runtime::npc_shop::npc_shop::NpcShopAction;
+use oteryn_client_ui::chat::ChannelTab;
 use oteryn_renderer::TileCoord;
 use oteryn_session::{
     AppliedDelta, CharacterInventory, EntityKind, EntityRef, ItemEntry, SessionEvent,
@@ -317,26 +318,35 @@ fn said_to_npc(client: &mut Client) -> TestResult<String> {
 }
 
 #[test]
-fn a_typed_keyword_goes_to_the_npc_and_not_to_the_normal_chat() -> TestResult {
+fn the_talk_with_an_npc_is_in_the_npcs_tab_and_over_its_head() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let mut client = Client::new(size, |owner, outbox| {
+                bevy_chat_fixture(outbox, oteryn_session::ChatRoomSet::default(), Vec::new());
                 outbox.bevy_npc_dialogue_supported();
-                show_actors(
-                    owner,
-                    vec![actor(EntityKind::Npc, NPC, "Norma", [101, 100])],
-                )
+                let norma = vec![actor(EntityKind::Npc, NPC, "Norma", [101, 100])];
+                outbox.bevy_nearby(norma.clone());
+                show_actors(owner, norma)
             })?;
             client.right_click_tile(TileCoord::new(101, 100))?;
             client.choose("Talk")?;
             assert_eq!(said_to_npc(&mut client)?, "hi");
             conversation(&client.outbox, 1, "Hello! Ask me about my {job}.")?;
-            client.click("message to the NPC", |app| {
-                app.world()
-                    .resource::<State>()
-                    .widgets
-                    .map(|widgets| widgets.conversation.message)
+            // The answer is over the head of the NPC and opens the tab, and no window.
+            client.wait("the words over the NPC", |app| {
+                let world = app.world_mut();
+                world
+                    .query::<(&Text2d, &TextColor)>()
+                    .iter(world)
+                    .any(|(text, colour)| {
+                        text.0 == "Norma says:\nHello! Ask me about my job."
+                            && colour.0 == Color::srgb_u8(95, 247, 247)
+                    })
             })?;
+            let world = client.app.world_mut();
+            assert_eq!(world.query::<&Panel>().iter(world).count(), 0);
+            let console = client.link()?.chat_panel().console;
+            assert_eq!(console.current, Some(ChannelTab::Npc));
             client.type_text(&[
                 (KeyCode::KeyJ, "j"),
                 (KeyCode::KeyO, "o"),
@@ -345,6 +355,22 @@ fn a_typed_keyword_goes_to_the_npc_and_not_to_the_normal_chat() -> TestResult {
             client.key(KeyCode::Enter, Key::Enter, ButtonState::Pressed)?;
             client.key(KeyCode::Enter, Key::Enter, ButtonState::Released)?;
             assert_eq!(said_to_npc(&mut client)?, "job");
+            let said: Vec<_> = client
+                .link()?
+                .chat_panel()
+                .console
+                .npc_log
+                .into_iter()
+                .map(|entry| (entry.own, entry.text))
+                .collect();
+            assert_eq!(
+                said,
+                [
+                    (true, "hi".to_owned()),
+                    (false, "Hello! Ask me about my {job}.".to_owned()),
+                    (true, "job".to_owned()),
+                ]
+            );
             while let Ok(command) = client.commands.try_recv() {
                 assert!(
                     !matches!(

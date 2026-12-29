@@ -1,6 +1,8 @@
 use super::*;
 use oteryn_client_runtime::chat::{ChatIntent, ChatLine, ChatSpeechMode};
 
+mod order;
+
 #[test]
 fn speech_and_named_private_input_are_validated_and_serialized() {
     let mut panel = ChatPanel {
@@ -51,7 +53,7 @@ fn private_lines_and_dropped_delivery_are_visible() {
         ..ChatPanel::default()
     };
     let text = panel_text(&panel);
-    assert!(text.contains("[Private] Player One: hello"));
+    assert!(text.contains("Player One: hello"));
     assert!(text.contains("dropped"));
 }
 
@@ -74,7 +76,7 @@ fn open_key_is_an_explicit_non_repeating_play_shortcut() -> Result<(), Box<dyn s
 }
 
 #[test]
-fn local_speech_projection_preserves_mode_and_speaker() {
+fn local_speech_projection_names_only_the_speaker() {
     let panel = ChatPanel {
         lines: vec![ChatLine::Local {
             speaker: oteryn_client_runtime::chat::ChatSpeaker {
@@ -92,7 +94,7 @@ fn local_speech_projection_preserves_mode_and_speaker() {
         }],
         ..ChatPanel::default()
     };
-    assert!(panel_text(&panel).contains("[Yell] Bob: over here"));
+    assert!(panel_text(&panel).contains("\nBob: over here"));
 }
 
 #[test]
@@ -113,7 +115,7 @@ fn guild_lines_reach_the_native_chat_projection() {
         )],
         ..Default::default()
     };
-    assert!(panel_text(&panel).contains("[Guild] Alice: Guild hello"));
+    assert!(panel_text(&panel).contains("\nAlice: Guild hello"));
 }
 
 #[test]
@@ -242,15 +244,15 @@ fn console_receipt_times_are_stable_and_seconds_are_optional() {
         time: true,
         ..Default::default()
     };
-    assert_eq!(metadata.prefix(display, 0), "[01:01 UTC] ");
+    assert_eq!(metadata.prefix(display, 0), "01:01 ");
     display.seconds = true;
-    assert_eq!(metadata.prefix(display, 0), "[01:01:01 UTC] ");
+    assert_eq!(metadata.prefix(display, 0), "01:01:01 ");
     display.time = false;
     assert_eq!(metadata.prefix(display, 0), "");
 }
 
 #[test]
-fn npc_speech_never_inherits_a_players_current_level() -> Result<(), &'static str> {
+fn monster_talk_stays_out_of_the_console_and_asks_for_no_level() -> Result<(), &'static str> {
     let mut panel = ChatPanel::default();
     panel.console.display.levels = true;
     panel
@@ -272,8 +274,8 @@ fn npc_speech_never_inherits_a_players_current_level() -> Result<(), &'static st
             floor: 0,
         },
     });
-    assert!(panel_text(&panel).contains("Forest crier: The paths are open."));
-    assert!(!panel_text(&panel).contains("current level"));
+    // OTClient's `hideInConsole`: monster and NPC talk is on the map only.
+    assert!(!panel_text(&panel).contains("The paths are open."));
     assert!(console_request(&mut panel).is_none());
     Ok(())
 }
@@ -298,8 +300,8 @@ fn identical_messages_at_log_capacity_keep_new_receipt_times() {
         seconds: true,
         ..Default::default()
     };
-    assert_eq!(metadata.prefix(display, 0), "[00:00:10 UTC] ");
-    assert_eq!(metadata.prefix(display, max - 1), "[00:00:20 UTC] ");
+    assert_eq!(metadata.prefix(display, 0), "00:00:10 ");
+    assert_eq!(metadata.prefix(display, max - 1), "00:00:20 ");
 }
 
 #[test]
@@ -418,10 +420,9 @@ mod channels {
         );
         public.rooms = rooms(&[ChatRoom::World]);
         chat.console.sync_rooms(public.rooms);
-        assert_eq!(
-            chat.console.current,
-            Some(ChannelTab::Room(ChatRoom::World))
-        );
+        // OTClient's `removeTab` returns to Local Chat, not to the neighbour.
+        assert_eq!(chat.console.current, None);
+        assert_eq!(chat.console.tab, ConsoleTab::All);
         assert_eq!(chat.console.tab_count(), 2);
     }
 
@@ -837,14 +838,26 @@ mod channels {
     #[test]
     fn chat_npc_tab_keeps_the_last_conversation_lines() {
         let mut chat = ChatPanel::default();
-        chat.console.open_channel(ChannelTab::Npc);
+        let unknown = NpcSpeaker::default();
         chat.console
-            .sync_npc(&["Hello, traveller.".into(), "Buy?".into()]);
+            .sync_npc(&["Hello, traveller.".into(), "Buy?".into()], &unknown);
+        // The answer opens and selects the tab.
+        assert_eq!(chat.console.current, Some(ChannelTab::Npc));
         assert_eq!(panel_text(&chat), "Hello, traveller.\nBuy?\n");
-        chat.console.sync_npc(&[]);
+        chat.console.sync_npc(&[], &unknown);
         assert!(panel_text(&chat).contains("Buy?"));
-        chat.console.sync_npc(&["Farewell.".into()]);
-        assert_eq!(panel_text(&chat), "Farewell.\n");
+        chat.console.said_to_npc("Ann", "bye", 0);
+        chat.console.sync_npc(
+            &["Farewell.".into()],
+            &NpcSpeaker {
+                name: "Norma".into(),
+                ..NpcSpeaker::default()
+            },
+        );
+        assert_eq!(
+            panel_text(&chat),
+            "Hello, traveller.\nBuy?\nAnn: bye\nNorma: Farewell.\n"
+        );
     }
 
     #[test]
@@ -959,10 +972,10 @@ fn dismissed_oldest_line_preserves_remaining_receipt_metadata_after_publish() {
         2,
     );
     metadata.observe(std::slice::from_ref(&retained), 3);
-    assert_eq!(metadata.prefix(display, 0), "[00:00:02 UTC] ");
+    assert_eq!(metadata.prefix(display, 0), "00:00:02 ");
     metadata.observe(&[retained, incoming], 4);
-    assert_eq!(metadata.prefix(display, 0), "[00:00:02 UTC] ");
-    assert_eq!(metadata.prefix(display, 1), "[00:00:04 UTC] ");
+    assert_eq!(metadata.prefix(display, 0), "00:00:02 ");
+    assert_eq!(metadata.prefix(display, 1), "00:00:04 ");
 }
 
 #[test]

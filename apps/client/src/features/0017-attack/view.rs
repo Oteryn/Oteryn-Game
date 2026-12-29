@@ -15,7 +15,9 @@ pub use preferences::{
 };
 impl PlayLink {
     pub fn battle_panel(&self) -> oteryn_client_ui::battle::BattlePanel {
-        lock(&self.mailbox).battle.clone()
+        let mut panel = lock(&self.mailbox).battle.clone();
+        panel.combat = panel.shown();
+        panel
     }
 
     /// A native list edit wins once; otherwise the saved settings drive the list windows.
@@ -52,15 +54,5 @@ impl PlayLink {
             lists.active = (*active).min(saved.len().saturating_sub(1));
             None
         }
-    }
-}
-
-#[cfg(bevy_shell)]
-impl crate::play::PlayView {
-    pub(crate) fn battle_guild_mark(
-        &self,
-        entity: oteryn_session::EntityRef,
-    ) -> Option<oteryn_session::guild_emblem::Emblem> {
-        oteryn_client_ui::guild_emblem::emblem_of(&self.guild_emblems, entity)
     }
 }

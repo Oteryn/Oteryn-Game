@@ -96,25 +96,49 @@ async fn wait_for(
 }
 
 #[test]
-fn delayed_private_channel_create_after_refresh_retains_newest_membership_once() -> Result<(), Error> {
+fn delayed_private_channel_create_after_refresh_retains_newest_membership_once() -> Result<(), Error>
+{
     // audit row L13-230
     let (link, mut incoming, outbox) = play_channel();
-    let mut peer = Peer { commands: Arc::new(Mutex::new(vec![])), list: ChatChannelList {
-        invited: vec![InvitedChannel { channel_id: 101, owner_name: "VIP".into() }], ..Default::default()
-    }, lines: vec![], extras: Default::default(), events: vec![] };
+    let mut peer = Peer {
+        commands: Arc::new(Mutex::new(vec![])),
+        list: ChatChannelList {
+            invited: vec![InvitedChannel {
+                channel_id: 101,
+                owner_name: "VIP".into(),
+            }],
+            ..Default::default()
+        },
+        lines: vec![],
+        extras: Default::default(),
+        events: vec![],
+    };
     outbox.chat_private_publish(&peer);
     link.chat_private_request(Intent::Create);
-    let crate::combat_input::PlayCommand::ChatPublic(intent) = incoming.try_recv()? else { return Err("create command".into()) };
-    assert_eq!(intent, ChatIntent::PrivateChannel(PrivateChannelIntent::Create));
+    let crate::combat_input::PlayCommand::ChatPublic(intent) = incoming.try_recv()? else {
+        return Err("create command".into());
+    };
+    assert_eq!(
+        intent,
+        ChatIntent::PrivateChannel(PrivateChannelIntent::Create)
+    );
     peer.list.own_channel = Some(200);
     peer.extras.participants = Some(vec![(200, vec!["VIP".into(), "Newest".into()])]);
     outbox.chat_private_publish(&peer);
     outbox.chat_extras_publish(&peer);
-    let refused = ChatOutcome { command_id: 1, status: CommandStatus::Rejected,
-        disposition: ChatDisposition::Rejected, wait_seconds: 0, result_server_sequence: 1 };
+    let refused = ChatOutcome {
+        command_id: 1,
+        status: CommandStatus::Rejected,
+        disposition: ChatDisposition::Rejected,
+        wait_seconds: 0,
+        result_server_sequence: 1,
+    };
     assert!(outbox.chat_private_result(&intent, &refused));
     let panel = link.chat_private_panel();
-    assert_eq!(panel.list.as_ref().and_then(|list| list.own_channel), Some(200));
+    assert_eq!(
+        panel.list.as_ref().and_then(|list| list.own_channel),
+        Some(200)
+    );
     assert!(!panel_text(&panel).contains("refused"));
     assert_eq!(
         panel
@@ -219,6 +243,11 @@ fn activity_handoff_restarts_chat_extension_cursors() -> Result<(), Error> {
     use oteryn_client_ui::chat_channel_participants::{NoticeKind, NoticeLine};
     let (link, mut incoming, outbox) = play_channel();
     outbox.chat_initialize(true);
+    crate::play::mailbox::lock(&link.mailbox)
+        .chat
+        .console
+        .filters
+        .auto_private_tabs = true;
     let mut peer = Peer {
         commands: Arc::new(Mutex::new(Vec::new())),
         list: ChatChannelList {
@@ -406,6 +435,12 @@ impl crate::play::Outbox {
             events: Vec::new(),
         };
         let mut held = Vec::new();
+        // These fixtures are about the option that opens a tab for each private message.
+        crate::play::mailbox::lock(&self.0)
+            .chat
+            .console
+            .filters
+            .auto_private_tabs = true;
         crate::play::session_stepper::publish(&mut peer, self, &mut held);
         peer.lines.push(line.clone());
         peer.extras.sequences = Some(vec![Some(1)]);
@@ -482,8 +517,16 @@ fn participant_notice_marks_an_unselected_private_channel_unread() {
 fn private_channel_join_and_create_refusals_reach_the_chat_transcript() -> Result<(), Error> {
     use oteryn_client_ui::chat::ChannelEntry;
     for (entry, disposition, expected) in [
-        (ChannelEntry::Own(100), ChatDisposition::NotInvited, "You are not invited to this channel"),
-        (ChannelEntry::CreateOwn, ChatDisposition::NotAllowed, "Premium is required to create a private channel"),
+        (
+            ChannelEntry::Own(100),
+            ChatDisposition::NotInvited,
+            "You are not invited to this channel",
+        ),
+        (
+            ChannelEntry::CreateOwn,
+            ChatDisposition::NotAllowed,
+            "Premium is required to create a private channel",
+        ),
     ] {
         let (link, mut commands, outbox) = play_channel();
         outbox.chat_initialize(true);

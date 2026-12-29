@@ -52,9 +52,17 @@ pub(in crate::play) fn submit(
 /// The server's conversation and named spatial projection must refer to the same live NPC.
 pub(in crate::play) fn repair_npc(mailbox: &Mailbox) -> Option<EntityRef> {
     let dialogue = &mailbox.dialogue;
+    if dialogue.pending {
+        return None;
+    }
+    offered_repair(mailbox)
+}
+
+/// The same NPC, also while the player waits for an answer.
+fn offered_repair(mailbox: &Mailbox) -> Option<EntityRef> {
+    let dialogue = &mailbox.dialogue;
     if !dialogue.selected
         || !dialogue.open
-        || dialogue.pending
         || dialogue.lines.is_empty()
         || mailbox.npc_dialog_dismissed
     {
@@ -64,7 +72,11 @@ pub(in crate::play) fn repair_npc(mailbox: &Mailbox) -> Option<EntityRef> {
     mailbox.entities_wire.iter().find_map(|entity| {
         (entity.entity == target
             && entity.kind == EntityKind::Npc
-            && entity.display_name.as_ref().and_then(|name| name.as_str().ok()) == Some("Aldo"))
+            && entity
+                .display_name
+                .as_ref()
+                .and_then(|name| name.as_str().ok())
+                == Some("Aldo"))
         .then_some(target)
     })
 }
@@ -85,6 +97,15 @@ pub(super) fn preferred_repair_target(mailbox: &Mailbox, selected: &str) -> Opti
 
 #[cfg(bevy_shell)]
 impl PlayLink {
+    /// The NPC window is for trade and for repairs; plain talk is in the NPCs tab.
+    pub(crate) fn npc_window_is_open(&self) -> bool {
+        if self.npc_shop_is_open() {
+            return true;
+        }
+        let mailbox = lock(&self.mailbox);
+        mailbox.properties.timed_item.selected && offered_repair(&mailbox).is_some()
+    }
+
     pub(crate) fn timed_item_repair_available(&self, target: EntityRef) -> bool {
         let mailbox = lock(&self.mailbox);
         mailbox.properties.timed_item.selected && repair_npc(&mailbox) == Some(target)

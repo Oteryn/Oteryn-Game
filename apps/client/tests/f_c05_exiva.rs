@@ -261,7 +261,7 @@ async fn exercise(named: bool) -> Result<(), Error> {
                 let panel = link.chat_panel();
                 if !panel.pending && panel.lines.len() > offset {
                     assert_eq!(panel.lines.len(), offset + 1);
-                    assert!(panel_text(&panel).contains(&format!("[Private] Game: {text}")));
+                    assert!(panel_text(&panel).contains(&format!("Game: {text}")));
                     assert!(panel.lines.iter().all(|line| matches!(line,
                         oteryn_client_runtime::chat_public_channels::ChatLine::Private { speaker_name, .. } if speaker_name == "Game"
                     )));

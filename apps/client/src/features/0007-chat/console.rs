@@ -511,17 +511,14 @@ pub(in crate::play) fn dialog_confirm(
 
 impl Mailbox {
     pub(in crate::play) fn console_events(&mut self, events: &[oteryn_session::SessionEvent]) {
-        let received = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
+        let received = crate::play::feature_0007_chat::view::clock::local_seconds();
         for event in events {
             match event {
                 oteryn_session::SessionEvent::ChatLine(delta) => {
                     if let Some(text) =
                         oteryn_client_ui::analyser_charm_source::damage_line(&delta.value)
                     {
-                        self.chat.console.notices.push(
+                        self.chat.console.push_notice(
                             oteryn_client_ui::chat::NoticeClass::Status,
                             text,
                             received,

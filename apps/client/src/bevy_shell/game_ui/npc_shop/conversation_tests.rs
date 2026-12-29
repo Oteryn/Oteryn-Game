@@ -75,7 +75,7 @@ fn normalized_npc_shortcut_reaches_current_floor_actor_and_respects_blocked_moda
     Ok(())
 }
 #[test]
-fn actual_server_conversation_opens_the_single_floating_npc_window_without_shop() -> Result {
+fn a_conversation_joins_the_npc_window_that_the_shop_opens() -> Result {
     let (host, mut commands, outbox) = fixture()?;
     outbox.bevy_npc_dialogue_supported();
     host.play.as_ref().ok_or("play")?.link.npc_shop_close();
@@ -107,9 +107,11 @@ fn actual_server_conversation_opens_the_single_floating_npc_window_without_shop(
             .query_filtered::<Entity, With<Panel>>()
             .iter(app.world())
             .count(),
-        1,
-        "canonical NPC conversation must open the existing shared window"
+        0,
+        "OTClient has no window for plain talk"
     );
+    publish(&outbox, 8, 12);
+    app.update();
     let panel = app
         .world_mut()
         .query_filtered::<Entity, With<Panel>>()
@@ -120,7 +122,7 @@ fn actual_server_conversation_opens_the_single_floating_npc_window_without_shop(
             .get::<Node>(widgets.trade)
             .ok_or("trade region")?
             .display,
-        Display::None
+        Display::Flex
     );
     assert_eq!(
         app.world()
@@ -189,7 +191,7 @@ fn actual_server_conversation_opens_the_single_floating_npc_window_without_shop(
     };
     assert_eq!(intent.npc_actor, npc());
     assert_eq!(intent.text, "trade");
-    publish(&outbox, 8, 12);
+    publish(&outbox, 9, 12);
     reply(&outbox, &["Here are my goods."]);
     app.update();
     assert_eq!(

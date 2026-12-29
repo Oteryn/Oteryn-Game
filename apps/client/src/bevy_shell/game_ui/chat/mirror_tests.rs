@@ -104,6 +104,20 @@ fn choose(app: &mut App, label: &str) -> TestResult {
     app.update();
     Ok(())
 }
+/// The text of the lines in the mirror pane.
+pub(super) fn mirrored(app: &mut App) -> Result<String, Box<dyn std::error::Error>> {
+    let world = app.world_mut();
+    let rows = world
+        .query_filtered::<Entity, With<MirrorText>>()
+        .single(world)?;
+    Ok(world
+        .get::<Children>(rows)
+        .into_iter()
+        .flatten()
+        .filter_map(|row| Some(world.get::<EditableText>(*row)?.value().to_string()))
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
 /// The mirror pane's display and text, and the original transcript's width.
 fn panes(app: &mut App) -> Result<(Display, String, Val), Box<dyn std::error::Error>> {
     let display = app
@@ -111,12 +125,7 @@ fn panes(app: &mut App) -> Result<(Display, String, Val), Box<dyn std::error::Er
         .query_filtered::<&Node, With<MirrorPane>>()
         .single(app.world())?
         .display;
-    let text = app
-        .world_mut()
-        .query_filtered::<&Text, With<MirrorText>>()
-        .single(app.world())?
-        .0
-        .clone();
+    let text = mirrored(app)?;
     let width = app
         .world_mut()
         .query_filtered::<&Node, With<HistoryScroll>>()
@@ -152,8 +161,19 @@ fn mirrored_conversation_keeps_its_partner_shares_the_console_and_closes_with_it
         !text.contains("from bob"),
         "another conversation leaked: {text}"
     );
-    // The original transcript gives the mirror its third instead of running under it.
-    assert_eq!(width, percent(100. - 100. / 3.));
+    // The original transcript gives the mirror its half instead of running under it.
+    assert_eq!(width, percent(50.));
+    // The copy has the colour of the original line and no menu of its own.
+    let world = app.world_mut();
+    let copy = world
+        .query::<(Entity, &EditableText, &TextReadWriteMode)>()
+        .iter(world)
+        .find_map(|(entity, _, mode)| (*mode == TextReadWriteMode::Static).then_some(entity))
+        .ok_or("the copied line")?;
+    assert_eq!(
+        world.get::<TextColor>(copy).map(|colour| colour.0),
+        Some(Color::srgb_u8(95, 247, 247))
+    );
 
     // The original moves on; the mirror keeps the conversation.
     with_link(&mut app, |link| link.chat_console_tab(ConsoleTab::All))?;
@@ -231,7 +251,7 @@ fn outgoing_message_menu_opens_recipient_and_copies_one_multiline_notice() -> Te
             panel
                 .console
                 .notices
-                .push(NoticeClass::Loot, "gold\n[Loot] still gold", 0);
+                .push(NoticeClass::Loot, "gold\nstill gold", 0);
             panel.console.notices.push(NoticeClass::Loot, "silver", 1);
         })
     })?;
@@ -262,10 +282,7 @@ fn outgoing_message_menu_opens_recipient_and_copies_one_multiline_notice() -> Te
     })?;
     capture_copy(&mut app);
     menu(&mut app, "still gold", "Copy Message")?;
-    assert_eq!(
-        app.world().resource::<Copied>().0,
-        "[Loot] gold\n[Loot] still gold\n"
-    );
+    assert_eq!(app.world().resource::<Copied>().0, "gold\nstill gold\n");
     Ok(())
 }
 
@@ -392,12 +409,13 @@ fn copy_name_from_private_speech_menu() -> TestResult {
 }
 
 #[test]
-fn select_all_in_message_menu_focuses_the_whole_read_only_transcript() -> TestResult {
+fn select_all_in_message_menu_marks_every_line() -> TestResult {
     let lines = ["first", "second"].map(|message| ChatLine::Private {
         speaker_name: "Alice".into(),
         text: message.into(),
     });
     let (mut app, _) = console_app(ChatRoomSet::default(), lines.into())?;
+    capture_copy(&mut app);
     menu(&mut app, "first", "Select All")?;
     app.update();
     let focused = app
@@ -405,16 +423,24 @@ fn select_all_in_message_menu_focuses_the_whole_read_only_transcript() -> TestRe
         .resource::<InputFocus>()
         .get()
         .ok_or("transcript focus")?;
-    let selected = app
-        .world()
-        .get::<EditableText>(focused)
-        .ok_or("editable transcript")?
-        .value()
-        .to_string();
-    assert!(selected.contains("first") && selected.contains("second"));
     assert_eq!(
         app.world().get::<TextReadWriteMode>(focused),
         Some(&TextReadWriteMode::ReadOnly)
+    );
+    let marked: Vec<_> = app
+        .world()
+        .resource::<ChatState>()
+        .row_entities
+        .iter()
+        .filter_map(|row| app.world().get::<EditableText>(*row))
+        .map(|row| row.pending_edits.clone())
+        .collect();
+    assert!(marked.len() >= 2, "{marked:?}");
+    assert!(
+        marked
+            .iter()
+            .all(|edits| matches!(edits.last(), Some(bevy::text::TextEdit::SelectAll))),
+        "{marked:?}"
     );
     Ok(())
 }

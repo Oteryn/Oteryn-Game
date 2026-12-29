@@ -23,7 +23,12 @@ pub(super) struct CloseNotice(u64);
 mod death_controls;
 pub(super) fn install(app: &mut App) {
     app.add_systems(Update, super::guide::project_index.after(project));
-    app.add_systems(Update, death_controls::project.after(project));
+    app.add_systems(
+        Update,
+        (death_controls::auto_reconnect, death_controls::project)
+            .chain()
+            .after(project),
+    );
 }
 
 pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
@@ -209,7 +214,7 @@ pub(super) fn keyboard(
         return;
     }
     if let Some(play) = &mut owner.play {
-        if play.view.death_modal_notice().is_some() {
+        if play.view.death_window_text().is_some() {
             let mut leave = false;
             if deaths.single().is_ok_and(|entity| guard.allows(entity)) {
                 for event in keys.read().filter(|event| {
@@ -217,7 +222,7 @@ pub(super) fn keyboard(
                 }) {
                     match event.key_code {
                         KeyCode::Enter | KeyCode::NumpadEnter => {
-                            play.view.acknowledge_death(&play.link);
+                            play.view.accept_death(&play.link);
                             break;
                         }
                         KeyCode::Escape => {
@@ -269,7 +274,7 @@ pub(super) fn project(
         .play
         .as_ref()
         .and_then(|play| {
-            let text = play.view.death_modal_notice()?;
+            let text = play.view.death_window_text()?.to_owned();
             Some(((owner.generation(), play.view.death_sequence()), text))
         })
         .unzip();

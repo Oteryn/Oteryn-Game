@@ -1,6 +1,15 @@
 use crate::combat_input::{BarFallback, CombatCommand, CombatReport, PlayCommand};
 use crate::play::PlayView;
 
+/// Whether the server took a target or mode command.
+fn accepted(report: CombatReport) -> bool {
+    use oteryn_session::AttackIntentDisposition::Ok;
+    matches!(
+        report,
+        CombatReport::Attack(Ok) | CombatReport::Stop(Ok) | CombatReport::Modes(Ok)
+    )
+}
+
 impl PlayView {
     /// Shows the server's answer to a combat command.
     pub fn apply_combat(&mut self, report: CombatReport) {
@@ -26,11 +35,18 @@ impl crate::play::Outbox {
             PlayCommand::Battle(command) => (command, Some(command)),
             PlayCommand::Combat(command) => (command, None),
             PlayCommand::StopAttacking(target) => {
-                if crate::play::mailbox::lock(&self.0).battle.combat
+                let mut mailbox = crate::play::mailbox::lock(&self.0);
+                // A stop asked for one target never ends the attack on another.
+                if mailbox
+                    .battle
+                    .combat
                     .is_none_or(|state| state.target != Some(target))
+                    && !mailbox.battle.accepted_attack(target)
                 {
+                    mailbox.battle.answered(CombatCommand::Stop, false);
                     return Ok(());
                 }
+                drop(mailbox);
                 (CombatCommand::Stop, None)
             }
             _ => return Err(oteryn_session::SessionError::SessionUnusable),
@@ -72,6 +88,10 @@ impl crate::play::Outbox {
         #[cfg(bevy_shell)]
         trace.answered();
         self.battle_result(report, session.battle_state(), panel_command);
+        if panel_command.is_none() {
+            let mut mailbox = crate::play::mailbox::lock(&self.0);
+            mailbox.battle.answered(command, accepted(report));
+        }
         #[cfg(bevy_shell)]
         trace.publish("reported");
         if report == CombatReport::Cast(oteryn_session::SpellCastDisposition::Cast) {
@@ -80,7 +100,7 @@ impl crate::play::Outbox {
         Ok(report)
     }
 
-    pub(in crate::play) fn battle_result(
+    pub(crate) fn battle_result(
         &self,
         report: CombatReport,
         state: Option<oteryn_session::ActorCombatState>,
@@ -88,7 +108,10 @@ impl crate::play::Outbox {
     ) {
         let mut mailbox = crate::play::mailbox::lock(&self.0);
         mailbox.observe_capture_combat(state);
-        mailbox.battle.combat = state;
+        mailbox.battle.take_state(state);
+        if let Some(command) = panel_command {
+            mailbox.battle.answered(command, accepted(report));
+        }
         mailbox.battle_feedback(report, panel_command);
         if matches!(report, CombatReport::Attack(oteryn_session::AttackIntentDisposition::Ok)) {
             mailbox.expired_attack_caption = None;
@@ -107,7 +130,7 @@ impl crate::play::Outbox {
     ) {
         let mut mailbox = crate::play::mailbox::lock(&self.0);
         mailbox.observe_capture_combat(state);
-        mailbox.battle.combat = state;
+        mailbox.battle.take_state(state);
         let frame = mailbox.wire_frame();
         let entities = mailbox.native_entities(entities);
         mailbox

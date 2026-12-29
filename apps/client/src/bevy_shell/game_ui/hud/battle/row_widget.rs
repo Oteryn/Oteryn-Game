@@ -40,9 +40,8 @@ pub(super) fn spawn(
     if disabled {
         commands.entity(entry).try_insert(InteractionDisabled);
     }
-    let target = panel
-        .combat
-        .is_some_and(|combat| combat.target == Some(row.entity));
+    let target = panel.combat.and_then(|combat| combat.target);
+    let (_, frame) = marks::row_colors(row.entity, target, None, false);
     let icon = commands
         .spawn((
             TargetFrame(row.entity),
@@ -55,11 +54,7 @@ pub(super) fn spawn(
                 border: UiRect::all(px(1.)),
                 ..default()
             },
-            BorderColor::all(if target {
-                Color::srgb_u8(220, 40, 40)
-            } else {
-                Color::NONE
-            }),
+            BorderColor::all(frame),
             Pickable::IGNORE,
         ))
         .id();
@@ -94,7 +89,7 @@ pub(super) fn spawn(
                 ..default()
             },
             TextLayout::linebreak(bevy::text::LineBreak::NoWrap),
-            TextColor(Color::srgb_u8(192, 192, 192)),
+            TextColor(marks::row_colors(row.entity, target, None, false).0),
         ))
         .id();
     commands

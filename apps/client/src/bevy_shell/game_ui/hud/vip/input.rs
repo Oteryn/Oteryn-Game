@@ -50,9 +50,9 @@ pub(super) fn activate(
             groups::activate(control.command, &owner, &mut state)
         }
         Action::Close => {}
-        Action::Grouped => presentation.grouped = !presentation.grouped,
-        Action::Sort => presentation.sort = presentation.sort.next(),
-        Action::HideOffline => presentation.hide_offline = !presentation.hide_offline,
+        Action::Grouped | Action::Sort | Action::HideOffline => {
+            presentation::change(&mut owner, control.command);
+        }
         Action::Context(entry) => {
             presentation.context = Some((owner.generation(), panel.revision, entry))
         }

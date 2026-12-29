@@ -11,12 +11,14 @@ use bevy::{
     prelude::*,
     text::EditableText,
 };
-use oteryn_client_ui::chat::{ChannelEntry, ConsoleTab, Mode};
+use oteryn_client_ui::chat::{ChannelEntry, ComposerMode, ConsoleTab, Mode};
 use oteryn_client_ui_bevy as source;
 
 mod channels;
 mod commands;
 mod console_clicks;
+mod history;
+mod keys;
 #[cfg(test)]
 mod layout_tests;
 #[cfg(test)]
@@ -42,10 +44,10 @@ struct ChatState {
     drafts: u64,
     pending: Option<submission::Pending>,
     history: SentHistory,
-    awaiting: Option<submission::Awaiting>,
+    /// The sent lines the server has not answered yet, oldest first.
+    awaiting: Vec<submission::Awaiting>,
     rows: Vec<widgets::RenderedRow>,
     row_entities: Vec<Entity>,
-    selection: Option<Entity>,
     source: Option<(u64, ConsoleTab, Option<oteryn_client_ui::chat::ChannelTab>)>,
     npc_target: Option<oteryn_session::EntityRef>,
     menu: Option<Entity>,
@@ -64,10 +66,9 @@ impl Default for ChatState {
             drafts: 0,
             pending: None,
             history: default(),
-            awaiting: None,
+            awaiting: Vec::new(),
             rows: Vec::new(),
             row_entities: Vec::new(),
-            selection: None,
             source: None,
             npc_target: None,
             menu: None,
@@ -75,54 +76,7 @@ impl Default for ChatState {
         }
     }
 }
-#[derive(Default)]
-struct SentHistory {
-    lines: std::collections::VecDeque<String>,
-    cursor: Option<usize>,
-    draft: String,
-}
-impl SentHistory {
-    fn sent(&mut self, value: String) {
-        if self.lines.back() != Some(&value) {
-            if self.lines.len() == 100 {
-                self.lines.pop_front();
-            }
-            self.lines.push_back(value);
-        }
-        self.leave();
-    }
-    /// Stops browsing and forgets the draft kept meanwhile; the sent lines stay.
-    fn leave(&mut self) {
-        self.cursor = None;
-        self.draft.clear();
-    }
-    fn navigate(&mut self, older: bool, text: &mut EditableText) {
-        if self.lines.is_empty() {
-            return;
-        }
-        if older {
-            let index = match self.cursor {
-                Some(index) => index.saturating_sub(1),
-                None => {
-                    self.draft = text.value().to_string();
-                    self.lines.len() - 1
-                }
-            };
-            self.cursor = Some(index);
-            if let Some(value) = self.lines.get(index) {
-                set_text(text, value);
-            }
-        } else if let Some(index) = self.cursor {
-            if let Some(value) = self.lines.get(index + 1) {
-                self.cursor = Some(index + 1);
-                set_text(text, value);
-            } else {
-                self.cursor = None;
-                set_text(text, &self.draft);
-            }
-        }
-    }
-}
+use history::SentHistory;
 use submission::{install_history, request};
 #[derive(Component)]
 struct ChatRoot;
@@ -198,7 +152,9 @@ pub(super) fn install(app: &mut App) {
                 widgets::tab_colors,
                 widgets::placeholder,
                 widgets::typing_status,
+                widgets::composer_feedback,
                 widgets::auto_release,
+                keys::hold_focus,
             )
                 .chain(),
         )
@@ -210,6 +166,7 @@ pub(super) fn install(app: &mut App) {
         .add_systems(Last, (widgets::overflow_colors, widgets::reveal_tab));
     widgets::copy_link::install(app);
     widgets::messages::install(app);
+    keys::install(app);
     install_history(app);
     channels::install(app);
 }
@@ -218,6 +175,15 @@ fn set_text(text: &mut EditableText, value: &str) {
     text.pending_paste = None;
     text.editor_mut().set_text(value);
     text.queue_edit(bevy::text::TextEdit::TextEnd(false));
+}
+
+/// Empties the message field, as OTClient does when the chat is turned off.
+fn clear_message(fields: &mut Query<(Entity, &Field, &mut EditableText), Without<Transcript>>) {
+    for (_, field, mut text) in fields {
+        if *field == Field::Message {
+            set_text(&mut text, "");
+        }
+    }
 }
 
 fn keyboard(
@@ -257,17 +223,45 @@ fn keyboard(
         return;
     };
     for key in keys.read() {
-        if key.state != bevy::input::ButtonState::Pressed || key.repeat {
+        // The sent lines scroll while Shift and the arrow are held.
+        if key.state != bevy::input::ButtonState::Pressed
+            || key.repeat && !matches!(key.key_code, KeyCode::ArrowUp | KeyCode::ArrowDown)
+        {
             continue;
         }
         let focused = focus.get();
         match key.key_code {
             KeyCode::Escape => {
+                let console = play.link.chat_panel().console;
                 state.pending = None;
-                if focused.is_some_and(|entity| fields.get(entity).is_ok()) {
+                if focused.is_some_and(|entity| fields.contains(entity)) {
                     focus.clear();
                 }
-                play.link.chat_channel_dialog_cancel();
+                if console.dialog.open {
+                    play.link.chat_channel_dialog_cancel();
+                } else if matches!(console.mode, ComposerMode::On | ComposerMode::Temporary) {
+                    // Escape turns the chat off, so that the letters walk again.
+                    play.link.chat_set_mode(ComposerMode::Off);
+                    clear_message(&mut fields);
+                }
+            }
+            // The chat field of OTClient clears its line with Ctrl+A.
+            KeyCode::KeyA
+                if pressed.as_ref().is_some_and(|keys| {
+                    keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight])
+                        && !keys.any_pressed([
+                            KeyCode::ShiftLeft,
+                            KeyCode::ShiftRight,
+                            KeyCode::AltLeft,
+                            KeyCode::AltRight,
+                        ])
+                }) =>
+            {
+                if let Some(entity) = focused
+                    && let Ok((_, Field::Message, mut text)) = fields.get_mut(entity)
+                {
+                    set_text(&mut text, "");
+                }
             }
             KeyCode::Enter | KeyCode::NumpadEnter => {
                 // A clicked transcript row is no input: Enter returns to the composer.
@@ -282,8 +276,7 @@ fn keyboard(
                         // Chat Auto: sending hands the keyboard back to the game.
                         if *field == Field::Message
                             && state.pending.is_none()
-                            && play.link.chat_panel().console.mode
-                                == oteryn_client_ui::chat::ComposerMode::Auto
+                            && play.link.chat_panel().console.mode == ComposerMode::Auto
                         {
                             focus.clear();
                         }
@@ -303,7 +296,6 @@ fn keyboard(
                 }) =>
             {
                 if state.pending.is_none()
-                    && state.awaiting.is_none()
                     && let Some(entity) = focused
                     && let Ok((_, Field::Message, mut text)) = fields.get_mut(entity)
                     && !crate::bevy_shell::pending_text::editing(&text)
@@ -329,30 +321,41 @@ type MirrorPanes<'w, 's> = Query<
     (With<MirrorPane>, Without<HistoryScroll>),
 >;
 
+type MirrorTarget = (u64, ConsoleTab, Option<oteryn_client_ui::chat::ChannelTab>);
+
+/// What the read-only copy of a tab shows now.
+#[derive(Default)]
+struct Mirrored {
+    target: Option<MirrorTarget>,
+    panel: Option<oteryn_client_ui::chat::ChatPanel>,
+    rows: Vec<widgets::RenderedRow>,
+}
+
 /// Shows the mirrored tab's live transcript, or hides the pane when nothing is mirrored.
-/// The mirror takes the right third of the console and the original transcript keeps the
-/// rest, so neither covers the other and each scrolls within its own width.
+/// The copy takes the right half of the console and the original transcript keeps the
+/// other, so neither covers the other and each scrolls within its own width.
 fn mirror(
     owner: NonSend<HostOwner>,
+    (mut commands, skins): (Commands, Res<Skins>),
     scale: Option<Res<ModuleScale>>,
     mut panes: MirrorPanes<'_, '_>,
     mut histories: Query<&mut Node, (With<HistoryScroll>, Without<MirrorPane>)>,
-    mut texts: Query<&mut Text, With<MirrorText>>,
-    mut shown: Local<Option<(ConsoleTab, Option<oteryn_client_ui::chat::ChannelTab>)>>,
+    texts: Query<Entity, With<MirrorText>>,
+    mut shown: Local<Mirrored>,
 ) {
-    let panel = owner.play.as_ref().map(|play| play.link.chat_panel());
-    let value = panel.as_ref().and_then(oteryn_client_ui::chat::mirror_text);
-    let target = panel.and_then(|panel| {
-        let console = panel.console;
-        console.mirror.map(|tab| (tab, console.mirror_channel))
+    let panel = owner
+        .play
+        .as_ref()
+        .map(|play| play.link.chat_transcript().0)
+        .filter(|panel| panel.open);
+    let target = panel.as_ref().and_then(|panel| {
+        let console = &panel.console;
+        let tab = console.mirror?;
+        Some((owner.generation(), tab, console.mirror_channel.clone()))
     });
-    let retargeted = *shown != target;
-    *shown = target;
-    let display = if value.is_some() {
-        Display::Flex
-    } else {
-        Display::None
-    };
+    let open = target.is_some();
+    let retargeted = shown.target != target;
+    let display = if open { Display::Flex } else { Display::None };
     // The pane lies between the tab and input rows, which follow the chat module's scale.
     let factor = scale.map_or(1., |scale| scale.get(Module::Chat));
     let (top, bottom) = (
@@ -368,31 +371,44 @@ fn mirror(
             node.bottom = bottom;
         }
     }
-    let width = if value.is_some() {
-        percent(100. - 100. / 3.)
-    } else {
-        percent(100.)
-    };
+    let width = percent(if open { 50. } else { 100. });
     for mut node in &mut histories {
         if node.width != width {
             node.width = width;
         }
     }
-    let value = value.unwrap_or_default();
-    let mut changed = retargeted;
-    for mut text in &mut texts {
-        if text.0 != value {
-            text.0.clone_from(&value);
-            changed = true;
-        }
+    if !retargeted && (!open || shown.panel == panel) {
+        return;
     }
+    let rows = match (&panel, &target) {
+        (Some(panel), Some((_, tab, channel))) => {
+            let mut view = panel.clone();
+            view.console.tab = *tab;
+            view.console.current.clone_from(channel);
+            widgets::transcript_rows(&view)
+        }
+        _ => Vec::new(),
+    };
+    let changed = retargeted || shown.rows != rows;
     if changed {
+        for parent in &texts {
+            commands.entity(parent).despawn_children();
+            for row in &rows {
+                let entity = widgets::mirror_row(&mut commands, &skins, owner.generation(), row);
+                commands.entity(parent).add_child(entity);
+            }
+        }
         for (_, node, mut position) in &mut panes {
             if retargeted || at_end(node, &position) {
                 position.y = 1_000_000.;
             }
         }
     }
+    *shown = Mirrored {
+        target,
+        panel,
+        rows,
+    };
 }
 
 /// Whether a scrolled log shows its last line.
@@ -455,8 +471,11 @@ fn project(
                 }
             }
             state.value.clear();
-            state.history = default();
-            state.awaiting = None;
+            state
+                .history
+                .save(owner.settings.sent_lines_path().as_deref());
+            state.history.leave();
+            state.awaiting.clear();
             state.focus = false;
         }
         return;
@@ -467,8 +486,11 @@ fn project(
         state.mode = Mode::Say;
         state.focus = false;
         state.value.clear();
-        state.history = default();
-        state.awaiting = None;
+        state
+            .history
+            .load(owner.settings.sent_lines_path().as_deref());
+        state.history.leave();
+        state.awaiting.clear();
         state.tabs.clear();
         state.rows.clear();
         if let Some(menu) = state.menu.take() {
@@ -503,33 +525,42 @@ fn project(
         old.console.tab != panel.console.tab || old.console.current != panel.console.current
     });
     // Cache only the last projection; all edits and commands still belong to PlayLink.
-    let selection_ended = state.selection.is_some()
-        && (state.selection != focus.get()
-            || previous.as_ref().is_none_or(|old| {
-                old.console.tab != panel.console.tab || old.console.current != panel.console.current
-            }));
-    if selection_ended {
-        state.selection = None;
-    }
-    if selection_ended || previous.as_ref() != Some(&panel) {
+    if previous.as_ref() != Some(&panel) {
         state.source = Some((
             panel.scope,
             panel.console.tab,
             panel.console.current.clone(),
         ));
         let rows = widgets::transcript_rows(&panel);
-        if selection_ended || state.rows != rows {
-            state.selection = None;
-            if focus
-                .get()
-                .is_some_and(|entity| state.row_entities.contains(&entity))
-            {
-                focus.clear();
-            }
-            state.row_entities.clear();
+        if state.rows != rows {
+            // Lines that stay keep their widget, and with it their marked text.
+            let gone = if switched || state.row_entities.len() != state.rows.len() {
+                state.rows.len()
+            } else {
+                (0..state.rows.len())
+                    .find(|gone| rows.starts_with(&state.rows[*gone..]))
+                    .unwrap_or(state.rows.len())
+            };
+            let kept = state.rows.len() - gone;
             for parent in &transcripts {
-                commands.entity(parent).despawn_children();
-                for row in &rows {
+                if kept == 0 {
+                    commands.entity(parent).despawn_children();
+                    if focus
+                        .get()
+                        .is_some_and(|entity| state.row_entities.contains(&entity))
+                    {
+                        focus.clear();
+                    }
+                    state.row_entities.clear();
+                } else {
+                    for entity in state.row_entities.drain(..gone).collect::<Vec<_>>() {
+                        if focus.get() == Some(entity) {
+                            focus.clear();
+                        }
+                        commands.entity(entity).despawn();
+                    }
+                }
+                for row in &rows[kept..] {
                     let entity =
                         widgets::message_row(&mut commands, &skins, owner.generation(), row);
                     commands.entity(parent).add_child(entity);
@@ -552,22 +583,28 @@ fn project(
     let pl =
         oteryn_client_ui::localization::current() == oteryn_client_ui::localization::Language::Pl;
     let composer_mode = match panel.console.mode {
-        oteryn_client_ui::chat::ComposerMode::On => {
+        ComposerMode::On => {
             if pl {
                 "Czat wł."
             } else {
                 "Chat On"
             }
         }
-        oteryn_client_ui::chat::ComposerMode::Auto => {
+        ComposerMode::Temporary => {
+            if pl {
+                "Czat wł.*"
+            } else {
+                "Chat On*"
+            }
+        }
+        ComposerMode::Auto => {
             if pl {
                 "Czat auto"
             } else {
                 "Chat Auto"
             }
         }
-        oteryn_client_ui::chat::ComposerMode::Off
-        | oteryn_client_ui::chat::ComposerMode::Temporary => {
+        ComposerMode::Off => {
             if pl {
                 "Czat wył."
             } else {
@@ -681,9 +718,7 @@ fn project(
         if *field == Field::Message {
             let focused = focus.get() == Some(entity) && !disabled && guard.allows(entity);
             // Chat Auto hands the keyboard to the chat only while the input holds the focus.
-            if panel.console.mode == oteryn_client_ui::chat::ComposerMode::Auto
-                && panel.console.auto_focus != focused
-            {
+            if panel.console.mode == ComposerMode::Auto && panel.console.auto_focus != focused {
                 play.link.chat_auto_focus(focused);
             }
             if text.value() != state.value.as_str() || state.focus != focused {
@@ -691,13 +726,7 @@ fn project(
                 state.focus = focused;
             }
             // Poll unchanged input too so a rate-limited typing start can retry.
-            // A sent line stays in the input until answered; it is no longer being typed.
-            let typed = if state.awaiting.is_some() {
-                String::new()
-            } else {
-                state.value.clone()
-            };
-            play.link.chat_composer(focused, typed);
+            play.link.chat_composer(focused, state.value.clone());
         }
     }
     *previous = Some(panel);

@@ -47,10 +47,7 @@ impl crate::play::mailbox::Mailbox {
                 crate::play::feature_local_text_messages::view::NoticeKind::System,
                 text.into(),
             );
-            let received = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs();
+            let received = crate::play::feature_0007_chat::view::clock::local_seconds();
             self.chat.console.push_notice(
                 oteryn_client_ui::chat::NoticeClass::Event,
                 text,
@@ -75,7 +72,10 @@ impl Outbox {
         kind: u32,
         result: &oteryn_client_runtime::raw_feature::GatedCommandResult,
     ) {
-        assert!(self.settle_fixture_feature(|command| command.capability == 182 && command.kind == kind, result));
+        assert!(self.settle_fixture_feature(
+            |command| command.capability == 182 && command.kind == kind,
+            result
+        ));
     }
 }
 

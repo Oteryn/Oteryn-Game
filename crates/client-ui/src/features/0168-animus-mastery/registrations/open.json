@@ -4,6 +4,6 @@
   "id": "0168-animus-mastery-open",
   "status": "supported",
   "context": "gameplay",
-  "chord": "CTRL+A",
+  "chord": "CTRL+ALT+SHIFT+A",
   "entry": "input.rs::open_key"
 }

@@ -101,3 +101,14 @@ impl Outbox {
         mailbox.skill_progress.finish(accepted, &result.payload);
     }
 }
+
+#[cfg(all(test, bevy_shell))]
+impl crate::play::Outbox {
+    /// An accepted answer to the skills question.
+    pub(crate) fn bevy_skill_display_fixture(&self, payload: &[u8]) {
+        let mut mailbox = crate::play::mailbox::lock(&self.0);
+        mailbox.skill_progress.selected = true;
+        mailbox.skill_progress.complete_selected = true;
+        mailbox.skill_progress.finish(true, payload);
+    }
+}

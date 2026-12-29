@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn leader_monster_killed_reaches_banner_fifo_and_capture_once() -> tests::Result {
     use oteryn_session::{AppliedDelta, SessionEvent};
-    use tests::{advance, app, send, text};
+    use tests::{SHOWN, advance, app, send, text};
 
     let (mut app, outbox) = app()?;
     let wire = b"\x3a\x17\x0a\x13oteryn:creature.rat\x10\x02";
@@ -33,10 +33,10 @@ fn leader_monster_killed_reaches_banner_fifo_and_capture_once() -> tests::Result
     send(&outbox, 1);
     deliver(&mut app, 2)?;
     assert!(text(&mut app).contains("Earned 1"));
-    advance(&mut app, 3700);
+    advance(&mut app, SHOWN);
     assert_eq!(
         text(&mut app),
-        "Echo Warden Killed — rat. You received 2 Charm Points."
+        "Echo Warden Killed: rat. You received 2 Charm Points."
     );
     {
         let mut owner = app.world_mut().non_send_mut::<HostOwner>();
@@ -50,7 +50,7 @@ fn leader_monster_killed_reaches_banner_fifo_and_capture_once() -> tests::Result
             .settings
             .manual_capture_requested()
     );
-    advance(&mut app, 3700);
+    advance(&mut app, SHOWN);
     assert!(text(&mut app).is_empty());
 
     for (sequence, on_achievement, automatic_disabled, show_banner) in [
@@ -73,7 +73,7 @@ fn leader_monster_killed_reaches_banner_fifo_and_capture_once() -> tests::Result
             on_achievement && !automatic_disabled
         );
         owner.settings.cancel_screenshot();
-        advance(&mut app, 3700);
+        advance(&mut app, SHOWN);
     }
     Ok(())
 }

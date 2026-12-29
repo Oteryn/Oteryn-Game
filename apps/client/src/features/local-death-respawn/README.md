@@ -1,9 +1,11 @@
 # Death acknowledgement
 
 Zero-health own-vitals events retain a death notice, including when healthy
-respawn vitals arrive before the next frame. After the server restores health,
-Continue or Enter acknowledges the death locally. Leave uses the normal logout
-path.
+respawn vitals arrive before the next frame. The window shows the reference
+text. Ok or Enter closes it at once and play goes on as soon as the server has
+restored health; Cancel or Escape uses the normal logout path. With Auto
+Reconnect on, the window accepts by itself after two seconds. The details below
+are shown in the HUD afterwards.
 
 Capability 742 identifies a committed death with a UUIDv7 on its lethal
 vitals delta. The client queries after respawn and displays a receipt only
@@ -15,8 +17,8 @@ Command 664 supplies retained history at admission and protection details
 for a known committed death when capability 584 is absent. With 584 the
 client uses command 6331 for death type, consumed blessings, and experience
 lost. Capability 692 adds item and skill losses. The client can retry a failed
-report once on a later vitals update while the death screen is open. A reply
-that arrives after Continue displays its details in the HUD. Query failures
+report once on a later vitals update while the death waits for the respawn. A reply
+that arrives after Ok displays its details in the HUD. Query failures
 appear alongside confirmed details.
 
 Item names use the available Cyclopedia lookup, with the production key as a

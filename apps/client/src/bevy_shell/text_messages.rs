@@ -49,6 +49,7 @@ struct ScreenMessages {
     namespace: u64,
     chat_cursor: Option<(u64, u64)>,
     last_look: Option<u64>,
+    deaths: u64,
 }
 
 // Lua's #text counts UTF-8 bytes. This fork uses 50 ms/byte with a four-second minimum.
@@ -115,6 +116,14 @@ impl ScreenMessages {
             self.show(area, &text, colour, now);
         }
     }
+    /// The reference says it in the centre line unless a message is there (`displayDeadMessage`).
+    fn observe_death(&mut self, view: &PlayView, now: Duration) {
+        let deaths = view.death_sequence();
+        if deaths > self.deaths && self.visible(Area::Top, now).is_none() {
+            self.show(Area::Top, tr!("You are dead."), [255; 3], now);
+        }
+        self.deaths = deaths;
+    }
     fn observe_look(&mut self, message: &LookMessage, now: Duration) {
         if self.last_look != Some(message.receipt) {
             self.show(Area::Look, &message.text, [0, 235, 0], now);
@@ -130,7 +139,7 @@ pub(super) fn install(app: &mut App) {
             Update,
             (
                 bind_alert_dismissals.before(super::input::route),
-                (project, loot::project).chain(),
+                (project, loot::project, hide_empty).chain(),
             ),
         );
 }
@@ -153,54 +162,137 @@ fn bind_alert_dismissals(owner: NonSend<HostOwner>, mut generation: Local<Option
     }
 }
 
+/// `textmessage.otui`: one column in the middle of the map holds the look, loot, event and
+/// warning lines; a private message stands between it and the top, the status line at the bottom.
 fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<GameRegions>) {
-    let mut mount_text = |top, bottom| {
-        let text = commands
+    let mut line = |node: Node| {
+        commands
             .spawn((
                 oteryn_client_ui_bevy::text(
                     "",
                     oteryn_client_ui_bevy::font(skins.font.clone(), false),
                 ),
                 Node {
-                    position_type: PositionType::Absolute,
-                    left: percent(10.),
-                    width: percent(80.),
-                    top,
-                    bottom,
-                    ..default()
+                    max_width: percent(100.),
+                    display: Display::None,
+                    flex_shrink: 0.,
+                    ..node
                 },
-                GlobalZIndex(30),
             ))
             .insert(TextLayout::justify(Justify::Center))
-            .id();
-        commands.entity(regions.world).add_child(text);
-        text
+            .id()
     };
     let areas = Area::ALL.map(|area| {
-        let top = match area {
-            // The reference shows both in its middle centre line, between the look text and a warning.
-            Area::Top => percent(50.),
-            Area::Loot => percent(55.),
-            Area::WorldInfo => percent(6.),
-            Area::Private => percent(27.),
-            Area::Look => percent(40.),
-            Area::Center => percent(60.),
-            Area::Bottom => Val::Auto,
+        let node = match area {
+            Area::Private => Node {
+                width: px(290.),
+                ..default()
+            },
+            Area::WorldInfo => Node {
+                position_type: PositionType::Absolute,
+                left: percent(10.),
+                width: percent(80.),
+                top: percent(6.),
+                ..default()
+            },
+            Area::Bottom => Node {
+                position_type: PositionType::Absolute,
+                left: px(0.),
+                right: px(0.),
+                bottom: px(7.),
+                width: px(300.),
+                margin: UiRect::horizontal(auto()),
+                ..default()
+            },
+            Area::Look | Area::Loot | Area::Top | Area::Center => Node {
+                width: px(303.),
+                margin: UiRect::bottom(px(2.)),
+                ..default()
+            },
         };
-        let bottom = if area == Area::Bottom {
-            px(8.)
-        } else {
-            Val::Auto
-        };
-        (area, mount_text(top, bottom))
+        (area, line(node))
     });
-    let tracked_drop = mount_text(percent(33.), Val::Auto);
+    let tracked_drop = line(Node {
+        width: px(303.),
+        margin: UiRect::top(px(2.)),
+        ..default()
+    });
     for (area, entity) in areas {
         commands.entity(entity).insert(ScreenArea(area));
     }
     commands
         .entity(tracked_drop)
         .insert((TrackedDropAlert, TextColor(Color::srgb_u8(255, 215, 0))));
+    let mut column = |flex_grow: f32| {
+        commands
+            .spawn((
+                Pickable::IGNORE,
+                Node {
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    flex_basis: if flex_grow > 0. { px(0.) } else { auto() },
+                    flex_grow,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ))
+            .id()
+    };
+    let (above, centre, below) = (column(1.), column(0.), column(1.));
+    let place = |wanted: Area| {
+        areas
+            .iter()
+            .filter(move |(area, _)| *area == wanted)
+            .map(|(_, entity)| *entity)
+    };
+    let screen = commands
+        .spawn((
+            Pickable::IGNORE,
+            GlobalZIndex(30),
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100.),
+                height: percent(100.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ))
+        .id();
+    commands.entity(regions.world).add_child(screen);
+    commands
+        .entity(screen)
+        .add_children(&[above, centre, below]);
+    for entity in place(Area::Private) {
+        commands.entity(above).add_children(&[entity, tracked_drop]);
+    }
+    for area in [Area::Look, Area::Loot, Area::Top, Area::Center] {
+        for entity in place(area) {
+            commands.entity(centre).add_child(entity);
+        }
+    }
+    for area in [Area::WorldInfo, Area::Bottom] {
+        for entity in place(area) {
+            commands.entity(screen).add_child(entity);
+        }
+    }
+}
+
+/// An empty line takes no room, so the other lines of its column stay in the middle.
+fn hide_empty(
+    mut lines: Query<(&Text, &mut Node), Or<(With<ScreenArea>, With<TrackedDropAlert>)>>,
+) {
+    for (text, mut node) in &mut lines {
+        let display = if text.0.is_empty() {
+            Display::None
+        } else {
+            Display::Flex
+        };
+        if node.display != display {
+            node.display = display;
+        }
+    }
 }
 
 fn project(
@@ -221,6 +313,7 @@ fn project(
             };
         }
         state.observe(&play.view, now);
+        state.observe_death(&play.view, now);
         let (reset, notices) = play.link.take_screen_notices(&mut state.chat_cursor);
         if reset
             && state.slots[Area::Private as usize]

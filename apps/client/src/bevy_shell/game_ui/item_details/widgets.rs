@@ -182,7 +182,8 @@ pub(super) fn render(
                     source::frame(skin.inset.clone(), [1.; 4]),
                     Node {
                         width: percent(100.),
-                        height: px(150.),
+                        // Twenty lines of a letter or book.
+                        height: px(272.),
                         flex_shrink: 0.,
                         overflow: Overflow::scroll_y(),
                         padding: UiRect::all(px(5.)),
@@ -207,7 +208,7 @@ pub(super) fn render(
                     TextLayout::default(),
                     Node {
                         width: percent(100.),
-                        min_height: px(140.),
+                        min_height: px(260.),
                         flex_shrink: 0.,
                         ..default()
                     },

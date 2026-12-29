@@ -70,14 +70,13 @@ pub enum ComposerMode {
     Temporary,
 }
 impl ComposerMode {
-    /// The toggle order of the chat mode button: On, Auto, Off. A one-message composer
-    /// counts as Off.
+    /// What the chat button and OTClient's `toggleChat` do: on and off. Chat Auto
+    /// stays only for a character that already uses it.
     #[must_use]
     pub fn next(self) -> Self {
         match self {
-            Self::On => Self::Auto,
-            Self::Auto => Self::Off,
-            Self::Off | Self::Temporary => Self::On,
+            Self::Off => Self::On,
+            Self::On | Self::Auto | Self::Temporary => Self::Off,
         }
     }
 }
@@ -90,7 +89,6 @@ pub struct Console {
     pub(super) sequences_available: Option<bool>,
     /// Sender and whether Local Chat was unread if no conversation opens for this receipt.
     pub(super) pending_private_receipts: std::collections::VecDeque<(String, bool)>,
-    npc_serial: u64,
     pub display: super::ConsoleDisplay,
     pub metadata: super::Metadata,
     pub presentation: super::Presentation,
@@ -121,6 +119,10 @@ pub struct Console {
     draft_ended: bool,
     /// The latest NPC conversation, kept for the NPC tab after the conversation closed.
     pub npc_lines: Vec<String>,
+    /// The lines of the NPCs tab, the player's own among them.
+    pub npc_log: Vec<NpcEntry>,
+    /// How many of them this session has seen.
+    pub npc_entries: u64,
     pub dialog: super::ChannelDialog,
     /// Capability 656: the guild chats this session was invited to.
     pub guests: crate::chat_guild_guest::GuestChats,
@@ -130,6 +132,8 @@ pub struct Console {
     pub participants: std::collections::BTreeMap<u16, Vec<String>>,
     /// Capability 495: join, leave and exclude notices in arrival order.
     pub channel_notices: Vec<crate::chat_channel_participants::NoticeLine>,
+    /// For the serial of each of them, how many chat lines had arrived before it.
+    pub(super) channel_notice_order: std::collections::BTreeMap<u64, u64>,
     /// Capability 494: the joined channels of the previous list.
     pub(super) joined_seen: std::collections::BTreeSet<u16>,
     /// Capability 495: the last notice taken.
@@ -145,7 +149,6 @@ impl Default for Console {
             unread_channels: Vec::new(),
             sequences_available: None,
             pending_private_receipts: Default::default(),
-            npc_serial: 0,
             display: Default::default(),
             metadata: Default::default(),
             presentation: Default::default(),
@@ -166,11 +169,14 @@ impl Default for Console {
             drafts: 0,
             draft_ended: false,
             npc_lines: Vec::new(),
+            npc_log: Vec::new(),
+            npc_entries: 0,
             dialog: Default::default(),
             guests: Default::default(),
             owners: Default::default(),
             participants: Default::default(),
             channel_notices: Vec::new(),
+            channel_notice_order: Default::default(),
             joined_seen: Default::default(),
             notice_seen: 0,
             sequence_seen: 0,
@@ -202,6 +208,7 @@ impl Console {
     pub fn receive_line(&mut self, line: &oteryn_client_runtime::chat::ChatLine, own_name: &str) {
         use oteryn_client_runtime::chat::ChatLine;
         if matches!(line, ChatLine::Dropped)
+            || super::view::monster_talk(line)
             || super::display::speaker(line).is_some_and(|name| name.eq_ignore_ascii_case(own_name))
             || !self.communication.visible(line)
             || !self.presentation.shows(line)
@@ -277,12 +284,14 @@ impl Console {
     /// Retain a notice and notify the most specific open tab that displays it.
     pub fn push_notice(&mut self, class: super::NoticeClass, text: &str, received: u64) {
         self.notices.push(class, text, received);
+        self.notices.place_last(self.metadata.arrived());
         self.mark_notice_unread(class);
     }
 
     /// Preserve the full typed loot message and notify its destination tab.
     pub fn push_party_loot(&mut self, text: &str, received: u64) {
         self.notices.push_party_loot(text, received);
+        self.notices.place_last(self.metadata.arrived());
         self.mark_notice_unread(super::NoticeClass::Loot);
     }
 
@@ -322,8 +331,8 @@ impl Console {
             self.select_channel(channel);
         }
     }
-    /// Close the selected channel tab and fall back to its left neighbour. The fixed tabs,
-    /// the default channel among them, cannot be closed.
+    /// Close the selected channel tab and return to Local Chat, as OTClient's `removeTab`.
+    /// The fixed tabs, the default channel among them, cannot be closed.
     pub fn close_current(&mut self) -> Option<ChannelTab> {
         let closed = self.current.take()?;
         let at = self.channels.iter().position(|tab| *tab == closed)?;
@@ -331,11 +340,7 @@ impl Console {
         self.unread_channels.retain(|tab| *tab != closed);
         self.cleared
             .retain(|cut| cut.channel.as_ref() != Some(&closed));
-        if let Some(left) = at.checked_sub(1) {
-            self.select_channel(self.channels[left].clone());
-        } else {
-            self.select(self.tab);
-        }
+        self.select(ConsoleTab::All);
         self.close_mirror_of(&closed);
         Some(closed)
     }
@@ -365,6 +370,12 @@ impl Console {
         if self.mirror_channel.as_ref() == Some(channel) {
             self.close();
         }
+    }
+    /// Whether the log or its read-only copy shows this channel.
+    #[must_use]
+    pub fn shows_channel(&self, channel: &ChannelTab) -> bool {
+        self.current.as_ref() == Some(channel)
+            || self.mirror.is_some() && self.mirror_channel.as_ref() == Some(channel)
     }
     /// Mirror the selected tab, fixed or channel, read-only beside the console.
     pub fn mirror_current(&mut self) {
@@ -463,38 +474,6 @@ impl Console {
         {
             self.focus = None;
             self.open_channel(ChannelTab::Private(id));
-        }
-    }
-    /// Record lines from a fresh talk command, including lines identical to earlier replies.
-    pub fn append_npc_reply(&mut self, lines: &[String], continues: bool) {
-        if !continues {
-            self.npc_lines.clear();
-        }
-        self.npc_lines.extend_from_slice(lines);
-        let limit = usize::from(self.presentation.limit).max(lines.len());
-        self.npc_lines
-            .drain(..self.npc_lines.len().saturating_sub(limit));
-        self.npc_serial = self.npc_serial.saturating_add(lines.len() as u64);
-        if !lines.is_empty() {
-            self.mark_channel_unread(ChannelTab::Npc);
-        }
-    }
-
-    /// Keep the NPC tab's lines: an empty update after the conversation closed keeps the
-    /// last reply, a new conversation replaces it.
-    pub fn sync_npc(&mut self, lines: &[String]) {
-        if !lines.is_empty() {
-            let overlap = (0..=self.npc_lines.len().min(lines.len()))
-                .rev()
-                .find(|n| self.npc_lines[self.npc_lines.len() - n..] == lines[..*n])
-                .unwrap_or(0);
-            self.npc_serial = self
-                .npc_serial
-                .saturating_add((lines.len() - overlap) as u64);
-            self.npc_lines = lines.to_vec();
-            if lines.len() > overlap {
-                self.mark_channel_unread(ChannelTab::Npc);
-            }
         }
     }
     /// Select the next (or previous) tab, wrapping around.
@@ -700,3 +679,6 @@ impl CommunicationLists {
 
 #[path = "state/clear.rs"]
 mod clear;
+#[path = "state/npc_log.rs"]
+mod npc_log;
+pub use npc_log::{NpcEntry, NpcSpeaker};

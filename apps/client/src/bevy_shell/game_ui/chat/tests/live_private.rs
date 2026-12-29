@@ -20,7 +20,7 @@ const CAPABILITIES: [u32; 4] = [
 ];
 const LOCAL: Tab = Tab::Fixed(ConsoleTab::All);
 /// The caption of a tab with messages the player has not read.
-const UNREAD: Color = Color::srgb_u8(255, 70, 70);
+const UNREAD: Color = Color::srgb_u8(247, 95, 95);
 
 /// The client in the game with Local Chat selected.
 fn console(size: [u32; 2]) -> TestResult<Live> {
@@ -39,6 +39,7 @@ fn console(size: [u32; 2]) -> TestResult<Live> {
         Live::play(app).is_some_and(|play| play.link.chat_panel().selected)
             && caption(app, &LOCAL).is_some_and(|(_, _, selected)| selected)
     })?;
+    live.private_tabs();
     Ok(live)
 }
 
@@ -206,6 +207,29 @@ fn echo(live: &mut Live, id: u64, revision: u64, text: &str) -> TestResult {
 fn shows(client: &mut Client, text: &str) -> TestResult {
     client.wait(&format!("the line {text:?}"), |app| {
         transcript(app).contains(text)
+    })
+}
+
+/// OTClient's defaults (`openPrivateMessagesInTab`): a private message goes to Local Chat and
+/// opens no tab of its own.
+#[test]
+fn a_received_private_message_is_in_local_chat_by_default() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut live = console(size)?;
+            {
+                let world = live.client.app.world_mut();
+                let mut owner = world.non_send_mut::<HostOwner>();
+                owner.settings.preferences.console =
+                    crate::play::ReferencePreferences::default().console;
+                owner.settings.preferences.console.levels = false;
+            }
+            live.client.app.update();
+            deliver(&mut live, 1, from_ally("psst")?)?;
+            shows(&mut live.client, "Ally: psst")?;
+            assert_eq!(conversations(&mut live.client.app), 0);
+        }
+        Ok(())
     })
 }
 

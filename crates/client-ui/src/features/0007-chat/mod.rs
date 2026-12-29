@@ -4,7 +4,7 @@ mod display;
 pub use display::{ConsoleDisplay, Metadata};
 #[path = "../../components/console_filters.rs"]
 mod filters;
-pub use filters::{ConsoleFilters, ConsoleNotices, NoticeClass, NoticeScope};
+pub use filters::{ConsoleFilters, ConsoleNotices, NoticeClass, NoticeRow, NoticeScope};
 #[path = "state/channel_dialog.rs"]
 mod channel_dialog;
 mod input;
@@ -26,11 +26,11 @@ pub use protocol::{
 };
 pub use state::{
     ChannelTab, ChatPanel, CommunicationList, CommunicationLists, ComposerMode, Console,
-    ConsoleTab, Mode, NameList, PendingFocus,
+    ConsoleTab, Mode, NameList, NpcEntry, NpcSpeaker, PendingFocus,
 };
 pub use view::{
-    ChannelEntry, channel_entries, channel_list_text, dialog_entries, mirror_text, npc_line,
-    panel_text, write_log,
+    ChannelEntry, channel_entries, channel_list_text, dialog_entries, mirror_text, npc_entry,
+    npc_line, panel_text, write_log,
 };
 #[cfg(test)]
 #[path = "tests/state.rs"]

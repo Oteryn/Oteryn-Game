@@ -74,7 +74,7 @@ fn c0513_rows_show_the_channel_and_notices_name_it() {
             &offline,
             &batch(vip(VipPresenceStatus::Online, Some(HERE), true)),
         ),
-        ["Bryn has logged in on channel Aurelia-1."]
+        ["Bryn has logged in."]
     );
     // A switch seen as one correction: Online on another Channel.
     assert_eq!(
@@ -91,7 +91,7 @@ fn c0513_rows_show_the_channel_and_notices_name_it() {
             &batch(online.clone()),
             &batch(vip(VipPresenceStatus::Offline, None, true)),
         ),
-        ["Bryn has logged out of channel Aurelia-3."]
+        ["Bryn has logged out."]
     );
     assert!(presence_notices(&names, &batch(online.clone()), &batch(online)).is_empty());
 }

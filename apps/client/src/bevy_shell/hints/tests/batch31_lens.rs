@@ -97,7 +97,7 @@ fn the_lens_explains_five_parts_and_its_click_neither_attacks_nor_walks() -> Tes
                 }
             };
             client.drain();
-            client.press_chord("CTRL+H")?;
+            client.press_chord("CTRL+ALT+SHIFT+L")?;
             client.app.update();
             assert!(
                 client.link()?.lens_active(),

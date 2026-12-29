@@ -597,7 +597,7 @@ fn console_display_checkboxes_edit_independent_options() -> TestResult {
         .settings
         .sync_local_preferences(&link);
     let display = link.chat_panel().console.display;
-    assert_eq!(display.timestamp(3661), "[01:01:01 UTC] ");
+    assert_eq!(display.timestamp(3661), "01:01:01 ");
     let crate::combat_input::PlayCommand::Feature(query) = commands.try_recv()? else {
         return Err("level query".into());
     };

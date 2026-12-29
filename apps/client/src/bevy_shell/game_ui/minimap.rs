@@ -530,7 +530,14 @@ fn shortcuts(
     regions: Res<GameRegions>,
     guard: super::modal::ModalGuard,
     focus: Res<bevy::input_focus::InputFocus>,
-    editors: Query<(), With<bevy::text::EditableText>>,
+    // The chat field has the keyboard for most of the game; it does not use Alt+arrows.
+    editors: Query<
+        (),
+        (
+            With<bevy::text::EditableText>,
+            Without<crate::bevy_shell::input::ChatComposer>,
+        ),
+    >,
 ) {
     if !(keys.pressed(KeyCode::AltLeft) || keys.pressed(KeyCode::AltRight))
         || [

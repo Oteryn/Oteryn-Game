@@ -14,7 +14,7 @@ pub(super) fn caption(binding: &PreferenceBinding) -> String {
             "0003-npc-service-open" => "Usługi NPC",
             "0007-chat-default-channel" => "Domyślny kanał czatu",
             "0007-chat-keybindings" => "Skróty czatu",
-            "0007-chat-temporary-on" => "Włącz czat na jedną wiadomość",
+            "0007-chat-temporary-on" => "Włącz czat",
             "0008-achievement-notices-open" => "Powiadomienia o osiągnięciach",
             "0009-highscores-open" => "Ranking",
             "0010-analyser-open" => "Analizator",

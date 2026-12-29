@@ -194,8 +194,8 @@ fn global_chat_chords_are_the_default_hotkeys_and_conflict_with_nothing()
         ("TAB", NextChannel),
         ("SHIFT+TAB", PreviousChannel),
         ("CTRL+O", OpenChannelList),
-        ("CTRL+T", OpenHelpChannel),
-        ("CTRL+H", ToggleLensHelp),
+        ("CTRL+H", OpenHelpChannel),
+        ("CTRL+ALT+SHIFT+L", ToggleLensHelp),
     ] {
         assert_eq!(defaults.get(chord), Some(&CustomAction::Utility { action }));
     }
@@ -232,6 +232,21 @@ fn global_chat_chords_are_the_default_hotkeys_and_conflict_with_nothing()
     Ok(())
 }
 
+/// Presses the default key of the lens help on a fresh profile.
+fn lens_key(link: &crate::play::PlayLink, play: &crate::play::PlayView) -> bool {
+    use oteryn_input_actions::{Modifier, Modifiers, NormalizedInputEvent};
+    let mut settings = bare();
+    let mut event = press(15, true, true);
+    if let NormalizedInputEvent::Key { modifiers, .. } = &mut event {
+        *modifiers = Modifiers::one(Modifier::Control)
+            .with(Modifier::Alt)
+            .with(Modifier::Shift);
+    }
+    let _ = settings.input(&[event]);
+    let actions = settings.take_custom_actions();
+    actions.len() == 1 && link.custom_hotkey_action(play, &actions[0])
+}
+
 #[test]
 fn global_chat_chords_drive_channels_the_list_and_the_lens() -> Result<(), Box<dyn std::error::Error>> {
     let (link, _commands, outbox) = play_channel();
@@ -261,18 +276,18 @@ fn global_chat_chords_drive_channels_the_list_and_the_lens() -> Result<(), Box<d
         assert!(fire(chat_on, 43, true, false));
         assert_eq!(current(), first);
     }
-    // Ctrl+O lists the channels, Ctrl+H toggles the lens, Ctrl+E closes the current channel.
+    // Ctrl+O lists the channels, Ctrl+Alt+Shift+L toggles the lens, Ctrl+E closes the current channel.
     assert!(fire(false, 18, false, true));
     assert!(lock(&link.mailbox).chat.console.dialog.open);
-    assert!(fire(false, 11, false, true));
-    assert!(link.lens_active());
-    assert!(fire(false, 11, false, true));
-    assert!(!link.lens_active());
+    for active in [true, false] {
+        assert!(lens_key(&link, &play));
+        assert_eq!(link.lens_active(), active);
+    }
     let tabs = lock(&link.mailbox).chat.console.channels.len();
     assert!(fire(false, 8, false, true));
     assert_eq!(lock(&link.mailbox).chat.console.channels.len(), tabs - 1);
-    // Ctrl+T opens the Help channel.
-    assert!(fire(false, 23, false, true));
+    // Ctrl+H opens the Help channel.
+    assert!(fire(false, 11, false, true));
     Ok(())
 }
 

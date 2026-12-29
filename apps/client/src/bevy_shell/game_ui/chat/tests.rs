@@ -28,7 +28,13 @@ fn composer_sends_once_through_the_real_session_owner() -> Result<(), Box<dyn st
             text: "hello".into()
         }
     );
-    assert!(submit(&link, 7, 7, Mode::Say, "duplicate", 0).is_none());
+    // The next line does not wait for the answer to the first one.
+    assert!(submit(&link, 7, 7, Mode::Say, "second", 0).is_some());
+    let next = std::iter::from_fn(|| commands.try_recv().ok()).find_map(|command| match command {
+        PlayCommand::ChatComposer(ChatIntent::Say { text, .. }, _) => Some(text),
+        _ => None,
+    });
+    assert_eq!(next.as_deref(), Some("second"));
     assert!(commands.try_recv().is_err());
     assert!(
         link.chat_panel().lines.is_empty(),
@@ -287,13 +293,8 @@ fn native_composer_mode_button_cycles_the_existing_console_owner()
             .console
             .mode)
     };
-    // The button cycles Chat On, Chat Auto, Chat Off; Auto leaves the keys with the game
-    // until the player clicks into the input.
-    for (expected, focused) in [
-        (ComposerMode::Auto, None),
-        (ComposerMode::Off, None),
-        (ComposerMode::On, Some(editor)),
-    ] {
+    // The button turns the chat off, which drops the unsent line, and on again.
+    for (expected, focused) in [(ComposerMode::Off, None), (ComposerMode::On, Some(editor))] {
         app.world_mut().trigger(Activate { entity: button });
         assert_eq!(mode(&app)?, expected);
         assert_eq!(app.world().resource::<InputFocus>().get(), focused);
@@ -303,7 +304,7 @@ fn native_composer_mode_button_cycles_the_existing_console_owner()
             .get::<EditableText>(editor)
             .ok_or("editor")?
             .value(),
-        "unsent draft"
+        ""
     );
     Ok(())
 }
@@ -627,13 +628,7 @@ fn message_menu_mirrors_the_selected_tab_read_only_and_closes_it()
             .query_filtered::<&Node, With<MirrorPane>>()
             .single(app.world())?
             .display;
-        let text = app
-            .world_mut()
-            .query_filtered::<&Text, With<MirrorText>>()
-            .single(app.world())?
-            .0
-            .clone();
-        Ok((display, text))
+        Ok((display, super::mirror_tests::mirrored(app)?))
     };
     assert_eq!(pane(&mut app)?.0, Display::None);
     action(&mut app, "Mirror This Tab")?;
@@ -644,11 +639,16 @@ fn message_menu_mirrors_the_selected_tab_read_only_and_closes_it()
         let owner = app.world().non_send::<HostOwner>();
         let panel = owner.play.as_ref().ok_or("play")?.link.chat_panel();
         assert_eq!(panel.console.mirror, Some(panel.console.tab));
-        assert_eq!(
-            oteryn_client_ui::chat::mirror_text(&panel).as_deref(),
-            Some(text.as_str())
-        );
     }
+    // The copy has the lines of the original and no other.
+    let world = app.world();
+    let original: Vec<_> = world
+        .resource::<ChatState>()
+        .row_entities
+        .iter()
+        .filter_map(|row| Some(world.get::<EditableText>(*row)?.value().to_string()))
+        .collect();
+    assert_eq!(text, original.join("\n"));
     action(&mut app, "Close Mirrored Tab")?;
     assert_eq!(pane(&mut app)?, (Display::None, String::new()));
     Ok(())
@@ -936,12 +936,15 @@ mod batch9_server_log;
 mod ended_draft;
 mod export;
 mod live_private;
+mod log_order;
 mod motd_shown;
 mod npc_keyword;
 mod player_modes;
 mod player_rooms;
 mod review;
+mod sent_lines;
 mod typed_keys;
+mod walk_keys;
 
 #[test]
 fn native_refusal_empty_chat_reply_reaches_the_composer()

@@ -2,15 +2,12 @@
 use super::*;
 use oteryn_client_runtime::character_info_panel::CharacterTitle;
 use oteryn_client_ui::task_board::{creature_name, task_board::full};
+use paper::Notice;
 use std::{
     collections::{BTreeSet, VecDeque},
     time::Duration,
 };
 
-// OTClient infobanner.lua: FADE_IN_MS, DEFAULT_HOLD_MS and FADE_OUT_MS.
-const FADE_IN: Duration = Duration::from_millis(400);
-const HOLD: Duration = Duration::from_millis(3000);
-const FADE_OUT: Duration = Duration::from_millis(300);
 const TITLE_REFRESH: Duration = Duration::from_secs(10);
 
 #[derive(Component)]
@@ -24,24 +21,24 @@ struct Queue {
     earned_titles: Option<Vec<CharacterTitle>>,
     next_title_refresh: Option<Duration>,
     task_board: Option<full::Reply>,
-    pending: VecDeque<String>,
-    current: Option<(String, Duration)>,
+    progress: paper::Progress,
+    pending: VecDeque<Notice>,
+    current: Option<(Notice, Duration)>,
 }
 impl Queue {
-    fn observe_titles(&mut self, earned: Vec<CharacterTitle>, notices: &mut VecDeque<String>) {
+    fn observe_titles(&mut self, earned: Vec<CharacterTitle>, notices: &mut VecDeque<Notice>) {
         if let Some(previous) = &self.earned_titles {
             for title in earned.iter().filter(|title| !previous.contains(title)) {
-                notices.push_back(format!(
-                    "{} {}",
-                    oteryn_client_ui::localization::tr("Unlocked title:"),
-                    title.name()
+                notices.push_back(Notice::new(
+                    tr!("Title Gained"),
+                    lfmt!("You have earned '{name}'", name = title.name()),
                 ));
             }
         }
         self.earned_titles = Some(earned);
     }
 
-    fn observe_tasks(&mut self, board: full::Reply, notices: &mut VecDeque<String>) {
+    fn observe_tasks(&mut self, board: full::Reply, notices: &mut VecDeque<Notice>) {
         if let Some(previous) = self.task_board.replace(board)
             && let Some(board) = &self.task_board
             && previous.period == board.period
@@ -52,11 +49,11 @@ impl Queue {
                 && before.active == after.active
                 && let Some(task) = &after.active
             {
-                notices.push_back(format!(
+                notices.push_back(Notice::line(format!(
                     "{} {}",
                     oteryn_client_ui::localization::tr("Bounty task completed:"),
                     creature_name(&task.race),
-                ));
+                )));
             }
             if previous.weekly.started && board.weekly.started {
                 for (before, after) in previous.weekly.kills.iter().zip(&board.weekly.kills) {
@@ -66,11 +63,11 @@ impl Queue {
                         && before.current < before.required
                         && after.current >= after.required
                     {
-                        notices.push_back(format!(
+                        notices.push_back(Notice::line(format!(
                             "{} {}",
                             oteryn_client_ui::localization::tr("Weekly task completed:"),
                             creature_name(&after.race),
-                        ));
+                        )));
                     }
                 }
             }
@@ -85,29 +82,14 @@ impl Queue {
 pub(super) fn install(app: &mut App) {
     app.init_resource::<Queue>()
         .add_systems(Startup, setup.after(super::super::setup))
-        .add_systems(Update, (feed, project).chain());
+        .add_systems(Update, (feed, paper::project).chain());
 }
-fn setup(mut commands: Commands, skins: Res<Skins>) {
-    spawn_banner(&mut commands, skins.font.clone());
-}
-fn spawn_banner(commands: &mut Commands, font: Handle<Font>) {
-    commands
-        .spawn((
-            Banner,
-            bevy::ui_widgets::Button,
-            oteryn_client_ui_bevy::text("", oteryn_client_ui_bevy::font(font, false)),
-            Node {
-                position_type: PositionType::Absolute,
-                top: px(110.),
-                left: percent(20.),
-                max_width: percent(55.),
-                display: Display::None,
-                ..default()
-            },
-            GlobalZIndex(31),
-        ))
-        .try_insert((Pickable::default(), TextLayout::default()))
-        .observe(click);
+fn setup(
+    mut commands: Commands,
+    skins: Res<Skins>,
+    regions: Res<crate::bevy_shell::game_ui::GameRegions>,
+) {
+    paper::spawn(&mut commands, skins.font.clone(), Some(&regions));
 }
 fn feed(mut owner: NonSendMut<HostOwner>, time: Res<Time>, mut queue: ResMut<Queue>) {
     let generation = owner.play.as_ref().map(|_| owner.generation());
@@ -118,7 +100,12 @@ fn feed(mut owner: NonSendMut<HostOwner>, time: Res<Time>, mut queue: ResMut<Que
         };
     }
     if let Some(play) = &owner.play {
-        let mut notices = play.link.take_achievement_banners();
+        let mut notices: VecDeque<_> = play
+            .link
+            .take_achievement_banners()
+            .into_iter()
+            .map(Notice::line)
+            .collect();
         let (screen_banners, _, _, namespace) = play.view.screen_message_controls();
         let banners_enabled = owner.settings.preferences.game_window.banner && screen_banners;
         let existing_notices = notices.len();
@@ -164,8 +151,9 @@ fn feed(mut owner: NonSendMut<HostOwner>, time: Res<Time>, mut queue: ResMut<Que
                     .is_none_or(|last| notice.server_sequence > last)
             {
                 let name = oteryn_client_ui::prey::creature_label(creature);
-                notices.push_back(format!(
-                    "Echo Warden Killed — {name}. You received {charm_points} Charm Points."
+                notices.push_back(Notice::new(
+                    "Echo Warden Killed",
+                    format!("{name}. You received {charm_points} Charm Points."),
                 ));
                 queue.leader_kill_sequence = Some(notice.server_sequence);
             }
@@ -176,17 +164,27 @@ fn feed(mut owner: NonSendMut<HostOwner>, time: Res<Time>, mut queue: ResMut<Que
             let learned = queue.learned_spells.get_or_insert_default();
             for spell in spells.catalog.entries() {
                 if spell.learned && learned.insert(spell.cast_index) && !initial_catalogue {
-                    notices.push_back(format!("Unlocked spell: {}", spell.name));
+                    notices.push_back(Notice::new("Unlocked spell", spell.name.clone()));
                 }
             }
         } else {
             queue.learned_spells = None;
         }
         let preferences = &owner.settings.preferences.screenshots;
-        if notices.len() > existing_notices
+        let screenshot = notices.len() > existing_notices
             && preferences.on_achievement
-            && !preferences.automatic_disabled
-        {
+            && !preferences.automatic_disabled;
+        // The options for a level and a skill take their screenshot.
+        let skills = play.link.skill_progress_panel();
+        notices.extend(
+            queue.progress.observe(
+                skills.complete.map(|complete| complete.level),
+                skills
+                    .snapshot
+                    .map(|snapshot| snapshot.skills.map(|skill| skill.level)),
+            ),
+        );
+        if screenshot {
             owner.settings.request_screenshot();
         }
         if !banners_enabled {
@@ -214,47 +212,14 @@ fn click(
         queue.next(time.elapsed());
     }
 }
-fn project(
-    time: Res<Time>,
-    mut queue: ResMut<Queue>,
-    mut banners: Query<(&mut Text, &mut TextColor, &mut Node), With<Banner>>,
-) {
-    if queue.current.as_ref().is_some_and(|(_, start)| {
-        time.elapsed().saturating_sub(*start) >= FADE_IN + HOLD + FADE_OUT
-    }) {
-        queue.next(time.elapsed());
-    }
-    for (mut text, mut color, mut node) in &mut banners {
-        let (value, alpha) = queue.current.as_ref().map_or(("", 0.), |(text, start)| {
-            let elapsed = time.elapsed().saturating_sub(*start);
-            let alpha = if elapsed < FADE_IN {
-                elapsed.as_secs_f32() / FADE_IN.as_secs_f32()
-            } else if elapsed <= FADE_IN + HOLD {
-                1.
-            } else {
-                1. - (elapsed - FADE_IN - HOLD).as_secs_f32() / FADE_OUT.as_secs_f32()
-            };
-            (text.as_str(), alpha)
-        });
-        if text.0 != value {
-            text.0 = value.to_owned();
-        }
-        color.0.set_alpha(alpha);
-        let display = if queue.current.is_some() {
-            Display::Flex
-        } else {
-            Display::None
-        };
-        if node.display != display {
-            node.display = display;
-        }
-    }
-}
+mod paper;
 
 #[cfg(test)]
 mod batch21_wire;
 #[cfg(test)]
 mod leader_monster_tests;
+#[cfg(test)]
+mod progress_tests;
 
 #[cfg(test)]
 mod tests {
@@ -291,8 +256,8 @@ mod tests {
         app.insert_non_send(owner)
             .init_resource::<Time>()
             .init_resource::<Queue>()
-            .add_systems(Update, (feed, project).chain());
-        spawn_banner(&mut app.world_mut().commands(), Handle::default());
+            .add_systems(Update, (feed, paper::project).chain());
+        paper::spawn(&mut app.world_mut().commands(), Handle::default(), None);
         Ok((app, outbox, commands))
     }
     #[test]
@@ -327,13 +292,7 @@ mod tests {
             })]);
             app.update();
         }
-        assert_eq!(
-            app.world_mut()
-                .query_filtered::<&Text, With<Banner>>()
-                .single(app.world())?
-                .0,
-            "Unlocked mount: horse"
-        );
+        assert_eq!(text(&mut app), "Unlocked mount: horse");
         app.world_mut()
             .non_send_mut::<HostOwner>()
             .settings
@@ -411,7 +370,7 @@ mod tests {
                         .settings
                         .manual_capture_requested()
                 );
-                advance(&mut app, 3700);
+                advance(&mut app, SHOWN);
                 assert!(text(&mut app).is_empty());
             }
         }
@@ -447,13 +406,7 @@ mod tests {
             },
         })]);
         app.update();
-        assert_eq!(
-            app.world_mut()
-                .query_filtered::<&Text, With<Banner>>()
-                .single(app.world())?
-                .0,
-            "Quest completed: Quest 1"
-        );
+        assert_eq!(text(&mut app), "Quest completed: Quest 1");
         Ok(())
     }
     pub(super) fn send(outbox: &crate::play::Outbox, count: u32) {
@@ -477,16 +430,28 @@ mod tests {
             .advance_by(std::time::Duration::from_millis(millis));
         app.update();
     }
+    /// How long one banner takes, with the paper that rolls open and up.
+    pub(super) const SHOWN: u64 = 4420;
+    /// The title and the words of the banner, as "title: words".
     pub(super) fn text(app: &mut App) -> String {
-        app.world_mut()
-            .query_filtered::<&Text, With<Banner>>()
-            .iter(app.world())
-            .map(|t| t.0.clone())
-            .collect()
+        let world = app.world_mut();
+        let mut texts = world.query::<(&Text, Has<paper::Title>, Has<paper::Words>)>();
+        let mut of = |title: bool| {
+            texts
+                .iter(world)
+                .find(|(_, is_title, words)| if title { *is_title } else { *words })
+                .map(|(text, ..)| text.0.clone())
+                .unwrap_or_default()
+        };
+        [of(true), of(false)]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(": ")
     }
-    fn alpha(app: &mut App) -> f32 {
+    pub(super) fn alpha(app: &mut App) -> f32 {
         app.world_mut()
-            .query_filtered::<&TextColor, With<Banner>>()
+            .query_filtered::<&TextColor, With<paper::Title>>()
             .iter(app.world())
             .map(|t| t.0.alpha())
             .sum()
@@ -501,9 +466,9 @@ mod tests {
         for n in 1..=40 {
             assert_eq!(
                 text(&mut app),
-                oteryn_client_ui::achievement_notices::advancement_text(&format!("Earned {n}"))
+                format!("New Achievement: You have earned 'Earned {n}'")
             );
-            advance(&mut app, 3700);
+            advance(&mut app, SHOWN);
         }
         assert!(text(&mut app).is_empty());
         Ok(())
@@ -514,6 +479,8 @@ mod tests {
         send(&outbox, 1);
         app.update();
         assert_eq!(alpha(&mut app), 0.);
+        advance(&mut app, 360);
+        assert_eq!(alpha(&mut app), 0., "the paper is open, the words come now");
         advance(&mut app, 200);
         assert_eq!(alpha(&mut app), 0.5);
         advance(&mut app, 200);
@@ -523,6 +490,9 @@ mod tests {
         advance(&mut app, 150);
         assert!((alpha(&mut app) - 0.5).abs() < 0.001);
         advance(&mut app, 150);
+        assert_eq!(alpha(&mut app), 0., "the paper rolls up without words");
+        assert!(!text(&mut app).is_empty());
+        advance(&mut app, 360);
         assert!(text(&mut app).is_empty());
         Ok(())
     }
@@ -550,7 +520,7 @@ mod tests {
         app.update();
         app.update();
         assert!(text(&mut app).contains("Earned 1"));
-        advance(&mut app, 3700);
+        advance(&mut app, SHOWN);
         assert!(text(&mut app).is_empty());
         send(&outbox, 2);
         app.update();
@@ -568,7 +538,7 @@ mod tests {
         send(&outbox, 2);
         app.update();
         assert!(text(&mut app).contains("Earned 1"));
-        advance(&mut app, 3700);
+        advance(&mut app, SHOWN);
         assert!(text(&mut app).contains("Earned 2"));
         app.world_mut().non_send_mut::<HostOwner>().close();
         app.update();
@@ -595,7 +565,7 @@ mod tests {
         app.update();
         for value in [3, 1, 2] {
             assert!(text(&mut app).contains(&format!("Earned {value}")));
-            advance(&mut app, 3700);
+            advance(&mut app, SHOWN);
         }
         assert!(text(&mut app).is_empty());
         Ok(())
@@ -714,7 +684,7 @@ mod tests {
         }
         app.update();
         assert_eq!(text(&mut app), "Weapon proficiency improved: Sword");
-        advance(&mut app, 3700);
+        advance(&mut app, SHOWN);
         assert!(text(&mut app).is_empty());
         Ok(())
     }
@@ -770,7 +740,7 @@ mod tests {
         }
         assert_eq!(
             text(&mut app),
-            format!("Unlocked title: {}", unlocked.name())
+            format!("Title Gained: You have earned '{}'", unlocked.name())
         );
         assert!(
             app.world()
@@ -778,7 +748,7 @@ mod tests {
                 .settings
                 .manual_capture_requested()
         );
-        advance(&mut app, 3700);
+        advance(&mut app, SHOWN);
         assert!(text(&mut app).is_empty());
         Ok(())
     }
@@ -822,7 +792,7 @@ mod tests {
         }
         assert_eq!(
             text(&mut app),
-            format!("Unlocked title: {}", unlocked.name())
+            format!("Title Gained: You have earned '{}'", unlocked.name())
         );
         assert!(
             app.world()
@@ -940,7 +910,7 @@ mod tests {
                 .settings
                 .manual_capture_requested()
         );
-        advance(&mut app, 3700);
+        advance(&mut app, SHOWN);
         assert!(text(&mut app).is_empty());
         Ok(())
     }
@@ -972,7 +942,7 @@ mod tests {
                 .settings
                 .manual_capture_requested()
         );
-        advance(&mut app, 3700);
+        advance(&mut app, SHOWN);
         assert!(text(&mut app).is_empty());
         Ok(())
     }

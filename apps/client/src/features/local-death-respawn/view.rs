@@ -6,6 +6,15 @@ use oteryn_client_ui::{
 use oteryn_session::death_protection::DeathOutcome;
 
 impl PlayView {
+    /// The words of the reference death window (playerdeath.lua, `deathTexts.regular`). The other
+    /// two texts name a reduced penalty, which the server does not send.
+    #[cfg(bevy_shell)]
+    pub(crate) fn death_window_text(&self) -> Option<&'static str> {
+        (self.death.awaiting_acknowledgement() && !self.death.accepted()).then_some(tr!(
+            "Alas! Brave adventurer, you have met a sad fate.\nBut do not despair, for the gods will bring you back\ninto this world in exchange for a small sacrifice\n\nSimply click on Ok to resume your journeys!"
+        ))
+    }
+
     /// Server-confirmed death notice for shared native frontends.
     pub fn death_modal_notice(&self) -> Option<String> {
         self.death

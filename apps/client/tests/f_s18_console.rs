@@ -190,9 +190,9 @@ fn native_console_labels_recipient_speech_and_allows_retry_after_yell_refusal() 
                 assert_eq!(
                     lines,
                     [
-                        "[Say] Fixture Hero: Meet here",
-                        "[Whisper] Fixture Hero: pspsps",
-                        "[Yell] Fixture Hero: MEET HERE",
+                        "Fixture Hero: Meet here",
+                        "Fixture Hero: pspsps",
+                        "Fixture Hero: MEET HERE",
                     ]
                 );
 

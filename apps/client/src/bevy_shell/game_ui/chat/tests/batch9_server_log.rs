@@ -62,7 +62,7 @@ pub(super) fn console(size: [u32; 2]) -> TestResult<Live> {
     Ok(live)
 }
 
-fn status(live: &mut Live, base: u64, text: &str) -> TestResult {
+pub(super) fn status(live: &mut Live, base: u64, text: &str) -> TestResult {
     let payload = zones_nologout::encode_server_message(&ServerMessage::StatusText(text.into()))
         .map_err(|error| format!("{error:?}"))?;
     live.server

@@ -32,13 +32,9 @@ fn contains_link(text: &str) -> bool {
 }
 type ChatText = Or<(With<Transcript>, With<Field>)>;
 fn queue_copy(
-    owner: NonSend<HostOwner>,
     mut rows: Query<(Entity, &mut EditableText), ChatText>,
     mut queued: ResMut<QueuedCopies>,
 ) {
-    if !owner.settings.preferences.confirm_copy_link {
-        return;
-    }
     for (entity, mut field) in &mut rows {
         if let Some(index) = field
             .pending_edits
@@ -51,20 +47,28 @@ fn queue_copy(
         }
     }
 }
+/// Ctrl+C copies the marked text of the input, and without one the marked lines of the log.
 fn finish_copy(
+    state: Res<ChatState>,
     mut rows: Query<&mut EditableText, ChatText>,
     mut queued: ResMut<QueuedCopies>,
     mut commands: Commands,
 ) {
     for (entity, mut edits) in queued.0.drain(..) {
+        let lines = super::selection::text(&state.row_entities, |row| rows.get(row).ok());
         let Ok(mut field) = rows.get_mut(entity) else {
             continue;
         };
         // A pending asynchronous paste can defer the selection preceding this copy.
         if field.pending_paste.is_none() && field.pending_edits.is_empty() {
             edits.remove(0);
-            if let Some(text) = field.editor().selected_text() {
-                commands.trigger(Request(text.to_owned()));
+            let own = field
+                .editor()
+                .selected_text()
+                .filter(|text| !text.is_empty() && !state.row_entities.contains(&entity))
+                .map(str::to_owned);
+            if let Some(text) = own.or(lines) {
+                commands.trigger(Request(text));
             }
         }
         field.pending_edits.append(&mut edits);

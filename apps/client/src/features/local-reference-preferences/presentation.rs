@@ -32,22 +32,41 @@ impl Default for ConsolePreferences {
             public_rooms: [false; 8],
             conversations: Vec::new(),
             communication: CommunicationPreferences::default(),
-            local_channels: [true, true, false],
-            auto_private_tabs: true,
+            local_channels: [true, true, true],
+            auto_private_tabs: false,
             join_leave: true,
             events: true,
             information: true,
-            levels: false,
+            levels: true,
             seconds: false,
             status: true,
-            timestamps: false,
+            timestamps: true,
             visible: [true; 5],
-            mode_labels: true,
+            mode_labels: false,
             dropped: true,
             feedback: true,
             line_limit: 1000,
         }
     }
+}
+
+/// The order of the VIP list.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VipSort {
+    Name,
+    #[default]
+    Status,
+    Icon,
+}
+
+/// How the player set up the VIP list; OTClient keeps it in `VipList` of its settings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct VipListPreferences {
+    pub sort: VipSort,
+    pub hide_offline: bool,
+    pub grouped: bool,
 }
 
 /// The names and check boxes of the Ignore List window.

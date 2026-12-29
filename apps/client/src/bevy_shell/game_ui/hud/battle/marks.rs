@@ -15,6 +15,27 @@ fn caption_transform(available: f32, text: f32) -> UiTransform {
     transform
 }
 
+/// The colours of a row's name and of the frame around its creature (`CreatureButtonColors` in
+/// OTClient's `uicreaturebutton.lua`): red for the target, green for the followed one.
+pub(super) fn row_colors(
+    entity: EntityRef,
+    target: Option<EntityRef>,
+    follow: Option<EntityRef>,
+    hovered: bool,
+) -> (Color, Color) {
+    let marked = if target == Some(entity) {
+        Some([Color::srgb_u8(255, 0, 0), Color::srgb_u8(255, 136, 136)])
+    } else if follow == Some(entity) {
+        Some([Color::srgb_u8(0, 255, 0), Color::srgb_u8(136, 255, 136)])
+    } else {
+        None
+    };
+    let [name, lit] = marked.unwrap_or([Color::srgb_u8(136, 136, 136), Color::WHITE]);
+    let name = if hovered { lit } else { name };
+    let framed = marked.is_some() || hovered;
+    (name, if framed { name } else { Color::NONE })
+}
+
 #[allow(clippy::too_many_arguments, clippy::type_complexity)] // Captions and their glyph marks share one battle row.
 pub(in crate::bevy_shell::game_ui::hud) fn captions(
     owner: NonSend<HostOwner>,
@@ -29,6 +50,7 @@ pub(in crate::bevy_shell::game_ui::hud) fn captions(
     )>,
     parents: Query<&ChildOf>,
     entries: Query<&Hovered, With<Chord>>,
+    mut frames: Query<(&TargetFrame, &mut BorderColor, &ChildOf)>,
     mut marks: Query<(&glyphs::Mark, &mut ImageNode, &mut Node)>,
     mut glyphs: Local<glyphs::Glyphs>,
     mut images: ResMut<Assets<Image>>,
@@ -39,22 +61,23 @@ pub(in crate::bevy_shell::game_ui::hud) fn captions(
     let party = play.link.party_skull_panel();
     let (graphics, _) = play.view.scene().hud_graphics();
     glyphs.project(graphics, &party.icons, &mut images, &time, &mut marks);
+    let target = panel.combat.and_then(|combat| combat.target);
+    let follow = play.link.actor_live_state().follow_target();
+    let modal = owner.modal_active();
+    let lit = |entry: Entity| !modal && entries.get(entry).is_ok_and(|hover| hover.get());
+    for (frame, mut border, parent) in &mut frames {
+        let (_, color) = row_colors(frame.0, target, follow, lit(parent.parent()));
+        border.set_if_neq(BorderColor::all(color));
+    }
     for (row, mut text, mut tint, parent, node, layout, mut transform) in &mut captions {
         let fit = caption_transform(node.size().x, layout.size.x);
         if *transform != fit {
             *transform = fit;
         }
-        let highlighted = !owner.modal_active()
-            && parents
-                .get(parent.parent())
-                .ok()
-                .and_then(|item| entries.get(item.parent()).ok())
-                .is_some_and(|hover| hover.get());
-        let next = if highlighted {
-            Color::srgb_u8(247, 247, 247)
-        } else {
-            Color::srgb_u8(192, 192, 192)
-        };
+        let highlighted = parents
+            .get(parent.parent())
+            .is_ok_and(|item| lit(item.parent()));
+        let (next, _) = row_colors(row.0, target, follow, highlighted);
         if tint.0 != next {
             tint.0 = next;
         }
@@ -65,30 +88,8 @@ pub(in crate::bevy_shell::game_ui::hud) fn captions(
         else {
             continue;
         };
-        let mut caption = name(actor);
-        for label in oteryn_client_ui::native_creature_icons::labels(actor) {
-            if !caption.is_empty() {
-                caption.push(' ');
-            }
-            caption.push_str(&label);
-        }
-        if let Some(icon) = party.icons.iter().find(|icon| icon.entity == row.0)
-            && let Some(skull) = [
-                "Yellow skull",
-                "Green skull",
-                "White skull",
-                "Red skull",
-                "Black skull",
-                "Orange skull",
-            ]
-            .get(usize::from(icon.skull).wrapping_sub(1))
-        {
-            caption.push_str(" · ");
-            caption.push_str(skull);
-        }
-        if let Some(emblem) = play.view.battle_guild_mark(row.0) {
-            caption.push_str(&format!(" · {emblem:?}"));
-        }
+        // Skulls, shields and icons are pictures; the name stays the name.
+        let caption = name(actor);
         if text.0 != caption {
             text.0 = caption;
         }

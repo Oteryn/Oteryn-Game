@@ -31,8 +31,7 @@ fn console_controls_preserve_tab_filters_and_temporary_mode_reaches_session_once
                 assert!(link.chat_panel().console.show_messages);
                 link.chat_console_tab(ConsoleTab::Private);
                 assert!(!link.chat_panel().console.show_messages);
-                link.chat_console_mode();
-                assert_eq!(link.chat_panel().console.mode, ComposerMode::Auto);
+                link.chat_set_mode(ComposerMode::Auto);
                 link.chat_text("hello".into());
                 link.chat_request(Mode::Say, "");
                 assert!(
@@ -317,6 +316,7 @@ fn communication_form_switches_filter_private_lines_and_preserves_membership() -
     {
         let mut mailbox = crate::play::mailbox::lock(&outbox.0);
         mailbox.chat.recipients.clear();
+        mailbox.chat.console.filters.auto_private_tabs = true;
         mailbox.chat.console.sync_conversations(
             &[ChatLine::Private {
                 speaker_name: "Hidden".into(),

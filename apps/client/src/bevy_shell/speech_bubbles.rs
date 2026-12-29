@@ -20,6 +20,7 @@ mod tests;
 pub(super) struct SpeechBubbles {
     texts: Texts,
     received: Option<u64>,
+    npc_entries: Option<u64>,
     dismissals: u64,
     scope: Option<(u64, u64)>,
     entities: Vec<Entity>,
@@ -38,6 +39,7 @@ pub(super) fn project(
     let (Some(play), Some(window), Some(skins)) = (&owner.play, window.single().ok(), skins) else {
         state.texts.clear();
         state.received = None;
+        state.npc_entries = None;
         state.scope = None;
         for entity in state.entities.drain(..) {
             commands.entity(entity).despawn();
@@ -50,6 +52,7 @@ pub(super) fn project(
     if state.scope != Some(scope) {
         state.texts.clear();
         state.received = None;
+        state.npc_entries = None;
         state.scope = Some(scope);
     }
     // Lines already in the log when the map opens are history, not speech.
@@ -63,6 +66,15 @@ pub(super) fn project(
         }
     }
     state.received = Some(panel.received);
+    let console = &panel.console;
+    if let Some(seen) = state.npc_entries {
+        let fresh = usize::try_from(console.npc_entries.wrapping_sub(seen)).unwrap_or(usize::MAX);
+        let old = console.npc_log.len().saturating_sub(fresh);
+        for speech in console.npc_log[old..].iter().filter_map(Speech::from_npc) {
+            state.texts.add(&speech, now);
+        }
+    }
+    state.npc_entries = Some(console.npc_entries);
     let dismissals = play.view.screen_message_controls().2;
     if state.dismissals != dismissals {
         state.texts.clear();
@@ -76,6 +88,7 @@ pub(super) fn project(
             &Speech {
                 name: String::new(),
                 mode: oteryn_session::ChatSpeechMode::MonsterSay,
+                npc: false,
                 text,
                 position: (position.x, position.y, position.floor),
             },
@@ -105,7 +118,7 @@ pub(super) fn project(
             .view
             .camera_offset(std::time::Instant::now())
             .unwrap_or([0.; 2]);
-        let rgb = logic::colour(text.mode());
+        let rgb = logic::colour(text.mode(), text.npc());
         let colour = Color::srgb_u8(rgb[0], rgb[1], rgb[2]);
         let Some(entity) = state.entities.get(index).copied() else {
             state.entities.push(

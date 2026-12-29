@@ -71,10 +71,14 @@ impl ExchangeProjection for SupportDelivery {
     ) -> ExchangeReduction {
         let result = match reply {
             ExchangeReply::Feature(reply) => {
-                if matches!(reply.status, oteryn_session::CommandStatus::Accepted | oteryn_session::CommandStatus::DuplicateReplay)
-                    && reply.payload == [1]
+                if matches!(
+                    reply.status,
+                    oteryn_session::CommandStatus::Accepted
+                        | oteryn_session::CommandStatus::DuplicateReplay
+                ) && reply.payload == [1]
                 {
-                    let text = if self.command.kind == oteryn_client_runtime::support_intake::CRASH {
+                    let text = if self.command.kind == oteryn_client_runtime::support_intake::CRASH
+                    {
                         tr!("Crash report delivered.")
                     } else {
                         tr!("Survey delivered.")
@@ -130,10 +134,7 @@ impl Outbox {
                 settlement.result,
             );
             let mut mailbox = lock(&self.0);
-            let received = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs();
+            let received = crate::play::feature_0007_chat::view::clock::local_seconds();
             mailbox.chat.console.push_notice(
                 oteryn_client_ui::chat::NoticeClass::Status,
                 &text,
@@ -157,15 +158,26 @@ mod tests {
 
     fn settle(mailbox: &mut Mailbox, kind: u32, id: u64) {
         let mut delivery = SupportDelivery {
-            command: FeatureCommand { capability: 462, kind, payload: Vec::new() },
+            command: FeatureCommand {
+                capability: 462,
+                kind,
+                payload: Vec::new(),
+            },
             path: PathBuf::from(format!("support-{id}")),
         };
-        assert!(matches!(delivery.reduce(mailbox, ExchangeReply::Feature(GatedCommandResult {
-            command_id: id,
-            server_sequence: id,
-            status: CommandStatus::Accepted,
-            payload: vec![1],
-        }), true), ExchangeReduction::Applied));
+        assert!(matches!(
+            delivery.reduce(
+                mailbox,
+                ExchangeReply::Feature(GatedCommandResult {
+                    command_id: id,
+                    server_sequence: id,
+                    status: CommandStatus::Accepted,
+                    payload: vec![1],
+                }),
+                true
+            ),
+            ExchangeReduction::Applied
+        ));
     }
 
     #[test]
@@ -184,10 +196,22 @@ mod tests {
     #[test]
     fn s6fu1_support_exit_translates_both_receipts_in_every_locale() {
         for (language, crash, survey) in [
-            (Language::De, "Absturzbericht übermittelt.", "Umfrage übermittelt."),
-            (Language::Es, "Informe de fallo enviado.", "Encuesta enviada."),
+            (
+                Language::De,
+                "Absturzbericht übermittelt.",
+                "Umfrage übermittelt.",
+            ),
+            (
+                Language::Es,
+                "Informe de fallo enviado.",
+                "Encuesta enviada.",
+            ),
             (Language::Pl, "Raport o awarii wysłany.", "Ankieta wysłana."),
-            (Language::Pt, "Relatório de falha enviado.", "Pesquisa enviada."),
+            (
+                Language::Pt,
+                "Relatório de falha enviado.",
+                "Pesquisa enviada.",
+            ),
             (Language::Sv, "Kraschrapport skickad.", "Enkät skickad."),
             (Language::En, "Crash report delivered.", "Survey delivered."),
         ] {

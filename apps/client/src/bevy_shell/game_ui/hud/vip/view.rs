@@ -173,7 +173,6 @@ pub(super) fn project(
         (Without<VipNameLabel>, Without<Message>),
     >,
     guard: ModalGuard,
-    presentation: Res<presentation::Preferences>,
 ) {
     let generation = owner.generation();
     if state.generation != Some(generation) || owner.play.is_none() {
@@ -250,7 +249,7 @@ pub(super) fn project(
     let mut projected = Vec::new();
     for entry in entries {
         let mut added = false;
-        if presentation.grouped
+        if owner.settings.preferences.vip_list.grouped
             && let Ok(snapshot) = &snapshot
         {
             for group in &snapshot.groups {
@@ -333,13 +332,25 @@ pub(super) fn project(
             continue;
         };
         let value = if role.description {
-            entry.description.as_deref().unwrap_or("")
+            // chsw (capability 513): the tooltip names the Channel of an Online contact.
+            let channel = live_rows
+                .get(&role.entry)
+                .filter(|live| live.channel.is_some())
+                .map(|live| oteryn_client_ui::social_channel::vip_entry_text(&channel_names, live));
+            entry
+                .description
+                .iter()
+                .filter(|text| !text.is_empty())
+                .cloned()
+                .chain(channel)
+                .collect::<Vec<_>>()
+                .join("\n")
         } else {
-            vip_icon_text(entry.icon)
+            vip_icon_text(entry.icon).to_owned()
         };
         if text.0 != value {
             // Regrouping can despawn the icon along with its previous row.
-            commands.entity(entity).try_insert(Text::new(value));
+            commands.entity(entity).try_insert(Text::new(value.clone()));
         }
         if role.description {
             let at = target
@@ -379,29 +390,8 @@ pub(super) fn project(
             continue;
         };
         let live = live_rows.get(&entry.entry).copied();
-        // chsw (capability 513): an Online row names the Channel ("Online — Aurelia-3").
-        let shown = live.filter(|value| value.channel.is_some()).map_or_else(
-            || entry.name.clone(),
-            |value| oteryn_client_ui::social_channel::vip_entry_text(&channel_names, value),
-        );
-        let shown = if presentation.grouped {
-            let name = label
-                .group
-                .and_then(|id| {
-                    snapshot
-                        .as_ref()
-                        .ok()?
-                        .groups
-                        .iter()
-                        .find(|g| g.group == id)
-                })
-                .map_or("Ungrouped", |group| group.name.as_str());
-            format!("{name} · {shown}")
-        } else {
-            shown
-        };
-        if text.0 != shown {
-            text.0 = shown;
+        if text.0 != entry.name {
+            text.0.clone_from(&entry.name);
         }
         let status = live.map(|value| value.status);
         // TibiaStyle VipOnline/VipOffline/VipPending; no inferred online status.

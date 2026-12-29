@@ -274,16 +274,28 @@ fn remember(
         state.remember = event.value;
     }
 }
+/// The only button of a dialog that asks nothing.
+fn read_only_button(panel: &oteryn_client_ui::server_modal::Panel) -> Option<u8> {
+    let dialog = panel.active.as_ref()?;
+    match dialog.buttons.as_slice() {
+        [(id, _)] if panel.active_input.is_none() && dialog.choices.is_empty() => Some(*id),
+        _ => None,
+    }
+}
 fn keyboard(
     guard: ModalGuard,
     overlays: Query<Entity, With<Overlay>>,
-    focused_checkbox: (Res<InputFocus>, Query<(), With<bevy::ui_widgets::Checkbox>>),
+    focused: (
+        Res<InputFocus>,
+        Query<(), With<bevy::ui_widgets::Checkbox>>,
+        Query<(), With<Action>>,
+    ),
     mut keys: MessageReader<bevy::input::keyboard::KeyboardInput>,
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
     input: Query<(Entity, &EditableText), With<ValueField>>,
 ) {
-    let (focus, checkboxes) = focused_checkbox;
+    let (focus, checkboxes, buttons) = focused;
     if !overlays.single().is_ok_and(|overlay| guard.allows(overlay)) {
         keys.clear();
         return;
@@ -328,15 +340,30 @@ fn keyboard(
             event.key_code,
             KeyCode::Escape | KeyCode::Enter | KeyCode::NumpadEnter
         ) {
+            let escape = event.key_code == KeyCode::Escape;
+            // Enter in a letter is a new line; only its Ok button sends the text.
+            if !escape
+                && focus
+                    .get()
+                    .and_then(|entity| input.get(entity).ok())
+                    .is_some_and(|(_, text)| text.allow_newlines)
+            {
+                continue;
+            }
             let button = owner
                 .play
                 .as_ref()
                 .and_then(|p| p.link.server_modal_panel())
                 .and_then(|p| {
-                    oteryn_client_ui::server_modal_defaults::keyboard_button(
-                        &p.panel,
-                        event.key_code == KeyCode::Escape,
-                    )
+                    oteryn_client_ui::server_modal_defaults::keyboard_button(&p.panel, escape)
+                        .or_else(|| {
+                            // A text to read closes on both keys. A focused button takes Enter
+                            // itself.
+                            let on_button =
+                                focus.get().is_some_and(|entity| buttons.contains(entity));
+                            let numpad = event.key_code == KeyCode::NumpadEnter;
+                            read_only_button(&p.panel).filter(|_| escape || numpad || !on_button)
+                        })
                 });
             if let Some(button) = button
                 && let Ok(overlay) = overlays.single()

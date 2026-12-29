@@ -17,7 +17,6 @@ type Fixture = (
 fn editor_app() -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
     let (host, commands, outbox) = fixture()?;
     outbox.bevy_npc_dialogue_supported();
-    host.play.as_ref().ok_or("play")?.link.npc_shop_close();
     reply(&outbox, &["Welcome. Ask for {trade}."]);
     let mut app = App::new();
     app.add_plugins((

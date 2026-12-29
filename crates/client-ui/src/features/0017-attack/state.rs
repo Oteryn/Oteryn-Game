@@ -10,7 +10,12 @@ pub struct BattlePanel {
     /// Visible actors in arrival order, including non-attackable NPCs.
     pub visible_actors: Vec<WorldSpatialEntity>,
     pub rows: Vec<WorldSpatialEntity>,
+    /// The server's state. [`BattlePanel::shown`] adds what the player asked for since.
     pub combat: Option<ActorCombatState>,
+    /// The target and mode commands without an answer, oldest first.
+    pub sent: std::collections::VecDeque<CombatCommand>,
+    /// Accepted commands whose new state has not arrived yet.
+    pub accepted: Vec<(CombatCommand, std::time::Instant)>,
     pub feedback: Option<&'static str>,
 }
 

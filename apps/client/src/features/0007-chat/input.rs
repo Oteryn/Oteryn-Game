@@ -30,7 +30,7 @@ impl PlayLink {
         let mut mailbox = lock(&self.mailbox);
         // `drafts` is the count the editor's text belongs to: a text the server's channel close
         // discarded since then is not sent.
-        if mailbox.chat.pending || mailbox.chat.console.drafts != drafts {
+        if mailbox.chat.console.drafts != drafts {
             return None;
         }
         mailbox.chat.text = text.to_owned();
@@ -40,7 +40,10 @@ impl PlayLink {
             true,
         );
         let completion = ChatCompletion::default();
+        // The session sends the lines in order, so a second one does not wait for the answer.
+        let waiting = std::mem::take(&mut mailbox.chat.pending);
         if !enqueue_message(&mut mailbox, &self.commands, mode, "", Some(&completion)) {
+            mailbox.chat.pending |= waiting;
             return None;
         }
         let retained = if mailbox.chat.text.starts_with('*') && mailbox.chat.text != text {
@@ -61,11 +64,13 @@ impl PlayLink {
             self.open_chat();
             return true;
         }
-        let off = lock(&self.mailbox).chat.console.mode == oteryn_client_ui::chat::ComposerMode::Off;
-        if oteryn_client_ui::chat::temporary_mode_key(events)
-            || off && oteryn_client_ui::chat::enter_key(events)
-        {
-            lock(&self.mailbox).chat.console.mode = oteryn_client_ui::chat::ComposerMode::Temporary;
+        let off =
+            lock(&self.mailbox).chat.console.mode == oteryn_client_ui::chat::ComposerMode::Off;
+        let keypad = oteryn_client_ui::chat::temporary_mode_key(events);
+        if keypad || off && oteryn_client_ui::chat::enter_key(events) {
+            if off {
+                self.chat_set_mode(oteryn_client_ui::chat::ComposerMode::On);
+            }
             self.open_chat();
             return true;
         }
@@ -113,6 +118,17 @@ fn enqueue_message(
             completion.finish(queued);
         }
         return queued;
+    }
+    // A line of a hotkey is said aloud, whatever tab is open.
+    if let Some(completion) = completion
+        && let Some(sent) =
+            super::super::feature_0003_npc_service::input::composer(mailbox, commands)
+    {
+        if sent {
+            super::super::feature_0233_player_typing::input::composer(mailbox, commands, false);
+        }
+        completion.finish(sent);
+        return sent;
     }
     if let Some(guest) = oteryn_client_ui::chat_guild_guest::request(&mut mailbox.chat) {
         let Some((guild, text)) = guest else {

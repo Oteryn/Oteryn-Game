@@ -1,8 +1,74 @@
+use crate::combat_input::PlayCommand;
 use crate::play::{
     PlayLink, PlayView,
+    feature_0007_chat::view::clock,
     mailbox::{Mailbox, lock},
 };
 use oteryn_session::{EntityKind, EntityRef};
+use tokio::sync::mpsc::UnboundedSender;
+
+/// Says a line to an NPC and shows it in the NPCs tab, as OTClient's `sendMessage` does.
+fn talk(
+    mailbox: &mut Mailbox,
+    commands: &UnboundedSender<PlayCommand>,
+    npc: EntityRef,
+    text: &str,
+) -> bool {
+    let Some(intent) = oteryn_client_ui::npc_dialogue::request(&mut mailbox.dialogue, npc, text)
+    else {
+        return false;
+    };
+    let said = intent.text.clone();
+    if commands.send(PlayCommand::NpcTalk(intent)).is_err() {
+        mailbox.dialogue = Default::default();
+        return false;
+    }
+    mailbox.chat.console.said_to_npc(
+        &mailbox.party.own_character_name,
+        &said,
+        clock::local_seconds(),
+    );
+    true
+}
+
+/// Asking for the trade window that the player closed opens it again; other talk does not.
+fn reopen_window(mailbox: &mut Mailbox, said: &str) {
+    if said.trim().eq_ignore_ascii_case("trade") || !mailbox.npc_shop.open {
+        mailbox.npc_dialog_dismissed = false;
+    }
+}
+
+/// A line written in the NPCs tab: to the NPC the player talks to. `None` while the player
+/// talks to nobody; the line is then said aloud, which greets an NPC near the player.
+pub(in crate::play) fn composer(
+    mailbox: &mut Mailbox,
+    commands: &UnboundedSender<PlayCommand>,
+) -> Option<bool> {
+    let console = &mailbox.chat.console;
+    if !mailbox.chat.selected
+        || !console.can_send()
+        || console.current != Some(oteryn_client_ui::chat::ChannelTab::Npc)
+        || oteryn_client_ui::chat::inline_text(&mailbox.chat.text)
+        || !mailbox.dialogue.open
+    {
+        return None;
+    }
+    let npc = mailbox.dialogue.target?;
+    let text = mailbox.chat.text.clone();
+    // The server answers the lines in order, so a second one does not wait for the first.
+    let waiting = std::mem::take(&mut mailbox.dialogue.pending);
+    let sent = talk(mailbox, commands, npc, &text);
+    if !sent {
+        mailbox.dialogue.pending = waiting;
+        mailbox.chat.feedback = Some(tr!("The NPC could not complete the request").into());
+        return Some(false);
+    }
+    reopen_window(mailbox, &text);
+    mailbox.chat.feedback = None;
+    mailbox.chat.console.sent();
+    Some(true)
+}
+
 impl PlayView {
     pub fn selected_npc(&self) -> Option<EntityRef> {
         self.npc_at(self.scene.target()?.tile)
@@ -11,7 +77,10 @@ impl PlayView {
         let royal = self.entities.iter().any(|entity| {
             entity.entity == npc
                 && entity.kind == EntityKind::Npc
-                && entity.display_name.as_ref().and_then(|name| name.as_str().ok())
+                && entity
+                    .display_name
+                    .as_ref()
+                    .and_then(|name| name.as_str().ok())
                     == Some("King Tibianus")
         });
         link.npc_dialogue_submit(npc, if royal { "Hail King!" } else { "hi" })
@@ -62,14 +131,20 @@ impl PlayLink {
         let chat = &mailbox.chat;
         let dialogue = &mailbox.dialogue;
         if chat.scope != scope
-            || chat.console.current != Some(oteryn_client_ui::chat::ChannelTab::Npc)
+            || !chat
+                .console
+                .shows_channel(&oteryn_client_ui::chat::ChannelTab::Npc)
             || !dialogue.open
             || dialogue.target != Some(npc)
             || !dialogue.lines.iter().any(|source| source == line)
         {
             return false;
         }
-        self.enqueue_npc_talk(&mut mailbox, npc, keyword)
+        let sent = talk(&mut mailbox, &self.commands, npc, keyword);
+        if sent {
+            reopen_window(&mut mailbox, keyword);
+        }
+        sent
     }
 
     fn npc_dialogue_enqueue(&self, npc: EntityRef, text: &str, context: Option<&[String]>) -> bool {
@@ -82,7 +157,7 @@ impl PlayLink {
         }) {
             return false;
         }
-        if !self.enqueue_npc_talk(&mut mailbox, npc, text) {
+        if !talk(&mut mailbox, &self.commands, npc, text) {
             return false;
         }
         if context.is_none() {
@@ -91,22 +166,6 @@ impl PlayLink {
         true
     }
 
-    fn enqueue_npc_talk(&self, mailbox: &mut Mailbox, npc: EntityRef, text: &str) -> bool {
-        let Some(intent) =
-            oteryn_client_ui::npc_dialogue::request(&mut mailbox.dialogue, npc, text)
-        else {
-            return false;
-        };
-        if self
-            .commands
-            .send(crate::combat_input::PlayCommand::NpcTalk(intent))
-            .is_err()
-        {
-            mailbox.dialogue = Default::default();
-            return false;
-        }
-        true
-    }
     pub fn npc_dialogue_input(
         &self,
         events: &[oteryn_input_actions::NormalizedInputEvent],

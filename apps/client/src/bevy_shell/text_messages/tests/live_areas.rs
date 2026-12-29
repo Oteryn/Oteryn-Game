@@ -164,13 +164,13 @@ fn server_messages_use_their_own_place_colour_and_time() -> TestResult {
                 })?;
                 let (place, map) = laid_out(&mut live.client, *area)?;
                 match area {
-                    // OTClient's status line touches the bottom of the map; a warning is
-                    // the lowest of the three labels around its middle.
+                    // OTClient's status line touches the bottom of the map; a warning
+                    // alone is in the middle.
                     Area::Bottom => assert!(
                         map.max.y - place.max.y < map.height() / 20.
                             && place.min.y > map.center().y
                     ),
-                    Area::Center => assert!(place.min.y > map.center().y),
+                    Area::Center => assert!((place.center().y - map.center().y).abs() < 4.),
                     _ => {}
                 }
                 lasts(&mut live, *area, text, *colour)?;
@@ -180,37 +180,30 @@ fn server_messages_use_their_own_place_colour_and_time() -> TestResult {
     })
 }
 
-/// OTClient stacks look, advance and warning, in this order, around the middle of the map.
+/// OTClient stacks look, advance and warning, in this order, in one column around the middle of
+/// the map, so a long text moves the next one down.
 #[test]
-fn an_advance_is_between_the_look_text_and_the_warning() -> TestResult {
+fn a_long_advance_is_right_above_the_warning() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let mut live = with_server_messages(size)?;
-            send(
-                &mut live,
-                0,
-                &ServerMessage::Advance("You advanced.".into()),
-            )?;
+            let long = "You advanced from level 8 to level 9. ".repeat(6);
+            let long = long.trim_end();
+            send(&mut live, 0, &ServerMessage::Advance(long.into()))?;
             send(&mut live, 1, &ServerMessage::Warning("Orcs!".into()))?;
             live.client.wait("both messages", |app| {
-                shows(app, Area::Top, "You advanced.") && shows(app, Area::Center, "Orcs!")
+                shows(app, Area::Top, long) && shows(app, Area::Center, "Orcs!")
             })?;
-            let (advance, _) = laid_out(&mut live.client, Area::Top)?;
+            let (advance, map) = laid_out(&mut live.client, Area::Top)?;
             let (warning, _) = laid_out(&mut live.client, Area::Center)?;
-            let (look, _) = message(&mut live.client.app, Area::Look)
-                .map(|(entity, text, _)| (entity, text))
-                .ok_or("look area")?;
-            let look = live
-                .client
-                .app
-                .world()
-                .get::<UiGlobalTransform>(look)
-                .ok_or("look place")?
-                .translation;
+            assert!(advance.height() > 2. * warning.height(), "{advance:?}");
+            let gap = warning.min.y - advance.max.y;
             assert!(
-                look.y < advance.center().y && advance.center().y < warning.center().y,
-                "look {look:?}, advance {advance:?}, warning {warning:?}"
+                (0. ..6.).contains(&gap),
+                "advance {advance:?}, warning {warning:?}"
             );
+            let middle = (advance.min.y + warning.max.y) / 2.;
+            assert!((middle - map.center().y).abs() < 4.);
         }
         Ok(())
     })

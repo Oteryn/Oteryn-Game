@@ -109,7 +109,7 @@ fn local_chat_input_reaches_session_and_received_private_message_is_visible() ->
                 wait_for(&link, |panel| !panel.pending).await?;
                 link.chat_request(Mode::Private, "Player One");
                 wait_for(&link, |panel| !panel.lines.is_empty()).await?;
-                assert!(panel_text(&link.chat_panel()).contains("[Private] Player One: hello"));
+                assert!(panel_text(&link.chat_panel()).contains("Player One: hello"));
                 let sent = commands.lock().unwrap_or_else(PoisonError::into_inner).clone();
                 assert!(matches!(sent.as_slice(), [ChatIntent::Say { .. }, ChatIntent::Private { recipient_name, .. }] if recipient_name == "Player One"));
                 drop(link);
@@ -125,7 +125,7 @@ fn local_chat_input_reaches_session_and_received_private_message_is_visible() ->
 mod console;
 
 #[test]
-fn n021_alt_d_selects_the_default_tab_and_keypad_enter_sets_temporary_mode()
+fn n021_alt_d_selects_the_default_tab_and_keypad_enter_turns_the_chat_on()
 -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_client_ui::chat::{ComposerMode, ConsoleTab};
     use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
@@ -149,11 +149,12 @@ fn n021_alt_d_selects_the_default_tab_and_keypad_enter_sets_temporary_mode()
         crate::play::mailbox::lock(&link.mailbox).chat.console.tab,
         ConsoleTab::All
     );
+    link.chat_set_mode(ComposerMode::Off);
     assert!(link.chat_input(&press(88, Modifiers::NONE)?));
     assert!(open(), "Keypad Enter opens the console");
     assert_eq!(
         crate::play::mailbox::lock(&link.mailbox).chat.console.mode,
-        ComposerMode::Temporary
+        ComposerMode::On
     );
     Ok(())
 }
@@ -173,7 +174,7 @@ fn enter_opens_only_the_switched_off_chat() -> Result<(), Box<dyn std::error::Er
     for (mode, after) in [
         (ComposerMode::On, None),
         (ComposerMode::Auto, None),
-        (ComposerMode::Off, Some(ComposerMode::Temporary)),
+        (ComposerMode::Off, Some(ComposerMode::On)),
     ] {
         crate::play::mailbox::lock(&link.mailbox).chat.console.mode = mode;
         assert_eq!(link.chat_input(&enter), after.is_some(), "{mode:?}");

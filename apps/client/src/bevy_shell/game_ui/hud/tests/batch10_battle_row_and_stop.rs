@@ -63,7 +63,7 @@ fn framed(app: &mut App, target: EntityRef) -> bool {
         .query_filtered::<(&ChildOf, &BorderColor), With<battle::TargetFrame>>()
         .iter(world)
         .any(|(parent, border)| {
-            Some(parent.parent()) == row && *border == BorderColor::all(Color::srgb_u8(220, 40, 40))
+            Some(parent.parent()) == row && *border == BorderColor::all(Color::srgb_u8(255, 0, 0))
         })
 }
 
@@ -76,7 +76,7 @@ fn stop_button(app: &mut App) -> Option<Entity> {
 }
 
 #[test]
-fn stop_button_cancels_the_attack_and_the_server_clears_the_red_frame() -> TestResult {
+fn stop_button_cancels_the_attack_and_clears_the_red_frame_at_once() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let mut client = meet(EntityKind::Creature, size)?;
@@ -94,10 +94,7 @@ fn stop_button_cancels_the_attack_and_the_server_clears_the_red_frame() -> TestR
             client.command("stop", |command| {
                 matches!(command, PlayCommand::Battle(CombatCommand::Stop)).then_some(())
             })?;
-            assert!(
-                framed(&mut client.app, WANTED),
-                "the target stays until the server ends the attack"
-            );
+            client.wait("the frame to go with the click", |app| !framed(app, WANTED))?;
             client.outbox.bevy_hud_fixture(
                 &[
                     actor(EntityKind::Creature, NEAR, "Near", [101, 100]),

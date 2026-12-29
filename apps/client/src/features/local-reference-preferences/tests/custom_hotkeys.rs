@@ -337,7 +337,7 @@ fn action_bar_and_hotkeys_dispatch_combat_and_chat_shortcuts()
         for bar in [false,true] {
             let combat = ActorCombatState { target: Some(a.entity), modes: FightModes::DEFAULT, in_fight: true };
             outbox.battle_publish(Some(combat),Some(7), &[a,b]);
-            lock(&link.mailbox).battle.pending = false;
+            lock(&link.mailbox).battle.forget_requests();
             let before = lock(&link.mailbox).chat.console.mode;
             if bar {
                 let action: BarAction = serde_json::from_value(serde_json::json!({"kind":"Special","action":kind}))?;
@@ -382,7 +382,7 @@ fn attack_cycle_keys_follow_the_battle_list_in_both_directions()
     let mut press = |kind: &str, target, creatures: &[_]| -> Result<_, Box<dyn std::error::Error>> {
         let combat = ActorCombatState { target, modes: FightModes::DEFAULT, in_fight: false };
         outbox.battle_publish(Some(combat), Some(7), creatures);
-        lock(&link.mailbox).battle.pending = false;
+        lock(&link.mailbox).battle.forget_requests();
         let order: Vec<_> = link.filtered_battle_rows(0).iter().map(|row| row.entity).collect();
         while commands.try_recv().is_ok() {}
         let action: CustomAction =

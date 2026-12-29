@@ -70,9 +70,6 @@ pub(crate) fn caption(source: &'static str) -> &'static str {
         "Mouse Preset" => "Ustawienia myszy",
         "Right-handed" => "Dla praworęcznych",
         "Left-handed" => "Dla leworęcznych",
-        "Movement Keys" => "Klawisze ruchu",
-        "Arrow keys" => "Strzałki",
-        "Arrow keys and WASD" => "Strzałki i WASD",
         "Rotation Modifier" => "Klawisz obrotu",
         "Keyboard Delay (ms)" => "Opóźnienie klawiatury (ms)",
         "Use default keyboard delay" => "Domyślne opóźnienie klawiatury",
@@ -246,6 +243,7 @@ pub(crate) fn caption(source: &'static str) -> &'static str {
         "Corners" => "Narożniki",
         "Show Offline Training Messages" => "Pokaż komunikaty o treningu offline",
         "Show Banner" => "Pokaż baner",
+        "Auto Reconnect After Death" => "Wracaj do gry automatycznie po śmierci",
         "Lock all bottom bars" => "Zablokuj dolne paski",
         "Show numeric cooldowns" => "Pokaż czas odnowienia w liczbach",
         "Show graphical cooldowns" => "Pokaż czas odnowienia graficznie",
@@ -370,7 +368,7 @@ fn polish_options_keep_english_as_source() {
     localization::with_language(Language::Pl, || {
         assert_eq!(caption("Controls"), "Sterowanie");
         assert_eq!(caption("Show in Fullscreen"), "Tryb pełnoekranowy");
-        assert_eq!(caption("Arrow keys"), "Strzałki");
+        assert_eq!(caption("Rotation Modifier"), "Klawisz obrotu");
     });
     localization::with_language(Language::En, || assert_eq!(caption("Controls"), "Controls"));
 }

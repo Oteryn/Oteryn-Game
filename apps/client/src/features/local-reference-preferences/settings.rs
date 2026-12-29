@@ -90,6 +90,7 @@ pub(crate) use bindings::parse_action_chord;
 pub use bindings::{PreferenceBinding, PreferenceInput, preference_bindings};
 pub use controls::{ControlPreferences, MousePreset, MouseScheme, MovementKeys, RotationModifier};
 pub use help::{HelpTopic, help_text};
+pub use presentation::VipSort;
 pub use profile_contexts::HotkeyProfiles;
 pub use shortcuts::SHORTCUTS;
 pub use store::PreferenceStore;
@@ -268,6 +269,8 @@ pub struct ReferencePreferences {
     pub language_code: Option<String>,
     #[serde(default)]
     pub console: presentation::ConsolePreferences,
+    #[serde(default)]
+    pub vip_list: presentation::VipListPreferences,
     #[serde(default)]
     pub gameplay: gameplay::GameplayPreferences,
     #[serde(default = "default_arc_distance")]
@@ -451,6 +454,7 @@ impl Default for ReferencePreferences {
             background_fps: default_background_fps(),
             language_code: None,
             console: Default::default(),
+            vip_list: Default::default(),
             action_bar: Default::default(),
             gameplay: gameplay::GameplayPreferences::default(),
             arc_distance: 8,

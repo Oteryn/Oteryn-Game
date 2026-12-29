@@ -157,9 +157,18 @@ impl Live {
         let (play, server) = Server::admit(capabilities, domains)?;
         let client = Client::new(size, |owner, _| {
             owner.play = Some(play);
+            // Each speaker's level is a question of its own; a test about levels turns them on.
+            owner.settings.preferences.console.levels = false;
             Ok(())
         })?;
         Ok(Self { client, server })
+    }
+
+    /// The option that opens a tab for each private message; it is off as in OTClient.
+    pub fn private_tabs(&mut self) {
+        let mut owner = self.client.app.world_mut().non_send_mut::<HostOwner>();
+        owner.settings.preferences.console.auto_private_tabs = true;
+        self.client.app.update();
     }
 
     /// The played session as the client holds it.

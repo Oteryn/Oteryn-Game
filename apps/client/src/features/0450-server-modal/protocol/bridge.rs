@@ -299,6 +299,22 @@ impl BevyServerModalFixture {
         }
         self._driver.publish(false);
     }
+    /// Asks for a text of several lines, or for nothing at all.
+    pub(crate) fn with_text(&mut self, editable: bool) {
+        use oteryn_client_runtime::server_modal::input::{DialogInput, InputKind, InputValue};
+        self._driver.panel.active_input = editable.then(|| DialogInput {
+            kind: InputKind::Edit,
+            minimum: 0,
+            maximum: 120,
+            initial: Some(InputValue::Text("First".into())),
+        });
+        if let Some(dialog) = &mut self._driver.panel.active {
+            dialog.buttons.truncate(1);
+            dialog.default_button = editable.then_some(1);
+            dialog.cancel_button = None;
+        }
+        self._driver.publish(false);
+    }
     pub(crate) fn with_choices(&mut self) {
         if let Some(dialog) = &mut self._driver.panel.active {
             dialog.choices = vec![(7, "First".into()), (9, "Second".into())];
