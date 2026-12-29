@@ -184,3 +184,5 @@ R209 first notch	sed -i 's/if position.y > end {/if position.y < 0. * end {/' ap
 R209 notice limit	sed -i 's/usize::from(console.presentation.limit)/usize::from(console.presentation.limit).max(100)/' apps/client/src/bevy_shell/game_ui/chat/widgets/transcript.rs	the_server_log_keeps_the_line_limit
 R156 ctrl use	sed -i 's/&& (ctrl_use$/\&\& (smart_menu/' apps/client/src/bevy_shell/game_ui/inventory/actions.rs	ctrl_click_uses_the_item_and_with_left_smart_opens_its_menu
 R156 ctrl menu left smart	sed -i 's/classic_menu || smart_menu;/classic_menu || smart_menu \&\& classic_menu;/' apps/client/src/bevy_shell/game_ui/inventory/actions.rs	ctrl_click_uses_the_item_and_with_left_smart_opens_its_menu
+hotkey_ime	sed -i 's/ \&\& \*edit != bevy::text::TextEdit::clear_ime_compose()//' apps/client/src/bevy_shell/game_ui/hotkeys.rs	a_button_works_while_the_field_that_lost_the_focus_clears_its_ime
+spell_choice_after_typing	sed -i 's/edit.is_destructive() && \*edit != bevy::text::TextEdit::clear_ime_compose()/edit.is_destructive()/' apps/client/src/bevy_shell/game_ui/actions/editor.rs	gap_0608_native_parameter_control_sends_the_typed_cast_on_activation
