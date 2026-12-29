@@ -34,6 +34,7 @@ impl PlayLink {
     }
     pub fn spell_catalog_open(&self) {
         let mut mailbox = lock(&self.mailbox);
+        forget_search(&mut mailbox);
         mailbox.spell_catalog.open = !mailbox.spellbook_details.selected;
         mailbox.spellbook_details.open |= mailbox.spellbook_details.selected;
         mailbox.request_panel_read(
@@ -46,6 +47,27 @@ impl PlayLink {
                 }
             },
         );
+    }
+}
+
+/// As in OTClient, a window opened anew starts with every vocation and without a search.
+fn forget_search(mailbox: &mut crate::play::mailbox::Mailbox) {
+    let panel = &mut mailbox.spell_catalog;
+    let book = &mut mailbox.spellbook_details;
+    if book.open || panel.open || panel.archive_open {
+        return;
+    }
+    if !book.filter.search.is_empty() || book.filter.vocation > 0 {
+        book.filter.search.clear();
+        book.filter.vocation = 0;
+        book.edit = crate::play::feature_0017_attack::view::next_edit();
+    }
+    if !panel.filter.is_empty() || panel.vocation.is_some() || panel.filter_error {
+        panel.filter.clear();
+        panel.vocation = None;
+        panel.filter_error = false;
+        panel.page = 0;
+        panel.selection = 0;
     }
 }
 

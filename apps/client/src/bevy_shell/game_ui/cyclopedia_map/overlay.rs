@@ -194,7 +194,6 @@ pub(super) fn marks(
                     commands
                         .spawn((
                             source::text("◆", source::font(skins.font.clone(), false)),
-                            Pickable::IGNORE,
                             ChildOf(flag),
                         ))
                         .try_insert(TextColor(Color::srgb_u8(255, 217, 26)));

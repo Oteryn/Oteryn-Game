@@ -300,7 +300,6 @@ fn sweep_journal_paging_preserves_newer_spellbook_filters() -> Result<(), Error>
     use oteryn_client_runtime::spell_catalog::spellbook_details::{
         DetailedSpell, PAGE_SIZE, Page, Query,
     };
-    let mut unexpected = Vec::new();
     for accepted in [false, true] {
         let case = Case::new();
         case.outbox.bevy_journal_spellbook_select();
@@ -325,43 +324,38 @@ fn sweep_journal_paging_preserves_newer_spellbook_filters() -> Result<(), Error>
         case.outbox
             .bevy_journal_spellbook_result(&response(true, reply(0)?));
         let mut app = case.app("journal")?;
-        let next = control(&mut app, "Next")?;
-        press(&mut app, next, false);
-        assert_eq!(
-            Query::decode(&case.feature()?.payload)
-                .ok_or("page query")?
-                .page,
-            1
-        );
-        press(&mut app, next, false);
+        // The window joins the pages of the book and asks for the next one by itself.
+        let page = |case: &Case| -> Result<Query, Error> {
+            Ok(Query::decode(&case.feature()?.payload).ok_or("page query")?)
+        };
+        assert_eq!(page(&case)?.page, 1);
+        app.update();
         case.idle("in-flight spellbook paging");
         case.outbox
             .bevy_journal_spellbook_result(&response(accepted, reply(1)?));
         app.update();
-        let next = control(&mut app, "Next")?;
+        if accepted {
+            assert_eq!(page(&case)?.page, 2);
+            case.outbox
+                .bevy_journal_spellbook_result(&response(true, reply(2)?));
+            app.update();
+        }
+        case.idle("a refused or complete spellbook asked again");
         let filter = SpellbookFilter {
             search: "heal".into(),
             ..Default::default()
         };
         assert!(case.link.spellbook_request(filter.clone(), 0));
-        let _ = case.feature()?;
+        assert_eq!(page(&case)?, filter.query(0));
         case.outbox
             .bevy_journal_spellbook_result(&response(accepted, reply(0)?));
-        press(&mut app, next, false);
-        if let Ok(command) = case.outbox.scope_command(&case.receiver) {
-            unexpected.push(format!("{accepted}: {command:?}"));
-        }
         assert_eq!(
             case.link.spellbook_state().filter,
             filter,
-            "stale Next changed the newer search"
+            "the paging changed the newer search"
         );
-        case.before_init(&mut app, next, false)?;
+        case.before_init_with(&mut app, |app| app.update())?;
     }
-    assert!(
-        unexpected.is_empty(),
-        "stale Next after filtered reply: {unexpected:?}"
-    );
     Ok(())
 }
 
@@ -417,28 +411,25 @@ fn sweep_fallback_spell_catalogue_replacement_waits_for_projection() -> Result<(
         .spell_catalog_initialize(true, Some(catalogue(1)?))?;
     case.link.spell_catalog_open();
     let mut app = case.app("journal")?;
-    let next = control(&mut app, "Next")?;
-    press(&mut app, next, false);
-    assert_eq!(case.link.spell_catalog_panel().page, 0);
     replace_catalogue(&case, 33)?;
-    press(&mut app, next, false);
-    let premature = case.link.spell_catalog_panel().page;
+    choose(&mut app, "archive.spells", 32)?;
+    assert_eq!(
+        case.link.spell_catalog_panel().selection,
+        0,
+        "a click on the old list chose from the unseen catalogue"
+    );
     app.update();
-    let rendered_replacement = app
+    // By name "Heal 9" is the last of the 33.
+    choose(&mut app, "archive.spells", 32)?;
+    assert_eq!(case.link.spell_catalog_panel().selection, 8);
+    app.update();
+    let words = app
         .world_mut()
         .query::<&Text>()
         .iter(app.world())
-        .any(|text| text.0.contains("33 matching spells · Page 1 / 3"));
-    let next = control(&mut app, "Next")?;
-    case.before_init(&mut app, next, false)?;
-    assert_eq!(
-        premature, 0,
-        "old fallback Next advanced the unseen catalogue"
-    );
-    assert!(
-        rendered_replacement,
-        "the replacement did not render on its first page"
-    );
+        .any(|text| text.0 == "'test 9'");
+    assert!(words, "the replacement did not reach the details");
+    case.before_init_with(&mut app, |app| app.update())?;
     Ok(())
 }
 

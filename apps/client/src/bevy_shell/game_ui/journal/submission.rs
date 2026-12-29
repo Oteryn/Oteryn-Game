@@ -27,9 +27,10 @@ pub(super) fn request(
             | Kind::Sort
             | Kind::Refresh
             | Kind::MyVocation
-            | Kind::Vocation
-            | Kind::Premium
-            | Kind::Group
+            | Kind::Vocation(_)
+            | Kind::Premium(_)
+            | Kind::Group(_)
+            | Kind::Castable
     ) && fields.iter().any(|(_, _, text)| editing(text))
     {
         state.pending = Some(Pending {

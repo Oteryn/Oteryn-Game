@@ -24,11 +24,7 @@ fn castable_toggles_using_retained_filter_despite_stale_editors() -> Result {
         key: Some(key),
         ..default()
     };
-    let values = actions::Values {
-        minimum: "0".into(),
-        maximum: "0".into(),
-        ..default()
-    };
+    let values = actions::Values::default();
     for expected in [30, 0] {
         assert!(actions::perform(
             &mut owner,
@@ -82,11 +78,7 @@ fn spellbook_delayed_page_a_never_paints_over_filtered_page_b() -> Result {
         key: Some(key),
         ..default()
     };
-    let values = actions::Values {
-        minimum: "0".into(),
-        maximum: "0".into(),
-        ..default()
-    };
+    let values = actions::Values::default();
     for expected in [30, 0] {
         assert!(actions::perform(
             &mut owner,
@@ -141,21 +133,32 @@ fn castable_updates_level_editors_before_later_search() -> Result {
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     install(&mut app);
     app.update();
-    let castable = app
-        .world_mut()
-        .query::<(Entity, &Action)>()
-        .iter(app.world())
-        .find_map(|(e, a)| matches!(a.kind, Kind::Castable).then_some(e))
-        .ok_or("castable")?;
-    app.world_mut().trigger(Activate { entity: castable });
+    change(&mut app, "archive.castable", true)?;
     app.update();
-    let maximum = app
-        .world_mut()
-        .query::<(&Field, &EditableText)>()
-        .iter(app.world())
-        .find_map(|(f, t)| (*f == Field::Maximum).then(|| t.value().to_string()))
-        .ok_or("maximum")?;
-    assert_eq!(maximum, "30");
+    let page = result(
+        Page {
+            page: 0,
+            total: 0,
+            entries: vec![],
+        }
+        .encode()
+        .ok_or("page")?,
+    );
+    let mut level = || -> std::result::Result<u32, Box<dyn std::error::Error>> {
+        let command = outbox
+            .fixture_feature_command(commands.try_recv()?)
+            .ok_or("query")?;
+        outbox.bevy_journal_spellbook_result(&page);
+        Ok(SpellQuery::decode(&command.payload)
+            .ok_or("query decode")?
+            .max_level)
+    };
+    assert_eq!(level()?, 30);
+    app.update();
+    let castable = control(&mut app, "archive.castable")?;
+    assert!(app.world().get::<Checked>(castable).is_some());
+    search(&mut app, "mend")?;
+    assert_eq!(level()?, 30, "the search dropped the level");
     Ok(())
 }
 
@@ -198,7 +201,7 @@ fn fallback_filter_controls_and_search_preserve_selections() -> Result {
     assert_eq!(panel.group, Some(2));
     assert!(panel.learned_only);
     assert_eq!(panel.vocation.as_deref(), Some("knight"));
-    for kind in [Kind::Vocation, Kind::Group, Kind::Premium] {
+    for kind in [Kind::LearnedOnly, Kind::Vocation(5), Kind::Group(1)] {
         assert!(actions::perform(
             &mut owner,
             &mut state,
@@ -216,14 +219,11 @@ fn fallback_filter_controls_and_search_preserve_selections() -> Result {
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     install(&mut app);
     app.update();
-    assert_eq!(
-        app.world_mut()
-            .query::<&Action>()
-            .iter(app.world())
-            .filter(|action| matches!(action.kind, Kind::Vocation | Kind::Group | Kind::Premium))
-            .count(),
-        3
-    );
+    for name in ["archive.vocation", "archive.group", "archive.learned"] {
+        control(&mut app, name)?;
+    }
+    // The character's own catalogue does not say which spells are premium.
+    assert!(control(&mut app, "archive.premium").is_err());
     app.world()
         .non_send::<HostOwner>()
         .play
@@ -443,31 +443,23 @@ fn detailed_spellbook_learned_only_filters_rows_and_selection() -> Result {
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     install(&mut app);
     app.update();
-    assert_eq!(app.world().resource::<State>().selected_spell, Some(19));
-    let button = app
-        .world_mut()
-        .query::<(&ChildOf, &Text)>()
-        .iter(app.world())
-        .find_map(|(parent, text)| (text.0 == "Learned only: off").then_some(parent.parent()))
-        .ok_or("Learned only control missing from detailed Spellbook")?;
-    app.world_mut().trigger(Activate { entity: button });
-    app.update();
-    let state = app.world().resource::<State>();
-    assert_eq!(state.rows.len(), 1);
-    assert_eq!(state.rows[0].id, model::RowId::Spell(20));
-    assert_eq!(state.selected_spell, Some(20));
-    assert!(commands.try_recv().is_err());
-    let next = app
-        .world_mut()
-        .query::<(Entity, &Action)>()
-        .iter(app.world())
-        .find_map(|(entity, action)| matches!(action.kind, Kind::Next).then_some(entity))
-        .ok_or("next page")?;
-    app.world_mut().trigger(Activate { entity: next });
+    let state = |app: &App| {
+        let state = app.world().resource::<State>();
+        (state.archive.shown.len(), state.selected_spell)
+    };
+    assert_eq!(state(&app), (32, None));
+    // The window asks for the rest of the book by itself.
     let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("next page query".into());
     };
     assert_eq!(SpellQuery::decode(&command.payload).ok_or("query")?.page, 1);
+    change(&mut app, "archive.learned", true)?;
+    app.update();
+    assert_eq!(app.world().resource::<State>().archive.shown, [20]);
+    change(&mut app, "archive.spells", 0_usize)?;
+    app.update();
+    assert_eq!(state(&app), (1, Some(20)));
+    assert!(commands.try_recv().is_err());
     outbox.bevy_journal_spellbook_result(&result(
         Page {
             page: 1,
@@ -481,12 +473,25 @@ fn detailed_spellbook_learned_only_filters_rows_and_selection() -> Result {
         .ok_or("second page")?,
     ));
     app.update();
-    assert!(app.world().resource::<State>().rows.is_empty());
-    assert_eq!(app.world().resource::<State>().selected_spell, None);
-    app.world_mut().trigger(Activate { entity: button });
+    assert_eq!(state(&app), (1, Some(20)));
+    change(&mut app, "archive.learned", false)?;
     app.update();
-    assert_eq!(app.world().resource::<State>().rows.len(), 1);
-    assert_eq!(app.world().resource::<State>().selected_spell, Some(51));
+    assert_eq!(state(&app), (33, Some(20)));
+    // A spell the filter hides is no longer chosen.
+    let place = app
+        .world()
+        .resource::<State>()
+        .archive
+        .shown
+        .iter()
+        .position(|id| *id == 51)
+        .ok_or("the spell of the second page")?;
+    change(&mut app, "archive.spells", place)?;
+    app.update();
+    assert_eq!(state(&app), (33, Some(51)));
+    change(&mut app, "archive.learned", true)?;
+    app.update();
+    assert_eq!(state(&app), (1, None));
     Ok(())
 }
 
@@ -508,16 +513,8 @@ fn spell_list_search_shows_validation_alongside_retained_refusal() -> Result {
     refuse_statistics(&outbox, request_id);
     app.update();
     assert!(journal_status_is(&mut app, STATS_REFUSAL));
-    {
-        let world = app.world_mut();
-        let mut fields = world.query::<(&Field, &mut EditableText)>();
-        let (_, mut minimum) = fields
-            .iter_mut(world)
-            .find(|(field, _)| **field == Field::Minimum)
-            .ok_or("minimum level editor")?;
-        minimum.editor_mut().set_text("abc");
-    }
-    activate_spell_control(&mut app, |kind| matches!(kind, Kind::Search))?;
+    // 64 letters are 128 bytes, and the server takes 64.
+    search(&mut app, &"ł".repeat(64))?;
     app.update();
     assert!(matches!(
         commands.try_recv(),
@@ -528,7 +525,7 @@ fn spell_list_search_shows_validation_alongside_retained_refusal() -> Result {
         app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .any(|text| text.0 == "Enter a valid minimum level."),
+            .any(|text| text.0 == "Search is too long."),
         "The refused Search must show its validation message alongside the statistics refusal"
     );
     Ok(())
@@ -721,12 +718,38 @@ fn activate_spell_control(app: &mut App, matches_kind: impl Fn(Kind) -> bool) ->
     Ok(())
 }
 
+fn control(app: &mut App, name: &str) -> std::result::Result<Entity, Box<dyn std::error::Error>> {
+    crate::bevy_shell::click_harness::options_page::named(app, name)
+        .ok_or_else(|| format!("missing {name}").into())
+}
+
+/// What a combo box, a check box, the list or the search field sends for the player's choice.
+fn change<T: Clone + Send + Sync + 'static>(app: &mut App, name: &str, value: T) -> Result {
+    let source = control(app, name)?;
+    app.world_mut().trigger(bevy::ui_widgets::ValueChange {
+        source,
+        value,
+        is_final: true,
+    });
+    Ok(())
+}
+
+fn search(app: &mut App, text: &str) -> Result {
+    let field = control(app, "archive.search")?;
+    app.world_mut()
+        .get_mut::<EditableText>(field)
+        .ok_or("search editor")?
+        .editor_mut()
+        .set_text(text);
+    change(app, "archive.search", text.to_owned())
+}
+
 fn change_spell_group(
     app: &mut App,
     commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
     outbox: &crate::play::Outbox,
 ) -> Result {
-    activate_spell_control(app, |kind| matches!(kind, Kind::Group))?;
+    change(app, "archive.group", 1_usize)?;
     let Some(request) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("expected Group filter request".into());
     };

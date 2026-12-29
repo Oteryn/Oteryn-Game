@@ -1,26 +1,21 @@
 //! The spell list opened, filtered and read with the mouse in the whole client.
+use super::archive::tests::{details, lists, pick, spell};
 use super::*;
 use crate::bevy_shell::{
     click_harness::{Client, SIZES, TestResult, player_keys::button_captioned, scenario},
     ui::toolbar::grid::ControlButton,
 };
 
-const DRUID: u16 = 1 << 1;
-const SORCERER: u16 = 1 << 3;
-/// The place of the druid in the client's list of vocations, where 0 is any.
-const DRUID_FILTER: u8 = 2;
-const MASS_HEALING: u32 = 82;
+// The content lists each vocation with its promotion.
+const DRUID: u16 = 0b11 << 1;
+const SORCERER: u16 = 0b11 << 3;
+/// The Elder Druid in the server's list of vocations, where 0 is any.
+const DRUID_FILTER: u8 = 3;
 /// In the order of a page, which has each spell after those with a lower id.
 const SPELLS: [(u32, &str, &str, u32, u16); 6] = [
     (1, "Light Healing", "exura", 8, DRUID | SORCERER),
     (13, "Energy Wave", "exevo vis hur", 38, SORCERER),
-    (
-        MASS_HEALING,
-        "Mass Healing",
-        "exura gran mas res",
-        36,
-        DRUID,
-    ),
+    (82, "Mass Healing", "exura gran mas res", 36, DRUID),
     (89, "Flame Strike", "exori flam", 14, SORCERER),
     (112, "Ice Strike", "exori frigo", 15, DRUID | SORCERER),
     (118, "Eternal Winter", "exevo gran mas frigo", 60, DRUID),
@@ -73,53 +68,13 @@ fn answers(client: &mut Client, spells: &[&str]) -> TestResult<SpellQuery> {
     Ok(query)
 }
 
-fn control(app: &mut App, wanted: impl Fn(Kind) -> bool) -> Option<Entity> {
-    let world = app.world_mut();
-    world
-        .query::<(Entity, &Action)>()
-        .iter(world)
-        .find_map(|(entity, action)| wanted(action.kind).then_some(entity))
-}
-
-fn field(app: &mut App, wanted: Field) -> Option<Entity> {
-    let world = app.world_mut();
-    world
-        .query::<(Entity, &Field)>()
-        .iter(world)
-        .find_map(|(entity, field)| (*field == wanted).then_some(entity))
-}
-
-fn lists(client: &mut Client, spells: &[&str]) -> TestResult {
-    let mut wanted: Vec<u32> = SPELLS
-        .iter()
-        .filter(|spell| spells.contains(&spell.1))
-        .map(|spell| spell.0)
-        .collect();
-    wanted.sort_unstable();
-    let mut listed = Vec::new();
-    client
-        .wait("the spells", |app| {
-            let world = app.world_mut();
-            listed = world
-                .query::<&Action>()
-                .iter(world)
-                .filter_map(|action| match action.kind {
-                    Kind::Spell(id) => Some(id),
-                    _ => None,
-                })
-                .collect();
-            listed.sort_unstable();
-            listed == wanted
-        })
-        .map_err(|error| format!("{error}: {listed:?}, not {wanted:?}").into())
-}
-
 #[test]
 fn the_spell_list_asks_for_the_clicked_vocation_and_levels_and_shows_the_chosen_spell() -> TestResult
 {
     scenario(|| {
         for size in SIZES {
             let mut client = Client::new(size, |owner, outbox| {
+                outbox.bevy_hud_skills_fixture()?;
                 outbox.bevy_journal_spellbook_select();
                 // The battle list has a button with the same caption as the dock's.
                 owner
@@ -145,62 +100,50 @@ fn the_spell_list_asks_for_the_clicked_vocation_and_levels_and_shows_the_chosen_
             client.scroll_sidebar_to("the window button", window)?;
             client.click("the window button", window)?;
             assert_eq!(answers(&mut client, &all)?, SpellQuery::default());
-            lists(&mut client, &all)?;
-
-            // Each click goes on to the next vocation; nobody here is without one.
-            let vocation = |app: &mut App| control(app, |kind| matches!(kind, Kind::Vocation));
-            client.option_press("the vocation", vocation)?;
-            assert_eq!(answers(&mut client, &[])?.vocation, 1);
-            lists(&mut client, &[])?;
-            client.option_press("the vocation", vocation)?;
-            let druid = [
-                "Light Healing",
-                "Ice Strike",
-                "Mass Healing",
+            let by_name = [
+                "Energy Wave",
                 "Eternal Winter",
+                "Flame Strike",
+                "Ice Strike",
+                "Light Healing",
+                "Mass Healing",
+            ];
+            lists(&mut client, &by_name)?;
+
+            // The filter of a vocation is the one of its promotion, which knows every spell.
+            pick(&mut client, "archive.vocation", "Sorcerer")?;
+            let sorcerer = ["Energy Wave", "Flame Strike", "Ice Strike", "Light Healing"];
+            assert_eq!(answers(&mut client, &sorcerer)?.vocation, 5);
+            lists(&mut client, &sorcerer)?;
+            pick(&mut client, "archive.vocation", "Druid")?;
+            let druid = [
+                "Eternal Winter",
+                "Ice Strike",
+                "Light Healing",
+                "Mass Healing",
             ];
             assert_eq!(answers(&mut client, &druid)?.vocation, DRUID_FILTER);
             lists(&mut client, &druid)?;
 
-            for (wanted, text) in [(Field::Minimum, "10"), (Field::Maximum, "40")] {
-                client.option_type("the level", |app| field(app, wanted), text)?;
-            }
-            client.option_press("Search", |app| {
-                control(app, |kind| matches!(kind, Kind::Search))
-            })?;
-            let filtered = ["Ice Strike", "Mass Healing"];
+            // The level of the fixture's character is 30.
+            client.option_click("archive.castable")?;
+            let filtered = ["Ice Strike", "Light Healing"];
             assert_eq!(
                 answers(&mut client, &filtered)?,
                 SpellQuery {
                     vocation: DRUID_FILTER,
-                    min_level: 10,
-                    max_level: 40,
+                    max_level: 30,
                     ..Default::default()
                 }
             );
             lists(&mut client, &filtered)?;
 
-            client.option_press("Mass Healing", |app| {
-                control(app, |kind| matches!(kind, Kind::Spell(MASS_HEALING)))
-            })?;
-            let mut shown = String::new();
-            client
-                .wait("the chosen spell", |app| {
-                    let world = app.world_mut();
-                    shown = world
-                        .query_filtered::<&Text, With<Detail>>()
-                        .iter(world)
-                        .map(|text| text.0.as_str())
-                        .collect();
-                    [
-                        "Mass Healing / exura gran mas res",
-                        "Level 36",
-                        "Vocations: Druid",
-                    ]
-                    .iter()
-                    .all(|part| shown.contains(part))
-                })
-                .map_err(|error| format!("{error}: {shown:?}"))?;
+            client.option_press("Ice Strike", |app| spell(app, "Ice Strike"))?;
+            details(
+                &mut client,
+                &["Ice Strike", "'exori frigo'", "15", "Druid, Sorcerer"],
+                &["Light Healing"],
+            )?;
         }
         Ok(())
     })

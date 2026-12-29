@@ -1,5 +1,4 @@
 use super::*;
-use crate::play::feature_0287_actor_spell_catalog::view::SpellbookState;
 use oteryn_client_ui::quest_log::{self, QuestPanel};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Row {
@@ -11,93 +10,15 @@ pub(super) struct Row {
 pub(super) enum RowId {
     Quest(u32),
     Mission(u32, u32),
-    Spell(u32),
 }
+#[derive(Default)]
 pub(super) struct Projection {
     pub rows: Vec<Row>,
     pub missions: Vec<Row>,
     pub detail: String,
     pub tracker: String,
     pub status: String,
-    pub selected_spell: Option<u32>,
     pub quest_page: Option<(usize, usize)>,
-}
-fn page_caption() -> &'static str {
-    if labels::polish() {
-        "zaklęć · Strona"
-    } else {
-        "matching spells · Page"
-    }
-}
-pub(super) fn project(
-    tab: Tab,
-    quest: &QuestPanel,
-    book: &SpellbookState,
-    catalogue: &oteryn_client_ui::spell_catalog::Panel,
-    selected: Option<u32>,
-    quest_page: usize,
-) -> Projection {
-    if tab == Tab::Quests {
-        return quests(quest, quest_page, false);
-    }
-    if !book.selected {
-        return catalogue_rows(catalogue);
-    }
-    let mut entries = book.visible_entries();
-    let current = selected
-        .and_then(|id| {
-            entries
-                .clone()
-                .find(|(_, entry)| entry.spell.cast_index == id)
-        })
-        .or_else(|| entries.next());
-    let selected_spell = current.map(|(_, entry)| entry.spell.cast_index);
-    let rows = book
-        .visible_entries()
-        .map(|(_, entry)| Row {
-            id: RowId::Spell(entry.spell.cast_index),
-            label: format!("{}\n{}", entry.spell.name, entry.spell.words),
-            selected: Some(entry.spell.cast_index) == selected_spell,
-        })
-        .collect();
-    let status = if book.pending.is_some() {
-        labels::caption("Loading spells; the last confirmed page is retained.").into()
-    } else if !book.feedback.is_empty() {
-        labels::caption(&book.feedback).to_owned()
-    } else {
-        book.page.as_ref().map_or_else(
-            || labels::caption("No spellbook page received.").into(),
-            |page| {
-                if book.learned_only && labels::polish() {
-                    return format!(
-                        "Poznane na stronie: {} · Strona {} / {}",
-                        book.visible_entries().count(),
-                        page.page + 1,
-                        usize::from(page.total).div_ceil(32).max(1)
-                    );
-                }
-                if book.learned_only {
-                    return book.learned_page_caption(page);
-                }
-                format!(
-                    "{} {} {} / {}",
-                    page.total,
-                    page_caption(),
-                    page.page + 1,
-                    usize::from(page.total).div_ceil(32).max(1)
-                )
-            },
-        )
-    };
-    Projection {
-        rows,
-        missions: Vec::new(),
-        detail: labels::spell_detail(book, current, &status),
-        tracker: String::new(),
-        status,
-        selected_spell,
-        quest_page: None,
-    }
 }
 pub(super) const QUEST_PAGE_SIZE: usize = 32;
 
@@ -261,78 +182,6 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
         detail,
         tracker: labels::tracker_text(panel),
         status,
-        selected_spell: None,
         quest_page: Some((page, pages)),
-    }
-}
-fn catalogue_rows(panel: &oteryn_client_ui::spell_catalog::Panel) -> Projection {
-    let selected = panel.selected_spell();
-    let selected_spell = selected.map(|entry| entry.cast_index);
-    let count = panel.visible_spells().count();
-    let rows = panel
-        .visible_spells()
-        .skip(panel.page * 16)
-        .take(16)
-        .map(|entry| Row {
-            id: RowId::Spell(entry.cast_index),
-            label: format!("{}\n{}", entry.name, entry.words),
-            selected: Some(entry.cast_index) == selected_spell,
-        })
-        .collect();
-    let detail = selected.map_or_else(
-        || oteryn_client_ui::spell_catalog::panel_text(panel),
-        |entry| {
-            let mut text = if labels::polish() {
-                format!(
-                    "{}\n{}\n\nPoziom: {}\nMana: {}{}\nDusza: {}\nPoznane: {}\nDostępne teraz: {}",
-                    entry.name,
-                    entry.words,
-                    entry.level,
-                    entry.mana,
-                    if entry.mana_percent { "%" } else { "" },
-                    entry.soul,
-                    labels::yes_no(entry.learned),
-                    labels::yes_no(entry.available)
-                )
-            } else {
-                format!(
-                    "{}\n{}\n\nLevel: {}\nMana: {}{}\nSoul: {}\nLearned: {}\nAvailable now: {}",
-                    entry.name,
-                    entry.words,
-                    entry.level,
-                    entry.mana,
-                    if entry.mana_percent { "%" } else { "" },
-                    entry.soul,
-                    entry.learned,
-                    entry.available
-                )
-            };
-            if let Some(info) = panel.info.get(&entry.cast_index) {
-                text.push_str(&labels::spell_info(info));
-            }
-            text
-        },
-    );
-    let status = if !panel.selected {
-        labels::caption("Spell catalogue unavailable in this session.").into()
-    } else if panel.filter_error {
-        labels::caption("Check search and maximum level.").into()
-    } else {
-        format!(
-            "{} {} {} / {}",
-            count,
-            page_caption(),
-            panel.page + 1,
-            count.div_ceil(16).max(1)
-        )
-    };
-    Projection {
-        rows,
-        missions: Vec::new(),
-        detail,
-        tracker: String::new(),
-        status,
-        selected_spell,
-        quest_page: None,
     }
 }

@@ -1,5 +1,6 @@
 //! Source-shaped quest journal and spell archive over the retained feature owners.
 mod actions;
+mod archive;
 mod labels;
 mod model;
 mod submission;
@@ -63,17 +64,16 @@ enum Kind {
     Spell(u32),
     Previous,
     Next,
-    Vocation,
+    /// The server's number of the vocation; 0 is any, as in the next two.
+    Vocation(u8),
     MyVocation,
-    Premium,
-    Group,
+    Premium(u8),
+    Group(u8),
     Assign(usize),
 }
 #[derive(Clone, Copy, Component, PartialEq, Eq)]
 enum Field {
     Search,
-    Minimum,
-    Maximum,
 }
 type JournalControls = Or<(With<Field>, With<Action>)>;
 type JournalText = (
@@ -96,10 +96,7 @@ struct Validation;
 enum ValidationError {
     SearchTooLong,
     VocationUnavailable,
-    MinimumLevel,
-    MaximumLevel,
     ActorLevelUnavailable,
-    InvalidSpellFilter,
 }
 
 impl ValidationError {
@@ -107,10 +104,7 @@ impl ValidationError {
         match self {
             Self::SearchTooLong => "Search is too long.",
             Self::VocationUnavailable => "Character vocation is unavailable in this session.",
-            Self::MinimumLevel => "Enter a valid minimum level.",
-            Self::MaximumLevel => "Enter a valid maximum level.",
             Self::ActorLevelUnavailable => "Actor level has not been received.",
-            Self::InvalidSpellFilter => "Check the search and level range.",
         }
     }
 }
@@ -140,12 +134,7 @@ struct State {
     validation_error: Option<ValidationError>,
     quest_page: usize,
     displayed_quest_page: Option<(usize, usize)>,
-    displayed_spellbook_page: Option<(
-        crate::play::feature_0287_actor_spell_catalog::view::SpellbookFilter,
-        u16,
-        u16,
-    )>,
-    displayed_catalogue: Option<oteryn_client_ui::spell_catalog::Panel>,
+    archive: archive::Archive,
     hide_completed: bool,
     pending: Option<submission::Pending>,
 }
@@ -171,12 +160,13 @@ pub(super) fn install(app: &mut App) {
     tracker::install(app);
     app.init_resource::<State>()
         .add_systems(Startup, setup.after(super::setup))
-        .add_systems(Update, (keyboard, project, refresh_labels).chain())
+        .add_systems(
+            Update,
+            (keyboard, project, archive::controls, refresh_labels).chain(),
+        )
         .add_systems(
             PostUpdate,
-            (submission::finish, sync_levels)
-                .chain()
-                .after(bevy::text::EditableTextSystems),
+            submission::finish.after(bevy::text::EditableTextSystems),
         );
 }
 fn setup(mut commands: Commands) {
@@ -201,13 +191,14 @@ fn setup(mut commands: Commands) {
 fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
-    skin: Res<Skins>,
+    (skin, assets): (Res<Skins>, Res<AssetServer>),
     mut state: ResMut<State>,
     mut quest_cache: Local<QuestCache>,
     mut overlays: Query<(Entity, &mut Node), With<Overlay>>,
     mut text: Query<JournalText>,
     mut focus: ResMut<InputFocus>,
     controls: Query<(), JournalControls>,
+    mut lists: Query<&mut super::parts::List>,
 ) {
     let Some(play) = &owner.play else {
         hide(
@@ -284,18 +275,12 @@ fn project(
         state.missions.clear();
         state.quest_page = 0;
         state.validation_error = None;
-        let built = widgets::build(
-            &mut commands,
-            &skin,
-            overlay,
-            key,
-            quests,
-            &book,
-            &catalogue,
-        );
-        if key.tab == Tab::Spells && !book.selected {
-            fallback_controls(&mut commands, &skin, built.body, key);
-        }
+        state.archive = default();
+        let built = if tab == Tab::Spells {
+            archive::build(&mut commands, &skin, overlay, key, &book, &catalogue)
+        } else {
+            widgets::build(&mut commands, &skin, overlay, key, quests)
+        };
         if !owner.modal_active() {
             focus.set(built.search, FocusCause::Navigated);
         }
@@ -321,29 +306,22 @@ fn project(
             .get_or_insert_with(|| (filters, model::quests(quests, filters.0, filters.1)))
             .1
     } else {
-        spells = model::project(
-            tab,
-            quests,
-            &book,
-            &catalogue,
-            state.selected_spell,
-            state.quest_page,
-        );
+        spells = model::Projection {
+            status: archive::project(
+                &mut commands,
+                (&skin, &assets),
+                (&play.link, &book, &catalogue),
+                &mut state,
+                widgets,
+                &mut lists,
+            ),
+            ..default()
+        };
         &spells
     };
     state.displayed_quest_page = projection.quest_page;
-    state.displayed_spellbook_page = if tab == Tab::Spells && book.selected {
-        book.confirmed_filter
-            .as_ref()
-            .zip(book.page.as_ref())
-            .map(|(filter, page)| (filter.clone(), page.page, page.total))
-    } else {
-        None
-    };
-    state.displayed_catalogue = (tab == Tab::Spells && !book.selected).then_some(catalogue.clone());
     state.displayed_mission = quests.mission;
     state.displayed_quest = quests.journal_line().map(|line| line.quest_index);
-    state.selected_spell = projection.selected_spell;
     if state.rows != projection.rows {
         commands.entity(widgets.rows).despawn_children();
         widgets::rows(&mut commands, &skin, widgets.rows, key, &projection.rows);
@@ -513,8 +491,6 @@ fn refresh_labels(
         return;
     };
     let sort = play.link.quest_sort_selection();
-    let book = play.link.spellbook_state();
-    let catalogue = play.link.spell_catalog_panel();
     for (label, mut text) in &mut labels {
         let value: String = match label.0 {
             Kind::Completed => if state.hide_completed {
@@ -524,48 +500,6 @@ fn refresh_labels(
             }
             .into(),
             Kind::Sort => oteryn_client_ui::quest_log::QUEST_SORT_LABELS[sort].into(),
-            Kind::Castable => "Only castable level".into(),
-            Kind::MyVocation => "My vocation".into(),
-            Kind::Vocation if !book.selected => catalogue
-                .vocation
-                .clone()
-                .unwrap_or_else(|| "Any vocation".into()),
-            Kind::Premium if !book.selected => format!(
-                "Learned only: {}",
-                if catalogue.learned_only { "on" } else { "off" }
-            ),
-            Kind::Group if !book.selected => catalogue.group.map_or_else(
-                || "Any recovery category".into(),
-                |group| {
-                    crate::play::feature_0287_actor_spell_catalog::view::SPELLBOOK_GROUPS
-                        .get(group as usize)
-                        .map_or_else(
-                            || format!("Recovery category {group}"),
-                            |label| (*label).to_owned(),
-                        )
-                },
-            ),
-            Kind::Vocation => {
-                crate::play::feature_0287_actor_spell_catalog::view::SPELLBOOK_VOCATIONS
-                    .get(usize::from(book.filter.vocation))
-                    .copied()
-                    .unwrap_or("Any vocation")
-                    .into()
-            }
-            Kind::LearnedOnly => format!(
-                "Learned only: {}",
-                if book.learned_only { "on" } else { "off" }
-            ),
-            Kind::Premium => ["All accounts", "Free spells", "Premium spells"]
-                .get(usize::from(book.filter.premium))
-                .copied()
-                .unwrap_or("All accounts")
-                .into(),
-            Kind::Group => crate::play::feature_0287_actor_spell_catalog::view::SPELLBOOK_GROUPS
-                .get(usize::from(book.filter.group))
-                .copied()
-                .unwrap_or("Other recovery category")
-                .into(),
             _ => continue,
         };
         let caption = labels::caption(&value);
@@ -579,73 +513,6 @@ mod tests;
 
 #[cfg(test)]
 mod input_tests;
-
-// Retained programmatic changes must be reflected before another editor submission.
-fn sync_levels(
-    owner: NonSend<HostOwner>,
-    mut previous: Local<Option<(u64, u32, u32)>>,
-    mut fields: Query<(&Field, &mut EditableText)>,
-) {
-    let current = owner.play.as_ref().and_then(|play| {
-        let book = play.link.spellbook_state();
-        (book.selected && book.open).then_some((
-            owner.generation(),
-            book.filter.min_level,
-            book.filter.max_level,
-        ))
-    });
-    if *previous == current {
-        return;
-    }
-    *previous = current;
-    let Some((_, minimum, maximum)) = current else {
-        return;
-    };
-    for (field, mut text) in &mut fields {
-        let value = match field {
-            Field::Minimum => minimum,
-            Field::Maximum => maximum,
-            Field::Search => continue,
-        }
-        .to_string();
-        if text.value() != value.as_str() {
-            text.pending_edits.clear();
-            text.pending_paste = None;
-            text.editor_mut().set_text(&value);
-        }
-    }
-}
-
-fn fallback_controls(commands: &mut Commands, skin: &Skins, parent: Entity, key: Key) {
-    let row = commands
-        .spawn(Node {
-            width: percent(100.),
-            column_gap: px(5.),
-            row_gap: px(5.),
-            flex_wrap: FlexWrap::Wrap,
-            flex_shrink: 0.,
-            ..default()
-        })
-        .id();
-    commands.entity(parent).add_child(row);
-    for kind in [Kind::MyVocation, Kind::Vocation, Kind::Group, Kind::Premium] {
-        let button = commands
-            .spawn((
-                source::button(skin.buttons.clone(), 220.),
-                Action { key, kind },
-            ))
-            .observe(activate)
-            .id();
-        let caption = commands
-            .spawn((
-                source::button_caption("", skin.font.clone()),
-                FilterCaption(kind),
-            ))
-            .id();
-        commands.entity(button).add_child(caption);
-        commands.entity(row).add_child(button);
-    }
-}
 
 #[cfg(test)]
 #[path = "journal/server_info_tests.rs"]

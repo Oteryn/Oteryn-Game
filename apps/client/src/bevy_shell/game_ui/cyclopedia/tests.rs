@@ -820,7 +820,7 @@ fn magical_archive_subject_opens_the_spellbook_and_returns_to_character() -> Tes
             assert!(
                 texts(&mut app)
                     .iter()
-                    .any(|text| text == "Spellbook — Magical Archive")
+                    .any(|text| text == "Spell / Rune Information")
             );
         }
     }

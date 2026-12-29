@@ -302,12 +302,13 @@ fn balance_box(commands: &mut Commands, skins: &Skins, row: Entity, balance: Bal
     if !hint.is_empty() {
         commands.entity(area).try_insert(HoverText(hint.into()));
     }
-    commands.spawn((
-        balance,
-        source::text("", source::font(skins.font.clone(), false)),
-        TextColor(Color::srgb_u8(189, 189, 189)),
-        ChildOf(area),
-    ));
+    commands
+        .spawn((
+            balance,
+            source::text("", source::font(skins.font.clone(), false)),
+            ChildOf(area),
+        ))
+        .try_insert(TextColor(Color::srgb_u8(189, 189, 189)));
     picture(commands, skins, area, &icon, 14.);
 }
 
