@@ -4,8 +4,9 @@
 use super::{
     TestResult,
     creature_death_fixtures::death,
-    explorer_brooch_journey_fixtures::{chest, claims, rewards, use_expect, walk_to},
-    fixture::debug,
+    explorer_brooch_journey_fixtures::{
+        assert_progress, chest, claims, rewards, use_expect, walk_to,
+    },
     quest_world_callbacks_fixtures::callback,
     source_map_walk_fixtures::{Place, Walk, tile, walk_premium},
 };
@@ -148,21 +149,20 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     for (i, target) in [&amulet, &shield].into_iter().enumerate() {
         use_expect(w.owner, w.admitted, target, UseDisposition::Committed).await?;
         use_expect(w.owner, w.admitted, target, UseDisposition::NothingToUse).await?;
-        claims(w.h, w.admitted, &keys[..=i], 0).await?;
-        let fence = w.admitted.item_fence.ok_or("claim fence")?;
-        let state = w
-            .owner
-            .root
-            .read_character_quest_state(w.owner.character, fence.character_id)
-            .await
-            .map_err(debug)?;
-        assert_eq!(
-            state
-                .states()
-                .get(&entry.quest)
-                .is_some_and(|s| s.completed),
-            i == 1
-        );
+        claims(w.h, w.admitted, &keys[..=i], i64::try_from(i + 1)?).await?;
+        assert_progress(
+            w.owner,
+            w.h,
+            w.admitted,
+            &entry.quest,
+            i == 1,
+            &[
+                (counter.gate, Some(1)),
+                (counter.track, Some(counter.maximum)),
+                (survey, Some(1)),
+            ],
+        )
+        .await?;
         let items = rewards(w.h, w.admitted).await?;
         assert_eq!(items.len(), i + 1);
         for (j, (claim, item, count, _, _)) in items.iter().enumerate() {
