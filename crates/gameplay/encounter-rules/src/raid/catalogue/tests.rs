@@ -229,18 +229,13 @@ fn halloween_raids_keep_source_cells_and_require_anchored_schedule()
                 assert!(raid.inactive_reasons.is_empty());
                 window
             }
-            CatalogueSchedule::Calendar {
-                window: Some(window),
+            CatalogueSchedule::SaveInterval {
+                window,
                 interval_ms,
-                repeat,
             } if !post_save => {
-                assert_eq!(interval_ms, None);
-                assert!(!repeat);
-                assert!(
-                    raid.inactive_reasons
-                        .iter()
-                        .any(|reason| reason == "calendar_firing_anchor_unbound:server_open")
-                );
+                assert_eq!(interval_ms, 14_400_000);
+                assert!(raid.active);
+                assert!(raid.inactive_reasons.is_empty());
                 window
             }
             _ => return Err("Halloween calendar window".into()),
@@ -253,7 +248,7 @@ fn halloween_raids_keep_source_cells_and_require_anchored_schedule()
             assert_eq!((area.from.x, area.from.y, area.from.floor), (x, y, 7));
             assert_eq!((area.to.x, area.to.y, area.to.floor), (x, y, 7));
         }
-        assert_eq!(raid.select([1; 32], [2; 16]).is_ok(), post_save);
+        raid.select([1; 32], [2; 16])?;
         for variant in &raid.variants {
             assert_eq!(variant.announcements.len(), 1);
             assert_eq!(variant.waves.len(), 1);
