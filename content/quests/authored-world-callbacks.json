@@ -282,7 +282,8 @@
             "kind": "set_now"
           }
         }
-      ]
+      ],
+      "success_message": "You have found a tinder box."
     },
     {
       "quest": "oteryn:quest.authored.voodoo_doll_quest",
