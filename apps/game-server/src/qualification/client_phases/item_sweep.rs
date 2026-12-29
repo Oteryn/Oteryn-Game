@@ -6,10 +6,10 @@
 //! 2. Open it, when it is a container: the view has the authored size.
 //! 3. Wear it: it goes into its own slot, the combat pages of the Cyclopedia show exactly its
 //!    armour, attack, defence and protection, the skills, the speed and the other pages exactly
-//!    its bonuses, the status bar shows its invisibility or regeneration with the time that is
+//!    its bonuses, the status bar shows its invisibility, mana shield or regeneration with the time that is
 //!    left, a regeneration restores more than the character does alone, and taking it off gives
 //!    the old values back.
-//! 4. USE it: food and potions are consumed and a potion restores what its data says; an Item
+//! 4. USE it: check the authored transform, food time, consumption, flask and potion gains. An Item
 //!    with an action or a rune spell in Crystal does something.
 //! 5. Drop it on the ground.
 //!
@@ -75,6 +75,7 @@ struct Item {
     /// What the worn form adds, by the name of its modifier.
     bonuses: BTreeMap<&'static str, i64>,
     invisible: bool,
+    mana_shield: bool,
     /// Health and mana that the worn form gives back in one tick, and its ticks.
     regeneration: [Option<(u64, u64)>; 2],
     charges: u64,
@@ -82,6 +83,9 @@ struct Item {
     duration: u64,
     capacity: u64,
     food: bool,
+    food_seconds: Option<u64>,
+    transform: Option<u32>,
+    flask: Option<u32>,
     /// Lowest and highest restored amount of health and of mana.
     potion: Option<[Option<(u64, u64)>; 2]>,
     /// Crystal does something on USE.
@@ -155,6 +159,8 @@ const PERFECT_SHOTS: [Stat; 7] = [
 ];
 
 /// The skill modifiers in the order of the Skill Display page.
+// FIRE, ICE, EARTH, ENERGY, DEATH, HOLY and HEALING_MAGIC_LEVEL_POINTS have no
+// individual levels in SkillDisplay or CombatStat. AttackElement identifies damage only.
 const SKILL_BONUSES: [&str; 7] = [
     "MAGIC_LEVEL_POINTS",
     "SKILL_FIST",
@@ -168,6 +174,7 @@ const SKILL_BONUSES: [&str; 7] = [
 const SPEED: &str = "SPEED";
 /// Status bar entries of the condition catalogue: invisible, and regeneration.
 const INVISIBLE: u8 = 9;
+const MANA_SHIELD: u8 = 17;
 const REGENERATING: u8 = 21;
 const PERFECT_SHOT_RANGE: &str = "PERFECT_SHOT_RANGE";
 
@@ -213,6 +220,15 @@ fn modifier(semantics: &Value, kind: &str) -> Option<u64> {
         .as_u64()
         .or_else(|| value.as_bool().map(u64::from))
         .filter(|value| *value != 0)
+}
+
+fn use_target(semantics: &Value) -> Option<u32> {
+    at(semantics, &["use_transform"])?
+        .get("targets")?
+        .as_array()?
+        .iter()
+        .filter(|target| target["kind"] == "USE")
+        .find_map(|target| id(&at(target, &["target"])?["key"]))
 }
 
 /// One served definition; `None` for an Item that nobody can carry.
@@ -288,12 +304,20 @@ fn item(id: u32, semantics: &Value, uses: &BTreeMap<u32, &str>) -> Option<Item> 
         absorb,
         bonuses: bonuses(semantics),
         invisible: modifier(semantics, "INVISIBILITY").is_some(),
+        mana_shield: modifier(semantics, "MANA_SHIELD").is_some(),
         regeneration: [["HEALTH_GAIN", "HEALTH_TICKS"], ["MANA_GAIN", "MANA_TICKS"]]
             .map(|[gain, ticks]| modifier(semantics, gain).zip(modifier(semantics, ticks))),
         charges: size(&["charges", "count"]),
         duration: size(&["temporal", "duration"]),
         capacity: size(&["container", "capacity"]),
         food: kind == Some("FOOD"),
+        food_seconds: consumption
+            .filter(|_| kind == Some("FOOD"))
+            .and_then(|c| c["value"]["regeneration_seconds"].as_u64()),
+        transform: use_target(semantics),
+        flask: consumption
+            .filter(|_| kind == Some("POTION"))
+            .and_then(|c| self::id(&at(&c["value"], &["empty_flask"])?["key"])),
         potion,
         action: uses.get(&id) == Some(&"action"),
         rune: uses.get(&id) == Some(&"rune"),
@@ -713,6 +737,22 @@ impl Sweep<'_> {
         ) else {
             return Ok(());
         };
+        if item.charges != 0 && item.slot.is_some() {
+            let inspected = step(async {
+                use oteryn_protocol_oteryn::timed_item::{TimedAction, TimedDisposition};
+                let fresh =
+                    full_row_i05::timed_command(client, TimedAction::Inspect, entry.handle, 0)
+                        .await?;
+                full_row_a17::require(
+                    fresh.disposition == TimedDisposition::Ok
+                        && !fresh.retired
+                        && fresh.charges.map(u64::from) == Some(item.charges),
+                    ("fresh charges", item.charges, fresh),
+                )
+            })
+            .await?;
+            self.tally.row(item.id, "charges", inspected);
+        }
         let looked = step(look(client, item, entry.handle)).await?;
         self.tally.row(item.id, "look", looked);
         if item.capacity != 0 {
@@ -739,7 +779,7 @@ impl Sweep<'_> {
             );
             return Ok(());
         };
-        let used = step(use_it(client, item, key, entry.handle)).await?;
+        let used = step(use_it(client, item, key, entry.handle, &self.index)).await?;
         if matches!(used, Ok(Used::Full)) && self.fed {
             // The foods before it filled this login's stomach: eat it in a later one.
             self.hungry.push(item.id);
@@ -975,7 +1015,9 @@ async fn worn_status(client: &mut DevClientSession) -> TestResult<BTreeMap<u8, i
     Ok(status
         .conditions
         .into_iter()
-        .filter(|entry| matches!(entry.icon, INVISIBLE | REGENERATING) && entry.sub_id == 0)
+        .filter(|entry| {
+            matches!(entry.icon, INVISIBLE | MANA_SHIELD | REGENERATING) && entry.sub_id == 0
+        })
         .map(|entry| (entry.icon, entry.remaining_ms))
         .collect())
 }
@@ -1063,6 +1105,14 @@ async fn wear(
     let after = combat(client).await?;
     full_row_a17::require(after == bare, ("stats stay after taking off", bare, after))?;
     let mut expected = BTreeSet::new();
+    if form.mana_shield {
+        expected.insert(MANA_SHIELD);
+        let removed = worn_status(client).await?;
+        full_row_a17::require(
+            !removed.contains_key(&MANA_SHIELD),
+            ("mana shield after removal", removed),
+        )?;
+    }
     if form.invisible {
         expected.insert(INVISIBLE);
     }
@@ -1128,24 +1178,55 @@ fn pool(client: &DevClientSession) -> TestResult<[u64; 2]> {
 /// The own natural regeneration while one potion is drunk.
 const REGENERATION: u64 = 60;
 
+fn quantity(inventory: &CharacterInventory, key: NonZeroU32) -> u64 {
+    inventory
+        .entries
+        .iter()
+        .filter(|entry| entry.item_definition_ref == key)
+        .map(|entry| u64::from(entry.count.get()))
+        .sum()
+}
+
+fn food_gain_matches(before: i32, after: i32, seconds: u64, elapsed: Duration) -> bool {
+    let full = i128::from(before) + i128::from(seconds) * 1_000;
+    let spent = full - i128::from(after);
+    spent >= 0
+        && spent <= i128::from(elapsed.as_secs()) * 1_000 + i128::from(elapsed.subsec_millis()) + 1
+}
+
 async fn use_it(
     client: &mut DevClientSession,
     item: &Item,
     key: NonZeroU32,
     handle: ItemHandle,
+    index: &crate::content::item_ref::ItemDefinitionIndex,
 ) -> TestResult<Used> {
+    let output = item
+        .transform
+        .or(item.flask)
+        .map(|target| provisioning::item_reference(index, target))
+        .transpose()?;
+    let held = inventory(client)?;
+    let source_count = quantity(held, key);
+    let output_count = output.map(|target| quantity(held, target));
+    let started = tokio::time::Instant::now();
+    let food = if item.food_seconds.is_some() {
+        Some(full_row_c09::food_remaining(client, None).await?)
+    } else {
+        None
+    };
     let before = pool(client)?;
-    let (reply, mut disposition, _) =
+    let (mut reply, mut disposition, _) =
         character_prep::use_item_unless_busy(client, handle, Duration::from_secs(10)).await?;
     if disposition == UseDisposition::Exhausted {
         client
             .service_liveness(Duration::from_millis(1_100))
             .await?;
-        disposition = character_prep::use_item_unless_busy(client, handle, Duration::from_secs(10))
-            .await?
-            .1;
+        (reply, disposition, _) =
+            character_prep::use_item_unless_busy(client, handle, Duration::from_secs(10)).await?;
     }
-    if !item.food && item.potion.is_none() {
+    // A lamp may name a USE target. The profiles give no separate light level or colour on USE.
+    if !item.food && item.potion.is_none() && item.transform.is_none() {
         full_row_a17::require(
             !(item.action || item.rune) || acts(disposition),
             ("Crystal has an action for it", disposition, reply.status),
@@ -1156,22 +1237,56 @@ async fn use_it(
         return Ok(Used::Full);
     }
     full_row_a17::require(disposition == UseDisposition::Committed, disposition)?;
+    if let Some((target, count)) = output.zip(output_count) {
+        let what = format!(
+            "one {:?} produced by USE of {}",
+            item.transform.or(item.flask),
+            item.id
+        );
+        character_prep::await_state(client, &what, |client, _| {
+            let held = client.inventory()?;
+            (quantity(held, target) == count + 1 && quantity(held, key) + 1 == source_count)
+                .then_some(())
+        })
+        .await?;
+    }
+    if item.transform.is_some() && !item.food && item.potion.is_none() {
+        return Ok(Used::Done);
+    }
     let left = item.count() - 1;
     character_prep::await_state(client, "one piece consumed", |client, _| {
         (carried(client, key).map_or(0, |entry| entry.count.get()) == left).then_some(())
     })
     .await?;
+    if let Some((seconds, previous)) = item.food_seconds.zip(food) {
+        let remaining = full_row_c09::food_remaining(client, Some(reply.server_sequence)).await?;
+        full_row_a17::require(
+            food_gain_matches(previous, remaining, seconds, started.elapsed()),
+            ("food seconds", seconds, "remaining ms", previous, remaining),
+        )?;
+    }
     let Some(restores) = item.potion else {
         return Ok(Used::Done);
     };
-    client.service_liveness(Duration::from_millis(500)).await?;
-    let after = pool(client)?;
-    for ((restore, before), after) in restores.into_iter().zip(before).zip(after) {
+    let after = character_prep::await_state(client, "potion health and mana", |client, _| {
+        let now = pool(client).ok()?;
+        restores
+            .iter()
+            .zip(before)
+            .zip(now)
+            .all(|((range, old), current)| current >= old + range.map_or(0, |(low, _)| low))
+            .then_some(now)
+    })
+    .await?;
+    for (resource, ((restore, before), after)) in ["health", "mana"]
+        .into_iter()
+        .zip(restores.into_iter().zip(before).zip(after))
+    {
         let gained = after.saturating_sub(before);
         let (low, high) = restore.unwrap_or((0, 0));
         full_row_a17::require(
             (low..=high + REGENERATION).contains(&gained),
-            ("restored", gained, "authored", low, high),
+            ("restored", resource, gained, "authored", low, high),
         )?;
     }
     Ok(Used::Done)
@@ -1190,6 +1305,46 @@ fn acts(disposition: UseDisposition) -> bool {
 mod tests {
     use super::*;
 
+    #[test]
+    fn quantity_counts_only_the_requested_stacks() {
+        let entry = ItemEntry {
+            appearance_id: 0,
+            handle: ItemHandle::MIN,
+            item_definition_ref: NonZeroU32::MIN,
+            count: NonZeroU32::MIN,
+        };
+        let held = CharacterInventory {
+            entries: vec![
+                entry,
+                ItemEntry {
+                    handle: ItemHandle::MAX,
+                    ..entry
+                },
+            ],
+            ..CharacterInventory::default()
+        };
+        assert_eq!(quantity(&held, NonZeroU32::MIN), 2);
+        assert_eq!(quantity(&held, NonZeroU32::MAX), 0);
+    }
+
+    #[test]
+    fn food_time_accounts_for_elapsed_time_only() {
+        let elapsed = Duration::from_millis(250);
+        assert!(food_gain_matches(500, 180_250, 180, elapsed));
+        assert!(!food_gain_matches(500, 179_500, 180, elapsed));
+        assert!(!food_gain_matches(500, 180_501, 180, elapsed));
+    }
+
+    #[test]
+    fn only_use_selects_a_transform() {
+        let facts = serde_json::json!({"use_transform":{"state":"KNOWN","value":{"targets":[
+            {"kind":"EQUIP","target":{"state":"KNOWN","value":{"key":"oteryn:item.tibia.i1"}}},
+            {"kind":"USE","target":{"state":"KNOWN","value":{"key":"oteryn:item.tibia.i2"}}}
+        ]}}});
+        assert_eq!(use_target(&facts), Some(2));
+        assert_eq!(use_target(&Value::Null), None);
+    }
+
     fn all() -> TestResult<BTreeMap<u32, Item>> {
         census(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/items/definitions"))
     }
@@ -1200,6 +1355,8 @@ mod tests {
         assert!(items.len() > 6_000, "{}", items.len());
         let potion = &items[&266];
         assert_eq!(potion.potion, Some([Some((125, 175)), None]));
+        assert_eq!(potion.flask, Some(285));
+        assert_eq!(items[&3577].food_seconds, Some(180));
         assert!(potion.action && potion.stackable);
         assert_eq!(items[&3412].slot, Some(EquipmentSlot::LeftHand));
         assert_eq!(items[&2920].slot, Some(EquipmentSlot::Ammo));
@@ -1209,6 +1366,7 @@ mod tests {
         // The worn forms of the ring of healing and of the stealth ring.
         assert_eq!(items[&3100].regeneration[0], Some((6, 6_000)));
         assert!(items[&3086].invisible && items[&3086].duration != 0);
+        assert!(items[&3088].mana_shield);
         Ok(())
     }
 
