@@ -2,6 +2,7 @@ use super::*;
 use oteryn_client_runtime::player_report as wire;
 
 mod batch20_from_chat;
+mod batch27_utilities;
 
 #[test]
 fn rule_violation_reasons_from_protocol() {
