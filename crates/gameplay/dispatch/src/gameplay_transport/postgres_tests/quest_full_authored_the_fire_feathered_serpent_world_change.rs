@@ -125,6 +125,7 @@ async fn play(h: &Harness) -> TestResult {
     deps.runtime = tokio::sync::Mutex::new(runtime);
     deps.combat_room = Some(room);
 
+    let premium = super::qengine_endgame_stories_fixtures::current_premium(h).await?;
     let mut owner = deps.owner(h, &authority);
     owner.reset_epoch = 1;
     owner.active_generation = Some(generation);
@@ -275,6 +276,13 @@ async fn play(h: &Harness) -> TestResult {
     assert!(!read().await?.states().contains_key(QUEST));
     let mut inventory = carried(h).await?;
     assert_eq!(orbs.len(), 3);
+    for c in &orbs {
+        use_source(&mut owner, &mut admitted, c, UseDisposition::Rejected).await?;
+        assert_eq!(carried(h).await?, inventory);
+        assert!(!read().await?.states().contains_key(QUEST));
+    }
+    owner.premium_coordinator = Some(&premium);
+    owner.admit_premium(id(40), admitted.game_session_id);
     for (i, c) in orbs.iter().enumerate() {
         let tool = c.item_on_target.as_ref().ok_or("tool")?;
         assert_eq!(inventory.get(&tool.item), Some(&1));
