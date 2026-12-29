@@ -640,6 +640,9 @@ mod tests;
 mod party_tests;
 
 #[cfg(test)]
+mod pointer_tests;
+
+#[cfg(test)]
 #[path = "gameplay_dialogs/audit_lane02.rs"]
 mod audit_lane02;
 

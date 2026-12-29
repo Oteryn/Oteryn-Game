@@ -18,6 +18,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 mod checks;
 mod pointer;
 mod tests;
+mod world;
 
 pub(in crate::bevy_shell) type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
