@@ -811,6 +811,8 @@ mod batch19_preview;
 mod batch24_mount;
 #[path = "batch33_familiar.rs"]
 mod batch33_familiar;
+#[path = "batch34_content_revision.rs"]
+mod batch34_content_revision;
 #[path = "gallery_tests.rs"]
 mod gallery_tests;
 #[path = "pointer_tests.rs"]

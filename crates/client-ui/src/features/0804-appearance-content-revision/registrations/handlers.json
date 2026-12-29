@@ -1,15 +1,23 @@
 {
   "mechanic": "0804-appearance-content-revision",
   "kind": "handlers",
-  "id": "0804-appearance-content-revision-unsupported",
-  "status": "unsupported",
+  "id": "0804-appearance-content-revision-push",
+  "status": "supported",
   "commands": [],
-  "reason": "The server sends domain 105; the client session does not select capability 804 yet.",
+  "direction": "server_to_client",
+  "capability": 804,
+  "entry_owner": "native",
+  "entry": "features/0025-appearance/protocol.rs::command",
+  "push_messages": [
+    "GatedSnapshotReplaced"
+  ],
+  "reducer": "features/0025-appearance/protocol.rs::content_revision",
+  "test": "features/0025-appearance/tests/content_revision.rs::a_change_names_the_revision_of_the_shown_catalogue",
   "not_applicable": {
-    "state": "Not stored until the client session selects capability 804.",
-    "protocol": "No client reducer until the client session selects capability 804.",
+    "settings": "The server owns the revision; it has no client setting.",
+    "state": "The existing appearance panel keeps the revision.",
+    "protocol": "Uses the session's gated snapshot and the appearance reducer.",
     "view": "The revision is never shown.",
-    "input": "The revision is sent with the existing appearance change command.",
-    "settings": "Server-owned state has no client setting."
+    "input": "The existing appearance change command carries the revision."
   }
 }
