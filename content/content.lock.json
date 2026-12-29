@@ -36,7 +36,7 @@
     "Service.Bank": 2,
     "Service.Blessing": 10,
     "Service.Promotion": 7,
-    "Service.Trade": 345,
+    "Service.Trade": 346,
     "Service.Travel": 59,
     "StarterKit": 1,
     "item_conversion": 136
@@ -47,7 +47,7 @@
     "taxonomy": 12250
   },
   "legacy_blobs": {
-    "declarations": "1d7293bf13ed312c5ac992774fedf42d53aef807",
+    "declarations": "8e62b668caed0ef526a629b7ac15f22c53b263ab",
     "editor": "ab1aec83a9eddfd99c5ad26c0a7db5042512ef1a",
     "imports": "0bfcb4fce6dcdb69baf240b8e2f8624ba4e6f7c9",
     "reference": "5fe87315109faf9e93cebed02467905a9ce31c37",
@@ -163,7 +163,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#CreatureProfilesDocument"
           },
-          "sha256": "f9addd04c4cee2e56baf4fd6b55917f7377c2cf7198993f3c05b6d5416568517"
+          "sha256": "39e87af66879d499bebd157fe4a9ed1b427db148d6ee1467e1bba6bdcd2d3f3c"
         },
         {
           "creates_canonical_identities": false,
