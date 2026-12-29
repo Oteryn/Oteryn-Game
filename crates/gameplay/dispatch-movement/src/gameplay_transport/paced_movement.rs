@@ -755,12 +755,14 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
         // (field_step_ingress.rs); such Worlds keep the ordinary STEP owner.
         let field_step_room = self.rooms.gate_field_step_ingress().is_some();
         let needs_objects = needs_field_pass || (!source_doors && self.host.bundle_map().is_none());
-        let optional_pvp = match self.observe_special_movement_policy(actor, session).await {
+        let world_mode = match self.observe_special_movement_world(actor, session).await {
             Ok(policy) => policy,
             Err(busy) => {
                 return super::park_step(busy);
             }
         };
+        use crate::durability::spell_field_policy::FieldWorldType;
+        let optional_pvp = world_mode.map(|mode| mode == FieldWorldType::NoPvp);
         let erayo_approach = self
             .host
             .bundle_map()
@@ -1090,6 +1092,10 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             states.pale_count_access,
             runtime.binding().scope_generation(),
             origin.map(|origin| origin.position()),
+            matches!(
+                world_mode,
+                Some(FieldWorldType::NoPvp | FieldWorldType::Pvp)
+            ),
         );
         let blocking: &dyn crate::map::floor::CellBlocker = &raid_access;
         let equipped_speed_delta = equipment

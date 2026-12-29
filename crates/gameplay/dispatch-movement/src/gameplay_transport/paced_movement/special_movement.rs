@@ -4,6 +4,7 @@
 //! 46-53, `trap.lua` lines 1-8, 23-44 and 59-69, `yellow_pillow.lua` lines 3-10,
 //! `bath_tub.lua` lines 3-17,25-33 and `snow.lua` lines 3-23 at `201189f8`.
 use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::durability::spell_field_policy::FieldWorldType;
 use crate::durability::{CheckoutOutcome, CheckoutResult, HolderBusy};
 use crate::foundation::{ExactActorRef, GameSessionId, GameSessionState};
 use crate::gameplay_transport::host::{
@@ -23,21 +24,21 @@ impl<H: crate::gameplay_transport::host::MovementHost>
     /// Sample the fenced World policy before taking the movement runtime/state guards.
     /// STEP only observes this policy. Its transaction proves the session
     /// and mode independently of the short-lived physical lane predecessor.
-    pub async fn observe_special_movement_policy(
+    pub async fn observe_special_movement_world(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
-    ) -> Result<Option<bool>, HolderBusy> {
+    ) -> Result<Option<FieldWorldType>, HolderBusy> {
         if self.host.bundle_map().is_none() {
             return Ok(None);
         }
         let copies = &self.states.owner_copies;
-        if let Some(optional) = copies.optional_pvp(session) {
+        if let Some(mode) = copies.field_mode(session) {
             let runtime = self.runtime.lock().await;
             return Ok(runtime
                 .player_control_facts(actor, session)
                 .is_ok()
-                .then_some(optional));
+                .then_some(mode));
         }
         let note = copies.note_world();
         use crate::durability::{DurabilityError, spell_item_transaction as item_tx};
@@ -111,16 +112,15 @@ impl<H: crate::gameplay_transport::host::MovementHost>
                     )
                     .await?
                     .ok_or(DurabilityError::Unavailable)?;
-                    let optional = policy.bind(&tx).mode()
-                        == crate::durability::spell_field_policy::FieldWorldType::NoPvp;
+                    let mode = policy.bind(&tx).mode();
                     tx.rollback().await?;
-                    Ok(optional)
+                    Ok(mode)
                 })
             })
             .await;
         let policy = movement_policy_outcome(CheckoutResult::classify(result))?;
-        if let Some(optional) = policy {
-            copies.install_world(note, optional);
+        if let Some(mode) = policy {
+            copies.install_world(note, mode);
         }
         Ok(policy)
     }

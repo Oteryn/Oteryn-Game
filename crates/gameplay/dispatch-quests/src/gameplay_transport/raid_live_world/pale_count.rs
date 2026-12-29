@@ -2,9 +2,10 @@
 
 use crate::content::LogicalCell;
 use crate::durability::raid_runner::RaidStepIdentity;
-use crate::foundation::MovementLocalPosition;
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition};
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use crate::map::floor::{BundleDoors, CellBlocker, prepare_quest_encounter_ejection};
+use oteryn_gameplay_dispatch_core::gameplay_transport::party_skull::PartyIconUpdates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::raid_live_world::pale_count::PaleCountAccess;
 use oteryn_gameplay_encounter_rules::raid::{
     PALE_COUNT_RAID, PaleCountLair, RaidCatalogue, RaidPosition,
@@ -13,6 +14,7 @@ use oteryn_gameplay_encounter_rules::raid::{
 pub struct PaleCountBlocker<'a> {
     pub inner: &'a dyn CellBlocker,
     pub closed_lair: Option<PaleCountLair>,
+    pub party_walkthrough: Option<&'a PartyIconUpdates>,
 }
 
 pub fn inside(lair: PaleCountLair, position: MovementLocalPosition) -> bool {
@@ -59,6 +61,23 @@ impl PaleCountBlocker<'_> {
 }
 
 impl CellBlocker for PaleCountBlocker<'_> {
+    fn permits_party_walkthrough(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        (mover, session): (ExactActorRef, GameSessionId),
+        (occupant, occupant_session): (ExactActorRef, GameSessionId),
+    ) -> bool {
+        self.party_walkthrough.is_some_and(|icons| {
+            runtime.party_step_companion(
+                mover,
+                session,
+                occupant,
+                occupant_session,
+                |mover, peer| icons.cached_party_step_relation(runtime, mover, peer),
+            )
+        })
+    }
+
     fn blocks(&self, cell: LogicalCell) -> bool {
         self.inner.blocks(cell)
             || self.closed_lair.is_some_and(|lair| {

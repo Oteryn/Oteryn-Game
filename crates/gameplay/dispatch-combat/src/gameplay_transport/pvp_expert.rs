@@ -90,14 +90,19 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         let (identity, optional_pvp, unskulled) = {
             let copies = self.states.owner_copies.proven()?;
             let entry = copies.sessions.get(&session)?;
-            (entry.identity?, copies.world.optional_pvp?, entry.unskulled)
+            (
+                entry.identity?,
+                copies.world.field_mode?
+                    == crate::durability::spell_field_policy::FieldWorldType::NoPvp,
+                entry.unskulled,
+            )
         };
         let mut modes = requested;
         if optional_pvp {
             // Expert controls are disabled outside Open PvP; ignore the requested choice.
             modes.expert = ExpertMode::Dove;
         } else if !unskulled || modes.expert != ExpertMode::RedFist || modes.modes.secure {
-            // The copy does not tell Open, Retro and Hardcore Worlds apart. Without a black skull
+            // This decision uses only the Optional PvP flag. Without a black skull
             // they agree only on Red Fist with the secure mode off.
             return None;
         }

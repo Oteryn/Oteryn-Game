@@ -107,7 +107,15 @@ async fn expert_modes(
     let _ = copies.note(session);
     prove(owner).await?;
     let known = |optional_pvp, unskulled| -> TestResult {
-        copies.install_world(copies.note_world(), optional_pvp);
+        use crate::durability::spell_field_policy::FieldWorldType;
+        copies.install_world(
+            copies.note_world(),
+            if optional_pvp {
+                FieldWorldType::NoPvp
+            } else {
+                FieldWorldType::Pvp
+            },
+        );
         let mut copies = copies.lock().ok_or("the copies")?;
         let entry = copies.sessions.get_mut(&session).ok_or("the session")?;
         entry.identity = Some((&fence).into());
