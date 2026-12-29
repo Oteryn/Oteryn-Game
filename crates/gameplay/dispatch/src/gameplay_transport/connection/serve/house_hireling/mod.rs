@@ -202,6 +202,15 @@ impl State {
                 .map_or_else(unavailable, Ok);
         }
         match command.command_type {
+            oteryn_protocol_oteryn::condition_status::COMMAND_TYPE_CONDITION_STATUS_QUERY => {
+                return Ok(routing::condition_status::route(authority, admitted, command).await);
+            }
+            oteryn_protocol_oteryn::rest_status::COMMAND_TYPE_REST_STATUS_QUERY => {
+                return Ok(routing::rest_status::route(authority, admitted, command).await);
+            }
+            oteryn_protocol_oteryn::battle_instinct_status::COMMAND_TYPE_BATTLE_INSTINCT_STATUS_QUERY => {
+                return Ok(routing::battle_instinct_status::route(authority, admitted, command).await);
+            }
             oteryn_protocol_oteryn::guild::COMMAND_TYPE_GUILD_QUERY => {
                 self.stash_rows = None;
                 return routing::guild::route(authority, admitted, command)

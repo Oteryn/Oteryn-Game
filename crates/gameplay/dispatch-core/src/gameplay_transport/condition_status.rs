@@ -111,12 +111,20 @@ pub fn snapshot(
         return None;
     }
     let state = states.get(runtime, actor, session)?;
-    if !state.owned_conditions().accepts_time(now) {
-        return None;
-    }
     let native = runtime
         .actor_conditions_at(actor, Some(session), now)
         .ok()?;
+    project(state, native, now)
+}
+
+fn project(
+    state: &crate::spell::cast::PlayerSpellState,
+    native: &ConditionStore<ExactActorRef>,
+    now: u64,
+) -> Option<ConditionStatus> {
+    if !state.owned_conditions().accepts_time(now) {
+        return None;
+    }
     let mut conditions = std::collections::BTreeMap::new();
     append(&mut conditions, state.owned_conditions(), now)?;
     append(&mut conditions, native, now)?;
@@ -185,6 +193,16 @@ impl AdmissionOwners<'_, '_, '_> {
         }
         let actor = admitted.runtime_actor?;
         let runtime = self.runtime.lock().await;
+        if fence.runtime_scope != actor.runtime_scope() {
+            let states = self.states.spell_states.try_lock().ok()?;
+            let state =
+                states.house_spell_state(&runtime, actor, admitted.game_session_id, fence)?;
+            let now = self.owner_now().get();
+            let native = runtime
+                .house_actor_conditions_at(actor, admitted.game_session_id, now)
+                .ok()?;
+            return project(state, native, now)?.encode();
+        }
         let lease = runtime
             .bound_attacker_lease(actor, admitted.game_session_id)
             .ok()?;

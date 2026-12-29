@@ -267,6 +267,18 @@ impl FreshAdmissionAuthority for CommandAuthority {
         .encode()
     }
 
+    async fn condition_status_query(&self, _: AdmittedSession, _: u64) -> Option<Vec<u8>> {
+        Some(vec![1])
+    }
+
+    async fn rest_status_query(&self, _: AdmittedSession, _: u64) -> Option<Vec<u8>> {
+        Some(vec![2])
+    }
+
+    async fn battle_instinct_status_query(&self, _: AdmittedSession, _: u64) -> Option<Vec<u8>> {
+        Some(vec![3])
+    }
+
     async fn observe_container(
         &self,
         _: ExactActorRef,
@@ -3307,6 +3319,36 @@ fn house_mount_rejects_invalid_request_with_negotiated_detail() -> Result<(), St
             .await
             .map_err(|error| error.to_string())?;
             result?;
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn views_regression_house_status_queries_work_without_hirelings() -> Result<(), String> {
+    run_command_test(|| async {
+        let (mut admitted, actor) = command_fixture(&[276, 277, 278])?;
+        let owner = CommandAuthority::default();
+        let (mut state, _) = house_hireling::State::prepare(&owner, actor, &mut admitted)
+            .await
+            .map_err(|_| "prepare")?;
+        for (kind, byte) in [(492, 1), (493, 2), (494, 3), (492, 1)] {
+            let dispatch = state
+                .route(
+                    &owner,
+                    &mut admitted,
+                    oteryn_protocol_oteryn::ClientCommandView {
+                        command_id: 1,
+                        command_type: kind,
+                        payload: &[],
+                    },
+                )
+                .await
+                .map_err(|_| "status route")?;
+            let reply =
+                house_hireling::result(admitted.continuity.selected_capabilities, &dispatch)
+                    .map_err(|_| "status reply")?;
+            assert_eq!(reply, (CommandStatus::Accepted, vec![byte]));
         }
         Ok(())
     })
