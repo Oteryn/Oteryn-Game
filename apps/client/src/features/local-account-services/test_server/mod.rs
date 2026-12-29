@@ -16,6 +16,8 @@ pub(crate) mod premium;
 pub(crate) static COMMERCE_ENTRY: Mutex<()> = Mutex::new(());
 pub(crate) type TestResult = Result<(), Box<dyn std::error::Error>>;
 pub(crate) const CHARACTER: &str = "01890a5d-ac96-774b-bcce-b302099a8058";
+/// Bea, whom the account also owns when `Authority::second_character` is set.
+pub(crate) const SECOND_CHARACTER: &str = "01890a5d-ac96-774b-bcce-b302099a805c";
 pub(crate) const AUCTION: &str = "01890a5d-ac96-774b-bcce-b302099a8057";
 pub(crate) const WORLD: &str = "01890a5d-ac96-774b-bcce-b302099a8059";
 pub(crate) const DESTINATION: &str = "01890a5d-ac96-774b-bcce-b302099a805a";
@@ -55,8 +57,12 @@ pub(crate) struct Authority {
     pub has_house: bool,
     pub market: bool,
     pub cooldown: bool,
+    pub second_character: bool,
 }
 impl Authority {
+    fn owns(&self, character: &str) -> bool {
+        character == CHARACTER || self.second_character && character == SECOND_CHARACTER
+    }
     fn blockers(&self) -> Vec<String> {
         [
             (!self.offline, "Character must be offline"),
@@ -97,11 +103,15 @@ impl Authority {
                     AuctionState::Open
                 },
             }],
-            owned_characters: vec![OwnedCharacter {
-                id: CHARACTER.into(),
-                name: "Ari".into(),
-                world_id: WORLD.into(),
-            }],
+            owned_characters: [(CHARACTER, "Ari"), (SECOND_CHARACTER, "Bea")]
+                .into_iter()
+                .filter(|(id, _)| self.owns(id))
+                .map(|(id, name)| OwnedCharacter {
+                    id: id.into(),
+                    name: name.into(),
+                    world_id: WORLD.into(),
+                })
+                .collect(),
             worlds: vec![TransferWorld {
                 id: DESTINATION.into(),
                 name: "South".into(),
@@ -192,10 +202,15 @@ impl Authority {
             return (200, serde_json::to_string(&page).unwrap_or_default());
         }
         if method == "POST" && target == "/api/v1/native-account/bazaar/transfer-quotes" {
+            let asked = serde_json::from_str::<serde_json::Value>(body).unwrap_or_default();
+            let character = asked["character_id"].as_str().unwrap_or(CHARACTER);
+            if !self.owns(character) {
+                return (403, String::new());
+            }
             let quote = TransferQuote {
                 version: 1,
                 quote_id: QUOTE.into(),
-                character_id: CHARACTER.into(),
+                character_id: character.into(),
                 destination_world_id: DESTINATION.into(),
                 price_coins: 50,
                 cooldown_seconds: 86_400,
@@ -227,7 +242,7 @@ impl Authority {
                     auction_id == AUCTION && *expected_revision == 1 && (10..=1000).contains(coins)
                 }
                 BazaarCommand::Sell { character_id, .. } => {
-                    character_id == CHARACTER && self.blockers().is_empty()
+                    self.owns(character_id) && self.blockers().is_empty()
                 }
                 BazaarCommand::Transfer { quote_id } => {
                     quote_id == QUOTE && self.blockers().is_empty()
