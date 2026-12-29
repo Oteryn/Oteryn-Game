@@ -76,7 +76,8 @@ impl PlayView {
         if changed {
             self.weather_scene();
         }
-        self.scene.floor_visuals = floors::project(self, &frames, now)?;
+        let order = self.scene.visual_order(&self.visuals);
+        self.scene.floor_visuals = floors::project(self, &frames, &order, now)?;
         self.light_scene_at(now)?;
         let game_window = self.preferences().game_window;
         let opacity = self.preferences().effect_opacity;
@@ -212,7 +213,8 @@ impl PlayView {
             return Ok(());
         }
         let mut lines = std::collections::BTreeMap::new();
-        for (index, cue) in self.visuals.iter().enumerate() {
+        for index in order {
+            let Some(cue) = self.visuals.get(index) else { continue; };
             if !game_window.visible(&cue.kind) { continue; }
             let age = now.saturating_duration_since(cue.received);
             if age >= VISUAL_LIFETIME {
