@@ -265,12 +265,11 @@ fn hellgate_key_purchase_requires_confirmation_and_payment() -> TestResult {
                 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 
                 let state = load_embedded_quest_state("content-1").map_err(debug)?;
-                let quest = callback("hellgate-bridge")?.quest;
                 let sale = oteryn_gameplay_quests::quest::reward_callbacks::offered_for(
                     state.catalogue(),
                 )?
                 .into_iter()
-                .find(|row| row.quest == quest && row.repeatable)
+                .find(|row| row.key == "oteryn:quest-reward/elathriel-key-3012")
                 .ok_or("Hellgate key sale")?;
                 let reward = sale.give.as_ref().ok_or("copper key")?;
                 let fee = i64::try_from(sale.fee.as_ref().ok_or("price")?.gold)?;

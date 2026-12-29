@@ -16,29 +16,6 @@ pub struct EquipmentEffectInput<'a> {
     pub profile: ItemAbilityProfile,
 }
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Vessels<'a> {
-    items: [&'a str; 3],
-    revision: &'a str,
-}
-
-// Invalid embedded content is a build defect. Never use a partial catalogue.
-#[allow(clippy::expect_used)]
-static VESSELS: std::sync::LazyLock<Vessels<'static>> = std::sync::LazyLock::new(|| {
-    let data: Vessels = serde_json::from_str(include_str!(
-        "../../../../content/items/protection-vessels.json"
-    ))
-    .expect("invalid protection-vessels content");
-    assert!(!data.revision.is_empty() && data.items.iter().all(|key| !key.is_empty()));
-    data
-});
-
-#[test]
-fn loads_vessels() {
-    std::sync::LazyLock::force(&VESSELS);
-}
-
 impl EquipmentEffectInput<'_> {
     /// Speed in the designated slot contributes while worn, including timed equipment;
     /// ammo contributes no speed. Timed lifetime is enforced by the durable timed-item owner.
@@ -47,12 +24,9 @@ impl EquipmentEffectInput<'_> {
     }
 
     fn contributes_extra_protection(&self) -> bool {
-        // Crystal items.xml:50349–50375 equips these permanent quest vessels in
-        // Ammo. Player::blockHit at player.cpp:3896–3926 includes their resistance.
-        self.in_own_slot
-            && self.slot == EquipmentSlot::Ammo
-            && self.definition_key.1 == VESSELS.revision
-            && VESSELS.items.contains(&self.definition_key.0)
+        // Crystal player.cpp:3896-3926 (blockHit) counts the resistance of every item whose
+        // equip slot is `ammo` while it is worn there: vessels, soul weapon parts, relics.
+        self.in_own_slot && self.slot == EquipmentSlot::Ammo
     }
 }
 
@@ -93,10 +67,13 @@ pub fn derive_equipment_effects(
     let mut effects = EquipmentEffects::default();
     for mut item in equipment {
         let contributes_speed = item.contributes_speed();
-        if !contributes_speed && (item.profile.timed || item.slot != EquipmentSlot::Ammo) {
+        let contributes_extra_protection = item.contributes_extra_protection();
+        if !contributes_speed
+            && !contributes_extra_protection
+            && (item.profile.timed || item.slot != EquipmentSlot::Ammo)
+        {
             continue;
         }
-        let contributes_extra_protection = item.contributes_extra_protection();
         item.profile.abilities.sort();
         for ability in item.profile.abilities {
             // Ordinary resistance stays active for the item's hosted duration.

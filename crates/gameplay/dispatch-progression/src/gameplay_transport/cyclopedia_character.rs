@@ -13,6 +13,14 @@ use oteryn_protocol_oteryn::cyclopedia_character::achievements::{
     COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER,
 };
 
+/// A read stopped by a busy holder is asked again by the command loop instead of being refused.
+#[track_caller]
+fn unread(error: CharacterAuthorityError) {
+    if let CharacterAuthorityError::Unavailable(error) = error {
+        oteryn_gameplay_dispatch_core::gameplay_transport::flag_unread(error);
+    }
+}
+
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
     pub static GENERAL_STATS_CHECKOUT_PROBE: std::cell::Cell<Option<std::sync::Arc<oteryn_gameplay_dispatch_core::gameplay_transport::composed_admission::HolderCheckoutProbe>>>;
@@ -215,7 +223,7 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
                         .root
                         .read_cyclopedia_offence(self.character, self.holder, fence, target, query)
                         .await
-                        .map_err(|_| ())?
+                        .map_err(unread)?
                         .encode()
                         .map_err(|_| ());
                 }
@@ -241,7 +249,7 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
                         .root
                         .read_cyclopedia_profile(self.character, self.holder, fence, target)
                         .await
-                        .map_err(|_| ())?
+                        .map_err(unread)?
                         .encode()
                         .map_err(|_| ());
                 }

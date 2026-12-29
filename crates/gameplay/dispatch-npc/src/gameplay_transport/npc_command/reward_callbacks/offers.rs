@@ -18,7 +18,9 @@ mod r4a3_offer_entries;
 // JQ adds two Dream Master offers for the post-report pledge.
 // The full-journey train adds 74, mostly quest contacts: 984 rows, the Rafzan offer
 // and the 10 Shaman overlay offers.
-const MAX_OFFERS: usize = 995;
+// The quest repairs add 3 shared rows and a Spirithunters row: 988 rows, the Rafzan offer
+// and the 10 Shaman overlay offers.
+const MAX_OFFERS: usize = 999;
 // Each Phase B key may publish a shard. Bound their combined rows separately
 // from the existing sources, which already use nearly all of MAX_OFFERS.
 const MAX_ENTRY_OFFERS: usize = oteryn_gameplay_quests::quest::authored_bindings::MAX_BOUND_QUESTS;
@@ -91,11 +93,25 @@ pub(super) fn load<H: NpcHost>(
 pub(super) fn embedded() -> Option<&'static Offers> {
     static OFFERS: OnceLock<Option<Offers>> = OnceLock::new();
     OFFERS
-        .get_or_init(|| parse(SOURCES, crate::r4_entries::R4_NPC_OFFERS))
+        .get_or_init(|| {
+            compose(SOURCES, crate::r4_entries::R4_NPC_OFFERS)
+                .inspect_err(|reason| {
+                    // One bad row closes every quest offer, so the log names it.
+                    super::super::host::operator_event(&format!(
+                        "event=npc_offers_refused reason={reason}"
+                    ));
+                })
+                .ok()
+        })
         .as_ref()
 }
 
+#[cfg(test)]
 fn parse(sources: &[&str], entries: &[(&str, &str)]) -> Option<Offers> {
+    compose(sources, entries).ok()
+}
+
+fn compose(sources: &[&str], entries: &[(&str, &str)]) -> Result<Offers, String> {
     let mut offers = Offers {
         schema: 1,
         offers: Vec::new(),
@@ -105,30 +121,42 @@ fn parse(sources: &[&str], entries: &[(&str, &str)]) -> Option<Offers> {
     }
     offers
         .offers
-        .extend(super::offer_match::rafzan_offers()?.offers);
+        .extend(super::offer_match::rafzan_offers().ok_or("rafzan")?.offers);
     if !valid(&offers.offers, MAX_OFFERS) {
-        return None;
+        return Err(format!("base_rows count={}", offers.offers.len()));
     }
     let entry_start = offers.offers.len();
-    for &(_, source) in entries {
+    for &(entry, source) in entries {
         for offer in parse_document(source)?.offers {
-            if offers.offers.len() - entry_start >= MAX_ENTRY_OFFERS
-                || offers
-                    .offers
-                    .iter()
-                    .any(|existing| same_offer_event(existing, &offer))
+            if offers.offers.len() - entry_start >= MAX_ENTRY_OFFERS {
+                return Err(format!("entry_budget entry={entry}"));
+            }
+            if offers
+                .offers
+                .iter()
+                .any(|existing| same_offer_event(existing, &offer))
             {
-                return None;
+                return Err(format!(
+                    "same_event entry={entry} npc={} keywords={:?} topic={:?}",
+                    offer.npc, offer.keywords, offer.topic
+                ));
             }
             offers.offers.push(offer);
         }
     }
-    valid(&offers.offers[entry_start..], MAX_ENTRY_OFFERS).then_some(offers)
+    if !valid(&offers.offers[entry_start..], MAX_ENTRY_OFFERS) {
+        return Err("entry_row".into());
+    }
+    Ok(offers)
 }
 
-fn parse_document(source: &str) -> Option<Offers> {
-    let document: Offers = serde_json::from_str(source).ok()?;
-    (document.schema == 1).then_some(document)
+fn parse_document(source: &str) -> Result<Offers, String> {
+    let document: Offers =
+        serde_json::from_str(source).map_err(|error| format!("document error={error}"))?;
+    if document.schema != 1 {
+        return Err("document_schema".into());
+    }
+    Ok(document)
 }
 
 fn same_offer_event(left: &Offer, right: &Offer) -> bool {
@@ -195,6 +223,11 @@ static MATCHING: std::sync::LazyLock<OffersContent> = std::sync::LazyLock::new(|
     ))
     .expect("invalid offers content")
 });
+
+#[test]
+fn every_registered_offer_is_admitted() -> Result<(), String> {
+    compose(SOURCES, crate::r4_entries::R4_NPC_OFFERS).map(drop)
+}
 
 #[test]
 fn offers_content_invariants() {

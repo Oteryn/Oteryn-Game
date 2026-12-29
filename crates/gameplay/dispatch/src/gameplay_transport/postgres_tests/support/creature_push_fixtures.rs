@@ -574,7 +574,7 @@ fn run_scenario(
             } else if let Some(trap) = trap {
                 relocation_tiles_scenario(&mut client, &owner, admitted, trap).await
             } else if unpushable {
-                unpushable_scenario(&mut client, &owner).await
+                unpushable_scenario(&mut client, &owner, admitted).await
             } else {
                 client_scenario(&mut client, &deps, &owner, admitted).await
             };
@@ -694,6 +694,7 @@ pub(super) async fn prepare(
 async fn unpushable_scenario(
     client: &mut DuplexStream,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
 ) -> TestResult {
     prepare(client, owner).await?;
     let marauder = spawn(owner, "oteryn:creature.pirate_marauder", at(3, 2)).await?;
@@ -701,6 +702,22 @@ async fn unpushable_scenario(
     // Canary monster.cpp:275: a profile with `pushable: false` is never moved.
     assert_eq!(push(client, 1, marauder_ref, at(4, 2)).await?, NOT_MOVABLE);
     assert_eq!(position(owner, marauder).await?, at(3, 2));
+    // Crystal 201189f8 monster.cpp `isPushable`: a player's summon follows its own profile.
+    let summon = spawn(owner, "oteryn:creature.troll", at(3, 3)).await?;
+    {
+        let mut runtime = owner.runtime.lock().await;
+        let wild = runtime.companion_snapshot(summon).map_err(debug)?;
+        runtime
+            .compare_assign_companion(
+                admitted.runtime_actor.ok_or("actor")?,
+                admitted.game_session_id,
+                &wild,
+            )
+            .map_err(debug)?;
+    }
+    let summon_ref = reference(owner, summon).await?;
+    assert_eq!(push(client, 2, summon_ref, at(4, 3)).await?, MOVED);
+    assert_eq!(position(owner, summon).await?, at(4, 3));
     Ok(())
 }
 
