@@ -12,6 +12,8 @@ mod batch20_navigation;
 mod batch31_personal_marks;
 #[path = "tests/batch31_subarea.rs"]
 mod batch31_subarea;
+#[path = "tests/batch33_mark_editor.rs"]
+mod batch33_mark_editor;
 #[path = "tests/drag_then_click.rs"]
 mod drag_then_click;
 #[path = "tests/layer_knob.rs"]
