@@ -268,6 +268,7 @@ async fn tunnel_repair(
     let rubble = at(32619, 31514);
     let wall = at(32617, 31513);
     relocate(owner, actor, a.game_session_id, at(32618, 31514)).await?;
+    owner.clock_origin -= std::time::Duration::from_secs(2);
     assert_eq!(
         use_tool(owner, a, 3456, rubble, 3, 0).await?,
         UseDisposition::Rejected,
@@ -288,12 +289,14 @@ async fn tunnel_repair(
     }
     owner.admit_quest_session(a).await;
     for expected in [UseDisposition::Committed, UseDisposition::Rejected] {
+        owner.clock_origin -= std::time::Duration::from_secs(2);
         assert_eq!(use_tool(owner, a, 7785, wall, 0, 0).await?, expected);
     }
     let remaining: i64 = sqlx::query_scalar(
         "SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances WHERE lifecycle=1 AND definition_production_key=$1",
     ).bind(&kit.item).fetch_one(&h.pool).await?;
     assert_eq!(remaining, 1);
+    owner.clock_origin -= std::time::Duration::from_secs(2);
     assert_eq!(
         use_tool(owner, a, 3456, rubble, 3, 0).await?,
         UseDisposition::Committed
@@ -308,6 +311,7 @@ async fn tunnel_repair(
         at(32624, 31514)
     );
     relocate(owner, actor, a.game_session_id, at(32618, 31514)).await?;
+    owner.clock_origin -= std::time::Duration::from_secs(2);
     assert_eq!(
         use_tool(owner, a, 3456, rubble, 3, 0).await?,
         UseDisposition::Rejected
