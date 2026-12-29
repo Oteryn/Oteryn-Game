@@ -517,6 +517,8 @@ mod batch27_house;
 mod batch29_inbox;
 #[path = "tests/batch29_repair.rs"]
 mod batch29_repair;
+#[path = "tests/batch29_store_inbox.rs"]
+mod batch29_store_inbox;
 #[path = "tests/batch31_manual_sort.rs"]
 mod batch31_manual_sort;
 #[path = "tests/extras.rs"]
