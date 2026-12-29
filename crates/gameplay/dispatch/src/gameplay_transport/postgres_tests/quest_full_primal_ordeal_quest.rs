@@ -94,7 +94,8 @@ async fn opening(
         [RECRUITER, miner, &reward.npc],
         [
             Position { x: at.x + 1, ..at },
-            Position { x: at.x - 1, ..at },
+            // The player starts immediately west of Gnomadness.
+            Position { y: at.y + 1, ..at },
             at,
         ],
     )

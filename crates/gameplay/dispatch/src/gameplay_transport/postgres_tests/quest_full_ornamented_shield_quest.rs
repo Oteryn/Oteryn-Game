@@ -38,7 +38,8 @@ fn ornamented_shield_route() -> TestResult {
                     bounds: [cell(32769, 32265, -11), cell(32782, 32302, -7)],
                     start: cell(32775, 32267, -7),
                     ground_loot: &[],
-                    level: None,
+                    // Fandom recommends level 70 for the round trip through the fire fields.
+                    level: Some(70),
                     tools: &[(SHOVEL, 1), (PICK, 1), (ROPE, 1)],
                 },
                 play,
