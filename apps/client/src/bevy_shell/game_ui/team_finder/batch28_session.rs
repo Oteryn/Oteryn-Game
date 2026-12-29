@@ -1,6 +1,6 @@
 //! The Team Finder on a real session: a filtered list is applied to and left by the mouse, and a
 //! leader publishes a team, accepts the second applicant and takes the listing back.
-use super::super::Field;
+use super::super::{Control, Field};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::{
@@ -37,6 +37,21 @@ fn field(app: &mut App, wanted: Field) -> Option<Entity> {
         .query::<(Entity, &Field)>()
         .iter(world)
         .find_map(|(entity, field)| (*field == wanted).then_some(entity))
+}
+
+/// Clicks the shown button or row of this window; other windows also have a "Refresh".
+fn press(played: &mut Played, caption: &str) -> TestResult {
+    let name = format!("Team Finder: {caption}");
+    played.client.option_press(caption, |app| {
+        let world = app.world_mut();
+        world
+            .query_filtered::<(Entity, &Name, &ComputedNode, &InheritedVisibility), With<Control>>()
+            .iter(world)
+            .find_map(|(entity, shown, node, visibility)| {
+                (shown.as_str() == name && visibility.get() && node.size().cmpgt(Vec2::ZERO).all())
+                    .then_some(entity)
+            })
+    })
 }
 
 fn fill(played: &mut Played, wanted: Field, text: &str) -> TestResult {
@@ -165,13 +180,13 @@ fn a_filtered_team_is_applied_to_and_left_and_the_next_page_keeps_the_filter() -
                 }
             })?;
             open(&mut played)?;
-            played.press("Refresh")?;
+            press(&mut played, "Refresh")?;
             asked(&mut played, TeamFinderQuery::Browse { after: None })?;
             played.reads("Page received")?;
 
             fill(&mut played, Field::Name, "knight")?;
             fill(&mut played, Field::Level, "120")?;
-            played.press("Search")?;
+            press(&mut played, "Search")?;
             let alva = "> Knight Alva — 100–200; 4 free; Boss #1; No application";
             let none = "Knight Bero — 100–200; 3 free; Hunt #3 in area #7; No application";
             lists(&mut played, " free; ", &[alva, none])?;
@@ -179,27 +194,27 @@ fn a_filtered_team_is_applied_to_and_left_and_the_next_page_keeps_the_filter() -
             let request = MemberAction::Request { leader: BERO };
             for answer in ["The server refused the request", CONFIRMED] {
                 if answer != CONFIRMED {
-                    played.press(none)?;
+                    press(&mut played, none)?;
                 }
-                played.press("Apply to team")?;
+                press(&mut played, "Apply to team")?;
                 let sent = decode_member_action(&played.sent(MEMBER)?).map_err(fault)?;
                 assert_eq!(sent, request);
                 played.reads(answer)?;
             }
-            played.press("Refresh")?;
+            press(&mut played, "Refresh")?;
             asked(&mut played, TeamFinderQuery::Browse { after: None })?;
             let pending = "Knight Bero — 100–200; 3 free; Hunt #3 in area #7; Application pending";
             lists(&mut played, " free; ", &[alva, pending])?;
-            played.press(pending)?;
-            played.press("Cancel application")?;
+            press(&mut played, pending)?;
+            press(&mut played, "Cancel application")?;
             let sent = decode_member_action(&played.sent(MEMBER)?).map_err(fault)?;
             assert_eq!(sent, MemberAction::Cancel { leader: BERO });
             played.reads(CONFIRMED)?;
 
-            played.press("Refresh")?;
+            press(&mut played, "Refresh")?;
             asked(&mut played, TeamFinderQuery::Browse { after: None })?;
             lists(&mut played, " free; ", &[alva, none])?;
-            played.press("Next page")?;
+            press(&mut played, "Next page")?;
             asked(&mut played, TeamFinderQuery::Browse { after: Some(97) })?;
             let cora = "> Knight Cora — 100–200; 4 free; Hunt #3 in area #7; No application";
             let full = "Knight Enno — 100–200; 0 free; Hunt #3 in area #7; No application";
@@ -208,12 +223,12 @@ fn a_filtered_team_is_applied_to_and_left_and_the_next_page_keeps_the_filter() -
             holds(&mut played, Field::Level, "120")?;
 
             // Each press takes the next choice of that filter.
-            played.press("All capacities")?;
+            press(&mut played, "All capacities")?;
             lists(&mut played, " free; ", &[cora])?;
-            played.press("All activities")?;
+            press(&mut played, "All activities")?;
             played.reads("No teams match on this page. Adjust filters or browse the next page.")?;
             lists(&mut played, " free; ", &[])?;
-            played.press("Boss")?;
+            press(&mut played, "Boss")?;
             lists(&mut played, " free; ", &[cora])?;
             assert!(played.unread(QUERY).is_empty(), "a filter asked the server");
             assert!(played.unread(MEMBER).is_empty());
@@ -265,13 +280,13 @@ fn applicants(
 
 /// Reads the applicants again; the list then shows exactly these rows.
 fn refresh(played: &mut Played, rows: &[&str]) -> TestResult {
-    played.press("Refresh")?;
+    press(played, "Refresh")?;
     asked(played, TeamFinderQuery::Applicants { after: None })?;
     lists(played, " — level ", rows)
 }
 
 fn decides(played: &mut Played, button: &str, action: LeaderAction) -> TestResult {
-    played.press(button)?;
+    press(played, button)?;
     let sent = decode_leader_action(&played.sent(DECIDE)?).map_err(fault)?;
     assert_eq!(sent, action);
     played.reads(CONFIRMED)
@@ -303,7 +318,7 @@ fn a_leader_publishes_the_typed_team_and_accepts_the_second_applicant() -> TestR
             Ok(Answer::accept(Vec::new()))
         })?;
         open(&mut played)?;
-        played.press("Manage Team")?;
+        press(&mut played, "Manage Team")?;
         asked(&mut played, TeamFinderQuery::Applicants { after: None })?;
         played.reads("No applicants on this page.")?;
 
@@ -312,7 +327,7 @@ fn a_leader_publishes_the_typed_team_and_accepts_the_second_applicant() -> TestR
             fill(&mut played, Field::Listing(index), text)?;
         }
         for answer in ["The server refused the request", "Advertisement confirmed"] {
-            played.press("Publish listing")?;
+            press(&mut played, "Publish listing")?;
             let sent = decode_upsert(&played.sent(UPSERT)?).map_err(fault)?;
             assert_eq!(sent, LISTING);
             played.reads(answer)?;
@@ -325,13 +340,13 @@ fn a_leader_publishes_the_typed_team_and_accepts_the_second_applicant() -> TestR
         let alva = "Alva — level 120; Application pending";
         let bero = "Bero — level 120; Application pending";
         refresh(&mut played, &[leader, alva, bero])?;
-        played.press(bero)?;
+        press(&mut played, bero)?;
         decides(&mut played, "Accept", LeaderAction::Accept { member: PEER })?;
         lists(&mut played, " — level ", &[])?;
 
         let bero = "Bero — level 120; Accepted into the team";
         refresh(&mut played, &[leader, alva, bero])?;
-        played.press(alva)?;
+        press(&mut played, alva)?;
         decides(
             &mut played,
             "Decline",
@@ -340,7 +355,7 @@ fn a_leader_publishes_the_typed_team_and_accepts_the_second_applicant() -> TestR
         let alva = "Alva — level 120; Application declined";
         refresh(&mut played, &[leader, alva, bero])?;
 
-        played.press("Remove listing")?;
+        press(&mut played, "Remove listing")?;
         assert_eq!(played.sent(REMOVE)?, Vec::<u8>::new());
         for index in 0..typed.len() {
             holds(&mut played, Field::Listing(index), "")?;
