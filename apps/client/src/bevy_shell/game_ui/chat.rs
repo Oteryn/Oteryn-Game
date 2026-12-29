@@ -306,11 +306,7 @@ fn keyboard(
                     && state.awaiting.is_none()
                     && let Some(entity) = focused
                     && let Ok((_, Field::Message, mut text)) = fields.get_mut(entity)
-                    && text.pending_paste.is_none()
-                    && !text
-                        .pending_edits
-                        .iter()
-                        .any(bevy::text::TextEdit::is_destructive)
+                    && !crate::bevy_shell::pending_text::editing(&text)
                 {
                     state
                         .history

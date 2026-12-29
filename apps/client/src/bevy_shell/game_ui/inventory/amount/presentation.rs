@@ -6,7 +6,7 @@ use bevy::{
         FocusCause, InputFocus,
         tab_navigation::{TabGroup, TabIndex},
     },
-    text::{TextCursorStyle, TextEdit},
+    text::TextCursorStyle,
     ui_widgets::{SelectAllOnFocus, TextInput},
 };
 use oteryn_client_ui_bevy as source;
@@ -41,15 +41,8 @@ pub(super) fn project(
     refresh(&owner, &mut ui, prompt);
     let raw = value(&ui);
     for (_, field, mut editor) in &mut fields {
-        // A field that loses the focus queues an IME clear. It is no typed text, so it must not
-        // hold back the amount of the button that took the focus: `edited` would undo the click.
-        if field.0 == prompt
-            && !editor
-                .pending_edits
-                .iter()
-                .any(|edit| edit.is_destructive() && *edit != TextEdit::clear_ime_compose())
-            && editor.pending_paste.is_none()
-        {
+        // A held back amount would undo the click: `edited` writes the old field value back.
+        if field.0 == prompt && !crate::bevy_shell::pending_text::editing(&editor) {
             set_editor(&mut editor, &raw);
         }
     }

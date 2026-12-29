@@ -304,7 +304,7 @@ fn activate(
             let Some((_, text)) = fields.iter().find(|(field, _)| field.0 == slot) else {
                 return;
             };
-            if super::wheel::editing(text) {
+            if super::super::pending_text::editing(text) {
                 return;
             }
             let entered = text.value().to_string();

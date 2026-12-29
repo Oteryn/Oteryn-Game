@@ -1,5 +1,6 @@
 //! Named point builds use the retained local store; importing never applies to the server.
 use super::*;
+use crate::bevy_shell::pending_text::editing;
 use bevy::{input_focus::tab_navigation::TabIndex, text::EditableText, ui_widgets::TextInput};
 use oteryn_client_ui_bevy as source;
 
@@ -59,15 +60,6 @@ pub(super) fn render(
             "Save named build replaces the same name. Loaded points are a proposal; Save applies them. Codes contain points only."
         ),
     );
-}
-/// Whether typed text is still queued. A field that loses the focus queues an IME clear; that
-/// is no typed text, so it must not refuse the button that took the focus.
-pub(in crate::bevy_shell::game_ui) fn editing(text: &EditableText) -> bool {
-    text.pending_paste.is_some()
-        || text
-            .pending_edits
-            .iter()
-            .any(|edit| edit.is_destructive() && *edit != bevy::text::TextEdit::clear_ime_compose())
 }
 pub(super) fn text_field(
     commands: &mut Commands,

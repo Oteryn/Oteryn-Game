@@ -94,15 +94,7 @@ fn activate(
     };
     let mut values = panel.fields.clone();
     for (field, text) in &fields {
-        if text.pending_paste.is_some()
-            || text
-                .pending_edits
-                .iter()
-                // Leaving a field queues an IME clear, which is no typed text.
-                .any(|edit| {
-                    edit.is_destructive() && *edit != bevy::text::TextEdit::clear_ime_compose()
-                })
-        {
+        if super::super::pending_text::editing(text) {
             return;
         }
         if field.0 < 3 {

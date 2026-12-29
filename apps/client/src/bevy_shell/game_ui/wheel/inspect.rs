@@ -50,7 +50,7 @@ fn activate(
     let (Ok(button), Ok(text)) = (buttons.get(event.entity), fields.single()) else {
         return;
     };
-    if !presets::editing(text) {
+    if !crate::bevy_shell::pending_text::editing(text) {
         perform(
             &owner,
             &state,

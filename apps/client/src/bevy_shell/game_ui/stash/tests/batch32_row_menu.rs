@@ -20,6 +20,8 @@ use oteryn_session::{
 /// Item views, item moves, the depot, the stash, the Market, quick loot and the row actions.
 const CAPABILITIES: [u32; 7] = [4, 6, 37, 62, 63, 98, 591];
 const MACE: u32 = 3286;
+/// The price hint of a row under the pointer asks for its item by itself (`stash/prices.rs`).
+const INSPECT: u64 = 1;
 const MARKET: u64 = 2;
 const LOOT_ADD: u64 = 3;
 const LOOT_REMOVE: u64 = 4;
@@ -84,17 +86,22 @@ fn market(payload: &[u8]) -> Result<Vec<u8>, String> {
             page,
             has_next: false,
         },
-        other @ Query::Statistics { .. } => return Err(format!("{other:?}")),
+        // The price hint reads the average of the item.
+        Query::Statistics { definition } => Reply::Statistics(Statistics {
+            definition,
+            as_of_us: 2_592_000_000_000,
+            ..Statistics::default()
+        }),
     };
     market_details::encode_reply(&reply).map_err(fault)
 }
 
 /// `row_action` in dispatch's `connection/routing/stash.rs` names the item of the row, or
-/// refuses. The first row action is refused.
+/// refuses. The first choice from the menu is refused; a price hint does not count.
 fn serve(kind: u32, payload: &[u8], refused: &mut bool) -> Result<Answer, String> {
     match kind {
         COMMAND_TYPE_STASH_INTENT => page().map(Answer::accept),
-        COMMAND_TYPE_STASH_ROW_ACTION if std::mem::replace(refused, true) => {
+        COMMAND_TYPE_STASH_ROW_ACTION if hint(payload) || std::mem::replace(refused, true) => {
             let mace = std::num::NonZeroU32::new(MACE).ok_or("mace")?;
             Ok(Answer::accept(wire::encode_stash_row_result(mace)))
         }
@@ -108,6 +115,24 @@ fn intent(action: u64) -> TestResult<Vec<u8>> {
     let mut bytes = vec![8, u8::try_from(action)?, 18, 16];
     bytes.extend([23; 16]);
     Ok(bytes)
+}
+
+/// Whether this row action only asks for the item of a price hint.
+fn hint(payload: &[u8]) -> bool {
+    payload.first() == Some(&8)
+        && payload
+            .get(1)
+            .is_some_and(|code| u64::from(*code) == INSPECT)
+}
+
+/// The next choice from a row menu, past the price hints.
+fn chosen(played: &mut Played) -> TestResult<Vec<u8>> {
+    loop {
+        let sent = played.sent(COMMAND_TYPE_STASH_ROW_ACTION)?;
+        if !hint(&sent) {
+            return Ok(sent);
+        }
+    }
 }
 
 /// Chooses from the menu of the third row and checks the command.
@@ -128,11 +153,7 @@ fn choose(played: &mut Played, caption: &str, action: u64) -> TestResult {
     played.client.option_reach("the third row", third)?;
     played.client.player_right_click("the third row", third)?;
     played.press(caption)?;
-    assert_eq!(
-        played.sent(COMMAND_TYPE_STASH_ROW_ACTION)?,
-        intent(action)?,
-        "{caption}"
-    );
+    assert_eq!(chosen(played)?, intent(action)?, "{caption}");
     Ok(())
 }
 
@@ -184,11 +205,13 @@ fn the_menu_of_the_third_row_names_that_item_to_quick_loot_and_the_market() -> T
             asked.retain(|query| {
                 !matches!(
                     market_details::decode_query(query),
-                    Ok(Query::Catalogue { .. })
+                    Ok(Query::Catalogue { .. } | Query::Statistics { .. })
                 )
             });
             assert_eq!(asked, std::slice::from_ref(&book));
-            assert!(played.unread(COMMAND_TYPE_STASH_ROW_ACTION).is_empty());
+            let mut rest = played.unread(COMMAND_TYPE_STASH_ROW_ACTION);
+            rest.retain(|payload| !hint(payload));
+            assert!(rest.is_empty(), "{rest:?}");
         }
         Ok(())
     })

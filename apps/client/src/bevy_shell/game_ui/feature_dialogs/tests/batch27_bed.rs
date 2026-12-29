@@ -8,6 +8,7 @@ use crate::bevy_shell::{
     },
     owner::{HostOwner, Phase},
 };
+use bevy::prelude::*;
 use oteryn_renderer::TileCoord;
 use oteryn_session::{
     ActorPosition,
@@ -144,6 +145,17 @@ fn wait_for_dialog(played: &mut Played) -> TestResult {
         .or_else(|_| played.texts("the skill dialog", open))
 }
 
+/// The status of the frame in which the session ended. The logout starts the next sign-in at once;
+/// without login settings, as here, that fails and its text replaces the status.
+#[derive(Resource, Default)]
+struct EndStatus(Option<String>);
+
+fn keep_end_status(owner: NonSend<HostOwner>, mut end: ResMut<EndStatus>) {
+    if owner.play.is_none() && end.0.is_none() {
+        end.0 = Some(owner.status.clone());
+    }
+}
+
 #[test]
 fn a_used_bed_asks_for_the_skill_and_the_accepted_one_ends_the_session() -> TestResult {
     scenario(|| {
@@ -236,14 +248,24 @@ fn a_used_bed_asks_for_the_skill_and_the_accepted_one_ends_the_session() -> Test
                     .is_some_and(|modal| modal.panel.pending.is_none() && !modal.panel.recheck)
             })?;
 
+            played
+                .client
+                .app
+                .init_resource::<EndStatus>()
+                .add_systems(Last, keep_end_status);
             played.press("Okay")?;
             assert_eq!(played.sent(COMMAND_TYPE_SERVER_MODAL_ANSWER)?, chosen);
             played.client.wait("the end of the session", |app| {
                 let owner = app.world().non_send::<HostOwner>();
                 owner.play.is_none() && owner.phase == Phase::Offline && owner.login.visible
             })?;
-            let status = &played.client.app.world().non_send::<HostOwner>().status;
-            assert!(status.contains("Logged out."), "{status}");
+            let status = &played.client.app.world().resource::<EndStatus>().0;
+            assert!(
+                status
+                    .as_ref()
+                    .is_some_and(|status| status.contains("Logged out.")),
+                "{status:?}"
+            );
         }
         Ok(())
     })

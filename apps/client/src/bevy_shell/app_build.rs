@@ -87,6 +87,7 @@ pub(super) fn build_app(
         PostUpdate,
         audit::capture_on_key.after(game_ui::viewport::project),
     );
+    primary_button::install(&mut app);
     app.init_non_send::<input::NativeInput>().add_systems(
         Update,
         input::route

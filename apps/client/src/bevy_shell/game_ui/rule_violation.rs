@@ -671,11 +671,7 @@ fn sync(
     }
     let mut editing = false;
     for (entity, field, text) in &fields {
-        editing |= text.pending_paste.is_some()
-            || text
-                .pending_edits
-                .iter()
-                .any(bevy::text::TextEdit::is_destructive);
+        editing |= crate::bevy_shell::pending_text::editing(text);
         play.link
             .player_report_edit(field.0, text.value().to_string());
         if panel.pending {

@@ -18,7 +18,6 @@ use bevy::{
     ui_widgets::Activate,
 };
 use oteryn_client_ui::wheel_allocation::{WheelPanel, diagram};
-pub(super) use presets::editing;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Key {

@@ -20,6 +20,8 @@ use oteryn_session::{
     },
 };
 
+mod batch32_right_click;
+
 const NPC: EntityRef = EntityRef {
     identity: [9; 16],
     generation: 2,

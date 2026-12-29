@@ -6,6 +6,9 @@ use super::{
 use oteryn_client_runtime::{cyclopedia_map as map, house};
 use oteryn_session::{self as session, CommandStatus, FoundationProtocolError};
 
+#[cfg(test)]
+mod refused_tests;
+
 pub(super) fn for_slot(slot: ExchangeSlot) -> Option<ExchangeReplyDecoder> {
     use ExchangeSlot as Slot;
     Some(match slot {
@@ -225,6 +228,12 @@ fn house_reply(command: &FeatureCommand, body: &[u8], selected: &dyn Fn(u32) -> 
             house::result(body)
         }
     };
+    // The server refuses a catalogue with the House result in place of the page.
+    let refused = || {
+        house::result(body).is_ok_and(|(disposition, _)| {
+            disposition == protocol::HouseDisposition::Rejected as u64
+        })
+    };
     match command.kind {
         protocol::COMMAND_TYPE_HOUSE_QUERY => protocol::decode_house_query(&command.payload)
             .is_ok_and(|query| {
@@ -233,10 +242,10 @@ fn house_reply(command: &FeatureCommand, body: &[u8], selected: &dyn Fn(u32) -> 
                     protocol::decode_house_acl_snapshot(body).is_ok()
                         || result().is_ok_and(|(disposition, _)| disposition != 1)
                 } else {
-                    house::page(body).is_ok()
+                    house::page(body).is_ok() || refused()
                 }
             }),
-        protocol::COMMAND_TYPE_HOUSE_AUCTION_LIST => house::auction_page(body).is_ok(),
+        protocol::COMMAND_TYPE_HOUSE_AUCTION_LIST => house::auction_page(body).is_ok() || refused(),
         house_sale::COMMAND => house_sale::decode_reply(body).is_ok(),
         _ => result().is_ok(),
     }

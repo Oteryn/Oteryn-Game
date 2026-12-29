@@ -1,6 +1,7 @@
 //! The content of the second of two containers moved to the managed destinations, over a real
 //! session: the preview, the player's answer and what the server makes of it.
 use super::*;
+use crate::bevy_shell::game_ui::GameModal;
 use oteryn_session::{
     container_batch::{CAPABILITY_MANAGED_CONTAINER_MOVE_V1, COMMAND_TYPE_MANAGED_CONTAINER_MOVE},
     quick_loot::CAPABILITY_QUICK_LOOT_V1,
@@ -46,9 +47,29 @@ fn preview(live: &mut Live) -> TestResult<u64> {
     Ok(id)
 }
 
+/// The dialog's button with this caption; the container windows below it have a Close as well.
+fn choice(app: &mut App, caption: &str) -> Option<Entity> {
+    let world = app.world_mut();
+    let captions: Vec<Entity> = world
+        .query::<(Entity, &Text, &ComputedNode, &InheritedVisibility)>()
+        .iter(world)
+        .filter(|(_, text, node, visibility)| {
+            text.0 == caption && visibility.get() && node.size().cmpgt(Vec2::ZERO).all()
+        })
+        .map(|(entity, ..)| entity)
+        .collect();
+    captions.into_iter().find_map(|text| {
+        let button = world.get::<ChildOf>(text)?.parent();
+        let mut above = button;
+        while world.get::<GameModal>(above).is_none() {
+            above = world.get::<ChildOf>(above)?.parent();
+        }
+        Some(button)
+    })
+}
+
 fn press(live: &mut Live, caption: &str) -> TestResult {
-    live.client
-        .click(caption, |app| button_captioned(app, caption))
+    live.client.click(caption, |app| choice(app, caption))
 }
 
 /// Confirms the preview; returns the number of the confirmation.
@@ -102,9 +123,9 @@ fn a_managed_move_names_the_second_container_and_a_changed_one_needs_a_new_previ
             let refused = confirm(&mut live, first)?;
             live.reply(refused, CommandStatus::Rejected, &[])?;
             live.client.wait("the refusal", |app| {
-                button_captioned(app, "Close").is_some() && reads(app, "Sorry, not possible.")
+                choice(app, "Close").is_some() && reads(app, "Sorry, not possible.")
             })?;
-            assert_eq!(button_captioned(&mut live.client.app, "Confirm move"), None);
+            assert_eq!(choice(&mut live.client.app, "Confirm move"), None);
             assert_eq!(shown(&mut live.client.app, 5), [21]);
             press(&mut live, "Close")?;
 

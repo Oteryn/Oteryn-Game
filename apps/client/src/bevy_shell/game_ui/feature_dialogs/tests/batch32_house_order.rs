@@ -108,6 +108,16 @@ fn reads(live: &mut Live, what: &str, houses: [&str; 3], server_order: bool) -> 
         .map_err(|error| format!("{error}; the window shows\n{last}").into())
 }
 
+/// The server's refusal of a list, as `HouseOwner::query_houses` sends it to a player without
+/// control of the character.
+fn refuse(live: &mut Live, id: u64) -> TestResult {
+    let refused = encode_house_result(HouseDisposition::Rejected, 0);
+    live.reply(id, CommandStatus::Accepted, &refused)?;
+    live.client.wait("the refusal", |app| {
+        shown(app).contains("Server refused catalogue")
+    })
+}
+
 fn opened(size: [u32; 2]) -> TestResult<Live> {
     let capabilities = [CAPABILITY_HOUSE_V1, CAPABILITY_HOUSE_AUCTION_ORDER_V1];
     let mut live = Live::new(size, &capabilities, &[])?;
@@ -133,6 +143,11 @@ fn the_house_list_follows_the_order_the_player_clicked() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let mut live = opened(size)?;
+            // After a refusal the session goes on and the player can ask again.
+            press(&mut live, "Query")?;
+            let (id, asked) = live.request(COMMAND_TYPE_HOUSE_QUERY)?;
+            assert_eq!(asked, house::query(WORLD, TOWN, None)?.payload);
+            refuse(&mut live, id)?;
             press(&mut live, "Query")?;
             let (id, asked) = live.request(COMMAND_TYPE_HOUSE_QUERY)?;
             assert_eq!(asked, house::query(WORLD, TOWN, None)?.payload);
@@ -144,11 +159,7 @@ fn the_house_list_follows_the_order_the_player_clicked() -> TestResult {
             press(&mut live, "Sort by auction end")?;
             let (id, asked) = live.request(COMMAND_TYPE_HOUSE_AUCTION_LIST)?;
             assert_eq!(asked, by_end);
-            let refused = encode_house_result(HouseDisposition::Rejected, 0);
-            live.reply(id, CommandStatus::Accepted, &refused)?;
-            live.client.wait("the refusal", |app| {
-                shown(app).contains("Server refused catalogue")
-            })?;
+            refuse(&mut live, id)?;
             reads(&mut live, "the kept catalogue", BY_KEY, false)?;
 
             press(&mut live, "Sort by area")?;

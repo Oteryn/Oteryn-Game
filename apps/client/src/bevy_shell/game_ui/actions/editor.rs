@@ -1,6 +1,6 @@
 //! Assignment edits call the retained local owners; no native platform dialog is opened.
 use super::*;
-use crate::bevy_shell::game_ui::modal::ModalGuard;
+use crate::bevy_shell::{game_ui::modal::ModalGuard, pending_text::editing};
 use crate::play::feature_local_spell_action_bar::view::SlotSnapshot;
 use crate::play::{BarAction, ItemUseMode, PassiveAbility};
 use bevy::{
@@ -106,15 +106,6 @@ struct Pending {
     action: Edit,
     fields: Vec<(Entity, usize)>,
     assignment: SlotSnapshot,
-}
-/// Whether typed text is still queued. A field that loses the focus queues an IME clear; that
-/// is no typed text, so it must not hold back the button that took the focus.
-fn editing(text: &EditableText) -> bool {
-    text.pending_paste.is_some()
-        || text
-            .pending_edits
-            .iter()
-            .any(|edit| edit.is_destructive() && *edit != bevy::text::TextEdit::clear_ime_compose())
 }
 
 pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {

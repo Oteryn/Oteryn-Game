@@ -315,6 +315,7 @@ pub(super) fn slot_node(
         .spawn((
             slot,
             Button,
+            crate::bevy_shell::primary_button::AnyMouseButton,
             source::frame(skins.inset.clone(), [1.; 4]),
             BackgroundColor(Color::srgb_u8(66, 66, 65)),
             Node {

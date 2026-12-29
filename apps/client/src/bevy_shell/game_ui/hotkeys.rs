@@ -281,14 +281,10 @@ fn activate(
     if editor.generation != owner.generation() {
         return;
     }
-    // A field that loses the focus queues an IME clear. It is no typed text, so it must not
-    // refuse the button that took the focus.
-    if fields.iter().any(|(_, text)| {
-        text.pending_paste.is_some()
-            || text.pending_edits.iter().any(|edit| {
-                edit.is_destructive() && *edit != bevy::text::TextEdit::clear_ime_compose()
-            })
-    }) {
+    if fields
+        .iter()
+        .any(|(_, text)| super::super::pending_text::editing(text))
+    {
         editor.feedback = "Text is still updating; try again".into();
         return;
     }
