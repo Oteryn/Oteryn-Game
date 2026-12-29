@@ -3,12 +3,13 @@
 //! storage-room key before the bag. No prior progress or Premium is supplied.
 use super::{
     AdmittedSession, ComposedFreshAdmission, TestResult,
-    classic_quest_native_fixtures::{p, use_carried_key},
+    classic_quest_native_fixtures::use_carried_key,
     fixture::{Harness, debug, id},
     quest_catalogue_chests_fixtures::cases,
     source_map_walk_fixtures::{Place, Walk, tile, walk},
 };
-use crate::map::overlay::TilePos;
+use crate::map::{overlay::TilePos, view::placement_of};
+use oteryn_gameplay_quests::quest::authored_bindings::Trigger;
 use oteryn_gameplay_quests::quest::world_callbacks::{self, Callback, Position};
 use oteryn_protocol_oteryn::{world_object::UseDisposition, world_spatial::StepDirection};
 use std::{collections::BTreeMap, time::Instant};
@@ -129,6 +130,32 @@ async fn journey(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
             .ok_or("Alawar callback")
     };
     let approach = find("alawars-vault-folda-approach")?;
+    let route = catalogue
+        .authored_bindings()
+        .ok_or("authored bindings")?
+        .quests
+        .iter()
+        .find(|q| q.quest == approach.quest)
+        .ok_or("Folda route")?;
+    let lock = |number| -> TestResult<Position> {
+        let key = route
+            .stages
+            .iter()
+            .find_map(|stage| match &stage.trigger {
+                Trigger::DoorUse { usage } if usage.key_number == number => {
+                    Some(usage.native_placement_key)
+                }
+                _ => None,
+            })
+            .ok_or("native key door")?;
+        let (door, ordinal) = placement_of(key).ok_or("door placement")?;
+        assert_eq!(ordinal, 1, "use_carried_key targets the first object");
+        Ok(Position {
+            x: door.x,
+            y: door.y,
+            floor: door.floor,
+        })
+    };
     let track = &approach.storage[0].track;
     let cache = find("alawars-vault-folda-cache")?;
     let shaft = find("alawars-vault-folda-shaft")?;
@@ -162,8 +189,11 @@ async fn journey(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     assert_eq!(w.track(track).await?, Some(2));
 
     // Crystal item.lua:617 and door_key.lua:163-166 locate the native locks.
-    w.stand(tile(32036, 31642, -8)).await?;
-    use_carried_key(w.owner, w.admitted, w.h, p(32035, 31642, 8), 4503).await?;
+    let folda = lock(4503)?;
+    w.stand(tile(folda.x + 1, folda.y, folda.floor)).await?;
+    use_carried_key(w.owner, w.admitted, w.h, folda, 4503).await?;
+    w.step(StepDirection::West).await?;
+    assert!(w.is_at(pos(folda)).await?);
     assert_eq!(w.track(track).await?, Some(3));
     let fire = at(shaft)?;
     w.stand(tile(fire.x - 1, fire.y, fire.floor)).await?;
@@ -196,12 +226,16 @@ async fn journey(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     assert_eq!(carried(w).await?, expected);
     assert_eq!(w.track(track).await?, Some(5));
     take_vault_key(w.owner, w.admitted, w.h).await?;
-    w.stand(tile(32107, 31569, -9)).await?;
-    use_carried_key(w.owner, w.admitted, w.h, p(32107, 31568, 9), 4502).await?;
+    let vault = lock(4502)?;
+    w.stand(tile(vault.x, vault.y + 1, vault.floor)).await?;
+    use_carried_key(w.owner, w.admitted, w.h, vault, 4502).await?;
+    w.step(StepDirection::North).await?;
+    assert!(w.is_at(pos(vault)).await?);
     assert_eq!(w.track(track).await?, Some(6));
     let arrival = pos(entrance.teleport.ok_or("arrival")?);
     let castle = pos(exit.teleport.ok_or("castle")?);
-    w.stand(arrival).await?;
+    w.step(StepDirection::North).await?;
+    assert!(w.is_at(arrival).await?);
     w.step(StepDirection::North).await?;
     assert!(w.is_at(castle).await?);
     let completed = async |w: &Walk<'_, '_, '_, '_>| -> TestResult<bool> {
