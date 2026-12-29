@@ -5,8 +5,6 @@ use super::kill_reward_e2e_fixtures::scenario_thread;
 use super::l6_paradox_native_fixtures::at;
 use super::m39_bone_journey_fixtures::{carried, stage};
 use super::quest_world_callbacks_fixtures::{callback, input_item};
-use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Offering};
-
 use super::questpc8_mystery_geometry_fixtures::arrive;
 use super::{Dependencies, TestResult};
 use crate::content::channel_content_pin::ChannelContentPin;
@@ -16,7 +14,10 @@ use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAut
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use crate::gameplay_transport::last_position::AdmissionPosition;
 use crate::map::overlay::TilePos;
-use oteryn_gameplay_quests::quest::{loader::load_embedded_quest_state, world_callbacks::Position};
+use oteryn_gameplay_quests::quest::{
+    loader::load_embedded_quest_state,
+    world_callbacks::{Callback, Offering, Position},
+};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use oteryn_protocol_oteryn::world_spatial::{
     CAPABILITY_DIAGONAL_MOVEMENT_V1, StepDirection, StepDisposition,
@@ -42,7 +43,7 @@ fn life_ring_full_journey() -> TestResult {
 fn site(c: &Callback) -> TestResult<(Position, u8)> {
     Ok((
         c.selector.position.ok_or("position")?,
-        c.selector.ordinal.ok_or("ordinal")?,
+        c.selector.ordinal.ok_or("ordinal")?.try_into()?,
     ))
 }
 
@@ -94,7 +95,37 @@ async fn play(h: &Harness) -> TestResult {
     super::tutorial_vitals_fixture::publish_native_activation(h, &activation).await?;
     let generation = controller.active().ok_or("production generation")?;
     let native = generation.native_gameplay().ok_or("native gameplay")?;
-    let world = super::source_world_crop::compiled_region(start, tile(box_at), start, native)?;
+    let tool = pick.item_on_target.as_ref().ok_or("pick")?;
+    let down = tool.target_replacement.ok_or("open floor")?;
+    let scene = bridge.effects.scene.as_ref().ok_or("bridge")?;
+    let deck = scene
+        .open
+        .first()
+        .and_then(|cell| cell.create)
+        .ok_or("deck")?;
+    // The regional map starts closed. Load the same catalogue appearances used after USE.
+    let world = super::questpc8_native_slice::world_with_production_items(
+        native,
+        &[
+            (
+                west.x - 1,
+                west.y - 1,
+                box_at.x + 1,
+                lever.y + 1,
+                west.floor,
+            ),
+            (hole.x - 1, box_at.y, box_at.x, hole.y + 1, box_at.floor),
+        ],
+        &[down, deck, bridge.lever.ok_or("switch")?[1]],
+        start,
+    )?;
+    use crate::content::ReferenceItemField::Known;
+    let necklace = native
+        .item_policy("oteryn:item.tibia.i3085", "definition-r1")
+        .ok_or("necklace policy")?;
+    assert!(
+        matches!(&necklace.record().semantics.charges, Known(charges) if charges.count == Known(200))
+    );
     let cells = world
         .movement_cells(activation.qualified_room().movement_cells())
         .map_err(debug)?;
@@ -220,10 +251,13 @@ async fn play(h: &Harness) -> TestResult {
         UseDisposition::Committed
     );
     arrive(&owner, &admitted, start).await?;
-    for _ in 0..=3 {
+    let east = site(&callback("authored-life-ring-bridge")?)?.0;
+    for _ in west.x..east.x {
         expect_step(&mut owner, &mut admitted, East, Moved).await?;
     }
+    assert_eq!(at(&owner, &admitted).await?, Position { x: east.x, ..west });
     assert_eq!(stage(h, track).await?, None);
+    // Resume beyond the eastern Bonelords, one step before the exploration trigger.
     arrive(
         &owner,
         &admitted,
@@ -236,12 +270,23 @@ async fn play(h: &Harness) -> TestResult {
     expect_step(&mut owner, &mut admitted, East, Moved).await?;
     assert_eq!(at(&owner, &admitted).await?, entrance);
     assert_eq!(stage(h, track).await?, Some(1));
+    let key = crate::map::view::placement_key(tile(hole), hole_slot).ok_or("hole key")?;
+    let map = owner.bundle_map().ok_or("map")?;
+    assert!(
+        oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::matches(
+            map, &pick, key
+        )
+    );
+    assert!(
+        map.facts
+            .quest_callback_replacement(key, down)
+            .is_some_and(|entry| map.facts.walkable_floor_change(entry))
+    );
     assert_eq!(
         use_object(&mut owner, &mut admitted, hole, hole_slot).await?,
-        UseDisposition::NothingToUse
+        UseDisposition::Rejected
     );
     assert_eq!(stage(h, track).await?, Some(1));
-    let tool = pick.item_on_target.as_ref().ok_or("pick")?;
     assert_eq!(tool.item, "oteryn:item.tibia.i3456");
     input_item(
         &owner,
@@ -255,6 +300,7 @@ async fn play(h: &Harness) -> TestResult {
         true,
     )
     .await?;
+    assert_eq!(carried(h, 3456).await?, 1);
     assert_eq!(
         use_object(&mut owner, &mut admitted, hole, hole_slot).await?,
         UseDisposition::Committed

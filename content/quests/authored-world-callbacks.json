@@ -5323,7 +5323,9 @@
         "https://tibia.fandom.com/index.php?curid=2853&oldid=748882",
         "https://github.com/zimbadev/crystalserver/blob/9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d/data-global/startup/tables/tile_pick.lua",
         "https://github.com/zimbadev/crystalserver/blob/9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d/data-global/scripts/lib/register_actions.lua",
-        "Native pick ground355 ordinal0 at32437,32239,z10; cache2469 ordinal1 at32443,32238,z11; no fake action101 or UID6131. See CONTRACT-NOTES.md."
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:20",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:611-613",
+        "tools/content-schema/world-authoring/samples/classic-quest-startup.json applies action 101 to ground 355 at 32437,32239,z10 during map boot."
       ],
       "key": "oteryn:quest-callback/authored-life-ring-pick",
       "trigger": "use",
@@ -5336,7 +5338,7 @@
         "appearance": 355,
         "ordinal": 0,
         "unique": null,
-        "action": null
+        "action": 101
       },
       "storage": [
         {
