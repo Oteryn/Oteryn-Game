@@ -1770,11 +1770,6 @@
       ],
       "guards": [
         {
-          "kind": "level",
-          "op": "gt",
-          "value": 99
-        },
-        {
           "kind": "premium",
           "value": true
         }
@@ -1790,28 +1785,6 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/pythius_the_rotten.lua:52"
-      ]
-    },
-    {
-      "key": "oteryn:quest-npc/the_hidden_city_of_beregar_quest/pythius_the_rotten/dungeon-underlevel",
-      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
-      "npc": "oteryn:npc.pythius_the_rotten",
-      "trigger": "say",
-      "keywords": [
-        "offer"
-      ],
-      "guards": [
-        {
-          "kind": "premium",
-          "value": true
-        }
-      ],
-      "reply": [
-        "YOU LITTLE MAGGOT. COME BACK TO ME WHEN YOU CAN HANDLE A FIGHT AGAINST MY KIND."
-      ],
-      "effects": [],
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/pythius_the_rotten.lua:65"
       ]
     },
     {

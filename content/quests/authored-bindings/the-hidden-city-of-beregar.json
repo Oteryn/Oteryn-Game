@@ -183,40 +183,13 @@
                   "minimum": 0,
                   "maximum": 1,
                   "set": 1
-                },
-                {
-                  "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/going_down",
-                  "minimum": 2,
-                  "maximum": 2,
-                  "set": 2,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/justice_for_all",
-                  "minimum": 6,
-                  "maximum": 6,
-                  "set": 6,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/sweet_as_chocolate_cake",
-                  "minimum": 3,
-                  "maximum": 3,
-                  "set": 3,
-                  "preserve": true
-                },
-                {
-                  "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/the_good_guard",
-                  "minimum": 2,
-                  "maximum": 2,
-                  "set": 2,
-                  "preserve": true
                 }
               ],
               "offerings": [],
               "return_on_failure": true,
               "failure_message": "OFFER ME SOMETHING IF YOU WANT TO PASS!",
               "sources": [
+                "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Pythius_the_Rotten",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/moviments_pythius_teleport.lua:3-25"
               ],
               "failure_teleport": {

@@ -69,8 +69,9 @@ def capture(donor):
     r("pythius_the_rotten", "treasure", 48, ["treasure"], effects=[topic(7101)], replies=[keyword_text(48)])
     r("pythius_the_rotten", "treasure-yes", 49, ["yes"], effects=[topic(0)], topics=[7101], replies=[keyword_text(49)])
     r("pythius_the_rotten", "treasure-no", 50, ["no"], topics=[7101], replies=[keyword_text(50)])
-    r("pythius_the_rotten", "dungeon-offer", 52, ["offer"], [{"kind": "level", "op": "gt", "value": 99}], [topic(7102)], replies=[keyword_text(52)])
-    r("pythius_the_rotten", "dungeon-underlevel", 65, ["offer"], replies=[keyword_text(65)])
+    # https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Pythius_the_Rotten
+    # The level check belongs to the chamber pick, not admission to the lair.
+    r("pythius_the_rotten", "dungeon-offer", 52, ["offer"], effects=[topic(7102)], replies=[keyword_text(52)])
     r("pythius_the_rotten", "dungeon-yes", 55, ["yes"], topics=[7102], effects=[topic(7103)], replies=[keyword_text(55)])
     c.track("PythiusTheRotten", maximum=9223372036854775807)
     r("pythius_the_rotten", "golden-mug", 56, ["golden mug"], [inventory("item", 2903)], [inventory("take_item", 2903), e("PythiusTheRotten", 180, "set_now_plus"), topic(0)], topics=[7103], replies=[keyword_text(56)])
