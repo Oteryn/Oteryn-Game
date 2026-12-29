@@ -1,4 +1,8 @@
 use super::*;
+
+#[path = "skills_tests/batch14_wire.rs"]
+mod batch14_wire;
+
 #[test]
 fn source_skill_rows_project_actual_levels_progress_and_saved_number_mode()
 -> Result<(), Box<dyn std::error::Error>> {
