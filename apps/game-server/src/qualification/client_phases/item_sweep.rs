@@ -31,6 +31,8 @@ use std::num::NonZeroU32;
 
 const BATCH_VARIABLE: &str = "OTERYN_E2E_ITEM_SWEEP_BATCH";
 const VOCATION_VARIABLE: &str = "OTERYN_E2E_ITEM_SWEEP_VOCATION";
+/// The empty flasks that potions leave behind.
+const FLASKS: [u32; 3] = [283, 284, 285];
 const CHARACTER: usize = 0;
 const LEVEL: u32 = 1000;
 /// The most Items one fixture request grants.
@@ -674,7 +676,11 @@ impl Sweep<'_> {
             item.id,
             "carried",
             carried(client, key)
-                .filter(|entry| entry.count.get() == item.count())
+                .filter(|entry| {
+                    let held = entry.count.get();
+                    // Potions drunk earlier in this session leave their flasks on this stack.
+                    held == item.count() || (FLASKS.contains(&item.id) && held > item.count())
+                })
                 .ok_or_else(|| format!("not carried: {:?}", carried(client, key)).into()),
         ) else {
             return Ok(());
