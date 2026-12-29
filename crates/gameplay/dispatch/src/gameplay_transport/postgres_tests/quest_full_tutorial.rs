@@ -43,6 +43,10 @@ fn scenario() -> TestResult {
          fence,
          admitted| {
             let _ = &request;
+            let quests =
+                oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+                    .map_err(debug)?;
+            owner.quest_catalogue = Some(Arc::new(quests.catalogue().clone()));
             owner.admit_quest_session(&admitted).await;
             let definitions: serde_json::Value = serde_json::from_str(include_str!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
