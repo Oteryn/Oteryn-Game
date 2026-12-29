@@ -180,10 +180,70 @@ async fn play(h: &Harness) -> TestResult {
     assert_eq!(carried(h, 12251).await?, 1);
     assert_eq!(carried(h, 907).await?, 1);
     assert_eq!(carried(h, 12057).await?, 1);
-    // Stop before USE. The carried input proof predates the weighted draw, while
-    // game_quest_carried_use_complete compares it to the plan including that draw.
     for prize in [3178, 3053, 3079] {
         assert_eq!(carried(h, prize).await?, 0, "unopened box granted {prize}");
+    }
+    use oteryn_protocol_oteryn::world_object::UseDisposition;
+    let (command, payload, result) = super::m23_last_creep_fixtures::exchange_carried(
+        "oteryn:item.tibia.i12057",
+        &owner,
+        &mut admitted,
+    )
+    .await?;
+    assert_eq!(result, UseDisposition::Committed);
+    let (end, replay, _) =
+        super::rust_lottery_fixtures::exchange(&owner, admitted, command, &payload, None, None)
+            .await?;
+    assert_eq!(replay, UseDisposition::Committed);
+    let (_, refused, _) = super::rust_lottery_fixtures::exchange(
+        &owner,
+        end,
+        end.continuity.next_command_id,
+        &payload,
+        None,
+        None,
+    )
+    .await?;
+    assert_ne!(refused, UseDisposition::Committed);
+    assert_eq!(carried(h, 12057).await?, 0);
+    let plans: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT r.plan FROM game_quest_reward_sources r JOIN game_quest_callback_consumptions c
+         USING(character_id,cause_id,cause_ordinal,transition_key)
+         WHERE r.plan->>'carried_item'='oteryn:item.tibia.i12057'
+         AND convert_from(c.proof,'UTF8')::jsonb->'reward_callback'=r.plan",
+    )
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(plans.len(), 1);
+    let draw = plans[0]["reward_percentile"]
+        .as_u64()
+        .ok_or("missing draw")?;
+    let callback = oteryn_gameplay_quests::quest::reward_callbacks::load()?
+        .into_iter()
+        .find(|row| row.key == plans[0]["key"])
+        .ok_or("open box")?;
+    let mut outcomes = std::collections::BTreeSet::new();
+    for index in 0..callback.reward_draws() {
+        let prize = callback
+            .reward_for_percentile(u8::try_from(index)?)
+            .ok_or("missing prize")?;
+        outcomes.insert((prize.item.as_str(), prize.count));
+    }
+    let mut expected = (4..=16)
+        .map(|n| ("oteryn:item.tibia.i3178", n))
+        .collect::<std::collections::BTreeSet<_>>();
+    expected.insert(("oteryn:item.tibia.i3053", 1));
+    assert_eq!(outcomes, expected);
+    let reward = callback
+        .reward_for_percentile(u8::try_from(draw)?)
+        .ok_or("invalid draw")?;
+    assert_eq!(plans[0]["give"], serde_json::to_value(reward)?);
+    for prize in [3178, 3053, 3079] {
+        let selected = reward.item == format!("oteryn:item.tibia.i{prize}");
+        assert_eq!(
+            carried(h, prize).await?,
+            if selected { i64::from(reward.count) } else { 0 }
+        );
     }
     Ok(())
 }

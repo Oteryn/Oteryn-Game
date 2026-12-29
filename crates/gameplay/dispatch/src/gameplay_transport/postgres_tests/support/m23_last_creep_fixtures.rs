@@ -219,7 +219,8 @@ async fn use_marker(
     oteryn_protocol_oteryn::world_object::decode_use_result(&reply).map_err(debug)
 }
 
-async fn exchange_shapechanger(
+pub(super) async fn exchange_carried(
+    key: &str,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
 ) -> TestResult<(u64, Vec<u8>, UseDisposition)> {
@@ -227,8 +228,8 @@ async fn exchange_shapechanger(
         .active_generation
         .and_then(|g| g.native_gameplay())
         .and_then(|n| n.item_index())
-        .and_then(|i| i.definition_ref("Item", "oteryn:item.tibia.i12251", "definition-r1"))
-        .ok_or("Shapechanger native reference")?;
+        .and_then(|i| i.definition_ref("Item", key, "definition-r1"))
+        .ok_or("carried native reference")?;
     let payload = oteryn_protocol_oteryn::world_object::encode_item_use_intent(
         &oteryn_protocol_oteryn::world_object::UseIntent {
             target: oteryn_protocol_oteryn::world_object::UseTarget::Item(
@@ -252,7 +253,7 @@ async fn use_shapechanger(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
 ) -> TestResult<(u64, Vec<u8>)> {
-    let (id, actual, result) = exchange_shapechanger(owner, admitted).await?;
+    let (id, actual, result) = exchange_carried("oteryn:item.tibia.i12251", owner, admitted).await?;
     assert_eq!(
         result,
         UseDisposition::Committed,
@@ -585,7 +586,7 @@ pub(super) async fn exercise(
         .await;
     let before = item(h).await?;
     let before_journal = journal(h).await?;
-    let (_, _, outside_use) = exchange_shapechanger(owner, admitted).await?;
+    let (_, _, outside_use) = exchange_carried("oteryn:item.tibia.i12251", owner, admitted).await?;
     assert_ne!(
         outside_use,
         UseDisposition::Committed,
