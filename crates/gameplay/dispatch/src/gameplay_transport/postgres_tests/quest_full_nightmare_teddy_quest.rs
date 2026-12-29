@@ -9,6 +9,7 @@ use super::{
     questpc6_native_goals_fixtures as kills,
     source_map_walk_fixtures::{Place, Walk, tile, walk_premium},
 };
+use crate::gameplay_transport::connection::FreshAdmissionAuthority as _;
 use oteryn_gameplay_quests::quest::{native_kill_goals, world_callbacks::Position};
 use oteryn_protocol_oteryn::{
     world_object::UseDisposition,
