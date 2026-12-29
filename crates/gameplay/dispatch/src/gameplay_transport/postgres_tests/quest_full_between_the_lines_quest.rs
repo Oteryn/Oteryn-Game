@@ -98,7 +98,7 @@ async fn play(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     assert_eq!(walk.track(phase).await?, Some(1));
     assert_eq!(walk.track(checkpoint).await?, None);
 
-    // The offer itself closes after acceptance. Repeating the confirmation cannot restart it.
+    // The wire exchange disconnected. A bare confirmation cannot reopen the offer.
     let (again, _, _) = wire_conversation(
         walk.owner,
         walk.admitted,
@@ -108,7 +108,7 @@ async fn play(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         vec![&accept.keywords[0]],
     )
     .await?;
-    assert_eq!(again, NpcIntentDisposition::Rejected);
+    assert_eq!(again, NpcIntentDisposition::NoConversation);
     assert_eq!(walk.track(phase).await?, Some(1));
 
     let receipts: i64 = sqlx::query_scalar(

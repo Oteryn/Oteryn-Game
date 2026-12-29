@@ -159,6 +159,13 @@ async fn scenario(admin: String) -> TestResult {
     let mut owner = deps.owner(&h, &authority);
     owner.premium_coordinator = Some(&coordinator);
     owner.admit_premium(id(40), admitted.game_session_id);
+    // Settle the Premium latch before Gnomus checks the session's in-memory view.
+    assert!(
+        owner
+            .session_premium_gate(admitted.game_session_id)
+            .await
+            .premium_current()
+    );
     owner.active_generation = Some(generation);
     owner.movement_cells = (&cells).into();
     owner.quest_catalogue = Some(Arc::new(
@@ -286,16 +293,22 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>, home: Position) -> TestResult {
 
     assert_eq!(w.track(&stage).await?, 2);
     let rules = rules()?;
-    let end = *rules
-        .first()
-        .and_then(|r| r.positions.get(3))
-        .ok_or("escort exit")?;
+    // The same catalogue also contains the Captured Dwarf exit for a different task.
+    let ordnance = |creature: &str| {
+        rules
+            .iter()
+            .find(|r| r.stage_track == stage && r.creature == creature)
+            .ok_or("Gnomus escort")
+    };
+    let crawler = ordnance("oteryn:creature.gnome_pack_crawler")?;
+    let gnome = ordnance("oteryn:creature.lost_gnome")?;
+    let end = *crawler.positions.get(3).ok_or("escort exit")?;
     w.stand(Position {
         x: end.x - 1,
         ..end
     })
     .await?;
-    for rule in rules {
+    for (rule, expected) in [(crawler, 3), (gnome, 5)] {
         let catalogue = w.owner.quest_catalogue.clone().ok_or("catalogue")?;
         let effect = rule
             .transition(&catalogue)
@@ -304,6 +317,7 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>, home: Position) -> TestResult {
         let QuestComparison::Lt(cap) = effect.from else {
             return Err("escort cap".into());
         };
+        assert_eq!(cap, expected);
         assert_eq!(w.track(&effect.track).await?, 0);
         for n in 1..=cap {
             rescue(w, rule, end).await?;
