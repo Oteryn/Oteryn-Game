@@ -125,6 +125,16 @@ def build():
                 ],
             },
         })
+        if name == "hive-outpost":
+            # The outpost can only be charted from inside, so its survey comes first
+            # (Fandom, Hive Outpost, revision 969491).
+            world[-1]["failure_message"] = (
+                "Complete the Hive Outpost survey and use your assigned map on an uncharted landmark."
+            )
+            world[-1]["sources"].append("https://tibia.fandom.com/index.php?curid=76240&oldid=969491")
+            world[-1]["required_completed_quests"] = [
+                "oteryn:quest.authored.hive_outpost_mini_world_change"
+            ]
 
     # Fandom's transcript gives these hints on "list". The offer schema has
     # no sources field, so keep the transcript URL with the NPC callbacks.
