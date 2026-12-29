@@ -4,6 +4,7 @@ use crate::bevy_shell::{
         SIZES, TestResult, options_page::named, player_keys::button_captioned, scenario,
     },
     game_ui::live_client_tests::Live,
+    owner::HostOwner,
 };
 use bevy::prelude::*;
 use oteryn_client_runtime::{
@@ -17,6 +18,8 @@ use oteryn_protocol_oteryn::depot::CAPABILITY_DEPOT_V1;
 
 const CAPABILITIES: [u32; 2] = [CAPABILITY_DEPOT_V1, market::CAPABILITY_MARKET_V1];
 const BLADE: u32 = 42;
+/// The Market has no key of its own; the player gave it this one.
+const MARKET_KEY: &str = "CTRL+SHIFT+F9";
 const BUY: u8 = 1;
 const SELL: u8 = 2;
 /// The two offers a player can take: each is the second one of its list.
@@ -140,13 +143,26 @@ fn read_book(live: &mut Live, rows: Vec<MarketRow>) -> TestResult {
     read(live, &query, &reply)
 }
 
-/// The Market, opened with its shortcut, on the offers of the item. The depot holds five.
+/// Gives the Market its key in both chat modes, as the hotkey page does.
+fn give_market_key(live: &mut Live) -> TestResult {
+    let mut owner = live.client.app.world_mut().non_send_mut::<HostOwner>();
+    let preferences = &mut owner.settings.preferences;
+    let chat = preferences.hotkey_contexts.chat_on;
+    for mode in [!chat, chat] {
+        preferences.select_hotkey_context(mode)?;
+        preferences.rebind("0063-market-open", MARKET_KEY)?;
+    }
+    Ok(())
+}
+
+/// The Market, opened with the player's key, on the offers of the item. The depot holds five.
 fn offers(size: [u32; 2]) -> TestResult<Live> {
     let mut live = Live::new(size, &CAPABILITIES, &[])?;
     live.client.wait("the Market of the session", |app| {
         Live::play(app).is_some_and(|play| play.link.market_panel().selected)
     })?;
-    live.client.press_chord("CTRL+M")?;
+    give_market_key(&mut live)?;
+    live.client.press_chord(MARKET_KEY)?;
     let id = trade(&mut live, intent(1))?;
     settle(&mut live, id, 1, 1, [0; 16])?;
     let query = Query::Catalogue {
