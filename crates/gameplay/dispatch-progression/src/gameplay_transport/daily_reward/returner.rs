@@ -57,6 +57,12 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
             Ok(ReturnerOutcome::Announcement(reply)) => reply.encode().ok(),
             Ok(ReturnerOutcome::Claim(reply)) => reply.encode().ok(),
             Err(DailyRewardClaimError::AuthorityRejected) => fail(7),
+            Err(DailyRewardClaimError::Durability(
+                crate::durability::DurabilityError::CommitOutcomeUnknown,
+            )) => {
+                crate::gameplay_transport::host::record_unresolved();
+                fail(5)
+            }
             Err(error) => {
                 if let DailyRewardClaimError::Durability(error) = &error
                     && let Some(busy) = checkout_outcome(error)

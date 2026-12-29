@@ -30,6 +30,29 @@ fn online_record_rises_and_is_told_once_postgres() -> TestResult {
             let session = GameSessionId::decode(&id(77)).map_err(debug)?;
             assert!(hub.join(session, 1));
 
+            assert_eq!(h.root.read_online_record(world).await?.online, 1);
+            sqlx::query("ALTER TABLE game_world_online_records ADD CONSTRAINT reject_record_for_test CHECK (players = 0)")
+                .execute(&h.pool)
+                .await?;
+            let mut pending = KnownRecord::default();
+            owner.observe_online_record(&mut pending).await;
+            assert_eq!(h.root.read_online_record(world).await?.record, 0);
+            sqlx::query(
+                "ALTER TABLE game_world_online_records DROP CONSTRAINT reject_record_for_test",
+            )
+            .execute(&h.pool)
+            .await?;
+            sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=1,current_transport_ref=NULL,control_loss_epoch=1,predecessor_generation=current_generation,original_grace_deadline=1 WHERE session_state=2")
+                .execute(&h.pool)
+                .await?;
+            assert_eq!(h.root.read_online_record(world).await?.online, 0);
+            owner.observe_online_record(&mut pending).await;
+            assert_eq!(h.root.read_online_record(world).await?.record, 1);
+            assert!(
+                hub.take(session, 1).is_some(),
+                "the recovered record is announced"
+            );
+
             h.root.raise_online_record(world, 7).await?;
             let mut known = KnownRecord::default();
             owner.observe_online_record(&mut known).await;

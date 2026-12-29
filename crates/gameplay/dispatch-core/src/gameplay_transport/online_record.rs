@@ -8,7 +8,10 @@ const LOOK_EVERY: Duration = Duration::from_secs(10);
 
 /// The record that the players of this Channel know. The first look tells nothing old.
 #[derive(Default)]
-pub struct KnownRecord(Option<u32>);
+pub struct KnownRecord {
+    announced: Option<u32>,
+    unsaved: u32,
+}
 
 impl AdmissionOwners<'_, '_, '_> {
     /// Ends once the shutdown is requested.
@@ -32,32 +35,34 @@ impl AdmissionOwners<'_, '_, '_> {
         let Ok(seen) = self.root.read_online_record(self.world_id).await else {
             return;
         };
-        if seen.online > seen.record
+        known.unsaved = known.unsaved.max(seen.online);
+        if known.unsaved > seen.record
             && self
                 .root
-                .raise_online_record(self.world_id, seen.online)
+                .raise_online_record(self.world_id, known.unsaved)
                 .await
                 .is_err()
         {
             return;
         }
         known.tell(
-            seen.online.max(seen.record),
+            known.unsaved.max(seen.record),
             seen.record,
             &self.states.server_messages,
         );
+        known.unsaved = 0;
     }
 }
 
 impl KnownRecord {
     pub fn tell(&mut self, now: u32, stored: u32, players: &ServerMessageHub) {
-        let known = *self.0.get_or_insert(stored);
+        let known = *self.announced.get_or_insert(stored);
         if now > known
             && players
                 .tell_everyone(&format!("New record: {now} players are logged in."))
                 .is_ok()
         {
-            self.0 = Some(now);
+            self.announced = Some(now);
         }
     }
 }

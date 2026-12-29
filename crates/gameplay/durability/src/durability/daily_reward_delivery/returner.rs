@@ -25,13 +25,14 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DailyRewardClaimError::AuthorityRejected)?;
-        let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline|Box::pin(async move {
+        let commit_node = node.clone();
+        let commit_recovery = recovery.clone();
+        let outcome = self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline|Box::pin(async move {
             if let Some(offer)=offer {
                 let mut tx=begin_type2_transaction(holder,deadline).await?;
-                assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;
+                assert_recovery_fence(&mut tx,&commit_recovery).await?;lock_admission_relations(&mut tx).await?;
                 super::super::character_inbox::lock_reward_claim_cause(&mut tx,command).await?;
-                if !current(&mut tx,&node,fence,command).await? {return Ok(Err(DailyRewardClaimError::AuthorityRejected));}
+                if !current(&mut tx,&commit_node,fence,command).await? {return Ok(Err(DailyRewardClaimError::AuthorityRejected));}
                 // The exclusive admission relation fence serializes claims,
                 // including different command IDs for the same offer. Entitlements
                 // are immutable and the runtime role only has SELECT and INSERT.
@@ -44,8 +45,8 @@ impl DurabilityRoot {
                 Ok(Ok(ReturnerOutcome::Claim(DailyRewardResult{disposition:1,transaction_id:Some(offer)})))
             } else {
                 let mut tx=begin_semantic_transaction(holder,deadline).await?;
-                assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;
-                if !current(&mut tx,&node,fence,command).await? {return Ok(Err(DailyRewardClaimError::AuthorityRejected));}
+                assert_recovery_fence(&mut tx,&commit_recovery).await?;lock_admission_relations(&mut tx).await?;
+                if !current(&mut tx,&commit_node,fence,command).await? {return Ok(Err(DailyRewardClaimError::AuthorityRejected));}
                 let pending:Option<String>=sqlx::query_scalar("SELECT e.offer_id::text FROM public.game_returner_reward_entitlements e WHERE e.character_id=encode($1,'hex')::uuid AND e.world_id=encode($2,'hex')::uuid AND NOT EXISTS(SELECT 1 FROM public.game_returner_reward_claims c WHERE c.offer_id=e.offer_id) ORDER BY e.created_at_us DESC,e.offer_id DESC LIMIT 1")
                     .bind(fence.character_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
                 if let Some(id)=pending {return Ok(Ok(ReturnerOutcome::Announcement(Reply{state:1,id:Some(uuid_text(&id)?)})));}
@@ -61,7 +62,39 @@ impl DurabilityRoot {
                 commit_semantic_transaction(tx,deadline).await?;
                 Ok(Ok(ReturnerOutcome::Announcement(Reply{state:1,id:Some(uuid_text(&id)?)})))
             }
-        })).await?
+        })).await;
+        if let (Err(DurabilityError::CommitOutcomeUnknown), Some(offer)) = (&outcome, offer) {
+            let node = node.clone();
+            let confirmed = async {
+                self.issue_ready_semantic_pass().await?.run(move |holder, deadline| {
+                    Box::pin(async move {
+                        let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                        assert_recovery_fence(&mut tx, &recovery).await?;
+                        lock_admission_relations(&mut tx).await?;
+                        if !current(&mut tx, &node, fence, command).await? {
+                            return Ok(false);
+                        }
+                        let confirmed = sqlx::query_scalar(
+                            "SELECT EXISTS(SELECT 1 FROM game_returner_reward_claims WHERE offer_id=encode($1,'hex')::uuid
+                             AND game_session_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric)",
+                        )
+                        .bind(offer.as_slice())
+                        .bind(command.game_session_id().as_bytes().as_slice())
+                        .bind(command.command_id().get().to_string())
+                        .fetch_one(&mut *tx)
+                        .await?;
+                        Ok(confirmed)
+                    })
+                }).await
+            }.await;
+            if matches!(confirmed, Ok(true)) {
+                return Ok(ReturnerOutcome::Claim(DailyRewardResult {
+                    disposition: 1,
+                    transaction_id: Some(offer),
+                }));
+            }
+        }
+        outcome?
     }
 }
 async fn mint(

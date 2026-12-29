@@ -10,6 +10,7 @@ use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, PartySnapshot, RuntimeScopeRefV1,
 };
 use crate::gameplay_transport::host::{ChannelSpellStates, PendingKillSettlement};
+use oteryn_gameplay_social_rules::shared_experience::SharedExperienceActivity;
 use oteryn_gameplay_social_rules::shared_experience_split::{
     SharedExperienceMember, SharedExperiencePool, damage_experience_pool, shared_experience_share,
 };
@@ -554,11 +555,8 @@ pub fn capture_activity_at_death(
     runtime: &ChannelRuntimeV1,
     principal: crate::foundation::CharacterId,
     damage_shares: &[crate::foundation::RewardDamageShare],
-    activity: &[oteryn_gameplay_social_rules::shared_experience::SharedExperienceActivity],
-) -> std::result::Result<
-    Option<Vec<oteryn_gameplay_social_rules::shared_experience::SharedExperienceActivity>>,
-    crate::foundation::CarrierError,
-> {
+    activity: &[SharedExperienceActivity],
+) -> std::result::Result<Option<Vec<SharedExperienceActivity>>, crate::foundation::CarrierError> {
     // Cache data bounds event capture only. Every contributing party is independently
     // resolved again under the World owner at consumption, before any award.
     let mut captured = std::collections::BTreeSet::new();
@@ -600,8 +598,16 @@ pub fn capture_activity_at_death(
             break;
         }
     }
-    Ok(if captured.len() > 50 {
-        None
+    Ok(captured_activity(&captured, activity))
+}
+
+fn captured_activity(
+    captured: &BTreeSet<[u8; 16]>,
+    activity: &[SharedExperienceActivity],
+) -> Option<Vec<SharedExperienceActivity>> {
+    if captured.len() > 50 {
+        // No complete activity picture fits. Keep the damage-based plan for each contributor.
+        Some(Vec::new())
     } else {
         let mut cells = std::collections::BTreeMap::new();
         for cell in activity
@@ -615,12 +621,27 @@ pub fn capture_activity_at_death(
             }
         }
         Some(cells.into_values().collect())
-    })
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::damage_experience;
+    use super::{SharedExperienceActivity, captured_activity, damage_experience};
+
+    #[test]
+    fn oversized_party_activity_allows_damage_only_experience() {
+        let mut captured = (0..51)
+            .map(|member| [member; 16])
+            .collect::<super::BTreeSet<_>>();
+        let cell = SharedExperienceActivity {
+            character: [0; 16],
+            lease_generation: 1,
+            at: oteryn_simulation_determinism::SemanticTimeMicros::from_micros(1),
+        };
+        assert_eq!(captured_activity(&captured, &[cell]), Some(Vec::new()));
+        assert!(captured.remove(&[50; 16]));
+        assert_eq!(captured_activity(&captured, &[cell]), Some(vec![cell]));
+    }
 
     /// Crystal creature.cpp:1114-1133,1225-1238: each attacker is rounded down by itself, then a
     /// summon's share is halved and rounded down again.
