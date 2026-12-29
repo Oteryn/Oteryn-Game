@@ -32,6 +32,7 @@ pub mod map_pickup;
 mod map_sources;
 mod parchment;
 pub mod seed_drop;
+mod step_ground;
 
 use super::connection::UseCommand;
 use super::container_view::ContainerObservation;

@@ -491,21 +491,17 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemTransferError::AuthorityRejected)?;
-        self.issue_ready_semantic_pass()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    let mut read = Vec::with_capacity(corpses.len());
-                    for corpse in corpses {
-                        read.push(corpse_copy(&mut tx, scope, corpse).await?);
-                    }
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(read))
-                })
+        self.run_look(recovery, move |tx| {
+            Box::pin(async move {
+                let mut read = Vec::with_capacity(corpses.len());
+                for corpse in corpses {
+                    read.push(corpse_copy(tx, scope, corpse).await?);
+                }
+                Ok(read)
             })
-            .await?
+        })
+        .await
+        .map_err(ItemTransferError::from)
     }
 }
 

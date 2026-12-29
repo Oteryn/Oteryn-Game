@@ -785,12 +785,9 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemTransferError::AuthorityRejected)?;
-        let contents = self.issue_ready_semantic_pass()
-            .await?
-            .run(move |holder, deadline| {
+        let contents = self
+            .run_look(recovery, move |tx| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
                     let player_corpse: Option<bool> = sqlx::query_scalar(
                         "SELECT r.loot_table_family='PlayerDeath' FROM game_item_mint_receipts r \
                              JOIN game_item_ground_locations g \
@@ -803,11 +800,10 @@ impl DurabilityRoot {
                     )
                     .bind(corpse_item_instance_id.as_slice())
                     .bind(CORPSE_MATERIALIZATION_PURPOSE_KEY)
-                    .fetch_optional(&mut *tx)
+                    .fetch_optional(&mut **tx)
                     .await?;
                     let Some(player_corpse) = player_corpse else {
-                        commit_semantic_read(tx, deadline).await?;
-                        return Ok(Ok(None));
+                        return Ok(None);
                     };
                     let limit = if player_corpse {
                         PLAYER_CORPSE_ITEMS_MAX
@@ -826,7 +822,7 @@ impl DurabilityRoot {
                     )
                     .bind(corpse_item_instance_id.as_slice())
                     .bind(limit as i64 + 1)
-                    .fetch_all(&mut *tx)
+                    .fetch_all(&mut **tx)
                     .await?;
                     if rows.len() > limit {
                         return Err(DurabilityError::InvalidStoredState);
@@ -847,11 +843,11 @@ impl DurabilityRoot {
                             })
                         })
                         .collect::<std::result::Result<Vec<_>, DurabilityError>>()?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(Some(entries)))
+                    Ok(Some(entries))
                 })
             })
-            .await?;
+            .await
+            .map_err(ItemTransferError::from);
         #[cfg(any(test, feature = "test-support"))]
         if matches!(&contents, Ok(Some(_)))
             && matches!(

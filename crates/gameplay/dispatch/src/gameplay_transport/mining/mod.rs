@@ -105,12 +105,24 @@ impl From<UseDisposition> for Refused {
 impl From<ItemUseError> for Refused {
     fn from(error: ItemUseError) -> Self {
         match error {
+            // Both users of this are reads: a cancelled statement is read again.
             ItemUseError::Unavailable(error) => {
-                checkout_outcome(&error).map_or(Self::Answer(UseDisposition::Rejected), Self::Busy)
+                let error =
+                    oteryn_gameplay_dispatch_core::gameplay_transport::command_write::repeat_cancelled_read(error);
+                checkout_outcome(&error)
+                    .map_or_else(|| refused("read", format_args!("{error:?}")), Self::Busy)
             }
-            _ => Self::Answer(UseDisposition::Rejected),
+            error => refused("read", format_args!("{error:?}")),
         }
     }
+}
+
+/// Names the reason of a plain `Rejected`, which the player's answer does not carry.
+fn refused(stage: &str, cause: std::fmt::Arguments<'_>) -> Refused {
+    super::operator_event(&format!(
+        "event=pick_refine_refused stage={stage} cause={cause}"
+    ));
+    Refused::Answer(UseDisposition::Rejected)
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -168,13 +180,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             let runtime = self.runtime.lock().await;
             let states = self.states.spell_states.lock().await;
-            if !runtime
+            let cause = if !runtime
                 .player_control_facts(actor, command.game_session_id)
                 .is_ok_and(|f| f.control_loss.is_none())
-                || states.is_dead(actor)
-                || !states.spell_idle(&runtime, actor, command.game_session_id)
             {
-                return Err(UseDisposition::Rejected.into());
+                Some("control_loss")
+            } else if states.is_dead(actor) {
+                Some("dead")
+            } else if !states.spell_idle(&runtime, actor, command.game_session_id) {
+                Some("spell_busy")
+            } else {
+                None
+            };
+            if let Some(cause) = cause {
+                return Err(refused("player", format_args!("{cause}")));
             }
         }
         match self
@@ -275,7 +294,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let flask = inventory
             .plan_flask(stone, output, || crate::operator_files::uuid_v7().ok())
-            .map_err(|_| UseDisposition::Rejected)?;
+            .map_err(|error| refused("plan", format_args!("{error:?}")))?;
         let flask = Some(flask)
             .filter(|plan| !matches!(plan, ItemUseFlaskPlan::Missing | ItemUseFlaskPlan::None))
             .ok_or(UseDisposition::Full)?;
@@ -323,11 +342,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(Some(UseDisposition::Committed))
             }
             Err(crate::durability::item_use::ItemUseError::Unavailable(error)) => {
-                #[cfg(test)]
-                eprintln!("mining conversion unavailable: {error:?}");
                 if super::command_write::record_use_error(&error) {
                     Ok(None)
                 } else {
+                    let _ = refused("store", format_args!("{error:?}"));
                     self.complete_consumable(command, UseDisposition::Rejected);
                     Ok(Some(UseDisposition::Rejected))
                 }
@@ -349,10 +367,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Err(error) => {
                 self.mark_use_receipt(command, None);
-                #[cfg(test)]
-                eprintln!("mining conversion refused: {error:?}");
-                let _ = error;
-                Err(UseDisposition::Rejected.into())
+                Err(refused("store", format_args!("{error:?}")))
             }
         }
     }

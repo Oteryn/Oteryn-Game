@@ -1,4 +1,4 @@
-//! Kingsday attendance opens the royal offer. The durable writer still refuses its award.
+//! Kingsday attendance opens the royal offer. The greeting pays its award exactly once.
 use super::classic_quests_fixtures::{install_positions, talk, talk_expecting};
 use super::engworldchg_journals_fixtures::{scene, step, value};
 use super::fixture::{Harness, debug, id};
@@ -248,16 +248,62 @@ async fn visit(h: &Harness) -> TestResult {
             ["I greet thee, my loyal subject."]
         );
         assert_unawarded(h, quest, phase, 1, achievement).await?;
-        for (cmd, query, expected) in [
-            (id + 1, "celebration", NpcIntentDisposition::Ok),
-            // The unavailable donor profile still blocks the durable NPC write.
-            (id + 2, keyword, NpcIntentDisposition::Rejected),
-        ] {
-            let lines = talk_expecting(&mut owner, &admitted, npc, cmd, query, expected).await?;
-            assert!(!lines.iter().any(|line| reward["reply"][0] == *line));
-            assert_unawarded(h, quest, phase, 1, achievement).await?;
-        }
+        let lines = talk(&mut owner, &admitted, npc, id + 1, "celebration").await?;
+        assert!(!lines.iter().any(|line| reward["reply"][0] == *line));
+        assert_unawarded(h, quest, phase, 1, achievement).await?;
     }
+    // The first respectful request records attendance; asking again pays nothing more.
+    let lines = talk(&mut owner, &admitted, npc, 108, keyword).await?;
+    assert!(lines.iter().any(|line| reward["reply"][0] == *line));
+    assert_awarded_once(h, quest, phase, achievement).await?;
+    owner.open_npc_session(admitted.game_session_id).await;
+    talk(&mut owner, &admitted, npc, 109, "Hail King!").await?;
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("clock")?;
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "fence")?
+        .ok_or("fence")?;
+    let again = owner
+        .npc_talk(
+            admitted.runtime_actor.ok_or("actor")?,
+            crate::gameplay_transport::connection::UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: 110,
+                item_fence: Some(fence.item_fence()),
+            },
+            oteryn_protocol_oteryn::npc_service::NpcTalkIntent {
+                npc_actor: npc,
+                text: keyword.into(),
+            },
+        )
+        .await;
+    assert!(
+        !again.unknown,
+        "the repeated greeting has a definite answer"
+    );
+    assert_awarded_once(h, quest, phase, achievement).await
+}
+
+async fn assert_awarded_once(
+    h: &Harness,
+    quest: &str,
+    phase: &str,
+    achievement: &str,
+) -> TestResult {
+    assert_eq!(value(h, phase).await?, 3);
+    let counts: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_account_achievements WHERE achievement_key=$1),
+                (SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$2 AND completes)",
+    )
+    .bind(achievement)
+    .bind(quest)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(counts, (1, 1), "one Loyal Subject and one completion");
     Ok(())
 }
 

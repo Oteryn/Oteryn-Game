@@ -273,9 +273,9 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 )),
             );
             let _ground_change =
-                oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::GroundChange(Some(
+                oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::step_ground::CaskChange(
                     &self.states.loop_ground,
-                ));
+                );
             let receipt = match self
                 .root
                 .consume_dispenser_from_map(
@@ -385,12 +385,11 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 request.intent.clone(),
             )),
         );
-        let _ground_change =
-            oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::GroundChange(
-                ground_context
-                    .touches_ground()
-                    .then_some(&self.states.loop_ground),
-            );
+        let _ground_change = ground_context.touches_ground().then(|| {
+            oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::step_ground::CaskChange(
+                &self.states.loop_ground,
+            )
+        });
         let receipt = self
             .root
             .consume_dispenser(
@@ -470,7 +469,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     barrier.0.notify_one();
                     barrier.1.notified().await;
                 }
-                self.states.loop_ground.invalidate();
+                self.states.loop_ground.invalidate_casks();
                 match self.host.reconcile_cask_collision().await {
                     // The invalidated collision pin is rebuilt by the next movement preflight.
                     CheckoutOutcome::Acquired(()) | CheckoutOutcome::Busy(_) => {}

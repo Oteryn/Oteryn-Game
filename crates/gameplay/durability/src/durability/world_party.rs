@@ -17,6 +17,7 @@ use sqlx::{Postgres, Row, Transaction};
 mod icon_facts;
 pub mod ingress;
 mod notices;
+mod presence_look;
 mod pvp_status;
 pub use icon_facts::{PartyIconFacts, PartyIconPlayer};
 pub use notices::MembershipNotice;

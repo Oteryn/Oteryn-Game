@@ -291,7 +291,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.refresh_attack_and_rewards(actor, game_session_id)
             .await;
         self.apply_soul_kills(actor, game_session_id).await;
-        self.drain_source_item_deadlines().await;
+        self.drain_overdue_item_deadlines().await;
         self.drain_source_party_deadlines_bounded().await;
         // Publish lethal vitals before moving the actor or replacing them with respawn vitals.
         let (death, lethal) = {

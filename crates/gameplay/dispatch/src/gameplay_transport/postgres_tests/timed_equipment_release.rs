@@ -201,6 +201,18 @@ fn exercise() -> TestResult {
         let (timed, _) = crate::gameplay_transport::timed_item_content::facts(native, &definition)
             .ok_or("life ring timer")?;
         let full = i64::try_from(timed.full.remaining_ms().ok_or("life ring duration")?)?;
+        // A pass that ends just before the stop still has the write connection. The stop waits for
+        // it without the lane, instead of failing at once on every attempt of the release.
+        let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready())
+            .map_err(debug)?;
+        let (stopped, ()) = tokio::join!(owner.stop_timed_actor(deps.actor, session), async {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            held.return_to_pool_observed_until(
+                std::time::Instant::now() + crate::durability::DB_PASS_DEADLINE,
+            )
+            .await;
+        });
+        assert!(stopped, "the worn items are saved once the connection is back");
         let saved = budget().await?.unwrap_or(full);
         let elapsed = std::time::Duration::from_secs(20);
         owner.clock_origin = owner

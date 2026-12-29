@@ -1,7 +1,9 @@
 //! Current same-transaction PvP observations and write-ahead harm, shared by swings and spells.
 use super::admission_journal::party_target_binding::CurrentPartyPresence;
 use super::character_progression::CharacterProgressionError;
-use super::spell_field_policy::read_world_field_policy_in_transaction;
+use super::spell_field_policy::{
+    read_world_combat_type_in_transaction, read_world_field_policy_in_transaction,
+};
 use super::spell_item_transaction::{SpellItemAuthority, SpellItemError, check_transaction};
 use super::{DurabilityError, DurabilityRoot};
 use crate::foundation::{
@@ -45,13 +47,14 @@ fn refused() -> SpellItemError {
 }
 
 /// Current World contract and skull for an expert fight-mode intent, under its session fence.
+/// Every join reads it, so it answers in an Instance as well.
 pub async fn read_expert_pvp_context_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     root: &DurabilityRoot,
     authority: &SpellItemAuthority,
 ) -> Result<(WorldPvpType, bool)> {
     check_transaction(tx, authority).await?;
-    let policy = read_world_field_policy_in_transaction(
+    let world = read_world_combat_type_in_transaction(
         tx,
         root,
         authority.runtime_scope(),
@@ -59,7 +62,6 @@ pub async fn read_expert_pvp_context_in_transaction(
     )
     .await?
     .ok_or_else(refused)?;
-    let world = policy.bind(tx).mode().combat_type();
     Ok((world, read_black_skull(tx, authority).await?))
 }
 

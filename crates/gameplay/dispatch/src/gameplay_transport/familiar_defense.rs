@@ -18,20 +18,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(policies) = active.familiar_defenses() else {
             return;
         };
-        // A player without a defending familiar needs neither the lane nor the holder.
-        let defends = self
-            .runtime
-            .lock()
-            .await
-            .owned_companions(actor, session)
-            .is_ok_and(|companions| {
-                companions.iter().any(|companion| {
-                    let policy = &companion.state.policy;
-                    policies
-                        .defense(&policy.definition_key, &policy.definition_revision)
-                        .is_some()
+        // A player without a familiar whose defense is due needs neither the lane nor the holder.
+        // The least time never finds a familiar expired: that is for the clock of the database.
+        let now = self.owner_now().get();
+        let defends = {
+            let runtime = self.runtime.lock().await;
+            runtime
+                .owned_companions(actor, session)
+                .is_ok_and(|companions| {
+                    companions.iter().any(|companion| {
+                        let policy = &companion.state.policy;
+                        policies
+                            .defense(&policy.definition_key, &policy.definition_revision)
+                            .is_some_and(|defense| {
+                                runtime
+                                    .familiar_defense_due(companion.actor, defense, now, i64::MIN)
+                                    .unwrap_or(true)
+                            })
+                    })
                 })
-            });
+        };
         if !defends {
             return;
         }
@@ -281,6 +287,26 @@ mod tests {
         }
         assert!(saw_heal);
         assert_eq!(runtime.companion_snapshot(familiar).unwrap().health, health);
+    }
+    /// The look before the lane: it knows the interval without the time of the database, and an
+    /// expired familiar is still left to that time.
+    #[test]
+    fn the_interval_decides_without_the_database_clock() {
+        let (mut runtime, _, _, familiar, policy) = fixture();
+        let due = |runtime: &ChannelRuntimeV1, now| {
+            runtime
+                .familiar_defense_due(familiar, &policy, now, i64::MIN)
+                .unwrap()
+        };
+        assert!(due(&runtime, 2_000_000));
+        let prepared = runtime
+            .prepare_familiar_defense(familiar, &policy, 2_000_000, 1)
+            .unwrap()
+            .unwrap();
+        runtime.commit_familiar_defense(prepared).unwrap();
+        assert!(!due(&runtime, 2_000_001));
+        assert!(!due(&runtime, 3_999_999));
+        assert!(due(&runtime, 4_000_000));
     }
     #[test]
     fn actual_defense_rechecks_changed_hp_and_never_resurrects() {

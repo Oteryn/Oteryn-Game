@@ -2063,6 +2063,9 @@ impl<'r> AdmissionRetryBudget<'r> {
             }
             None => tokio::time::sleep_until((now + self.backoff).min(self.deadline)).await,
         }
+        // A turn can come without a wait. An attempt that ends before it takes the holder must
+        // not keep the other connections of this listener from running.
+        tokio::task::yield_now().await;
         tokio::time::Instant::now() < self.deadline
     }
 

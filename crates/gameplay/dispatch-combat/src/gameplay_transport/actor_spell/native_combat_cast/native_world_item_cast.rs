@@ -196,6 +196,9 @@ pub async fn prepare(
     training_occurrence: BuildOccurrence,
     now: SemanticTimeMicros,
     rune: Option<&ItemSpellCastIntent>,
+    legacy: Option<
+        &oteryn_gameplay_dispatch_core::gameplay_transport::rune_use_bridge::LegacyRuneUse,
+    >,
     draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
 ) -> Result<PreparedNativeCombatCast, SpellCastDisposition> {
     if !applicable(spell)
@@ -226,6 +229,7 @@ pub async fn prepare(
             training_occurrence,
             now,
             rune,
+            legacy,
             draw,
         )
         .await;
@@ -249,6 +253,7 @@ pub async fn prepare(
             training_occurrence,
             now,
             rune,
+            legacy,
             draw,
         )
         .await;
@@ -573,6 +578,9 @@ pub async fn prepare(
             target: CueTarget::Actor(b.actor),
         });
     }
+    crate::gameplay_transport::rune_use_bridge::replay::bind_original_use(
+        &mut batch, legacy, rune,
+    )?;
     let presentation = states
         .presentations
         .as_mut()
@@ -643,6 +651,9 @@ pub async fn prepare_barrier(
     training_occurrence: BuildOccurrence,
     now: SemanticTimeMicros,
     rune: Option<&ItemSpellCastIntent>,
+    legacy: Option<
+        &oteryn_gameplay_dispatch_core::gameplay_transport::rune_use_bridge::LegacyRuneUse,
+    >,
     draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
 ) -> Result<PreparedNativeCombatCast, SpellCastDisposition> {
     let Execution::NativeProfile(profile) = &spell.execution else {
@@ -936,6 +947,9 @@ pub async fn prepare_barrier(
             target: CueTarget::Actor(b.actor),
         });
     }
+    crate::gameplay_transport::rune_use_bridge::replay::bind_original_use(
+        &mut batch, legacy, rune,
+    )?;
     let presentation = states
         .presentations
         .as_mut()
@@ -989,6 +1003,9 @@ pub async fn prepare_carried(
     training_occurrence: BuildOccurrence,
     now: SemanticTimeMicros,
     rune: Option<&ItemSpellCastIntent>,
+    legacy: Option<
+        &oteryn_gameplay_dispatch_core::gameplay_transport::rune_use_bridge::LegacyRuneUse,
+    >,
     draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
 ) -> Result<PreparedNativeCombatCast, SpellCastDisposition> {
     let Execution::NativeProfile(profile) = &spell.execution else {
@@ -1208,6 +1225,9 @@ pub async fn prepare_carried(
             target: CueTarget::Actor(b.actor),
         });
     }
+    crate::gameplay_transport::rune_use_bridge::replay::bind_original_use(
+        &mut batch, legacy, rune,
+    )?;
     let presentation = states
         .presentations
         .as_mut()

@@ -26,6 +26,9 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             .background_start("source-altar-realizations", rules.len());
         self.host
             .background_unit("source-altar-realizations", index + 1, async {
+                if !self.may_have_altar_boss_work().await {
+                    return;
+                }
                 let Some(permit) = self.host.queued_spell_lane_permit().await else {
                     return;
                 };
@@ -33,6 +36,24 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
                     .await;
             })
             .await;
+    }
+    /// False when no boss is latched and no acknowledgement is left to forget, so the poll
+    /// needs no lane. Only the realization itself, one poll at a time, adds acknowledgements.
+    async fn may_have_altar_boss_work(&self) -> bool {
+        let settled = self
+            .states
+            .quest_callbacks
+            .elemental
+            .lock()
+            .is_ok_and(|actors| actors.is_empty());
+        let Ok(epoch) = self.reset_epoch.try_into() else {
+            return true;
+        };
+        if !settled {
+            return true;
+        }
+        let scope = self.runtime.lock().await.binding().runtime_scope();
+        self.root.may_have_latched_altar_bosses(scope, epoch).await
     }
     #[cfg(any(test, feature = "test-support"))]
     pub async fn realize_elemental_altar_bosses(

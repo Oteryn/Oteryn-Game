@@ -1357,7 +1357,8 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
                 1
             };
             let payload = attack::encode_attack_target_intent(Some(&entity)).map_err(debug)?;
-            // Secure mode or post-login immunity (and Optional World) refuses with no harm.
+            // Secure mode or post-login immunity (and Optional World) refuses with no harm. A
+            // target on a protection zone is refused with that reason.
             let result = command(
                 &mut client,
                 target_command,
@@ -1367,7 +1368,11 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
             .await?;
             assert_eq!(
                 attack::decode_attack_intent_result(&result).map_err(debug)?,
-                attack::AttackIntentDisposition::Rejected
+                if mode == 4 {
+                    attack::AttackIntentDisposition::ProtectionZone
+                } else {
+                    attack::AttackIntentDisposition::Rejected
+                }
             );
             if !matches!(mode, 2 | 6 | 17 | GEARED_OPEN) {
                 client.stream.shutdown().await?;

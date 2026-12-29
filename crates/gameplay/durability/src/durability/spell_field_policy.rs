@@ -94,9 +94,33 @@ pub async fn read_world_field_policy_in_transaction(
     scope: RuntimeScopeRefV1,
     generation: u64,
 ) -> Result<Option<WorldFieldPolicyData>, DurabilityError> {
-    let RuntimeScopeRefV1::Channel { world_id, .. } = scope else {
+    let RuntimeScopeRefV1::Channel { .. } = scope else {
         return Err(DurabilityError::Unavailable);
     };
+    read_world_policy(tx, root, scope, generation).await
+}
+
+/// The World's combat type at a Character's place. An Instance has the type of its World,
+/// though no field policy of its own.
+pub async fn read_world_combat_type_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    scope: RuntimeScopeRefV1,
+    generation: u64,
+) -> Result<Option<WorldPvpType>, DurabilityError> {
+    Ok(read_world_policy(tx, root, scope, generation)
+        .await?
+        .map(|policy| policy.mode.combat_type()))
+}
+
+async fn read_world_policy(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    scope: RuntimeScopeRefV1,
+    generation: u64,
+) -> Result<Option<WorldFieldPolicyData>, DurabilityError> {
+    let (RuntimeScopeRefV1::Channel { world_id, .. }
+    | RuntimeScopeRefV1::Instance { world_id, .. }) = scope;
     let guard = super::admission_authority_guards::AdmissionGuardStore::from_root(root.clone())
         .load_locked(tx, &AdmissionAuthorityGuardKeyV1::Runtime(scope))
         .await?

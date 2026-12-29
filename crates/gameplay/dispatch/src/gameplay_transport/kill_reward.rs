@@ -1792,6 +1792,18 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         if outcome.is_ok() {
             admission.credit_weapon_proficiency_kill(&entry).await;
         }
+        let lay_corpse = || {
+            admission.states.loop_ground.corpse_laid(
+                admission
+                    .active_generation
+                    .and_then(|active| active.native_gameplay()),
+                entry
+                    .row
+                    .as_ref()
+                    .and_then(|row| row.corpse_item.as_ref())
+                    .map(|body| (body.production_key.as_str(), body.revision_ref.as_str())),
+            );
+        };
         // Crystal boss_lever_death.lua:21-32 keeps the physical corpse in the room.
         // Refresh ordinary Ground views for both first commits and retained/replayed
         // corpse receipts, including a resumed settle after commit cancellation. A corpse in the
@@ -1803,7 +1815,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                 Ok(_) | Err(CombatDeathRewardLootError::Mint(_, _))
             )
         {
-            admission.states.loop_ground.invalidate();
+            lay_corpse();
         }
         let source_plain_body = self.is_plain_body(entry.row.as_deref());
         let mut runtime = admission.runtime.lock().await;
@@ -1825,7 +1837,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
             }
         }
         if source_plain_body && outcome.is_ok() {
-            admission.states.loop_ground.invalidate();
+            lay_corpse();
         }
         if outcome.as_ref().is_ok_and(|outcome| {
             outcome.rewards.loot.is_ok() && boss_xp_settled(&outcome.rewards.xp)

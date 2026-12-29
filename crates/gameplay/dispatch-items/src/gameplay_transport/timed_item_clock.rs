@@ -2,7 +2,11 @@
 
 use crate::foundation::{ExactActorRef, GameSessionId};
 use crate::gameplay_transport::host::{ItemsHost, ItemsOwner};
+use oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmissionRefusal;
 use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clock::clock_ms;
+use oteryn_gameplay_dispatch_core::gameplay_transport::{
+    AdmissionRetryBudget, flag_busy, observe_parking,
+};
 use std::collections::HashSet;
 
 #[test]
@@ -64,17 +68,32 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         if !has_timed_items && !has_imbuement_clock && !has_empty_weapon {
             return true;
         }
-        let Some(_permit) = self.host.optional_spell_lane_permit().await else {
-            return false;
-        };
-        let settled = self
-            .host
-            .checkpoint_timed_equipment(actor, session, true)
-            .await;
-        if settled {
-            self.states.timed_items.imbuement_clocks().remove(&session);
+        // The checkpoint reads the holder under the lane, where nobody waits for it. Right after
+        // another pass of this owner the holder is still on its way back, so each attempt of a
+        // release would be refused in the same way. The wait for the holder is without the lane.
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        loop {
+            let (settled, busy) = {
+                let Some(_permit) = self.host.optional_spell_lane_permit().await else {
+                    return false;
+                };
+                observe_parking(self.host.checkpoint_timed_equipment(actor, session, true)).await
+            };
+            if settled {
+                self.states.timed_items.imbuement_clocks().remove(&session);
+                return true;
+            }
+            let Some(busy) = busy else {
+                return false;
+            };
+            if !budget
+                .retries_unavailable(AdmissionRefusal::Unavailable)
+                .await
+            {
+                flag_busy(busy);
+                return false;
+            }
         }
-        settled
     }
 
     /// Both activity lanes are already held. Settle elapsed time and resolve any
@@ -106,7 +125,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         }
     }
 
-    pub async fn tick_timed_items(&self) {
+    pub async fn tick_timed_items(&self, quiet: &HashSet<GameSessionId>) {
         let now = clock_ms(self);
         use std::sync::atomic::Ordering;
         let next = &self.states.timed_items.next_tick_ms;
@@ -157,6 +176,18 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         // Stable order, one cursor across equipment, quests and converters as
         // well as the two scope projections. A refused unit cannot restart a prefix.
         sessions.sort_by_key(|(_, session, _)| *session.as_bytes());
+        // One read names the players with an expired quest lease. Only they need the lane.
+        let in_channel: Vec<GameSessionId> = sessions
+            .iter()
+            .filter_map(|(_, session, house)| (!house).then_some(*session))
+            .collect();
+        let expired_quests = if in_channel.is_empty() {
+            None
+        } else {
+            self.root
+                .sessions_with_expired_quest_timers(self.character, &in_channel)
+                .await
+        };
         let mut converters = converters;
         converters.sort_by_key(|session| *session.as_bytes());
         let count = 2 + sessions.len() * 2 + converters.len();
@@ -165,13 +196,23 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
             self.background_unit("item-clock", index + 1, async {
                 match index {
                     0 => self.host.drain_due_corpses().await,
-                    1 => self.refresh_terrain_tools().await,
+                    1 => self.refresh_terrain_tools_on_clock().await,
                     index if index < 2 + sessions.len() * 2 => {
                         let (actor, session, house) = sessions[(index - 2) / 2];
                         if house && !(index - 2).is_multiple_of(2) {
                             return;
                         }
                         let equipment = (index - 2).is_multiple_of(2);
+                        let settled = if equipment {
+                            quiet.contains(&session)
+                        } else {
+                            expired_quests
+                                .as_ref()
+                                .is_some_and(|expired| !expired.contains(&session))
+                        };
+                        if settled {
+                            return;
+                        }
                         if equipment && !self.root.await_scheduled_holder_turn().await {
                             return;
                         }

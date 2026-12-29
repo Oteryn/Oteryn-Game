@@ -363,3 +363,28 @@ fn private_channel_member_reads_show_the_extension_and_notify_after_the_baseline
     );
     Ok(())
 }
+
+#[tokio::test(start_paused = true)]
+async fn private_channel_list_is_read_once_a_second_or_when_forced() -> TestResult {
+    let state = PrivateChannelRuntime::default();
+    let admitted = admitted(1)?;
+    let session = admitted.game_session_id;
+    let reservation = state.begin(admitted).ok_or("reservation")?;
+    assert!(state.finish(session, reservation, Some(Vec::new())));
+    assert!(state.list_due(session), "the first list");
+    // A shown list ends the force of the admission.
+    let empty = crate::durability::private_channel::ChannelView {
+        list: Default::default(),
+        joined: Vec::new(),
+    };
+    assert!(state.list(&admitted, empty).is_some());
+    assert!(!state.list_due(session));
+    tokio::time::advance(std::time::Duration::from_millis(999)).await;
+    assert!(!state.list_due(session));
+    tokio::time::advance(std::time::Duration::from_millis(1)).await;
+    assert!(state.list_due(session));
+    assert!(!state.list_due(session));
+    state.force_list(session);
+    assert!(state.list_due(session), "its own change shows at once");
+    Ok(())
+}

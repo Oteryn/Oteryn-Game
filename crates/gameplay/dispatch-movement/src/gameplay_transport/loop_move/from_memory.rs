@@ -333,7 +333,11 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             LoopTarget::Ground(to) => {
                 let decays = definition_of(carried, item)
                     .is_none_or(|definition| content.changes_with_time(definition));
-                if decays || runtime.has_corpse_item_binding(item) {
+                // What keeps a creature from stepping there is stored at once: steps look for it
+                // in the store.
+                let blocks = definition_of(carried, item)
+                    .is_none_or(|definition| content.blocks_step(definition));
+                if decays || blocks || runtime.has_corpse_item_binding(item) {
                     return Turn::NotFromMemory;
                 }
                 match self.plain_tile(&mut runtime, (actor, journal), to) {
@@ -405,7 +409,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
                 };
                 if to.is_some() || lifted.is_some() {
                     self.states.browse_fields.committed_move(wanted.item, to);
-                    self.states.loop_ground.invalidate();
+                    self.states.loop_ground.invalidate_items();
                 }
                 if lifted.is_some() {
                     // Between the save of the drop and that of the pickup the stored Ground has

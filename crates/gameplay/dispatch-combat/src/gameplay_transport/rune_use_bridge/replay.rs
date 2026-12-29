@@ -30,6 +30,19 @@ pub fn bind_batch(
     Ok(())
 }
 
+/// [`bind_batch`] for the rune families that prepare their own batch. A later pass of the same USE
+/// finds its result only by this binding.
+pub fn bind_original_use(
+    batch: &mut crate::spell::combat_batch::OwnerCombatBatch,
+    legacy: Option<&LegacyRuneUse>,
+    rune: Option<&oteryn_protocol_oteryn::actor_spell_item_v2::ItemSpellCastIntent>,
+) -> Result<(), SpellCastDisposition> {
+    match (legacy, rune) {
+        (Some(legacy), Some(rune)) => bind_batch(batch, legacy, rune),
+        _ => Ok(()),
+    }
+}
+
 impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
     /// Use the native retained batch before resolving a new source revision or handle.
     pub async fn replay_legacy_rune(

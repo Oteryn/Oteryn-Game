@@ -44,7 +44,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 fence.game_session_id == admitted.game_session_id
                     && fence.connection_generation.get()
                         == admitted.continuity.connection_generation
-                    && self.states.owner_copies.ordinary(&fence)
+                    && self.states.owner_copies.ordinary_lately(&fence)
             }) && self.states.staff_world.group(actor) == 0
                 && runtime
                     .actor_staff_visibility(actor)

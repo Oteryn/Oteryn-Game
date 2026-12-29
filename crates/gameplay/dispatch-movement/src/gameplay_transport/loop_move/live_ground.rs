@@ -207,6 +207,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
         tokio::select! {
             () = self.keep_ground_fresh() => {}
             () = self.keep_ground_resolved() => {}
+            () = self.keep_step_ground() => {}
         }
     }
 
