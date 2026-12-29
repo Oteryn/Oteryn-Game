@@ -256,6 +256,24 @@ impl Client {
                     .then_some(entity)
                 })
         })
+        .map_err(|error| format!("{error}; {}", self.option_state()).into())
+    }
+
+    /// The feedback of the settings, and each text that repeats it or that belongs to the custom
+    /// hotkey editor, whose text also tells whether the key capture is on.
+    fn option_state(&mut self) -> String {
+        let world = self.app.world_mut();
+        let feedback = world.non_send::<HostOwner>().settings.feedback.clone();
+        let texts: Vec<_> = world
+            .query::<(&Text, &ComputedNode, &InheritedVisibility)>()
+            .iter(world)
+            .filter(|(text, ..)| {
+                !feedback.is_empty() && text.0 == feedback
+                    || text.0.contains("| Send automatically:")
+            })
+            .map(|(text, node, visibility)| (text.0.clone(), node.size(), visibility.get()))
+            .collect();
+        format!("feedback {feedback:?}, texts with size and visibility {texts:?}")
     }
 
     /// Presses and releases the chord for the game, which acts before the next frame.

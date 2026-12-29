@@ -5,6 +5,9 @@ type FeedbackRole = (
     With<Feedback>,
     Without<NumberCaption>,
     Without<ChoiceCaption>,
+    Without<OptionsDialog>,
+    Without<ChoicePopup>,
+    Without<Thumb>,
 );
 type DialogRole = (With<OptionsDialog>, Without<ChoicePopup>, Without<Thumb>);
 type PopupRole = (Without<OptionsDialog>, Without<Thumb>);
@@ -14,7 +17,7 @@ pub(super) struct Captions<'w, 's> {
     monitors: Query<'w, 's, (), With<bevy::window::Monitor>>,
     numbers: Query<'w, 's, (&'static NumberCaption, &'static mut Text)>,
     choices: Query<'w, 's, (&'static ChoiceCaption, &'static mut Text), Without<NumberCaption>>,
-    feedback: Query<'w, 's, &'static mut Text, FeedbackRole>,
+    feedback: Query<'w, 's, (&'static mut Text, &'static mut Node), FeedbackRole>,
 }
 use bevy::ui::{Checked, InteractionDisabled};
 use bevy::ui_widgets::{SliderRange, SliderValue};
@@ -239,9 +242,13 @@ pub(super) fn project(
             node.left = left;
         }
     }
-    for mut text in &mut captions.feedback {
+    for (mut text, mut node) in &mut captions.feedback {
         if text.0 != owner.settings.feedback {
             text.0.clone_from(&owner.settings.feedback);
+        }
+        let height = if text.0.is_empty() { px(0.) } else { Val::Auto };
+        if node.height != height {
+            node.height = height;
         }
     }
 }
