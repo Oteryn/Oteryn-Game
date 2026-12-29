@@ -50,7 +50,7 @@ impl Client {
     }
 
     /// One wheel notch where the pointer is; a negative notch shows what is further down.
-    fn wheel(&mut self, notch: f32) -> TestResult {
+    pub(super) fn wheel(&mut self, notch: f32) -> TestResult {
         let input = MouseWheel {
             unit: MouseScrollUnit::Line,
             x: 0.,

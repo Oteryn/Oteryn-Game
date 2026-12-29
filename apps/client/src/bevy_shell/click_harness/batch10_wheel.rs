@@ -1,15 +1,7 @@
 //! The mouse wheel over a scrolled list.
 use super::{Client, TestResult};
-use bevy::{
-    input::{
-        mouse::{MouseScrollUnit, MouseWheel},
-        touch::TouchPhase,
-    },
-    prelude::*,
-    ui_widgets::ScrollArea,
-    window::{PrimaryWindow, WindowEvent},
-    winit::RawWinitWindowEvent,
-};
+use crate::bevy_shell::owner::HostOwner;
+use bevy::{prelude::*, ui_widgets::ScrollArea};
 
 impl Client {
     /// One wheel notch over the middle of the node; a negative notch shows what is further down.
@@ -21,29 +13,7 @@ impl Client {
     ) -> TestResult {
         let (_, place) = self.shown(what, find)?;
         self.move_to(place.center().round())?;
-        let world = self.app.world_mut();
-        let window = world
-            .query_filtered::<Entity, With<PrimaryWindow>>()
-            .single(world)?;
-        let input = MouseWheel {
-            unit: MouseScrollUnit::Line,
-            x: 0.,
-            y: notch,
-            window,
-            phase: TouchPhase::Moved,
-        };
-        world.write_message(WindowEvent::from(input));
-        world.write_message(input);
-        world.write_message(RawWinitWindowEvent {
-            window_id: winit::window::WindowId::dummy(),
-            event: winit::event::WindowEvent::MouseWheel {
-                device_id: winit::event::DeviceId::dummy(),
-                delta: winit::event::MouseScrollDelta::LineDelta(0., notch),
-                phase: winit::event::TouchPhase::Moved,
-            },
-        });
-        self.app.update();
-        Ok(())
+        self.wheel(notch)
     }
 
     /// Clicks the control after the wheel over its scrolled page has brought it into view.
@@ -85,5 +55,21 @@ impl Client {
                 .iter(world)
                 .find_map(|(entity, found)| (found.as_str() == name).then_some(entity))
         })
+    }
+
+    /// Opens the options window on this page of the Interface category, clicks the named
+    /// controls and closes it with OK.
+    pub fn change_options(&mut self, page: &str, names: &[&str]) -> TestResult {
+        self.app
+            .world_mut()
+            .non_send_mut::<HostOwner>()
+            .open_graphics();
+        self.click_option("options.advanced")?;
+        self.click_option("options.page.Interface")?;
+        self.click_option(&format!("options.page.{page}"))?;
+        for name in names {
+            self.click_option(name)?;
+        }
+        self.click_option("options.ok")
     }
 }

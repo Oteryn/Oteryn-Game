@@ -785,6 +785,8 @@ mod tracked_drops;
 #[path = "audit_cases.rs"]
 mod audit_cases;
 
+#[path = "tests/batch10_screen_options.rs"]
+mod batch10_screen_options;
 #[path = "tests/live_areas.rs"]
 mod live_areas;
 

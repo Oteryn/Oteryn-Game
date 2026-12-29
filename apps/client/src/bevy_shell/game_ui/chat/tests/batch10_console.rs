@@ -1,0 +1,229 @@
+//! The console options for messages and lines, and the scrolled history, over the whole client.
+use super::super::*;
+use super::batch9_channels::{open, ready, shows};
+use crate::bevy_shell::{
+    click_harness::{SIZES, TestResult, scenario},
+    game_ui::live_client_tests::Live,
+};
+use commands::Tab;
+use oteryn_client_ui::chat::ChannelTab;
+use oteryn_session::test_support::wire::{
+    DomainSnapshot,
+    chat::{self, ChatLine, ChatSpeaker, ChatSpeechMode, line_extended},
+    world_spatial::ActorPosition,
+    zones_nologout::{self, STATE_DOMAIN_SERVER_MESSAGES, ServerMessage},
+};
+use std::{num::NonZeroU64, ops::RangeInclusive};
+
+const SERVER_LOG: Tab = Tab::Channel(ChannelTab::ServerLog);
+const LOOT: Tab = Tab::Channel(ChannelTab::Loot);
+/// Each option and the only text it hides. OTClient's `displayMessage` files a loot text
+/// under `showInfoMessagesInConsole`.
+const FILTERED: [(&str, &str); 3] = [
+    ("console.status", "Your depot is full."),
+    ("console.events", "You advanced from level 8 to level 9."),
+    (
+        "console.information",
+        "Loot of a rat: 3 gold coins, a cheese.",
+    ),
+];
+
+fn console(size: [u32; 2]) -> TestResult<Live> {
+    let rooms = chat::encode_chat_rooms(chat::ChatRoomSet::default());
+    let mut live = Live::new(
+        size,
+        &[
+            6,
+            chat::CAPABILITY_CHAT_V1,
+            line_extended::CAPABILITY_CHAT_LINE_SEQUENCE_V1,
+            zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1,
+        ],
+        &[
+            DomainSnapshot {
+                domain_id: chat::STATE_DOMAIN_CHAT,
+                revision: 0,
+                snapshot_type: chat::SNAPSHOT_TYPE_CHAT_V1,
+                payload: &rooms,
+            },
+            DomainSnapshot {
+                domain_id: STATE_DOMAIN_SERVER_MESSAGES,
+                revision: 0,
+                snapshot_type: 1,
+                payload: zones_nologout::SERVER_MESSAGES_EMPTY_SNAPSHOT,
+            },
+        ],
+    )?;
+    ready(&mut live)?;
+    Ok(live)
+}
+
+fn send(live: &mut Live, base: u64, message: &ServerMessage) -> TestResult {
+    let payload =
+        zones_nologout::encode_server_message(message).map_err(|error| format!("{error:?}"))?;
+    live.server
+        .push(STATE_DOMAIN_SERVER_MESSAGES, base, 1, &payload)
+}
+
+#[test]
+fn each_console_option_hides_its_own_messages_only() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            for (option, hidden) in FILTERED {
+                let mut live = console(size)?;
+                live.client.change_options("Console", &[option])?;
+
+                // The hidden text goes first: a later text on the console proves it arrived.
+                let mut texts = FILTERED.map(|(_, text)| text);
+                texts.sort_by_key(|text| *text != hidden);
+                for (base, text) in (0..).zip(texts) {
+                    let message = if text.starts_with("You advanced") {
+                        ServerMessage::Advance(text.into())
+                    } else {
+                        ServerMessage::StatusText(text.into())
+                    };
+                    send(&mut live, base, &message)?;
+                }
+
+                let [status, event, loot] = FILTERED.map(|(_, text)| text);
+                open(&mut live, &SERVER_LOG)?;
+                live.client
+                    .wait(&format!("the Server Log without {hidden:?}"), |app| {
+                        [status, event]
+                            .into_iter()
+                            .all(|text| shows(app, text) == (text != hidden))
+                    })?;
+                open(&mut live, &LOOT)?;
+                live.client.wait("the lines of the Loot tab", |app| {
+                    !shows(app, status) && !shows(app, event)
+                })?;
+                if hidden == loot {
+                    assert!(!shows(&live.client.app, loot), "{option} shows {loot:?}");
+                } else {
+                    live.client.wait("the loot text", |app| shows(app, loot))?;
+                }
+            }
+        }
+        Ok(())
+    })
+}
+
+/// "Ally" says these numbered lines.
+fn speak(live: &mut Live, numbers: RangeInclusive<u64>) -> TestResult {
+    let mut identity = [2; 16];
+    identity[6] = 0x70;
+    identity[8] = 0x80;
+    for number in numbers {
+        let mut line = chat::encode_chat_line(&ChatLine::Local {
+            speaker: ChatSpeaker {
+                identity,
+                generation: NonZeroU64::new(7).ok_or("generation")?,
+            },
+            speaker_name: "Ally".into(),
+            mode: ChatSpeechMode::Say,
+            text: format!("line {number}"),
+            position: ActorPosition {
+                x: 101,
+                y: 100,
+                floor: 7,
+            },
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        line_extended::append_line_sequence(&mut line, number)
+            .map_err(|error| format!("{error:?}"))?;
+        live.server.push(
+            chat::STATE_DOMAIN_CHAT,
+            number - 1,
+            chat::DELTA_TYPE_CHAT_LINE_V1,
+            &line,
+        )?;
+    }
+    Ok(())
+}
+
+/// Waits until the console holds exactly these numbered lines.
+fn holds(live: &mut Live, numbers: RangeInclusive<u64>) -> TestResult {
+    let expected: Vec<u64> = numbers.collect();
+    let mut held: Vec<u64> = Vec::new();
+    let result = live.client.wait("the kept lines", |app| {
+        let world = app.world();
+        held = world
+            .resource::<ChatState>()
+            .row_entities
+            .iter()
+            .filter_map(|row| {
+                let text = world.get::<EditableText>(*row)?.value().to_string();
+                text.trim_end().rsplit_once("line ")?.1.parse().ok()
+            })
+            .collect();
+        held == expected
+    });
+    result.map_err(|error| format!("{error}: the console holds {held:?}").into())
+}
+
+fn history(app: &mut App) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query_filtered::<Entity, With<HistoryScroll>>()
+        .iter(world)
+        .next()
+}
+
+/// How far the drawn history is from its first line, and from its last one.
+fn view(app: &mut App) -> Option<(f32, f32)> {
+    let history = history(app)?;
+    let node = app.world().get::<ComputedNode>(history)?;
+    let above = node.scroll_position.y;
+    Some((above, node.content_size().y - node.size().y - above))
+}
+
+/// OTClient's `consoleMaxLines` drops the oldest lines, and a new line moves the view only
+/// while the last line is in it.
+#[test]
+fn a_history_scrolled_back_stays_there_and_keeps_the_line_limit() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut live = console(size)?;
+            live.client
+                .app
+                .world_mut()
+                .non_send_mut::<HostOwner>()
+                .settings
+                .preferences
+                .console
+                .line_limit = 40;
+            speak(&mut live, 1..=30)?;
+            holds(&mut live, 1..=30)?;
+            live.client.wait("the last line in view", |app| {
+                view(app).is_some_and(|(above, below)| above > 0. && below <= 3.)
+            })?;
+
+            for _ in 0..4 {
+                live.client.wheel_over("the history", history, 1.)?;
+            }
+            let mut back = None;
+            let scrolled = live.client.wait("a history scrolled back", |app| {
+                back = view(app);
+                back.is_some_and(|(_, below)| below > 10.)
+            });
+            if let Err(error) = scrolled {
+                return Err(format!("{error}: above and below {back:?}").into());
+            }
+            let (above, _) = back.ok_or("history")?;
+
+            // The first new line is below the limit; the others push the oldest lines out.
+            for (sent, held) in [(31..=31, 1..=31), (32..=50, 11..=50)] {
+                speak(&mut live, sent.clone())?;
+                holds(&mut live, held)?;
+                for _ in 0..5 {
+                    live.client.app.update();
+                    let now = view(&mut live.client.app).ok_or("history")?;
+                    assert!(
+                        (now.0 - above).abs() <= 1. && now.1 > 10.,
+                        "the lines {sent:?} moved the view from {above} to {now:?}"
+                    );
+                }
+            }
+        }
+        Ok(())
+    })
+}
