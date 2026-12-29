@@ -22,6 +22,22 @@ def append(add, state, callbacks, offers, inputs, pin):
                     return value, f'crystal:{pin}:{path(npc)}:{number}:sha256:{hashlib.sha256(inputs[path(npc)]).hexdigest()}'
         raise ValueError('Djinn source speech changed: ' + npc + ':' + needle)
 
+    def speech(faction, npc, needle):
+        line, witness = text(npc, needle)
+        if faction == 'efreet':
+            # Preserve the entire say block: subsequent lines give destinations
+            # and the next contact. Fandom corrects Malor's report question.
+            if npc == 'malor' and needle == 'Have you found':
+                return [line.replace("Malor's personal", "Gabel's personal")], witness
+            raw = inputs[path(npc)].decode()
+            for block in re.finditer(r'npcHandler:say\(\{(.*?)\}, npc, creature\)', raw, re.S):
+                lines = re.findall(r'"([^"\n]*)"', block[1])
+                if line in lines:
+                    first = raw.count('\n', 0, block.start()) + 1
+                    last = first + block[0].count('\n')
+                    return lines, re.sub(r':\d+:sha256:', f':{first}-{last}:sha256:', witness)
+        return [line], witness
+
     def s(faction, suffix, before, after=None):
         return state(ROOT + faction + '_faction/' + suffix, before,
                      before if after is None else after, preserve=after is None)
@@ -31,27 +47,29 @@ def append(add, state, callbacks, offers, inputs, pin):
                 'minimum': value, 'maximum': value}
 
     def grant(key, faction, npc, words, states, needle, topic=0, requires=(), **values):
-        reply, witness = text(npc, needle)
+        reply, witness = speech(faction, npc, needle)
         add('l2-' + faction + '-' + key, 'the_djinn_war_' + faction + '_faction',
             npc, words, states, topic=topic, requires=requires, **values)
-        callbacks[-1].update(reply=[reply], sources=[witness])
+        callbacks[-1].update(reply=reply, sources=[witness])
+        if faction == 'efreet':
+            callbacks[-1]['sources'].append(
+                'tibiawiki-fandom:The Djinn War - Efreet Faction/Spoiler:2023-04-26')
 
     def offer(faction, npc, words, topic, states, needle, requires=(), before=0):
-        reply, _ = text(npc, needle)
+        reply, _ = speech(faction, npc, needle)
         offers.append({'npc': 'oteryn:npc.' + npc, 'keywords': words,
                        'topic': before, 'next_topic': topic, 'storage': states,
-                       'requires': list(requires), 'reply': [reply]})
+                       'requires': list(requires), 'reply': reply})
 
     # The two start flags are checked atomically by the existing fenced writer.
     for faction, npc, needle in [('efreet', 'baa_leal', 'Are you interested, human?'),
                                  ('marid', 'bo_ques', 'Are you interested?')]:
         other = 'marid' if faction == 'efreet' else 'efreet'
         exclusive = [requirement(other, 'start', 0)]
-        if faction == 'marid':
-            exclusive += [
-                {'track': ROOT + 'faction/marid_door', 'minimum': 1, 'maximum': 1},
-                {'track': ROOT + 'faction/efreet_door', 'minimum': 0, 'maximum': 0},
-            ]
+        exclusive += [
+            {'track': ROOT + f'faction/{faction}_door', 'minimum': 1, 'maximum': 1},
+            {'track': ROOT + f'faction/{other}_door', 'minimum': 0, 'maximum': 0},
+        ]
         pending = [s(faction, 'start', 0), s(faction, 'mission01', 0)]
         offer(faction, npc, ['mission'], 1, pending, needle, exclusive)
         grant('enlist', faction, npc, ['yes'],
