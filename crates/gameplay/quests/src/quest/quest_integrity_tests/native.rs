@@ -198,10 +198,12 @@ pub(super) fn check_stage_reachability(
 }
 
 const START: i64 = 1_800_000_000;
-const STATE_LIMIT: usize = 40_000;
+const STATE_LIMIT: usize = 10_000;
 /// Time passes between player actions; native rules may wait on it unseen.
 const WAIT_SECONDS: i64 = 86_400;
-const STALL_LIMIT: usize = 8_000;
+const STALL_LIMIT: usize = 2_000;
+/// Starting states a goal that joins several journeys is tried from.
+const COMBINE_LIMIT: usize = 64;
 
 fn stored(catalogue: &QuestStateCatalogue, state: &BTreeMap<String, i64>, track: &str) -> i64 {
     state
@@ -578,16 +580,40 @@ impl<'c, 'a> Witnesses<'c, 'a> {
         }
     }
 
-    // Starts from the reached state closest to the goal and, for each comparison
-    // of the goal it misses, replays the run to the first state that meets it.
+    // Starts from a reached state and, for each comparison of the goal it misses,
+    // replays the run to the first state that meets it. A missing step may no longer
+    // fit the closest state, so every set of missed comparisons gives its closest
+    // state a turn, the nearest first.
     fn combine(&mut self, goal: &'a QuestTransition, enabled: &mut BTreeSet<&'a String>) {
-        let Some(mut id) = (0..self.reached.len())
-            .filter_map(|id| Some((self.gap(goal, &self.reached[id].0)?, id)))
-            .min()
-            .map(|(_, id)| id)
-        else {
-            return;
-        };
+        let catalogue = self.catalogue;
+        let mut starts = BTreeMap::<Vec<bool>, (i64, usize)>::new();
+        for (id, (state, _, _)) in self.reached.iter().enumerate() {
+            let Some(gap) = self.gap(goal, state) else {
+                continue;
+            };
+            let met = goal
+                .effects
+                .iter()
+                .map(|effect| distance(effect.from, stored(catalogue, state, &effect.track)) == 0)
+                .collect();
+            let start = starts.entry(met).or_insert((gap, id));
+            *start = (*start).min((gap, id));
+        }
+        let mut starts: Vec<_> = starts.into_values().collect();
+        starts.sort_unstable();
+        for (_, id) in starts.into_iter().take(COMBINE_LIMIT) {
+            if self.combine_from(id, goal, enabled) {
+                return;
+            }
+        }
+    }
+
+    fn combine_from(
+        &mut self,
+        mut id: usize,
+        goal: &'a QuestTransition,
+        enabled: &mut BTreeSet<&'a String>,
+    ) -> bool {
         let catalogue = self.catalogue;
         for effect in &goal.effects {
             let meets = |state: &BTreeMap<String, i64>| {
@@ -601,9 +627,11 @@ impl<'c, 'a> Witnesses<'c, 'a> {
             }
         }
         let (state, now, _) = &self.reached[id];
-        if fire(self.catalogue, goal, state, *now).is_some() {
+        let fires = fire(catalogue, goal, state, *now).is_some();
+        if fires {
             enabled.insert(&goal.key);
         }
+        fires
     }
 
     // Replays on state `base` each step of the run to `donor` whose changed
