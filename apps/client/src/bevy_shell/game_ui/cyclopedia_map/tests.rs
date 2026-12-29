@@ -976,3 +976,6 @@ fn atlas_reflows_long_captions_and_refreshes_when_language_changes()
     assert_eq!(button.min_height, px(24.));
     Ok(())
 }
+
+#[path = "batch24_subarea.rs"]
+mod batch24_subarea;

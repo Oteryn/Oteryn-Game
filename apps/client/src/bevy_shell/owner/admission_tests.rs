@@ -194,7 +194,7 @@ fn bevy_explicit_selection(unknown: bool) -> TestResult {
     })
 }
 
-const EXPLICIT_CHARACTER: &str = "01890a5d-ac96-774b-bcce-b302099a8060";
+pub(super) const EXPLICIT_CHARACTER: &str = "01890a5d-ac96-774b-bcce-b302099a8060";
 
 #[test]
 fn authorize_enters_with_the_typed_character_name() -> TestResult {
@@ -515,51 +515,9 @@ fn training_marked_in_the_character_picker_admits_the_confirmed_batch() -> TestR
     })
 }
 
-#[test]
-fn an_automatic_reconnect_can_be_cancelled_from_the_login_window() -> TestResult {
-    test_thread(|| {
-        let stack = Stack::start_two_channels()?;
-        stack.set_training_roster(true);
-        let mut owner = sign_in_with_explicit_character(&stack)?;
-        owner.settings.preferences.miscellaneous.stay_logged_in = true;
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?;
-        let link = rt.block_on(async {
-            let (link, peer, task) = crate::play::PlayLink::fixture_start_wire(&[6])
-                .await
-                .map_err(|error| error.to_string())?;
-            drop(peer);
-            task.await.map_err(|error| error.to_string())?;
-            Ok::<_, String>(link)
-        })?;
-        assert!(
-            link.terminal_report()
-                .is_some_and(|report| report.transport_lost)
-        );
-        let play = owner.play.as_mut().ok_or("active game session")?;
-        play.link = link;
-        owner.finish_play(PlayEnd::Ended(
-            oteryn_platform_client::native_login::PublicClass::SessionUnavailable,
-        ));
-        assert_eq!(owner.phase, Phase::Entering, "{}", owner.status);
-        // Cancel and Escape act only on a pending form without an alert.
-        assert!(owner.login.visible);
-        assert!(owner.login.form.pending());
-        assert!(owner.login.form.alert().is_none());
-        assert_eq!(owner.login.form.message(), owner.status);
-
-        owner.cancel_login();
-        poll_authorize_until(&mut owner, |owner| owner.phase != Phase::Entering)?;
-        assert_eq!(owner.phase, Phase::Offline);
-        assert!(!owner.login.form.pending());
-        owner.close();
-        stack.finish();
-        Ok(())
-    })
-}
-
-fn sign_in_with_explicit_character(stack: &Stack) -> Result<HostOwner, Box<dyn std::error::Error>> {
+pub(super) fn sign_in_with_explicit_character(
+    stack: &Stack,
+) -> Result<HostOwner, Box<dyn std::error::Error>> {
     sign_in_with_character(stack, EXPLICIT_CHARACTER)
 }
 
@@ -569,6 +527,13 @@ fn sign_in_with_character(
 ) -> Result<HostOwner, Box<dyn std::error::Error>> {
     let mut config = stack.config();
     config.character_id = character.into();
+    sign_in(stack, config)
+}
+
+pub(super) fn sign_in(
+    stack: &Stack,
+    config: crate::NativeLoginConfig,
+) -> Result<HostOwner, Box<dyn std::error::Error>> {
     let mut owner = HostOwner::new(None)?;
     owner.request_login();
     let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -580,7 +545,10 @@ fn sign_in_with_character(
     Ok(owner)
 }
 
-fn poll_authorize_until(owner: &mut HostOwner, done: impl Fn(&HostOwner) -> bool) -> TestResult {
+pub(super) fn poll_authorize_until(
+    owner: &mut HostOwner,
+    done: impl Fn(&HostOwner) -> bool,
+) -> TestResult {
     let deadline = Instant::now() + Duration::from_secs(10);
     while !done(owner) {
         owner.selection.poll();

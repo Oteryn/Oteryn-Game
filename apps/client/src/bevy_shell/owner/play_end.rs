@@ -16,10 +16,7 @@ impl HostOwner {
         ) && report
             .as_ref()
             .is_some_and(|r| r.transport_lost && r.switch.is_none() && !r.training)
-            && self.settings.preferences.miscellaneous.stay_logged_in
-            && self
-                .last_auto_return
-                .is_none_or(|t| t.elapsed().as_secs() >= 60);
+            && self.settings.preferences.miscellaneous.stay_logged_in;
         let confirm = self
             .settings
             .preferences
@@ -65,17 +62,13 @@ impl HostOwner {
             Vec::new()
         };
         self.leave(&message);
-        if reconnect
-            && self.entry.as_mut().is_some_and(|entry| {
-                entry.set_session_options(self.settings.preferences.miscellaneous);
-                !entry.is_entering() && entry.reconnect_last()
-            })
-        {
-            self.last_auto_return = Some(std::time::Instant::now());
+        if reconnect && self.entry.as_ref().is_some_and(Reentry::can_reconnect) {
+            let now = std::time::Instant::now();
+            self.reconnect.connection_lost(now);
             self.phase = Phase::Entering;
             self.login.show();
-            self.status = "Utracono połączenie. Ponawiam połączenie z grą…".into();
             self.login.form.start_reconnect(self.status.clone());
+            self.poll_reconnect(now);
             return;
         }
         if matches!(end, PlayEnd::LoggedOut)
@@ -91,6 +84,71 @@ impl HostOwner {
             self.login.show();
         }
     }
+
+    /// Shows the countdown to the next automatic reconnect and starts it when it is due.
+    pub(super) fn poll_reconnect(&mut self, now: std::time::Instant) {
+        let message = match self.reconnect.poll(now) {
+            reconnect::Step::Idle => return,
+            reconnect::Step::Wait(seconds) => {
+                lfmt!("Connection lost. Trying to reconnect in {}s.", seconds)
+            }
+            reconnect::Step::Expired => {
+                self.finish_admission(Err(reconnect_refused()), None);
+                return;
+            }
+            reconnect::Step::Attempt => {
+                // Every attempt is a fresh entry; Reentry keeps only the two public ids. The
+                // player can switch the option off during the wait.
+                let options = self.settings.preferences.miscellaneous;
+                let started = options.stay_logged_in
+                    && self.entry.as_mut().is_some_and(|entry| {
+                        entry.set_session_options(options);
+                        entry.reconnect_last()
+                    });
+                if !started {
+                    self.finish_admission(Err(reconnect_refused()), None);
+                    return;
+                }
+                tr!("Connection lost. Reconnecting…").into()
+            }
+        };
+        self.status.clone_from(&message);
+        self.login.form.feedback(message);
+    }
+
+    /// Books the next automatic reconnect after a failed one. `false` leaves the failure to the
+    /// ordinary refusal: no reconnect is running, the reason is final or its time is up.
+    pub(super) fn retry_reconnect(
+        &mut self,
+        error: &crate::GameplayEntryError,
+        now: std::time::Instant,
+    ) -> bool {
+        if !self.reconnect.attempt_failed(error, now) {
+            return false;
+        }
+        crate::native_entry::report_stage("reconnect", error);
+        self.poll_reconnect(now);
+        true
+    }
+
+    /// Ends the automatic reconnect for good. Between attempts no entry reports the end, so the
+    /// login form shows here what a cancelled attempt shows.
+    pub(super) fn cancel_reconnect(&mut self) {
+        let waiting = self.reconnect.waiting();
+        self.reconnect.stop();
+        if waiting {
+            self.phase = Phase::Offline;
+            self.login.form.finish(Err(reconnect_refused()));
+            self.status = format!("Offline — {}", self.login.form.message());
+            self.login.form.feedback(self.status.clone());
+        }
+    }
+}
+
+fn reconnect_refused() -> crate::GameplayEntryError {
+    crate::GameplayEntryError::Rejected(
+        oteryn_platform_client::native_login::PublicClass::SessionUnavailable,
+    )
 }
 
 #[cfg(test)]

@@ -90,3 +90,22 @@ fn expert_mode_clicks_queue_each_opened_mode() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn the_expert_key_shows_and_hides_the_expert_controls() -> TestResult {
+    fn shown(app: &mut App) -> bool {
+        let world = app.world_mut();
+        world
+            .query_filtered::<&Node, With<ExpertControls>>()
+            .iter(world)
+            .any(|node| node.display == Display::Grid)
+    }
+    scenario(|| {
+        let mut client = client(SIZES[1])?;
+        assert!(!shown(&mut client.app));
+        client.press_chord("CTRL+ALT+E")?;
+        client.wait("the expert controls", shown)?;
+        client.press_chord("CTRL+ALT+E")?;
+        client.wait("the expert controls to go", |app| !shown(app))
+    })
+}

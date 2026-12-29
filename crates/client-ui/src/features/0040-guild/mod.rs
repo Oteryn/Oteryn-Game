@@ -51,7 +51,7 @@ pub struct GuildPanel {
 }
 
 pub fn request(panel: &mut GuildPanel, intent: Intent) -> Option<GuildCommand> {
-    if !panel.selected || panel.pending {
+    if !panel.selected || panel.pending || state::refuse_unsendable(panel, &intent) {
         return None;
     }
     let command = match intent {

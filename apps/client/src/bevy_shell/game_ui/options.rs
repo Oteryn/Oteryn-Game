@@ -225,6 +225,7 @@ fn reset_sections(
         for keys in stored.chain([&mut draft.keybindings, &mut draft.secondary_keybindings]) {
             keys.retain(|id, _| keys::on_action_bar_page(id));
         }
+        draft.restore_utility_keys();
     }
     if page == Page::ActionBarHotkeys {
         draft

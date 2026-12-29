@@ -4,6 +4,7 @@ mod entrance;
 #[path = "houses_labels.rs"]
 mod labels;
 use super::*;
+use crate::bevy_shell::controls::WindowRequest;
 use labels::{label_for, polish};
 
 use bevy::{
@@ -67,23 +68,24 @@ pub(in crate::bevy_shell::game_ui) fn install(app: &mut App) {
 }
 fn keyboard(
     mut events: MessageReader<KeyboardInput>,
-    keys: Res<ButtonInput<KeyCode>>,
     focus: Res<InputFocus>,
     editors: Query<(), With<EditableText>>,
     guard: ModalGuard,
     mut owner: NonSendMut<HostOwner>,
     mut state: ResMut<HouseWindow>,
 ) {
-    let mut close = false;
-    let open = events.read().any(|event| {
-        close |= event.key_code == KeyCode::Escape
-            && event.state == bevy::input::ButtonState::Pressed
-            && !event.repeat;
-        event.key_code == KeyCode::KeyH
-            && event.state == bevy::input::ButtonState::Pressed
-            && !event.repeat
-    });
-    if close && state.root.is_some_and(|root| guard.allows(root)) {
+    // Counting reads every press, so none is left for the next frame.
+    let close = events
+        .read()
+        .filter(|event| {
+            event.key_code == KeyCode::Escape
+                && event.state == bevy::input::ButtonState::Pressed
+                && !event.repeat
+        })
+        .count()
+        > 0;
+    let asked = owner.take_window_request(WindowRequest::Close("houses"));
+    if asked || close && state.root.is_some_and(|root| guard.allows(root)) {
         if let Some(play) = &owner.play {
             play.link.cancel_house_ownership_open_read();
         }
@@ -93,12 +95,7 @@ fn keyboard(
         state.map = false;
     }
     let requested = owner.take_house_request();
-    if (requested
-        || (open
-            && keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight])
-            && keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
-            // Ctrl+Alt+Shift+H keeps its registered default, the cast chat window.
-            && !keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight])))
+    if requested
         && !state.open
         && !owner.modal_active()
         && guard.allows_focus(focus.get())

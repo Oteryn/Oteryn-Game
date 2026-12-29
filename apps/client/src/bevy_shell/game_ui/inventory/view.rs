@@ -403,13 +403,14 @@ const MINIMISED: Vec2 = Vec2::new(TOGGLE + otui::COMBAT_GAP + COMPACT_STATS.x, C
 const STAT_BOX: Vec2 = Vec2::new(CELL, CELL - TOGGLE - EQUIPMENT_GAP);
 const SMALL_BUTTON: Vec2 = Vec2::new(CELL, TOGGLE);
 /// The silhouette of each equipment slot, in the order of the equipment slot list.
+/// The hand pictures are named by their side of the screen: the left one is the weapon.
 const SILHOUETTES: [&str; 10] = [
     "slot-head",
     "slot-necklace",
     "slot-backpack",
     "slot-armor",
-    "slot-right-hand",
     "slot-left-hand",
+    "slot-right-hand",
     "slot-legs",
     "slot-feet",
     "slot-ring",

@@ -36,6 +36,8 @@ struct ActorDraw {
     entity: oteryn_session::EntityRef,
     floor: i16,
     tile: TileCoord,
+    /// The tile in whose painter turn the actor is drawn: between two tiles, the later one.
+    painted: TileCoord,
     draws: Vec<Draw>,
 }
 

@@ -297,6 +297,9 @@ fn active_named_battle_list_survives_character_switches() -> Result<(), Box<dyn 
     Ok(())
 }
 
+#[path = "batch11_filters.rs"]
+#[cfg(bevy_shell)]
+mod batch11_filters;
 #[path = "metadata.rs"]
 mod metadata;
 

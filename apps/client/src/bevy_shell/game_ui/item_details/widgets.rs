@@ -198,6 +198,8 @@ pub(super) fn render(
                     TextInput,
                     editor,
                     TextReadWriteMode::ReadOnly,
+                    // A click focuses only a node with an index; without focus nothing is copied.
+                    bevy::input_focus::tab_navigation::TabIndex(-1),
                     FontHinting::Enabled,
                     LineHeight::Px(13.),
                     source::font(skin.font.clone(), false),

@@ -27,7 +27,8 @@ impl Default for GameplayPreferences {
             sort_recursive: false,
             warn_recursive_sort: true,
             inspect_context_menu: true,
-            cancel_chase_on_walk: false,
+            // OTClient `data_options.lua` `autoChaseOverride`.
+            cancel_chase_on_walk: true,
             secondary_click_loots_nearby: false,
             confirm_stow_container: true,
         }
@@ -128,7 +129,7 @@ impl PlayView {
         }
         let mailbox = crate::play::mailbox::lock(&link.mailbox);
         mailbox.discovery.loot.selected
-            && mailbox.world_context.targeting_action().is_none()
+            && !mailbox.world_context.armed()
             && !mailbox.use_with_pending
             && !mailbox.hireling_picking
     }

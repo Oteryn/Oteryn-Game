@@ -149,7 +149,8 @@ impl PickerState {
         true
     }
 
-    pub(super) fn proceed(&mut self, rows: &[CharacterRow]) {
+    /// Lists the characters of the chosen world and channel in roster order.
+    pub(super) fn list_rows(&mut self, rows: &[CharacterRow]) {
         let Some(world) = self.route.world_row else {
             return;
         };
@@ -168,6 +169,13 @@ impl PickerState {
                         .is_none_or(|id| row.channels.iter().any(|c| &c.id == id))
             })
             .collect();
+    }
+
+    pub(super) fn proceed(&mut self, rows: &[CharacterRow]) {
+        if self.route.world_row.is_none() {
+            return;
+        }
+        self.list_rows(rows);
         let selected = self
             .selected
             .filter(|i| self.order.contains(i) && rows[*i].available)

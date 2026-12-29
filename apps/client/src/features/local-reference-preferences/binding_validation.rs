@@ -6,7 +6,7 @@ pub(super) fn validate_map(
     secondary: bool,
 ) -> Result<(), PreferenceError> {
     for (id, value) in map {
-        if !(secondary && super::super::bar_hotkeys::extra_slot(id).is_some())
+        if !(secondary && super::super::bar_hotkeys::extra_action(id).is_some())
             && !REGISTERED_BINDINGS
                 .iter()
                 .any(|(known, default)| known == id && !default.starts_with("MOUSE"))
@@ -51,7 +51,7 @@ pub(super) fn validate_effective(
         }
     }
     for (id, value) in secondary {
-        if super::super::bar_hotkeys::extra_slot(id).is_some() {
+        if super::super::bar_hotkeys::extra_action(id).is_some() {
             let chord = parse(value)?;
             if used.contains(&chord) {
                 return Err(PreferenceError);

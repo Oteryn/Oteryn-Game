@@ -48,7 +48,7 @@ impl SettingsState {
 }
 use super::{PreferenceError, ReferencePreferences};
 use crate::play::PlayLink;
-use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
+use oteryn_input_actions::NormalizedInputEvent;
 
 pub const SHORTCUTS: &[(&str, &str)] = &[
     ("battle", "Battle"),
@@ -111,26 +111,14 @@ impl ReferencePreferences {
         Ok(())
     }
 }
-fn key(code: u16, modifier: Modifier, shift: bool) -> Option<NormalizedInputEvent> {
-    let mut modifiers = Modifiers::one(modifier);
-    if shift {
-        modifiers = modifiers.with(Modifier::Shift);
-    }
-    Some(NormalizedInputEvent::Key {
-        code: KeyCode::new(code).ok()?,
-        modifiers,
-        state: ButtonState::Pressed,
-        repeat: false,
-    })
-}
 impl PlayLink {
     /// Uses the same panel entry points as keyboard input, including admission checks.
     pub fn activate_shortcut(&self, id: &str) -> bool {
-        let ctrl = |code, handler: fn(&PlayLink, &[NormalizedInputEvent]) -> bool| {
-            key(code, Modifier::Control, false).is_some_and(|event| handler(self, &[event]))
+        let open = |key, handler: fn(&PlayLink, &[NormalizedInputEvent]) -> bool| {
+            oteryn_client_ui::registered_key::press(key).is_some_and(|event| handler(self, &[event]))
         };
         match id {
-            "battle" => key(5, Modifier::Alt, false).is_some_and(|e| self.battle_input(&[e])),
+            "battle" => open("0017-battle-toggle", Self::battle_input),
             "chat" => {
                 self.open_chat();
                 true
@@ -139,9 +127,7 @@ impl PlayLink {
                 self.open_guild();
                 true
             }
-            "hireling" => {
-                key(11, Modifier::Control, true).is_some_and(|e| self.hireling_input(&[e]))
-            }
+            "hireling" => open("0165-hireling-open", Self::hireling_input),
             "imbuement" => {
                 self.open_imbue();
                 true
@@ -161,9 +147,9 @@ impl PlayLink {
                 self.open_party();
                 true
             }
-            "prey" => ctrl(19, Self::prey_input),
-            "quest-log" => ctrl(13, Self::quest_input),
-            "skills" => ctrl(14, Self::loyalty_skills_input),
+            "prey" => open("0140-prey-open", Self::prey_input),
+            "quest-log" => open("0016-quest-log-open", Self::quest_input),
+            "skills" => open("0274-loyalty-skills-open", Self::loyalty_skills_input),
             "spells" => {
                 self.spell_catalog_open();
                 true
@@ -176,9 +162,9 @@ impl PlayLink {
                 self.open_task_board();
                 true
             }
-            "trade" => ctrl(23, Self::player_trade_input),
-            "vip" => ctrl(25, Self::vip_input),
-            "wheel" => ctrl(26, Self::wheel_input),
+            "trade" => open("0060-player-trade-open", Self::player_trade_input),
+            "vip" => open("0043-vip-open", Self::vip_input),
+            "wheel" => open("0148-wheel-allocation-open", Self::wheel_input),
             _ => false,
         }
     }

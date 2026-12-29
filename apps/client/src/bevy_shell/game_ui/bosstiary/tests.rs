@@ -1,5 +1,15 @@
 #[path = "activity_refusal_tests.rs"]
 mod activity_refusals;
+#[path = "batch24_slot.rs"]
+mod batch24_slot;
+#[path = "batch25_lever.rs"]
+mod batch25_lever;
+#[path = "batch28_hazard.rs"]
+mod batch28_hazard;
+#[path = "batch32_leave.rs"]
+mod batch32_leave;
+#[path = "batch33_tracker.rs"]
+mod batch33_tracker;
 #[path = "confirm_cases.rs"]
 mod confirm_cases;
 

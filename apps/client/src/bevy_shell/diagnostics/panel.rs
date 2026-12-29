@@ -61,6 +61,7 @@ fn shortcut(keys: Option<Res<ButtonInput<KeyCode>>>, mut view: ResMut<View>) {
     if keys.just_pressed(KeyCode::KeyD)
         && keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight])
         && keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight])
+        && !keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
     {
         view.open = !view.open;
     }
@@ -409,6 +410,14 @@ mod tests {
         keys.release(KeyCode::KeyD);
         keys.press(KeyCode::ControlLeft);
         keys.press(KeyCode::AltLeft);
+        keys.press(KeyCode::KeyD);
+        keys.press(KeyCode::ShiftLeft);
+        app.update();
+        assert!(!app.world().resource::<View>().open, "Ctrl+Alt+Shift+D");
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.clear();
+        keys.release(KeyCode::KeyD);
+        keys.release(KeyCode::ShiftLeft);
         keys.press(KeyCode::KeyD);
         app.update();
         assert!(app.world().resource::<View>().open);

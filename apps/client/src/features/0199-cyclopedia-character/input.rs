@@ -577,6 +577,15 @@ pub(super) fn reply_follow_up(mailbox: &Mailbox) -> Option<Intent> {
     }
 }
 
+/// The first page of the kill credits waits for its turn; it is neither sent nor pending yet.
+pub(in crate::play) fn kill_credits_queued(mailbox: &Mailbox) -> bool {
+    use oteryn_client_ui::combat_occurrences::Page;
+    mailbox
+        .cyclopedia_requests
+        .iter()
+        .any(|entry| entry.context.kind == Kind::KillCredits(Page::First))
+}
+
 #[cfg(bevy_shell)]
 pub(in crate::play) fn vocation_queued(mailbox: &Mailbox) -> bool {
     mailbox

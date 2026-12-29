@@ -263,23 +263,42 @@ impl Outbox {
         &self,
         position: oteryn_session::ActorPosition,
     ) -> Result<(), oteryn_session::SessionError> {
-        use crate::combat_input::{CombatCommand, CombatReport};
         use oteryn_client_runtime::world_interaction::{
             Action, Target, world_object::PotionUtterance,
         };
+
+        lock(&self.0).wire.observe_wire(position);
+        self.bevy_world_context_answer(
+            &Command {
+                action: Action::Use,
+                target: Target::Item(std::num::NonZeroU64::MIN),
+                selection: None,
+            },
+            Response::PotionUtterance(PotionUtterance::Restore),
+        )
+        .await
+    }
+
+    /// Runs the sent command against a server that gives this answer.
+    pub(crate) async fn bevy_world_context_answer(
+        &self,
+        command: &Command,
+        answer: Response,
+    ) -> Result<(), oteryn_session::SessionError> {
+        use crate::combat_input::{CombatCommand, CombatReport};
         use oteryn_session::{
             LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome,
         };
 
-        struct PotionPeer;
+        struct AnswerPeer(Option<Response>);
 
-        impl Stepper for PotionPeer {
+        impl Stepper for AnswerPeer {
             async fn world_context_response(
                 &mut self,
                 _: &Command,
                 _: bool,
             ) -> Result<Response, SessionError> {
-                Ok(Response::PotionUtterance(PotionUtterance::Restore))
+                self.0.take().ok_or(SessionError::SessionUnusable)
             }
 
             async fn step(&mut self, _: StepDirection) -> Result<StepOutcome, SessionError> {
@@ -303,16 +322,8 @@ impl Outbox {
             }
         }
 
-        lock(&self.0).wire.observe_wire(position);
-        self.world_context_run(
-            &mut PotionPeer,
-            &Command {
-                action: Action::Use,
-                target: Target::Item(std::num::NonZeroU64::MIN),
-                selection: None,
-            },
-        )
-        .await
+        self.world_context_run(&mut AnswerPeer(Some(answer)), command)
+            .await
     }
 }
 

@@ -9,6 +9,8 @@ use std::future::Future;
 use std::time::Duration;
 use tokio::io::DuplexStream;
 
+#[path = "windows_tests/live_updates.rs"]
+mod live_updates;
 #[path = "windows_tests/racks.rs"]
 mod racks;
 #[path = "windows_tests/recovery_logout.rs"]

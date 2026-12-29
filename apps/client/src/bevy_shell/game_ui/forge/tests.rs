@@ -983,5 +983,7 @@ fn lane03_forge_effects_button_queries_selected_receiver() -> Result<(), Error> 
     Ok(())
 }
 
+#[path = "batch7_fusion.rs"]
+mod batch7_fusion;
 #[path = "late_reply_cases.rs"]
 mod late_reply_cases;

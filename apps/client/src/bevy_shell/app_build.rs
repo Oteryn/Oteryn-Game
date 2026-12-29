@@ -22,6 +22,7 @@ pub(super) fn build_app(
     );
     app.add_plugins(
         plugins
+            .disable::<bevy::ui_widgets::ButtonPlugin>()
             .set(AssetPlugin {
                 file_path: options.ui_assets.to_string_lossy().into_owned(),
                 ..default()
@@ -35,6 +36,7 @@ pub(super) fn build_app(
     )
     .add_plugins((
         oteryn_client_ui_bevy::GlobalUiPlugin,
+        primary_button::PrimaryButtonPlugin,
         bevy::input_focus::tab_navigation::TabNavigationPlugin,
     ))
     .insert_resource(ClearColor(Color::BLACK))

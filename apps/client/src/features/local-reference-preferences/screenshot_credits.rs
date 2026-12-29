@@ -1,5 +1,6 @@
 //! Observe confirmed final blows and assists without replacing a browsed history page.
 use super::{Duration, Instant, PlayLink, lock};
+use crate::play::feature_0199_cyclopedia_character::input::{kill_credits_queued, submit};
 use oteryn_client_runtime::cyclopedia_character::kill_credits::PlayerKillCredit;
 use oteryn_client_ui::{combat_occurrences::Page, cyclopedia_character::Intent};
 
@@ -19,7 +20,8 @@ impl Tracker {
             *self = Self::default();
             return [false; 2];
         }
-        if !credits.can_page(Page::First) {
+        // A queued query has no reply to observe yet, although nothing is pending.
+        if !credits.can_page(Page::First) || kill_credits_queued(&mailbox) {
             return [false; 2];
         }
         let mut fresh = [false; 2];
@@ -34,7 +36,7 @@ impl Tracker {
             .is_none_or(|last| now.saturating_duration_since(last) >= Duration::from_secs(5))
         {
             self.last_poll = Some(now);
-            self.waiting = crate::play::feature_0199_cyclopedia_character::input::submit(
+            self.waiting = submit(
                 &mut mailbox,
                 &link.commands,
                 Intent::KillCredits(Page::First),
@@ -88,4 +90,50 @@ fn screenshot_credits_baseline_replay_and_assist() {
         t.observe(&[row(2, 10, false), row(3, 11, true)]),
         [false, false]
     );
+}
+
+/// A query behind the scope setup or another character read is only queued at first. Its
+/// reply is still the baseline, so the next kill is fresh.
+#[test]
+fn a_queued_query_keeps_its_reply_as_the_baseline() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::cyclopedia_character::kill_credits::encode_reply;
+    let id = |mark: u8| {
+        let mut id = [mark; 16];
+        id[6] = 0x70;
+        id[8] = 0x80;
+        id
+    };
+    let row = |mark, at_unix_ms| PlayerKillCredit {
+        occurrence: id(mark),
+        victim: id(9),
+        at_unix_ms,
+        final_blow: true,
+    };
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    outbox.cyclopedia_character_initialize(true);
+    outbox.kill_credits_initialize(true);
+    lock(&link.mailbox).scope_initialize = true;
+    let mut tracker = Tracker::default();
+    let mut now = Instant::now();
+    for _ in 0..3 {
+        assert_eq!(tracker.poll(now, &link), [false; 2]);
+    }
+    assert!(commands.try_recv().is_err(), "sent before the scope");
+    assert!(kill_credits_queued(&lock(&link.mailbox)), "not queued");
+    lock(&link.mailbox).scope_initialize = false;
+    let old = row(1, 1_700_000_000_000);
+    let new = row(2, 1_700_000_060_000);
+    for (rows, fresh) in [(vec![old], [false; 2]), (vec![new, old], [true, false])] {
+        outbox.poll_cyclopedia_command(&mut commands)?;
+        assert_eq!(tracker.poll(now, &link), [false; 2]);
+        outbox.cyclopedia_character_result(&oteryn_session::GatedCommandResult {
+            command_id: 1,
+            status: oteryn_session::CommandStatus::Accepted,
+            server_sequence: 1,
+            payload: encode_reply(&rows).ok_or("credits")?,
+        });
+        now += Duration::from_secs(6);
+        assert_eq!(tracker.poll(now, &link), fresh);
+    }
+    Ok(())
 }

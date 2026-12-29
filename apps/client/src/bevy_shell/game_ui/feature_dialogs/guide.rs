@@ -317,6 +317,10 @@ fn select(
 }
 
 #[cfg(test)]
+#[path = "guide_click_tests.rs"]
+mod guide_click_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     fn guide_app() -> Result<App, Box<dyn std::error::Error>> {

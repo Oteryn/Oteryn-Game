@@ -99,6 +99,17 @@ pub(super) fn activate(
             None
         }
         Choice::TrainMarked => training::batch(&state, &request.rows),
+        Choice::Pin(index) => {
+            let id = request
+                .rows
+                .get(index)
+                .map(|row| row.character.character_id.clone());
+            // `project` compares the saved pins with the list and reorders it.
+            if let Some(id) = id {
+                owner.settings.toggle_pinned_character(&id);
+            }
+            return;
+        }
         Choice::Account => Some(SelectionAction::AccountServices),
         Choice::Create => Some(SelectionAction::Create),
         Choice::Refresh => Some(SelectionAction::Refresh),

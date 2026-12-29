@@ -133,7 +133,13 @@ pub(super) fn limit(
     {
         return None;
     }
-    let limit = panel.live.maximum_amount(state.selection?);
+    let quote = state.selection?;
+    let mut limit = panel.live.maximum_amount(quote);
+    if quote.side == NpcTradeSide::Sell && panel.live.inventory.is_some() {
+        // A sale stops at the carried count (OTClient npc_trader.lua `getSellQuantity`).
+        let carried = panel.live.sale_owned(quote.item) / u64::from(quote.count.max(1));
+        limit = limit.min(u32::try_from(carried).unwrap_or(u32::MAX));
+    }
     (limit > 0).then_some(limit)
 }
 

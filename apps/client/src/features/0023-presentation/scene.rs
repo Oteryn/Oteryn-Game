@@ -86,6 +86,30 @@ impl Scene {
         }
         Ok((frames, changed))
     }
+
+    /// The indices of `cues` in the order they are painted. As in the reference, a magic effect
+    /// goes under the older ones, and one flagged as a top effect goes over all of them. The
+    /// other cues keep their places.
+    pub(crate) fn visual_order(&self, cues: &[VisualCue]) -> Vec<usize> {
+        let (mut effects, mut top) = (Vec::new(), Vec::new());
+        for (index, cue) in cues.iter().enumerate() {
+            if let PresentationEventKind::MagicEffect { effect_id, .. } = cue.kind {
+                if self.cache.top_effect(effect_id) {
+                    top.push(index);
+                } else {
+                    effects.push(index);
+                }
+            }
+        }
+        let mut effects = effects.into_iter().rev().chain(top);
+        cues.iter()
+            .enumerate()
+            .filter_map(|(index, cue)| match cue.kind {
+                PresentationEventKind::MagicEffect { .. } => effects.next(),
+                _ => Some(index),
+            })
+            .collect()
+    }
 }
 
 #[cfg(test)]

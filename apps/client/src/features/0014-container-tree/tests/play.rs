@@ -363,3 +363,20 @@ impl crate::play::Outbox {
         self.container_view_result(Some(intent), Some(oteryn_session::container_tree::ContainerViewOutcome::Opened));
     }
 }
+
+#[cfg(bevy_shell)]
+impl crate::play::PlayView {
+    /// A view whose selected ground tile holds the container of this handle.
+    pub(crate) fn bevy_ground_container(
+        outbox: &crate::play::Outbox,
+        handle: oteryn_session::ItemHandle,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let mut map = live_snapshot(101);
+        map.tiles[0].items[0].origin = oteryn_session::world_map::MapOrigin::Handle(handle);
+        let mut play = view()?;
+        play.set_live_map(&map)?;
+        play.click(TileCoord::new(101, 200))?;
+        outbox.container_initialize(Some(Default::default()));
+        Ok(play)
+    }
+}

@@ -58,6 +58,10 @@ pub struct Metadata {
     retry_at: Option<std::time::Instant>,
     previous: Vec<ChatLine>,
     receipts: Vec<u64>,
+    /// For each line of `previous`, whether the ignore list refused it when it arrived.
+    refused: Vec<bool>,
+    /// The last lines of `previous` that the ignore list has not judged yet.
+    unjudged: usize,
 }
 impl Metadata {
     pub(super) fn begin_query(&mut self, names: Vec<String>) -> Option<Vec<u8>> {
@@ -112,9 +116,47 @@ impl Metadata {
             let remove = self.previous.len() + 1 - max;
             self.previous.drain(..remove);
             self.receipts.drain(..remove);
+            self.refused.drain(..remove);
         }
         self.previous.push(line.clone());
         self.receipts.push(received_seconds);
+        self.refused.push(false);
+        self.unjudged = (self.unjudged + 1).min(self.previous.len());
+    }
+    /// Decides once for every line that arrived since the last call whether it stays hidden.
+    pub(super) fn judge(&mut self, refuses: impl Fn(&ChatLine) -> bool) {
+        let start = self
+            .previous
+            .len()
+            .saturating_sub(std::mem::take(&mut self.unjudged));
+        for (line, refused) in self.previous.iter().zip(&mut self.refused).skip(start) {
+            *refused = refuses(line);
+        }
+    }
+    /// Whether the line at this place of the log was refused when it arrived.
+    pub fn refused(&self, index: usize) -> bool {
+        self.refused.get(index).copied().unwrap_or_default()
+    }
+    /// For a panel that shows single lines out of the log.
+    pub fn forget_refusals(&mut self) {
+        self.refused.clear();
+    }
+    /// The end of the log without the lines that were refused when they arrived.
+    pub fn accepted(&self, lines: Vec<ChatLine>) -> Vec<ChatLine> {
+        let Some(skip) = self
+            .previous
+            .len()
+            .checked_sub(lines.len())
+            .filter(|skip| self.previous[*skip..] == lines)
+        else {
+            return lines;
+        };
+        lines
+            .into_iter()
+            .enumerate()
+            .filter(|(index, _)| !self.refused(skip + index))
+            .map(|(_, line)| line)
+            .collect()
     }
     pub fn reset_history(&mut self) {
         self.retry_at = None;
@@ -122,6 +164,8 @@ impl Metadata {
         self.speakers_changed = true;
         self.previous.clear();
         self.receipts.clear();
+        self.refused.clear();
+        self.unjudged = 0;
         self.levels.clear();
     }
     pub fn observe(&mut self, lines: &[ChatLine], received_seconds: u64) {
@@ -133,6 +177,9 @@ impl Metadata {
         let old = self.receipts.len().saturating_sub(overlap);
         self.receipts = self.receipts[old..].to_vec();
         self.receipts.resize(lines.len(), received_seconds);
+        self.refused = self.refused[old..].to_vec();
+        self.refused.resize(lines.len(), false);
+        self.unjudged = self.unjudged.min(overlap) + lines.len() - overlap;
         self.previous = lines.to_vec();
         self.queried.retain(|name| {
             lines
@@ -147,6 +194,7 @@ impl Metadata {
     }
     pub(super) fn skip_receipts(&mut self, count: usize) {
         self.receipts.drain(..count.min(self.receipts.len()));
+        self.refused.drain(..count.min(self.refused.len()));
     }
     pub fn prefix(&self, display: ConsoleDisplay, index: usize) -> String {
         if !display.time {

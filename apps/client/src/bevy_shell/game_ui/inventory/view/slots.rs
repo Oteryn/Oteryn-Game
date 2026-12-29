@@ -102,10 +102,10 @@ pub(super) fn equipment_grid(
     commands.entity(area).add_child(row);
     type Column<'a> = (&'a [usize], Option<(&'a str, &'a str)>);
     let columns: [Column; 3] = [
-        // Left on screen is the weapon hand, right is the shield.
-        (&[1, 5, 8], Some(("Soul", &soul))),
+        // The wire's right hand is the weapon and stands left on screen; its left hand is the shield.
+        (&[1, 4, 8], Some(("Soul", &soul))),
         (&[0, 3, 6, 7], None),
-        (&[2, 4, 9], Some(("Cap", &cap))),
+        (&[2, 5, 9], Some(("Cap", &cap))),
     ];
     for (indices, stat) in columns {
         let column = commands
@@ -315,6 +315,7 @@ pub(super) fn slot_node(
         .spawn((
             slot,
             Button,
+            crate::bevy_shell::primary_button::AnyMouseButton,
             source::frame(skins.inset.clone(), [1.; 4]),
             BackgroundColor(Color::srgb_u8(66, 66, 65)),
             Node {
@@ -432,8 +433,9 @@ pub(super) fn container(
     } else {
         None
     };
+    // Up, Close, Sort and Move contents share the 162 px inside a docked container window.
     if let Some(up) = up {
-        button(commands, skins, row, "Up", up, 36.);
+        button(commands, skins, row, "Up", up, 16.);
     }
     button(
         commands,
@@ -445,12 +447,12 @@ pub(super) fn container(
             view: view.view_id,
             handle: view.container_handle,
         },
-        42.,
+        30.,
     );
     if view.browse.is_none() {
         let sort = commands
             .spawn((
-                source::button(skins.buttons.clone(), 45.),
+                source::button(skins.buttons.clone(), 24.),
                 super::super::ContainerToolLaunch {
                     generation: snapshot.generation,
                     view: view.view_id,

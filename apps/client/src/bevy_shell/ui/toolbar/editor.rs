@@ -1,4 +1,6 @@
 //! Development-only live OTUI grid editor. Never evaluates scripts.
+#[cfg(test)]
+mod batch30_editor;
 mod catalog;
 use super::live::{Layout, parse};
 use crate::bevy_shell::ui::Skins;

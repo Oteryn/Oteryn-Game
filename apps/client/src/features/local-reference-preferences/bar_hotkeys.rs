@@ -11,6 +11,14 @@ pub(super) fn extra_slot(id: &str) -> Option<u32> {
         usize::try_from(*slot).is_ok_and(|slot| (5..=ACTION_BAR_SLOTS).contains(&slot))
     })
 }
+/// What a row without a registered chord runs: a later bar slot or a utility action.
+pub(super) fn extra_action(id: &str) -> Option<CustomAction> {
+    extra_slot(id)
+        .map(|slot| CustomAction::ActionBar { slot })
+        .or_else(|| {
+            super::UtilityAction::of_binding(id).map(|action| CustomAction::Utility { action })
+        })
+}
 pub(super) fn extra_bindings() -> Vec<PreferenceBinding> {
     static IDS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     IDS.get_or_init(|| {
@@ -134,9 +142,7 @@ pub(super) fn routed_action(
         .or_else(|| {
             let (_, secondary) = preferences.binding_maps(chat_on).ok()?;
             secondary.iter().find_map(|(id, chord)| {
-                extra_slot(id)
-                    .filter(|_| matches(chord))
-                    .map(|slot| CustomAction::ActionBar { slot })
+                extra_action(id).filter(|_| matches(chord))
             })
         })
 }

@@ -52,7 +52,10 @@ impl GroundItem {
 pub(crate) fn map_targets(map: &WorldMapViewSnapshot) -> Vec<Targetable> {
     map.tiles
         .iter()
-        .filter(|tile| tile.position.floor == map.header.origin.floor)
+        .filter(|tile| {
+            tile.position.floor == map.header.origin.floor
+                && oteryn_session::world_map::in_window(map.header.origin, tile.position)
+        })
         .flat_map(|tile| {
             tile.items.iter().filter_map(move |item| {
                 // Echo portal appearance: native `echo_warden::portal_entry` projects

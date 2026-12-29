@@ -3,6 +3,9 @@ use oteryn_session::{
     ActorCooldown, ActorCooldownKind, ActorCooldowns, AppliedDelta, SessionEvent,
 };
 
+#[path = "cooldown_tests/live_shade.rs"]
+mod live_shade;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn named(app: &mut App, wanted: &str) -> Option<Entity> {

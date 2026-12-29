@@ -1,0 +1,140 @@
+//! The docked imbuement tracker over a real session: the hour mark changes its colour band.
+use crate::bevy_shell::{
+    click_harness::{SIZES, TestResult, scenario},
+    game_ui::live_client_tests::batch23_answers::{join, text_where, toolbar},
+};
+use bevy::prelude::*;
+use oteryn_session::{
+    ItemEntry,
+    inspection::{
+        COMMAND_TYPE_INSPECTION, InspectedItem, Reply, Request, encode_reply, encode_request,
+    },
+    test_support::wire::{DomainSnapshot, item_view},
+};
+use std::sync::{
+    Arc,
+    atomic::{AtomicU32, Ordering},
+};
+
+const HELMET: u32 = 42;
+
+/// What `gameplay_transport/inspection.rs` of dispatch-items writes for a worn item with one
+/// imbuement of this many minutes.
+fn inspected(minutes: u32) -> Option<Vec<u8>> {
+    encode_reply(&Reply {
+        status: 1,
+        items: vec![InspectedItem {
+            slot: 0,
+            definition_ref: HELMET,
+            count: 1,
+            tier: 0,
+            name: "helmet".into(),
+            attributes: vec![(
+                "Imbuement Slot 1".into(),
+                format!(
+                    "Basic Void (mana leech), lasts {:02}:{:02}h while fighting.",
+                    minutes / 60,
+                    minutes % 60
+                ),
+            )],
+        }],
+        requests: Vec::new(),
+        catalogue: None,
+    })
+    .ok()
+}
+
+/// The colour of the shown text that reads as one of these.
+fn colour(app: &mut App, readings: &[&str]) -> Option<Srgba> {
+    let entity = text_where(app, |text| readings.contains(&text))?;
+    Some(app.world().get::<TextColor>(entity)?.0.to_srgba())
+}
+
+#[test]
+fn an_imbuement_that_falls_under_an_hour_changes_its_colour_band() -> TestResult {
+    scenario(|| {
+        assert!(inspected(61).is_some(), "the inspection does not encode");
+        for size in SIZES {
+            let helmet = ItemEntry {
+                appearance_id: 266,
+                handle: 7.try_into()?,
+                item_definition_ref: HELMET.try_into()?,
+                count: 1.try_into()?,
+                sub_type: 0,
+            };
+            let inventory = item_view::encode_character_inventory_with_appearances(
+                &item_view::CharacterInventory {
+                    main_backpack: None,
+                    entries: Vec::new(),
+                    equipment: vec![item_view::EquippedItem {
+                        slot: item_view::EquipmentSlot::Head,
+                        item: helmet,
+                    }],
+                },
+                true,
+                true,
+            )
+            .map_err(|error| format!("{error:?}"))?;
+            let corpse = item_view::encode_open_container(&item_view::OpenContainer::default())
+                .map_err(|error| format!("{error:?}"))?;
+            let domains = [
+                (item_view::STATE_DOMAIN_CHARACTER_INVENTORY, &inventory),
+                (item_view::STATE_DOMAIN_OPEN_CONTAINER, &corpse),
+            ]
+            .map(|(domain_id, payload)| DomainSnapshot {
+                domain_id,
+                revision: 1,
+                snapshot_type: 1,
+                payload,
+            });
+            let left = Arc::new(AtomicU32::new(61));
+            let served = Arc::clone(&left);
+            // Item views, moves, worn items, inspection and item appearances.
+            let mut live = join(
+                size,
+                &[4, 6, 12, 132, 499],
+                &domains,
+                "tibia.imbuement_tracker",
+            )?
+            .answered(move |kind, _| {
+                (kind == COMMAND_TYPE_INSPECTION)
+                    .then(|| inspected(served.load(Ordering::Relaxed)))
+                    .flatten()
+            });
+            live.client.click("the imbuement tracker button", |app| {
+                toolbar(app, "tibia.imbuement_tracker")
+            })?;
+            // The reference prints 1h01 where the client prints 1:01.
+            let over = ["1:01", "1h01"];
+            live.until("the time over an hour", |app| colour(app, &over).is_some())?;
+            live.client.scroll_sidebar_to("the imbuement time", |app| {
+                text_where(app, |text| over.contains(&text))
+            })?;
+            let yellow = colour(&mut live.client.app, &over).ok_or("the time vanished")?;
+            assert!(
+                yellow.red > 0.9 && yellow.green > 0.8 && yellow.blue < 0.5,
+                "61 minutes are yellow, not {yellow:?}"
+            );
+
+            left.store(59, Ordering::Relaxed);
+            live.until("the time under an hour", |app| {
+                colour(app, &["59m"]).is_some()
+            })?;
+            assert!(colour(&mut live.client.app, &over).is_none());
+            let red = colour(&mut live.client.app, &["59m"]).ok_or("the time vanished")?;
+            assert!(
+                red.red > 0.9 && red.green < 0.5 && red.blue < 0.5,
+                "59 minutes are red, not {red:?}"
+            );
+
+            let query = encode_request(Request::Item(helmet.handle))
+                .map_err(|error| format!("{error:?}"))?;
+            let sent = live.sent(COMMAND_TYPE_INSPECTION);
+            assert!(
+                sent.len() >= 2 && sent.iter().all(|payload| *payload == query),
+                "{sent:?}"
+            );
+        }
+        Ok(())
+    })
+}

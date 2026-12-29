@@ -529,5 +529,7 @@ fn cyclopedia_gap_0584_preserves_legacy_blessings_and_death_bytes() -> TestResul
     )
 }
 
+#[path = "batch9_death_window_cases.rs"]
+mod batch9_death_window_cases;
 #[path = "death_hud_cases.rs"]
 mod death_hud_cases;

@@ -23,6 +23,8 @@ pub(in crate::play) struct Panels {
     pub mail: Panel,
     /// The item chosen for the writing window while a request was pending; applied on its reply.
     pub mail_deferred: Option<oteryn_session::ItemHandle>,
+    /// The item of the last answered Post or Write: the window keeps showing that answer.
+    pub mail_answered: Option<u64>,
     /// The writing window item's current inscription as read from the server (511 or 596).
     pub mail_inscription: oteryn_client_ui::item_inscription::Inscription,
     pub house_furniture_rotation: oteryn_client_ui::house_furniture_rotation::Panel,
@@ -148,6 +150,7 @@ impl Outbox {
             selected: session.feature_selected(115),
             ..Default::default()
         };
+        shared.properties.mail_answered = None;
         shared.properties.mail_inscription = oteryn_client_ui::item_inscription::Inscription {
             selected: session.feature_selected(
                 oteryn_client_ui::item_inscription::CAPABILITY_ITEM_INSCRIPTION_READ_V1,
@@ -334,6 +337,11 @@ impl Outbox {
                         // The writer and date describe the prior server text until another read.
                         *attribution = None;
                     }
+                    if properties.mail.pending && properties.mail.pending_kind == command.kind {
+                        properties.mail_answered = handle(&properties.mail.fields[0])
+                            .ok()
+                            .map(|handle| handle.get());
+                    }
                     apply(&mut properties.mail, command, result);
                 } else {
                     super::input::inscription_result(properties, command, result);
@@ -342,6 +350,7 @@ impl Outbox {
                     && let Some(handle) = properties.mail_deferred.take()
                 {
                     // The writing window's next tick reads the newly chosen item's text.
+                    properties.mail_answered = None;
                     super::input::edit(&mut properties.mail, 0, handle.get().to_string());
                 }
             }

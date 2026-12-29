@@ -6,6 +6,7 @@ use super::{
 };
 use crate::bevy_shell::gameplay_dialogs::scale::{Module, ModuleScale};
 use bevy::{
+    input::mouse::MouseWheel,
     input_focus::{FocusCause, InputFocus},
     prelude::*,
     text::EditableText,
@@ -181,6 +182,12 @@ pub(super) fn install(app: &mut App) {
         .init_resource::<bevy::clipboard::Clipboard>()
         .add_systems(Startup, widgets::setup.after(super::setup))
         .add_systems(PostStartup, skin::attach)
+        .add_systems(
+            PreUpdate,
+            settle_scroll
+                .run_if(wheel_turned)
+                .before(bevy::picking::PickingSystems::Hover),
+        )
         .add_systems(Last, skin::update.after(widgets::overflow_colors))
         .add_systems(
             Update,
@@ -299,11 +306,7 @@ fn keyboard(
                     && state.awaiting.is_none()
                     && let Some(entity) = focused
                     && let Ok((_, Field::Message, mut text)) = fields.get_mut(entity)
-                    && text.pending_paste.is_none()
-                    && !text
-                        .pending_edits
-                        .iter()
-                        .any(bevy::text::TextEdit::is_destructive)
+                    && !crate::bevy_shell::pending_text::editing(&text)
                 {
                     state
                         .history
@@ -394,8 +397,29 @@ fn mirror(
 
 /// Whether a scrolled log shows its last line.
 fn at_end(node: &ComputedNode, position: &ScrollPosition) -> bool {
-    let max = ((node.content_size().y - node.size().y) * node.inverse_scale_factor).max(0.);
-    position.y >= max - 3.
+    position.y >= end(node) - 3.
+}
+
+/// The scroll position of a log that shows its last line.
+fn end(node: &ComputedNode) -> f32 {
+    ((node.content_size().y - node.size().y) * node.inverse_scale_factor).max(0.)
+}
+
+fn wheel_turned(wheel: Option<Res<Messages<MouseWheel>>>) -> bool {
+    wheel.is_some_and(|wheel| !wheel.is_empty())
+}
+
+type ScrolledLog = Or<(With<HistoryScroll>, With<MirrorPane>)>;
+
+/// A log that follows its last line has a position past its end. The wheel moves it from
+/// that position, so it returns to the end first.
+fn settle_scroll(mut logs: Query<(&ComputedNode, &mut ScrollPosition), ScrolledLog>) {
+    for (node, mut position) in &mut logs {
+        let end = end(node);
+        if position.y > end {
+            position.y = end;
+        }
+    }
 }
 
 // Queries describe independent retained console widgets, not separate chat owners.

@@ -142,6 +142,8 @@ fn setup(
         .spawn((
             Header,
             Name::new("Skills base"),
+            // The skills menu opens here; the window's own menu would cover it.
+            crate::bevy_shell::ui::window_layout::ContentMenu,
             Hovered::default(),
             Pickable::default(),
             Node {
@@ -211,7 +213,7 @@ fn setup(
             let (track, fill) = progress(&mut commands);
             commands
                 .entity(fill)
-                .try_insert((StaminaFill, BackgroundColor(Color::srgb_u8(48, 170, 54))));
+                .try_insert((StaminaFill, BackgroundColor(stamina_colour(42 * 60))));
             commands.entity(container).add_child(track);
         }
         commands.entity(header).add_child(container);
@@ -243,6 +245,7 @@ fn setup(
         let slot = commands
             .spawn((
                 Slot(index),
+                crate::bevy_shell::ui::window_layout::ContentMenu,
                 Hovered::default(),
                 Node {
                     width: percent(100.),
@@ -612,6 +615,16 @@ fn resource_text(index: usize, value: i64) -> String {
     }
 }
 
+/// The bands of onStaminaChange in modules/game_skills/skills.lua of the reference client.
+fn stamina_colour(minutes: i64) -> Color {
+    match minutes {
+        2401.. => Color::srgb_u8(48, 170, 54),
+        841..=2400 => Color::srgb_u8(255, 140, 0),
+        1..=840 => Color::srgb_u8(255, 0, 0),
+        _ => Color::BLACK,
+    }
+}
+
 fn resources(
     owner: NonSend<HostOwner>,
     #[cfg(feature = "live-ui")] preview: Option<Res<Preview>>,
@@ -619,6 +632,7 @@ fn resources(
     mut rows: Query<(&ResourceRow, &mut Node)>,
     mut values: Query<(&ResourceValue, &mut Text)>,
     mut stamina: Query<&mut Node, (With<StaminaFill>, Without<ResourceRow>)>,
+    mut stamina_tint: Query<&mut BackgroundColor, With<StaminaFill>>,
 ) {
     let Some(play) = &owner.play else {
         *last = None;
@@ -662,6 +676,9 @@ fn resources(
             if node.width != width {
                 node.width = width;
             }
+        }
+        for mut tint in &mut stamina_tint {
+            tint.set_if_neq(BackgroundColor(stamina_colour(minutes)));
         }
     }
     *last = Some(next);

@@ -60,6 +60,22 @@ impl PlayLink {
     pub(crate) fn request_own_character_title(&self) {
         request_own_title(&mut lock(&self.mailbox), &self.commands);
     }
+    /// Reads the loaded titles again without touching what the windows last told the player.
+    #[cfg(bevy_shell)]
+    pub(crate) fn refresh_own_character_titles(&self) {
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mailbox.properties.character_info;
+        if panel.pending {
+            return;
+        }
+        let feedback = panel.feedback.clone();
+        request_own_title(&mut mailbox, &self.commands);
+        let panel = &mut mailbox.properties.character_info;
+        if panel.pending {
+            panel.refreshing = true;
+            panel.feedback = feedback;
+        }
+    }
     pub fn character_titles_open(&self) {
         let mut mailbox = lock(&self.mailbox);
         mailbox.open_panel_read(crate::play::activity_scope::PanelRead::CharacterTitles, &self.commands, |mailbox, commands| {

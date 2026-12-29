@@ -138,8 +138,8 @@ impl Reentry {
         }
     }
 
-    /// Starts a user-requested attempt without blocking the window. Existing native entry
-    /// owns bounded admission retries; there is no automatic outer retry loop.
+    /// Starts one attempt without blocking the window. Existing native entry owns bounded
+    /// admission retries; only the owner of a lost session repeats whole attempts.
     pub fn request(&mut self) -> bool {
         self.request_entry(false)
     }
@@ -205,9 +205,6 @@ impl Reentry {
                 }
                 match config {
                     Some(config) => {
-                        if config.reconnect_only {
-                            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-                        }
                         crate::native_entry::enter_observed(
                             &config,
                             attempt_cancellation.clone(),
@@ -260,6 +257,15 @@ impl Reentry {
             config.switch_world = None;
         }
         started
+    }
+
+    /// Offline, with the character and Channel of an earlier admission to return to.
+    #[cfg(bevy_shell)]
+    pub(crate) fn can_reconnect(&self) -> bool {
+        self.state == EntryState::Offline
+            && self.client.native_login.is_some()
+            && self.admitted_character.is_some()
+            && self.admitted_target.is_some()
     }
 
     #[cfg(bevy_shell)]

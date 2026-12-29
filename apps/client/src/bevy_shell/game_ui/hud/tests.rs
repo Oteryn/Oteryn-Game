@@ -12,11 +12,26 @@ use oteryn_session::{
 #[path = "tests/battle_rune_wire.rs"]
 mod battle_rune_wire;
 
+#[path = "tests/batch10_battle_row_and_stop.rs"]
+mod batch10_battle_row_and_stop;
+
+#[path = "tests/batch9_merged_numbers_wire.rs"]
+mod batch9_merged_numbers_wire;
+
 #[path = "tests/battle_clicks.rs"]
 mod battle_clicks;
 
+#[path = "tests/combat_pointer.rs"]
+mod combat_pointer;
+
 #[path = "tests/pvp_pointer.rs"]
 mod pvp_pointer;
+
+#[path = "tests/combat_numbers_wire.rs"]
+mod combat_numbers_wire;
+
+#[path = "tests/vitals_wire.rs"]
+mod vitals_wire;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -937,6 +952,16 @@ fn compact_inventory_reflows_without_replacing_controls() -> TestResult {
     Ok(())
 }
 
+#[path = "tests/batch11_filters.rs"]
+mod batch11_filters;
+#[path = "tests/batch11_sorting.rs"]
+mod batch11_sorting;
+#[path = "tests/batch18_status_bar.rs"]
+mod batch18_status_bar;
+#[path = "tests/batch18_two_lists.rs"]
+mod batch18_two_lists;
+#[path = "tests/batch30_battle_lists.rs"]
+mod batch30_battle_lists;
 #[path = "tests/battle_filters.rs"]
 mod battle_filters;
 

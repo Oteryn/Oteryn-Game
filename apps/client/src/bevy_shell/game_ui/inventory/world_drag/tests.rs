@@ -588,6 +588,9 @@ mod picking_tests;
 #[path = "tests/bindings.rs"]
 mod binding_tests;
 
+#[path = "tests/ground_to_ground.rs"]
+mod ground_to_ground_tests;
+
 #[path = "tests/hit_boundary.rs"]
 mod hit_boundary_tests;
 

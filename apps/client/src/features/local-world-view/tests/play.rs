@@ -113,6 +113,32 @@ fn live_snapshot_replaces_local_geometry_and_a_new_join_replaces_old_tiles()
 }
 
 #[test]
+fn tiles_just_left_trail_the_window_and_come_back_only_from_the_server() {
+    use oteryn_session::world_map::{VIEW_LEFT, VIEW_WIDTH};
+    let mut map = live_snapshot(100);
+    let home = map.header.origin;
+    let west = home.x - VIEW_LEFT;
+    map.tiles[0].position.x = west;
+    let (_link, _commands, outbox) = play_channel();
+    mailbox::lock(&outbox.0).map = Some(Box::new(map.clone()));
+    let mut stand = |x: i32| {
+        map.header.origin.x = x;
+        outbox.push(vec![map_event(map.header, vec![], vec![])]);
+        let mailbox = mailbox::lock(&outbox.0);
+        let held = mailbox.map.as_ref();
+        held.map(|map| map.tiles.iter().map(|t| t.position.x).collect::<Vec<_>>())
+    };
+    assert_eq!(stand(home.x + 1), Some(vec![west]), "one tile outside");
+    assert_eq!(stand(home.x + 2), Some(vec![west]), "two tiles outside");
+    assert_eq!(stand(home.x + 1), Some(vec![west]));
+    assert_eq!(stand(home.x), Some(vec![]), "back in the window, not sent");
+
+    mailbox::lock(&outbox.0).pushed.map = Some(Box::new(live_snapshot(100)));
+    let gone = 100 + VIEW_WIDTH + 2;
+    assert_eq!(stand(gone), Some(vec![]), "far behind");
+}
+
+#[test]
 fn map_mailbox_retains_unchanged_tiles_and_coalesces_replacement_and_clear()
 -> Result<(), BatchError> {
     let map = live_snapshot(100);

@@ -509,7 +509,7 @@ fn cyclopedia_collects_achievement_pages() -> TestResult {
 }
 
 #[test]
-fn cyclopedia_shortcut_route_does_not_open_the_unported_blessings_window() -> TestResult {
+fn blessings_shortcut_route_opens_the_blessings_and_asks_for_them_once() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
     command(&outbox, &mut commands)?;
     response(&outbox, vec![]);
@@ -527,7 +527,7 @@ fn cyclopedia_shortcut_route_does_not_open_the_unported_blessings_window() -> Te
         .route_input(&[event], false);
     let owner = app.world().non_send::<HostOwner>();
     assert!(
-        !owner
+        owner
             .play
             .as_ref()
             .ok_or("play")?
@@ -536,6 +536,7 @@ fn cyclopedia_shortcut_route_does_not_open_the_unported_blessings_window() -> Te
             .blessings
             .open
     );
+    assert_eq!(command(&outbox, &mut commands)?.payload, [6, 0, 0, 20]);
     assert!(commands.try_recv().is_err());
     Ok(())
 }
@@ -818,6 +819,12 @@ fn magical_archive_subject_opens_the_spellbook_and_returns_to_character() -> Tes
     }
     Ok(())
 }
+
+#[path = "batch24_tabs.rs"]
+mod batch24_tabs;
+
+#[path = "batch33_filters.rs"]
+mod batch33_filters;
 
 #[path = "layout_scroll_cases.rs"]
 mod layout_scroll_cases;

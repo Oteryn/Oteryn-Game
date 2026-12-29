@@ -1,6 +1,7 @@
 //! Shared desktop character picker over server-owned rows and the existing selector callback.
 mod bridge;
 mod characters_view;
+mod pin;
 mod realm_view;
 mod route;
 mod welcome;
@@ -50,6 +51,8 @@ enum Choice {
     Create,
     Account,
     Cancel,
+    /// Keeps this row's character at the top of the list, or releases it.
+    Pin(usize),
 }
 #[derive(Component)]
 struct Target {
@@ -76,6 +79,8 @@ pub(super) struct PickerState {
     last_click: Option<(u64, usize, std::time::Instant)>,
     /// Rows marked for offline training with the channel chosen when marked, in marking order.
     marked: Vec<(usize, Option<usize>)>,
+    /// Pinned character ids as last applied; `None` while this request offers no pins.
+    pinned: Option<Vec<String>>,
 }
 #[derive(Resource)]
 pub(super) struct Skin {
@@ -249,24 +254,12 @@ pub(super) fn project(
         };
         return;
     };
+    let preview = owner.selection.preview_active();
+    let pins = pin::offered(request, &owner.settings.preferences, preview);
     if state.request != Some(request.id) {
         let outfits = state.outfits;
         let preferences = &owner.settings.preferences;
-        let mut order: Vec<_> = (0..request.rows.len()).collect();
-        order.sort_by_cached_key(|&index| {
-            let row = &request.rows[index];
-            match preferences.miscellaneous.character_sort_column {
-                1 => (u8::from(!row.available), String::new()),
-                2 => (0, row.world_name.to_lowercase()),
-                _ => (0, row.character.name.to_lowercase()),
-            }
-        });
-        if preferences.miscellaneous.character_sort_descending {
-            order.reverse();
-        }
-        if owner.selection.preview_active() {
-            order.sort_unstable();
-        }
+        let order = pin::roster_order(request, preferences, preview, pins);
         *state = PickerState {
             request: Some(request.id),
             selected: request
@@ -275,13 +268,14 @@ pub(super) fn project(
                 .position(|row| row.available && row.character.character_id == request.preselect)
                 .or_else(|| order.iter().copied().find(|&i| request.rows[i].available)),
             sorted: order,
+            pinned: pins.map(<[String]>::to_vec),
             outfits,
             reveal_selection: true,
             ..PickerState::default()
         };
         state.worlds(&request.rows);
         if owner.selection.chosen_directory
-            && !owner.selection.preview_active()
+            && !preview
             && !request.training_only()
             && request.rows.iter().all(|r| r.channels.len() <= 1)
         {
@@ -293,7 +287,7 @@ pub(super) fn project(
                 .map(|c| c.id.clone());
             state.proceed(&request.rows);
         }
-        if !owner.selection.preview_active() && !request.training_only() && !*seen_account {
+        if !preview && !request.training_only() && !*seen_account {
             *seen_account = true;
             let prefs = preferences.miscellaneous;
             if prefs.stay_logged_in && prefs.remember_device && entry_art.is_some() {
@@ -317,6 +311,17 @@ pub(super) fn project(
                 }
             }
         }
+    }
+    // A pin press, or the saved settings arriving late, reorders the open list.
+    if state.pinned.as_deref() != pins {
+        state.sorted = pin::roster_order(request, &owner.settings.preferences, preview, pins);
+        state.pinned = pins.map(<[String]>::to_vec);
+        if state.route.stage == Stage::Characters {
+            state.list_rows(&request.rows);
+        }
+        state.reveal_selection = true;
+        state.last_click = None;
+        state.revision = state.revision.wrapping_add(1);
     }
     for (mut cell, mut text) in &mut pings {
         if cell.request == request.id
@@ -420,7 +425,7 @@ pub(super) fn project(
             panel,
             &mut focus,
             scroll,
-            owner.selection.preview_active(),
+            preview,
         ));
     }
     state.rendered = Some(key);
@@ -526,6 +531,7 @@ fn tag_button(commands: &mut Commands, entity: Entity, request: u64, choice: Cho
         Choice::Account => "selection.account".into(),
         Choice::Create => "selection.create".into(),
         Choice::Cancel => "selection.cancel".into(),
+        Choice::Pin(index) => format!("selection.pin.{index}"),
     };
     commands
         .entity(entity)

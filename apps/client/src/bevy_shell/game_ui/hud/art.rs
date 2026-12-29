@@ -3,6 +3,8 @@
 //! the same way as the shared skin files; until that image has loaded (or when the file is
 //! absent) the slot shows its short text fallback instead.
 use bevy::prelude::*;
+#[path = "condition_art.rs"]
+mod condition_art;
 #[path = "cyclo_glyphs.rs"]
 mod cyclo_glyphs;
 #[path = "local_icons.rs"]
@@ -39,7 +41,7 @@ impl ArtSlot {
 pub(in crate::bevy_shell) struct ArtFallback;
 
 /// The fixed slots of the sidebar chrome; condition and control-button slots add their own
-/// keys (`condition-*`, `control-*`).
+/// keys (`condition-*`, `player-state-flags-*`, `control-*`).
 pub(in crate::bevy_shell) const SLOTS: &[(&str, &str)] = &[
     ("battle-filter-monsters", "M"),
     ("battle-filter-players", "P"),
@@ -206,6 +208,24 @@ fn project(
             continue;
         }
         if slot.fallback_only {
+            continue;
+        }
+        if condition_art::owns(&slot.key) {
+            if let Some(images) = images.as_deref_mut() {
+                condition_art::project(
+                    &mut slot,
+                    &mut image,
+                    images,
+                    &mut icons,
+                    assets.as_deref(),
+                    catalog.as_deref(),
+                );
+                for child in children.into_iter().flatten() {
+                    if let Ok(mut caption) = captions.get_mut(*child) {
+                        caption.display = Display::None;
+                    }
+                }
+            }
             continue;
         }
         if slot.handle.is_none()

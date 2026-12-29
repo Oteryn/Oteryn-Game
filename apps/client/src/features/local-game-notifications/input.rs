@@ -7,7 +7,8 @@ impl PlayView {
         center.banners_enabled = banners;
         center.popups_enabled = popups;
     }
-    /// Ctrl+Alt+Shift+F10/F11 toggle banners/popups; F12 dismisses current notices.
+    /// Ctrl+Alt+Shift+F10/F11 toggle banners/popups; F8 dismisses current notices
+    /// (F12 with these modifiers is registered for the blessings).
     pub fn notification_input(&self, events: &[NormalizedInputEvent]) -> bool {
         let chord = Modifiers::one(Modifier::Control)
             .with(Modifier::Alt)
@@ -26,7 +27,7 @@ impl PlayView {
                 match code.get() {
                     67 => center.banners_enabled = !center.banners_enabled,
                     68 => center.popups_enabled = !center.popups_enabled,
-                    69 => {
+                    65 => {
                         center.dismiss_all();
                         self.game_notifications.0.screen_dismissals.fetch_add(
                             1,

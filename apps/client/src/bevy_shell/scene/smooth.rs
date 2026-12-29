@@ -836,6 +836,56 @@ mod atlas_growth_tests {
         Ok(())
     }
 
+    /// Whether a texture coordinate lies on the border of two 32-pixel atlas cells.
+    fn on_cell_border(texel: f32) -> bool {
+        let cell = texel / 32.;
+        (cell - cell.round()).abs() * 32. < 0.005
+    }
+
+    #[test]
+    fn no_drawn_quad_samples_on_the_border_of_the_next_atlas_cell() -> TestResult {
+        let mut app = fixture()?;
+        push(&mut app, "A", None)?;
+        app.update();
+        app.update();
+        let mut sprites = app.world_mut().query_filtered::<&Sprite, With<WorldQuad>>();
+        let mut rects = 0;
+        for rect in sprites.iter(app.world()).filter_map(|sprite| sprite.rect) {
+            rects += 1;
+            let edges = [rect.min.x, rect.min.y, rect.max.x, rect.max.y];
+            assert!(!edges.into_iter().any(on_cell_border), "{rect:?}");
+        }
+        assert!(rects > 0);
+
+        push(&mut app, "A", Some((8, 215)))?;
+        app.update();
+        app.update();
+        let world = app.world();
+        let cache = world.resource::<SceneCache>();
+        let handle = cache.atlas_image().ok_or("atlas image")?;
+        let image = world.resource::<Assets<Image>>();
+        let size = image.get(handle).ok_or("image")?.size_f32();
+        let meshes = world.resource::<Assets<Mesh>>();
+        let mut vertices = 0;
+        for (_, handle) in &cache.smooth.batches {
+            let Some(bevy::mesh::VertexAttributeValues::Float32x2(uvs)) = meshes
+                .get(handle)
+                .and_then(|mesh| mesh.attribute(Mesh::ATTRIBUTE_UV_0))
+            else {
+                return Err("mesh coordinates".into());
+            };
+            vertices += uvs.len();
+            for [u, v] in uvs {
+                assert!(
+                    !on_cell_border(u * size.x) && !on_cell_border(v * size.y),
+                    "{u} {v}"
+                );
+            }
+        }
+        assert!(vertices > 0);
+        Ok(())
+    }
+
     #[test]
     fn an_atlas_grown_in_daylight_is_rebound_when_the_light_returns() -> TestResult {
         let mut app = fixture()?;

@@ -206,6 +206,20 @@ impl FeatureForm {
     pub fn all() -> &'static [FeatureForm] {
         FORMS
     }
+    /// The form a toolbar entry opens, by the entry's id.
+    #[cfg(bevy_shell)]
+    pub(crate) fn of_button(id: &str) -> Option<Self> {
+        let build: fn(&PlayLink) -> Form = match id {
+            "memorial" => crate::play::feature_0025_appearance::view::memorial::form,
+            "premium" => crate::play::feature_0154_store::view::premium_game::premium_form,
+            "private" => crate::play::feature_0080_chat_private_channel::view::form,
+            "returner" => crate::play::feature_0182_daily_reward::view::returner_form,
+            "sanctions" => crate::play::feature_0199_cyclopedia_character::view::sanctions::form,
+            "tibia.friends" => crate::play::feature_0043_vip::input::account::form,
+            _ => return None,
+        };
+        Some(entry(build, None))
+    }
     /// The window title the form was registered with.
     #[must_use]
     pub fn title(&self, link: &PlayLink) -> &'static str {
@@ -286,6 +300,18 @@ impl PlayLink {
     pub fn feature_form_close(&self, form: FeatureForm) {
         let built = (form.build)(self);
         (built.set_open)(&mut lock(&self.mailbox), false);
+    }
+}
+
+#[cfg(all(test, bevy_shell))]
+impl PlayLink {
+    /// Opens the form as its own key or opener does, without a request to the server.
+    pub(crate) fn bevy_feature_form_open(&self, form: FeatureForm) {
+        let built = (form.build)(self);
+        let mut mailbox = lock(&self.mailbox);
+        // The Exiva buttons wait for the session's capability.
+        mailbox.exiva.selected = true;
+        (built.set_open)(&mut mailbox, true);
     }
 }
 

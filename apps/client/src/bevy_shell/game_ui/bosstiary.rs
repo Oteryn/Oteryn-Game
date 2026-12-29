@@ -960,6 +960,16 @@ pub(super) fn open_encounter_tab(app: &mut App) -> Result<(), Box<dyn std::error
     tests::tab(app, BossTab::Encounter)
 }
 
+/// The icon that opens the Encounter tab.
+#[cfg(test)]
+pub(super) fn encounter_icon(app: &mut App) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &TabButton)>()
+        .iter(world)
+        .find_map(|(entity, tab)| (tab.1 == BossTab::Encounter).then_some(entity))
+}
+
 mod slot_cards;
 
 mod card_toggles;

@@ -268,24 +268,6 @@ pub(super) struct HealthFill(EntityRef);
 pub(super) struct TargetFrame(EntityRef);
 #[derive(Component)]
 pub(super) struct Feedback;
-fn keyboard(
-    mut event: On<bevy::input_focus::FocusedInput<bevy::input::keyboard::KeyboardInput>>,
-    disabled: Query<Has<InteractionDisabled>>,
-    mut commands: Commands,
-) {
-    if disabled
-        .get(event.focused_entity)
-        .is_ok_and(|disabled| !disabled)
-        && !event.input.repeat
-        && event.input.state == bevy::input::ButtonState::Pressed
-        && matches!(event.input.key_code, KeyCode::Enter | KeyCode::Space)
-    {
-        event.propagate(false);
-        commands.trigger(Activate {
-            entity: event.focused_entity,
-        });
-    }
-}
 #[derive(Component, Default)]
 pub(super) struct Chord {
     held: [bool; 2],

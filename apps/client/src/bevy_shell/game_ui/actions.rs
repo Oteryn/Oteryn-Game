@@ -22,8 +22,6 @@ fn bar_font(size: f32) -> ScaledFont {
 }
 use crate::play::BarGesture;
 use bevy::{
-    input::{ButtonState, keyboard::KeyboardInput},
-    input_focus::FocusedInput,
     picking::{
         events::{PointerCancel, PointerDragEnd, PointerRelease},
         pointer::PointerButton,
@@ -418,6 +416,7 @@ fn control_button(
             source::button(skins.buttons.clone(), width),
             control,
             Generation(u64::MAX),
+            crate::bevy_shell::primary_button::KeyActivated,
         ))
         // Bevy's ButtonPlugin shares Pressed across all pointer buttons. Use Bevy's
         // per-button PointerClick for activation and keep Pressed for the skin only.
@@ -427,7 +426,6 @@ fn control_button(
         .observe(primary_release)
         .observe(primary_drag_end)
         .observe(cancel_press)
-        .observe(key_activate)
         .observe(activate)
         .id()
 }
@@ -493,23 +491,6 @@ fn primary_drag_end(
 fn cancel_press(mut event: On<PointerCancel>, mut commands: Commands) {
     event.propagate(false);
     commands.entity(event.entity).remove::<Pressed>();
-}
-
-pub(super) fn key_activate(
-    mut event: On<FocusedInput<KeyboardInput>>,
-    disabled: Query<(), With<InteractionDisabled>>,
-    mut commands: Commands,
-) {
-    if !event.input.repeat
-        && event.input.state == ButtonState::Pressed
-        && matches!(event.input.key_code, KeyCode::Enter | KeyCode::Space)
-        && !disabled.contains(event.focused_entity)
-    {
-        event.propagate(false);
-        commands.trigger(Activate {
-            entity: event.focused_entity,
-        });
-    }
 }
 
 fn activate(

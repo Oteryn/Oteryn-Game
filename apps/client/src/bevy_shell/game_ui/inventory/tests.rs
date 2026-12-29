@@ -5,6 +5,8 @@ mod i18b;
 
 #[path = "tests/clicks.rs"]
 mod clicks;
+#[path = "tests/equipment_sides.rs"]
+mod equipment_sides;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 pub(super) fn entry(handle: u64, count: u32) -> Result<ItemEntry, Box<dyn std::error::Error>> {
@@ -487,8 +489,46 @@ fn modal_fence_context_menu_blocks_background_and_keeps_its_own_open_command() -
 
 #[path = "tests/amount.rs"]
 mod amount;
+#[path = "tests/batch10_slot_clicks.rs"]
+mod batch10_slot_clicks;
+#[path = "tests/batch11_stacks.rs"]
+mod batch11_stacks;
+#[path = "tests/batch11_windows.rs"]
+mod batch11_windows;
+#[path = "tests/batch12_contents.rs"]
+mod batch12_contents;
+#[path = "tests/batch12_expiry.rs"]
+mod batch12_expiry;
+#[path = "tests/batch12_purse.rs"]
+mod batch12_purse;
+#[path = "tests/batch13_letter.rs"]
+mod batch13_letter;
+#[path = "tests/batch14_soul_cap.rs"]
+mod batch14_soul_cap;
+#[path = "tests/batch19_minimised.rs"]
+mod batch19_minimised;
+#[path = "tests/batch20_expiry.rs"]
+mod batch20_expiry;
+#[path = "tests/batch25_parcel.rs"]
+mod batch25_parcel;
+#[path = "tests/batch27_house.rs"]
+mod batch27_house;
+#[path = "tests/batch29_inbox.rs"]
+mod batch29_inbox;
+#[path = "tests/batch29_repair.rs"]
+mod batch29_repair;
+#[path = "tests/batch29_store_inbox.rs"]
+mod batch29_store_inbox;
+#[path = "tests/batch31_manual_sort.rs"]
+mod batch31_manual_sort;
+#[path = "tests/batch32_letters.rs"]
+mod batch32_letters;
 #[path = "tests/extras.rs"]
 mod extras;
+#[path = "tests/item_commands.rs"]
+mod item_commands;
+#[path = "tests/pointer_bags.rs"]
+mod pointer_bags;
 #[path = "tests/pointer_moves.rs"]
 mod pointer_moves;
 

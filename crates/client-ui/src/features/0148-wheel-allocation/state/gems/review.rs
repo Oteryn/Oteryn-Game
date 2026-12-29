@@ -33,6 +33,39 @@ pub struct Review {
     fingerprint: Fingerprint,
     pub nonce: u64,
 }
+/// The reshape a player chose while its requirements were being read again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct WaitingReshape {
+    gem: Option<[u8; 16]>,
+    modifier: Option<(u8, u16)>,
+    occurrence: [u8; 16],
+}
+/// Keeps the chosen reshape until the refresh is in; without an identity it forgets the old one.
+pub fn reshape_after_refresh(p: &mut WheelPanel, occurrence: Option<[u8; 16]>) {
+    p.gems.waiting_reshape = occurrence.map(|occurrence| WaitingReshape {
+        gem: p.gem,
+        modifier: p.modifier,
+        occurrence,
+    });
+}
+/// Opens the review of the waiting reshape once nothing else is being read, or tells why the
+/// refreshed state does not allow it.
+pub fn resume_reshape(p: &mut WheelPanel) {
+    if p.pending.is_some() || p.gems.pending.is_some() || p.diagram.pending.is_some() {
+        return;
+    }
+    let Some(waiting) = p.gems.waiting_reshape.take() else {
+        return;
+    };
+    // A refresh that failed has replaced the hint by its own reason.
+    if p.feedback != Some(RESHAPE_REFRESH_HINT) {
+        return;
+    }
+    p.feedback = None;
+    if p.gem == waiting.gem && p.modifier == waiting.modifier {
+        stage(p, Intent::Reshape, waiting.occurrence);
+    }
+}
 pub fn stage(p: &mut WheelPanel, intent: Intent, occurrence: [u8; 16]) -> bool {
     if p.gems.review.is_some()
         || p.gems.pending.is_some()

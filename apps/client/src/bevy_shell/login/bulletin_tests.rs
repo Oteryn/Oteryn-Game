@@ -1,6 +1,9 @@
 use super::*;
 use crate::bevy_shell::{login, ui};
 use bevy::asset::AssetPlugin;
+#[path = "tests/batch20_calendar.rs"]
+mod batch20_calendar;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 const DOCUMENT: &str = r#"{"news":[{"title":"Operator notice","body":"Published after the client release"}],"events":[{"year":2027,"month":1,"day":12,"title":"Winter gathering","body":"Meet at the town square"}]}"#;
 fn app() -> Result<App, Box<dyn std::error::Error>> {

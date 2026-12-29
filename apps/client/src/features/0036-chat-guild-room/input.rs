@@ -27,7 +27,10 @@ pub(in crate::play) fn open_locked(
     if !oteryn_client_ui::chat_guild_room::available(&mailbox.chat) {
         return false;
     }
-    let opening = !mailbox.chat.console.channels.contains(&ChannelTab::Guild);
+    // The login puts the tab into the chat without the message of the day.
+    let opening = !mailbox.chat.console.channels.contains(&ChannelTab::Guild)
+        || (mailbox.chat.console.current != Some(ChannelTab::Guild)
+            && mailbox.chat.guild_motd_notice.is_none());
     mailbox.chat.guild_open = true;
     mailbox.chat.open = true;
     mailbox.chat.console.open_channel(ChannelTab::Guild);

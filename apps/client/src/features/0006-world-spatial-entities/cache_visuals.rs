@@ -30,6 +30,9 @@ impl PresentationCache {
     pub(super) fn item_multi_use(&self, id: u16) -> bool {
         self.assets.as_ref().is_some_and(|assets| assets.lock().unwrap_or_else(PoisonError::into_inner).index.get(u32::from(id)).is_some_and(|a| a.multi_use))
     }
+    pub(super) fn top_effect(&self, id: u32) -> bool {
+        self.assets.as_ref().is_some_and(|assets| assets.lock().unwrap_or_else(PoisonError::into_inner).index.visual(id, false).is_some_and(|effect| effect.top_effect))
+    }
     pub(super) fn visual_light(&self, id: u32, missile: bool, elapsed_ms: u64) -> Option<(u8, u8)> {
         let assets = self.assets.as_ref()?.lock().unwrap_or_else(PoisonError::into_inner);
         let appearance = assets.index.visual(id, missile)?;

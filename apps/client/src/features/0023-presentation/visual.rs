@@ -107,7 +107,7 @@ pub(super) fn label(
         for y in 0..7usize {
             for x in 0..5usize {
                 let at = (((y * 32 + 16) / 8) * 32 + (x * 32 + 16) / 6) * 4 + 3;
-                if glyph[at] != 0 {
+                if glyph[at] == 255 {
                     pixel(
                         batch,
                         view,

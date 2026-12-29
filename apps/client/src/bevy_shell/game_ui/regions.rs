@@ -543,3 +543,6 @@ fn guide_hover(
         }));
     }
 }
+
+#[cfg(test)]
+mod resize_tests;

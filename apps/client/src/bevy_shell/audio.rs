@@ -33,6 +33,11 @@ impl Playback {
     pub(super) fn status(&self) -> Option<&str> {
         self.player.status().or_else(|| self.title.status())
     }
+    /// Whether the music of the entry screen has its worker.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn title_music(&self) -> bool {
+        self.title.working()
+    }
 }
 pub(super) fn install(app: &mut App) {
     app.insert_non_send(Playback::default())
