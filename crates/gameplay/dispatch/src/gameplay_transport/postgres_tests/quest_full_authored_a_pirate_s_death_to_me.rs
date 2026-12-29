@@ -4,7 +4,7 @@ use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::NativeEntryStart;
 use crate::durability::starter_grant::StarterTemplate;
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, NodeId};
-use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
+use crate::gameplay_transport::connection::FirstEntryOutcome;
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use std::sync::Arc;
 
@@ -16,7 +16,7 @@ use super::quest_world_callbacks_fixtures::{native_journal_description, wire};
 use super::questpc8_authored_programmes_fixtures::{object_target, step, use_target};
 use super::questpc8_mystery_geometry_fixtures::arrive;
 use super::questpc8_venore_fixtures::arrive_near;
-use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
+use super::{AdmittedSession, ComposedFreshAdmission};
 
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
