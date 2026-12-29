@@ -5,6 +5,7 @@ use oteryn_session::{
 };
 use std::{cell::RefCell, rc::Rc};
 
+mod batch11_volumes;
 mod batch9_sound_wire;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
