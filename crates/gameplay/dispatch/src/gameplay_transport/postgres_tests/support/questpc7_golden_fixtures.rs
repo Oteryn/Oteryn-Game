@@ -83,7 +83,7 @@ pub(super) async fn legacy(
     .bind(id(41).as_slice())
     .fetch_all(&h.pool)
     .await?;
-    assert_eq!(kit_targets, ["oteryn:item.tibia.i31500"]);
+    assert_eq!(kit_targets, ["oteryn:item.tibia.i31510"]);
     assert_eq!(names, [name]);
     Ok(())
 }

@@ -181,7 +181,7 @@ async fn play(
     }
     assert_eq!(counts(h).await?, paid);
     let targets = display_targets(h).await?;
-    assert_eq!(targets, ["oteryn:item.tibia.i31500"]);
+    assert_eq!(targets, ["oteryn:item.tibia.i31510"]);
     let receipts: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1 AND completes",
     )

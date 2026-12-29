@@ -2,6 +2,7 @@
 
 use crate::durability::quest_world_callback::QUEST_ITEMS;
 use super::*;
+mod furniture;
 mod progress_requirements;
 mod questpc7_counter_claim;
 use crate::domain::appearance::{AppearanceContent, EarnedCosmetic};
@@ -772,8 +773,7 @@ pub(crate) async fn apply(
     } else {
         None
     };
-    if callback.completes
-        && let Some(target) = super::super::consume_transform::completion_kit(&callback.quest)?
+    if let Some(target) = furniture::target(callback)?
         && !mint_completion_kit(tx, tuple, fence, command, admission.native, &callback.quest, target).await?
     {
         return Ok(Err(QuestRefusal::StageMismatch));
