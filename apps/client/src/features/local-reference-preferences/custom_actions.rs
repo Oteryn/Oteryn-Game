@@ -17,7 +17,9 @@ pub enum ObjectTarget {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CustomAction {
     Unassigned,
-    Special { action: super::SpecialAction },
+    Special {
+        action: super::SpecialAction,
+    },
     /// Track the status of a named passive ability.
     PassiveStatus {
         ability: crate::play::PassiveAbility,
@@ -44,7 +46,13 @@ pub enum CustomAction {
 }
 impl CustomAction {
     pub fn hotkey_label(&self, key: &str) -> String {
-        if matches!(self, Self::Object { target: ObjectTarget::Cursor, .. }) {
+        if matches!(
+            self,
+            Self::Object {
+                target: ObjectTarget::Cursor,
+                ..
+            }
+        ) {
             format!("{key}: (use object with crosshair)")
         } else {
             key.to_owned()
@@ -53,7 +61,10 @@ impl CustomAction {
 
     pub(super) fn valid(&self) -> bool {
         match self {
-            Self::Special { .. } | Self::Unassigned | Self::PassiveStatus { .. } | Self::Utility { .. } => true,
+            Self::Special { .. }
+            | Self::Unassigned
+            | Self::PassiveStatus { .. }
+            | Self::Utility { .. } => true,
             Self::ActionBar { slot } => usize::try_from(*slot).is_ok_and(|slot| {
                 (1..=oteryn_client_runtime::spell::ACTION_BAR_SLOTS).contains(&slot)
             }),
@@ -125,19 +136,28 @@ pub fn default_custom_hotkeys() -> std::collections::BTreeMap<String, CustomActi
     .collect()
 }
 
-/// Version 1 added the Global chords below to the default custom hotkeys.
-pub(super) const PREFERENCES_SCHEMA_VERSION: u32 = 1;
+/// Version 1 added the Global chords below to the default custom hotkeys. Version 2 moved the
+/// map options of [`super::map_defaults`] to the defaults of OTClient.
+pub(super) const PREFERENCES_SCHEMA_VERSION: u32 = 2;
 const GLOBAL_CHORDS_V1: [&str; 6] = ["CTRL+M", "CTRL+Y", "CTRL+P", "ALT+S", "CTRL+K", "SHIFT+S"];
 
 impl ReferencePreferences {
+    /// Brings a file of an earlier `schema_version` up to date, each step once.
+    pub(super) fn upgrade_schema(&mut self) {
+        if self.schema_version < 1 {
+            self.add_global_chords();
+        }
+        if self.schema_version < 2 {
+            self.take_map_defaults();
+        }
+        self.schema_version = self.schema_version.max(PREFERENCES_SCHEMA_VERSION);
+    }
+
     /// One-time upgrade of a file written before `schema_version` 1: the active custom hotkeys
     /// and every saved hotkey profile gain each version 1 Global chord that no binding of the
     /// player already uses. A player binding is never replaced. A profile saved without custom
     /// hotkeys starts from an empty map.
-    pub(super) fn upgrade_schema(&mut self) {
-        if self.schema_version >= PREFERENCES_SCHEMA_VERSION {
-            return;
-        }
+    fn add_global_chords(&mut self) {
         let defaults = default_custom_hotkeys();
         let added: Vec<_> = GLOBAL_CHORDS_V1
             .iter()
@@ -165,7 +185,6 @@ impl ReferencePreferences {
             self.custom_hotkey_profiles
                 .insert(name, profile.custom_hotkeys);
         }
-        self.schema_version = PREFERENCES_SCHEMA_VERSION;
     }
 }
 

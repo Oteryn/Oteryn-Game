@@ -23,14 +23,14 @@ impl Default for GraphicsPreferences {
             engine: oteryn_renderer::GRAPHICS_ENGINE,
             antialiasing: oteryn_renderer::ANTIALIASING,
             ambient: 0,
-            separator: 0,
+            separator: 70,
             indoor: 0,
             cloud: 0,
             fullscreen: false,
             vsync: true,
             integer_scaling: false,
             even_scaling: false,
-            fit_viewport: false,
+            fit_viewport: true,
             monitor: 0,
             remembered_foreground_fps: 60,
         }
@@ -60,11 +60,15 @@ impl GraphicsPreferences {
         };
         if self.even_scaling {
             let step = 2 * oteryn_renderer::PAGE_CELL_PX;
-            if fit < step { return fit.min(oteryn_renderer::PAGE_CELL_PX); }
+            if fit < step {
+                return fit.min(oteryn_renderer::PAGE_CELL_PX);
+            }
             ((requested + step / 2) / step).clamp(1, fit / step) * step
         } else if self.integer_scaling {
             let cell = oteryn_renderer::PAGE_CELL_PX;
-            if fit < cell { return fit; }
+            if fit < cell {
+                return fit;
+            }
             ((requested + cell / 2) / cell)
                 .max(1)
                 .min((fit / cell).max(1))
@@ -76,9 +80,10 @@ impl GraphicsPreferences {
 }
 impl GraphicsPreferences {
     pub(super) fn valid(self) -> bool {
-        (1..=500).contains(&self.remembered_foreground_fps) && [self.ambient, self.separator, self.indoor, self.cloud]
-            .into_iter()
-            .all(|value| value <= 100)
+        (1..=500).contains(&self.remembered_foreground_fps)
+            && [self.ambient, self.separator, self.indoor, self.cloud]
+                .into_iter()
+                .all(|value| value <= 100)
     }
     pub(crate) fn ambient_rgb(
         self,

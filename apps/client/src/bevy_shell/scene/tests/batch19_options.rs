@@ -123,10 +123,12 @@ fn wait_for_light(client: &mut Client, tile: IVec2, wanted: f32) -> TestResult {
 fn the_zoom_option_changes_the_size_of_the_drawn_tiles() -> TestResult {
     const ZOOM: &str = "graphics.world_zoom";
     scenario(|| {
+        // OTClient's `uimap.cpp` fits the map to its panel; a chosen scale replaces the fit.
         // Only the taller window has room for tiles above 100 percent.
         let mut client = Client::new(SIZES[1], |owner, _| on_a_roof(owner, None))?;
         light(&mut client, NEAR)?;
-        let normal = side(&client.app).ok_or("play")?;
+        let fitted = side(&client.app).ok_or("play")?;
+        let normal = crate::scene::SCENE_TILE_PX as f32;
         let room = client
             .app
             .world()
@@ -135,6 +137,10 @@ fn the_zoom_option_changes_the_size_of_the_drawn_tiles() -> TestResult {
             .as_vec2();
         let most = (room / SCENE).min_element().floor();
         assert!(normal < most, "{normal} pixels fill {room} already");
+        assert!(
+            (fitted - most).abs() < 0.5,
+            "{fitted} pixels, not {most} in {room}"
+        );
 
         client.open_options(&["options.advanced", GRAPHICS])?;
         assert_eq!(client.option_number(ZOOM)?, 100);
@@ -150,7 +156,7 @@ fn the_zoom_option_changes_the_size_of_the_drawn_tiles() -> TestResult {
             client.wait(&format!("tiles of {expected} pixels"), |app| {
                 drawn(app, NEAR, expected).is_some()
             })?;
-            assert!(drawn(&mut client.app, NEAR, normal).is_none());
+            assert!(drawn(&mut client.app, NEAR, fitted).is_none());
         }
         Ok(())
     })
@@ -208,14 +214,14 @@ fn the_floor_dimming_slider_darkens_only_the_floor_below() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let mut client = Client::new(size, |owner, _| on_a_roof(owner, None))?;
-            for tile in [NEAR, BELOW] {
-                let light = light(&mut client, tile)?;
-                assert!(light > 0.99, "{size:?}: {tile} starts at {light}");
-            }
+            // The shadow of a new player leaves 30 percent of the light.
+            wait_for_light(&mut client, BELOW, 0.3)?;
+            let near = light(&mut client, NEAR)?;
+            assert!(near > 0.99, "{size:?}: the own floor starts at {near}");
             client.open_options(&["options.advanced", GRAPHICS])?;
-            client.option_slide(DIMMING, -0.5)?;
+            client.option_slide(DIMMING, 0.25)?;
             let shadow = f32::from(client.option_number(DIMMING)?) / 100.;
-            assert!(shadow > 0.2, "{size:?}: the slider stays at {shadow}");
+            assert!(shadow < 0.6, "{size:?}: the slider stays at {shadow}");
             client.option_click("options.apply")?;
             wait_for_light(&mut client, BELOW, 1. - shadow)?;
             let own = light(&mut client, NEAR)?;

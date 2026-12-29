@@ -237,6 +237,57 @@ fn live_appearance_uses_native_floor_and_server_placements_only() -> Result<(), 
     Ok(())
 }
 
+/// OTClient draws the pixels of a sprite as they are (`thingtype.cpp`), the opaque ones of a
+/// ground too.
+#[test]
+fn a_ground_is_drawn_with_the_pixels_of_its_sprite() -> Result<(), Box<dyn std::error::Error>> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut map = town_window(&[], (0, 0, 7));
+    map.tiles = vec![MapTile {
+        position: map.header.origin,
+        items: vec![MapItem {
+            definition: MapDefinition::Item(NonZeroU32::MIN),
+            count: 1,
+            sub_type: 0,
+            origin: MapOrigin::DisplayOnly,
+            appearance_id: 4526,
+        }],
+        more: false,
+        ground_speed: 100,
+    }];
+    let world = World::resolve_live_map(&root, &map)?;
+    let origin = map.header.origin;
+    let ground = world.tile(origin.x, origin.y).ok_or("the ground")?;
+    let draw = ground.under.first().ok_or("its picture")?;
+
+    let mut assets = LiveAssets::open(&root)?;
+    let placement = Placement::at(origin.x, origin.y, i32::from(origin.floor));
+    let frames = assets
+        .index
+        .resolve_frames(&assets.sheets, 4526, placement)?;
+    let cell = frames
+        .first()
+        .and_then(|frame| frame.cells.first())
+        .ok_or("the sprite")?;
+    let sprite = assets
+        .sheets
+        .cell_rgba(cell.sprite_id, cell.cell_x, cell.cell_y)?;
+
+    let atlas = world.atlas();
+    let [u, v, ..] = atlas.uv_rect(draw.cell)?;
+    let left = (u * atlas.width() as f32).round() as usize;
+    let top = (v * atlas.height() as f32).round() as usize;
+    let side = oteryn_client_domain::world::CELL_PX as usize;
+    let drawn: Vec<u8> = (0..side)
+        .flat_map(|row| {
+            let at = ((top + row) * atlas.width() as usize + left) * 4;
+            atlas.rgba()[at..at + 4 * side].iter().copied()
+        })
+        .collect();
+    assert!(drawn == sprite, "the ground was changed");
+    Ok(())
+}
+
 /// Every tile of the shipped World around Thais, for windows of real density.
 fn town(root: &Path) -> Result<Vec<MapTile>, String> {
     use oteryn_client_assets::world::{

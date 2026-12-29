@@ -73,6 +73,10 @@ fn t060_graphics_settings_restore_into_real_scene_and_presentation_request()
     assert_eq!(play.scene().view().tile_px(), 90);
     let mut windowed = play.preferences().clone();
     windowed.graphics.fullscreen = false;
+    play.set_preferences(windowed.clone())?;
+    // The map fills the window; at its own scale it keeps the native size.
+    assert_eq!(play.scene().view().tile_px(), 90);
+    windowed.graphics.fit_viewport = false;
     play.set_preferences(windowed)?;
     assert_eq!(play.scene().view().tile_px(), 48);
     assert_eq!(oteryn_renderer::GRAPHICS_ENGINE.label(), "Direct3D 12");
@@ -271,6 +275,7 @@ fn a_resized_backdrop_addresses_the_grown_atlas() -> Result<(), Box<dyn std::err
 fn fullscreen_map_zoom_keeps_square_tiles_inside_the_hud() {
     let mut graphics = crate::play::GraphicsPreferences {
         fullscreen: true,
+        fit_viewport: false,
         ..Default::default()
     };
     assert_eq!(graphics.tile_pixels(100, [3200, 1100]), 100);

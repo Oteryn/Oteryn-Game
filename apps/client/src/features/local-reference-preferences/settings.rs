@@ -13,11 +13,11 @@ pub use action_bar::ActionBarPreferences;
 #[path = "diagnostics_options.rs"]
 mod diagnostics_options;
 pub use diagnostics_options::DiagnosticsPreferences;
-#[path="miscellaneous.rs"]
+#[path = "miscellaneous.rs"]
 mod miscellaneous;
-pub use miscellaneous::MiscellaneousPreferences;
 use crate::map::World;
 use crate::play::PlayView;
+pub use miscellaneous::MiscellaneousPreferences;
 use serde::{Deserialize, Serialize};
 use std::fmt::{self, Display, Formatter};
 use std::sync::Arc;
@@ -39,25 +39,27 @@ pub use frames::{FramePacer, FramePreferences};
 #[path = "performance.rs"]
 mod performance;
 pub use performance::{FramePacer as PerformancePacer, PerformanceSettings};
-#[path = "graphics.rs"]
-mod graphics;
 #[path = "gameplay.rs"]
 mod gameplay;
+#[path = "graphics.rs"]
+mod graphics;
 
+#[path = "custom_actions.rs"]
+mod custom_actions;
+#[path = "custom_dispatch.rs"]
+mod custom_dispatch;
 #[path = "help.rs"]
 pub mod help;
 #[path = "localization.rs"]
 mod localization;
+#[path = "map_defaults.rs"]
+mod map_defaults;
 #[path = "minimap_transfer.rs"]
 mod minimap_transfer;
 #[path = "presentation.rs"]
 mod presentation;
 #[path = "profile_contexts.rs"]
 mod profile_contexts;
-#[path = "custom_actions.rs"]
-mod custom_actions;
-#[path = "custom_dispatch.rs"]
-mod custom_dispatch;
 #[path = "special.rs"]
 mod special;
 #[path = "utility_actions.rs"]
@@ -67,10 +69,10 @@ pub use special::SpecialAction;
 pub use utility_actions::UtilityAction;
 #[path = "profiles.rs"]
 mod profiles;
-#[path = "shortcuts.rs"]
-mod shortcuts;
 #[path = "screenshot.rs"]
 pub mod screenshot;
+#[path = "shortcuts.rs"]
+mod shortcuts;
 
 #[path = "status_order.rs"]
 mod status_order;
@@ -84,8 +86,6 @@ pub use shortcuts::ShortcutEdit;
 mod tooltips;
 #[path = "ui_geometry.rs"]
 mod ui_geometry;
-pub use ui_geometry::{FIXED_PIXEL_FONT_PROPERTY, fit_ui_scale, rescale_ui_rect, scale_ui_rect};
-pub use tooltips::{HoverTooltip, TooltipTarget};
 pub(crate) use bindings::parse_action_chord;
 pub use bindings::{PreferenceBinding, PreferenceInput, preference_bindings};
 pub use controls::{ControlPreferences, MousePreset, MouseScheme, MovementKeys, RotationModifier};
@@ -94,6 +94,8 @@ pub use profile_contexts::HotkeyProfiles;
 pub use shortcuts::SHORTCUTS;
 pub use store::PreferenceStore;
 pub use sync::{SettingsPage, SettingsState, WINDOW_ACTIONS};
+pub use tooltips::{HoverTooltip, TooltipTarget};
+pub use ui_geometry::{FIXED_PIXEL_FONT_PROPERTY, fit_ui_scale, rescale_ui_rect, scale_ui_rect};
 #[path = "defaults.rs"]
 mod defaults;
 use defaults::*;
@@ -111,7 +113,10 @@ pub enum ChatMode {
 fn read_status_bar_style<'de, D: serde::Deserializer<'de>>(input: D) -> Result<u8, D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]
-    enum Style { Number(u8), Name(String) }
+    enum Style {
+        Number(u8),
+        Name(String),
+    }
     match Style::deserialize(input)? {
         Style::Number(value) => Ok(value),
         Style::Name(name) => match name.as_str() {
@@ -208,7 +213,7 @@ pub struct ReferencePreferences {
     pub expiry_inventory: bool,
     #[serde(default)]
     pub expiry_unused: bool,
-    #[serde(default)]
+    #[serde(default = "enabled")]
     pub highlight_mouse_target: bool,
     #[serde(default)]
     pub animated_cursor: bool,
@@ -278,7 +283,7 @@ pub struct ReferencePreferences {
     pub hud_names: [bool; 3],
     #[serde(default = "default_scale")]
     pub interface_scale: u16,
-    #[serde(default)]
+    #[serde(default = "enabled")]
     pub cursor_crosshair: bool,
     #[serde(default = "default_rotation_modifier")]
     pub rotation_modifier: String,
@@ -422,7 +427,7 @@ impl Default for ReferencePreferences {
             expiry_containers: false,
             expiry_inventory: false,
             expiry_unused: false,
-            highlight_mouse_target: false,
+            highlight_mouse_target: true,
             animated_cursor: false,
             large_cursor: false,
             system_cursor: true,
@@ -457,7 +462,7 @@ impl Default for ReferencePreferences {
             arc_size: 3,
             hud_names: default_hud_names(),
             interface_scale: 100,
-            cursor_crosshair: false,
+            cursor_crosshair: true,
             rotation_modifier: default_rotation_modifier(),
             swap_mouse_buttons: false,
             keyboard_delay_ms: 0,

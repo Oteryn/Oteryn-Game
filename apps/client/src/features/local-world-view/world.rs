@@ -230,7 +230,6 @@ impl World {
             |sprite, x, y| {
                 sheets
                     .cell_rgba(sprite, x, y)
-                    .map(crate::map::terrain::terrain_pixels)
                     .map_err(|error| error.to_string())
             },
         )?;

@@ -296,6 +296,7 @@ fn settings_rebind_conflicts_routes_and_survives_restart() -> Result<(), Box<dyn
     assert!(restored.preferences().route_input(&[old])?.is_empty());
     let mut play = view()?;
     play.set_preferences(restored.preferences().clone())?;
+    play.set_world_viewport([960, 540])?;
     assert_eq!(play.scene().view().tile_px(), 49);
     play.set_world_viewport([600, 330])?;
     assert_eq!(play.scene().view().tile_px(), 30);
@@ -384,11 +385,18 @@ fn settings_recovery_replaces_a_truncated_active_file() -> Result<(), Box<dyn st
     let path = root.join("settings.json");
     let export = root.join("portable.json");
     let backup = path.with_extension("backup.json");
-    let saved = ReferencePreferences { ui_scale: 125, ..Default::default() };
+    let saved = ReferencePreferences {
+        ui_scale: 125,
+        ..Default::default()
+    };
     PreferenceStore::export_to(&saved, &backup)?;
     PreferenceStore::export_to(&saved, &export)?;
     let backup_bytes = std::fs::read(&backup)?;
-    for (recover, expected) in [(0, saved.clone()), (1, saved), (2, ReferencePreferences::default())] {
+    for (recover, expected) in [
+        (0, saved.clone()),
+        (1, saved),
+        (2, ReferencePreferences::default()),
+    ] {
         std::fs::write(&path, br#"{"ui_scale":"#)?;
         let mut state = SettingsState::new(Some(path.clone()));
         match recover {
@@ -412,7 +420,10 @@ fn preference_save_uses_its_own_staging_path() -> Result<(), Box<dyn std::error:
     std::fs::write(&in_progress, b"another writer")?;
     PreferenceStore::defaults(path.clone()).apply(ReferencePreferences::default())?;
     assert_eq!(std::fs::read(&in_progress)?, b"another writer");
-    assert_eq!(PreferenceStore::read_transfer(&path)?, ReferencePreferences::default());
+    assert_eq!(
+        PreferenceStore::read_transfer(&path)?,
+        ReferencePreferences::default()
+    );
     Ok(())
 }
 
