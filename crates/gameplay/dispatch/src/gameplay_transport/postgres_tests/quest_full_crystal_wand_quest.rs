@@ -99,10 +99,16 @@ async fn play(
         "../../../../../../content/interactions/reward_claims/reward-claims-00000-00099.json"
     ))?;
     let declared = row["claims"].as_array().ok_or("wand claims")?;
-    let items = ["oteryn:item.tibia.i3068", "oteryn:item.tibia.i11609"];
-    assert_eq!(declared.len(), items.len());
-    let mut keys = Vec::new();
-    for (i, claim) in declared.iter().enumerate() {
+    let items = [
+        "oteryn:item.tibia.i2835",
+        "oteryn:item.tibia.i3068",
+        "oteryn:item.tibia.i11609",
+    ];
+    assert_eq!(declared.len(), items.len() - 1);
+    // The callback mints its own claim before either chest counts toward completion.
+    let mut keys = vec![book["key"].as_str().ok_or("letter claim")?];
+    claims(h, &player, &keys, 1).await?;
+    for claim in declared {
         let key = claim["key"].as_str().ok_or("claim key")?;
         let placement = &definition(&shard, key)?["placements"][0];
         let pos = &placement["source_binding"]["project_position"];
