@@ -13,6 +13,7 @@ use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
 use oteryn_protocol_oteryn::{
     npc_service::NpcIntentDisposition::{Ok as Accepted, Rejected},
     world_object::UseDisposition::{Committed, Locked, NothingToUse},
+    world_spatial::StepDirection::{East, North},
 };
 use serde_json::Value;
 use std::sync::OnceLock;
@@ -28,12 +29,34 @@ fn west(p: Position) -> Position {
     Position { x: p.x - 1, ..p }
 }
 
+fn cell(row: &Value) -> TestResult<Position> {
+    #[derive(serde::Deserialize)]
+    struct Cell {
+        x: u16,
+        y: u16,
+        floor: i8,
+    }
+    let Cell { x, y, floor } = serde_json::from_value(row.clone())?;
+    Ok(Position {
+        x,
+        y,
+        floor: -floor,
+    })
+}
+
 #[test]
 fn white_raven_ghostlands_slice() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     let diary = callback("white-raven-monks-diary")?;
+    let diary_text = diary
+        .item_reward()
+        .as_ref()
+        .and_then(|r| r.text.as_ref())
+        .and_then(|t| t.root())
+        .ok_or("Fugio's diary text")?
+        .to_owned();
     static QUEST: OnceLock<String> = OnceLock::new();
     let quest = QUEST.get_or_init(|| diary.quest);
     let corpse = diary.selector.native.ok_or("diary corpse")?;
@@ -54,9 +77,7 @@ fn white_raven_ghostlands_slice() -> TestResult {
             .iter()
             .find(|r| r["declaration"]["npc"] == npc)
             .ok_or("NPC placement")?;
-        let mut p: Position = serde_json::from_value(row["declaration"]["cell"].clone())?;
-        p.floor = -p.floor;
-        Ok(p)
+        cell(&row["declaration"]["cell"])
     };
     let fisher = site(NPCS[0])?;
     let abbot = site(NPCS[1])?;
@@ -72,7 +93,20 @@ fn white_raven_ghostlands_slice() -> TestResult {
         .ok_or("crypt door")?;
     let (x, y, z): (u16, u16, i8) = serde_json::from_value(gate["position"].clone())?;
     let door = Position { x, y, floor: -z };
-    let mut areas = vec![fisher, abbot, coffin, door, corpse.position];
+    let routes: Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../content/src/content/npc_catalogue/travel_routes.json"
+    )))?;
+    let route = routes
+        .as_array()
+        .ok_or("routes")?
+        .iter()
+        .find(|r| r["key"] == "oteryn:service.travel.dalbrect/isle_of_kings")
+        .ok_or("passage")?;
+    assert_eq!(route["price"], 10);
+    assert_eq!(route["premium"], false);
+    let landing = cell(route)?;
+    let mut areas = vec![fisher, abbot, coffin, door, corpse.position, landing];
     for name in SWITCHES {
         areas.push(callback(name)?.selector.position.ok_or("lever")?);
     }
@@ -134,15 +168,7 @@ fn white_raven_ghostlands_slice() -> TestResult {
             )
             .await?;
             assert_eq!(j.talk(dalbrect, &["hi", "passage", "yes"]).await?, Accepted);
-            // Crystal 201189f8 data-global/npc/dalbrect.lua:125-131.
-            assert_eq!(
-                j.position().await?,
-                Position {
-                    x: 32190,
-                    y: 31957,
-                    floor: -6
-                }
-            );
+            assert_eq!(j.position().await?, landing);
             assert!(j.inventory().await?.is_empty());
             let threshold = Position {
                 x: door.x + 1,
@@ -156,7 +182,7 @@ fn white_raven_ghostlands_slice() -> TestResult {
             assert_eq!(j.talk(costello, &["hi", "diary", "yes"]).await?, Rejected);
             j.seat(threshold).await?;
             j.use_at(door, 1, Committed).await?;
-            open_walls(j).await?;
+            let outside = open_walls(j).await?;
             j.seat(west(corpse.position)).await?;
             j.use_at(corpse.position, corpse.ordinal, Committed).await?;
             assert_eq!(
@@ -164,6 +190,27 @@ fn white_raven_ghostlands_slice() -> TestResult {
                 [("oteryn:item.tibia.i3212".to_owned(), 1)]
             );
             investigation(j, false).await?;
+            let written: String = sqlx::query_scalar(
+                "SELECT t.text FROM game_item_texts t JOIN game_item_instances i USING(item_instance_id)
+                 WHERE i.definition_production_key=$1 AND i.lifecycle=1 LIMIT 1",
+            ).bind("oteryn:item.tibia.i3212").fetch_one(&j.h.pool).await?;
+            assert_eq!(written, diary_text);
+            // Crystal startup/tables/teleport.lua:701-706, exit 38014.
+            let exits: Value = serde_json::from_str(include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/transitions/teleports-00000-00499.json"
+            )))?;
+            let exit = exits["records"]
+                .as_array()
+                .ok_or("transitions")?
+                .iter()
+                .map(|r| &r["declaration"])
+                .find(|r| cell(&r["to"]).ok() == Some(outside))
+                .ok_or("Ghostlands exit")?;
+            j.seat(west(cell(&exit["from"])?)).await?;
+            j.advance_clock(2)?;
+            j.step(East).await?;
+            assert_eq!(j.position().await?, outside);
             j.seat(south(abbot)).await?;
             assert_eq!(j.talk(costello, &["hi", "diary", "yes"]).await?, Accepted);
             let reward = [("oteryn:item.tibia.i3214".to_owned(), 1)];
@@ -189,7 +236,7 @@ async fn investigation(j: &Journey<'_, '_, '_>, done: bool) -> TestResult {
     Ok(())
 }
 
-async fn open_walls(j: &mut Journey<'_, '_, '_>) -> TestResult {
+async fn open_walls(j: &mut Journey<'_, '_, '_>) -> TestResult<Position> {
     let scripts: Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../../content/quests/mechanic-tables/r4_the_queen_of_the_banshees.json"
@@ -223,9 +270,16 @@ async fn open_walls(j: &mut Journey<'_, '_, '_>) -> TestResult {
         assert!(!map.facts.base_hidden(key));
         j.seat(south(target.position)).await?;
         j.use_at(target.position, target.ordinal, Committed).await?;
-        walls.push(key);
+        walls.push((key, wall));
         let map = j.owner.bundle_map().ok_or("Ghostlands")?;
-        assert!(walls.iter().all(|&k| map.facts.base_hidden(k)));
+        assert!(walls.iter().all(|&(k, _)| map.facts.base_hidden(k)));
     }
-    Ok(())
+    let outside = south(walls[1].1);
+    j.seat(outside).await?;
+    for (_, wall) in walls.into_iter().rev() {
+        j.advance_clock(2)?;
+        j.step(North).await?;
+        assert_eq!(j.position().await?, wall);
+    }
+    Ok(outside)
 }
