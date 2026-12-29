@@ -458,7 +458,7 @@ async fn exercise(
         assert_eq!(experience(h).await? - xp, row.experience.ok_or("task XP")?);
         assert_eq!(
             value(owner, authority, quest::REPEAT_STORAGE_BASE + key).await?,
-            round
+            if row.repeat_limit.is_some() { round } else { 0 }
         );
         defeat_boss(owner, admitted, h, authority, boss, &mut command).await?;
         journal_at(
