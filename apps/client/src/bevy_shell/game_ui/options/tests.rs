@@ -611,6 +611,8 @@ fn console_display_checkboxes_edit_independent_options() -> TestResult {
 mod batch11_hotkeys;
 mod batch11_mouse;
 mod batch11_window;
+mod batch13_loot;
+mod batch13_window;
 mod sound;
 
 #[test]
