@@ -41,14 +41,15 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/chest.lua:1540-1555",
-        "tibiawiki:Twinkiller Rune (Book):2023-07-28:reward-room-parchment"
+        "tibiawiki:Twinkiller Rune (Book):2023-07-28:reward-room-parchment",
+        "tibiawiki:Twinkiller Rune (Book):1022096:letter-text"
       ],
       "requires_world_admission": true,
       "effects": {
         "item_reward": {
           "item": "oteryn:item.tibia.i2835",
           "count": 1,
-          "text": "Twinkiller Rune\n\nGelunidas, my patience is wearing thin. Send the rune you promised so I can try it for myself. If it proves useful, expect a larger order. The rumours of my death were premature. Fulfil our bargain before I come to Demona to collect it.\n\nFerumbras"
+          "text": "Twinkiller Rune\n\nDear Gelunidas,\nI request that you send me the twinkiller-rune I ordered some months ago immediately. If I am convinced that they work as promised I will order them in greater numbers. They might be handy in my next schemes. As this letter should show you, the tales of my death are wildly exagerated. I hope you and your warlock brethren did not think you get off the hook that easy? If you don't work on the stuff I ordered and I do not receive the stuff I ordered in time, be prepared for a visit. You won't like my new friends that I would introduce to you.\n\nFerumbras"
         }
       }
     }
