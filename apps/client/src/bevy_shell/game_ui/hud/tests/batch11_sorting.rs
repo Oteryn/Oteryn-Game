@@ -176,7 +176,7 @@ fn field(app: &mut App, value: &str) -> Option<Entity> {
     world
         .query::<(Entity, &EditableText)>()
         .iter(world)
-        .find_map(|(entity, text)| (text.value().to_string() == value).then_some(entity))
+        .find_map(|(entity, text)| (text.value() == value).then_some(entity))
 }
 
 /// Header menu, Edit Lists, the order's field, Save list, Close.
@@ -185,7 +185,8 @@ fn choose(live: &mut Live, before: &str, wanted: &str) -> TestResult {
     client.click("the list menu", |app| {
         command_button(app, |command| matches!(command, Command::BattleMenu))
     })?;
-    client.click("Edit Lists", |app| {
+    // The entry is the last one of the menu, which is longer than the widget's page.
+    client.click_scrolled("Edit Lists", |app| {
         command_button(app, |command| matches!(command, Command::BattleListEditor))
     })?;
     client.wait("the order's field", |app| field(app, before).is_some())?;

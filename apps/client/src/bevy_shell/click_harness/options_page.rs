@@ -118,7 +118,9 @@ impl Client {
                 .into_iter()
                 .rfind(|entity| world.get::<ScrollArea>(*entity).is_some())
                 .ok_or_else(|| format!("{what} is not shown and in no page"))?;
-            let area = self.place(page)?;
+            let area = self
+                .place(page)
+                .map_err(|fault| format!("{}: the page of {what} {fault}", self.size))?;
             let below = world
                 .get::<bevy::ui::UiGlobalTransform>(entity)
                 .is_some_and(|at| at.translation.y > area.center().y);
@@ -235,18 +237,24 @@ impl Client {
         self.wait("the typed text", |app| {
             find(app)
                 .and_then(|field| app.world().get::<EditableText>(field))
-                .is_some_and(|field| field.value().to_string() == text)
+                .is_some_and(|field| field.value() == text)
         })
     }
 
-    /// Waits until the window shows a text with this part.
+    /// Waits until the window shows a text with this part. The toolbar's own options dialog
+    /// repeats the feedback in a text without a size while the Options window is in use.
     pub fn option_reads(&mut self, part: &str) -> TestResult {
         self.option_reach(part, |app| {
             let world = app.world_mut();
             world
-                .query::<(Entity, &Text)>()
+                .query::<(Entity, &Text, &ComputedNode, &InheritedVisibility)>()
                 .iter(world)
-                .find_map(|(entity, text)| text.0.contains(part).then_some(entity))
+                .find_map(|(entity, text, node, visibility)| {
+                    (text.0.contains(part)
+                        && visibility.get()
+                        && node.size().cmpgt(Vec2::ZERO).all())
+                    .then_some(entity)
+                })
         })
     }
 

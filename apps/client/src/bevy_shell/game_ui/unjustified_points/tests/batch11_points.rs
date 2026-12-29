@@ -7,6 +7,7 @@ use crate::{
     },
     combat_input::PlayCommand,
 };
+use oteryn_client_runtime::raw_feature::FeatureCommand;
 
 fn toolbar_button(app: &mut App) -> Option<Entity> {
     let world = app.world_mut();
@@ -51,6 +52,33 @@ fn red_seconds(app: &mut App) -> Option<u64> {
     })
 }
 
+/// The window's question for the PvP status. The client asks for the party icons with the same
+/// command, without a payload, and has one question open at a time; the server answers those.
+fn status_query(client: &mut Client) -> TestResult<FeatureCommand> {
+    // The icons are asked for once a second and the status every two.
+    for _ in 0..8 {
+        let query = client.command("PvP status", |command| match command {
+            PlayCommand::Feature(command) if command.kind == 155 => Some(command),
+            _ => None,
+        })?;
+        if !query.payload.is_empty() {
+            assert_eq!(query.payload, [8, 1]);
+            return Ok(query);
+        }
+        client.outbox.bevy_pvp_result(
+            &query,
+            &GatedCommandResult {
+                command_id: 1,
+                status: oteryn_session::CommandStatus::Accepted,
+                server_sequence: 1,
+                payload: Vec::new(),
+            },
+        );
+    }
+    let panel = client.link()?.party_skull_panel();
+    Err(format!("only questions for the icons; {panel:?}").into())
+}
+
 /// OTClient's `game_unjustifiedpoints` shows the kills left of each period and the skull time.
 #[test]
 fn the_server_reply_sets_the_remaining_kills_and_the_skull_timer() -> TestResult {
@@ -61,10 +89,7 @@ fn the_server_reply_sets_the_remaining_kills_and_the_skull_timer() -> TestResult
                 Ok(())
             })?;
             client.click("Unjustified Points", toolbar_button)?;
-            let query = client.command("PvP status", |command| match command {
-                PlayCommand::Feature(command) if command.kind == 155 => Some(command),
-                _ => None,
-            })?;
+            let query = status_query(&mut client)?;
             let status = PvpStatus {
                 points_milli: [1_000, 3_000, 9_000],
                 red_limits_milli: [3_000, 5_000, 10_000],
@@ -89,7 +114,13 @@ fn the_server_reply_sets_the_remaining_kills_and_the_skull_timer() -> TestResult
                     .iter(world)
                     .next()
             })?;
-            client.wait("the red skull's time", |app| red_seconds(app).is_some())?;
+            if let Err(error) =
+                client.wait("the red skull's time", |app| red_seconds(app).is_some())
+            {
+                let shown = details(&mut client.app);
+                let panel = client.link()?.party_skull_panel();
+                return Err(format!("{error}; details {shown:?}, {panel:?}").into());
+            }
             let left: Vec<String> = details(&mut client.app)
                 .into_iter()
                 .filter(|line| line.contains(" points left "))

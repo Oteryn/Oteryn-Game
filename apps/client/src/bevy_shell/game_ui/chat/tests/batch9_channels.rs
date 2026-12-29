@@ -13,6 +13,7 @@ use oteryn_session::test_support::wire::{
         line_extended, private_channel, public_channels,
     },
     npc_service::{self, NpcConversation, NpcConversationState, NpcTradeWindow},
+    presentation,
     world_spatial::ActorPosition,
     world_spatial_entities::EntityRef,
 };
@@ -115,14 +116,24 @@ fn member(size: [u32; 2], rank: u8) -> TestResult<Live> {
             6,
             chat::CAPABILITY_CHAT_V1,
             guild_room::CAPABILITY_CHAT_GUILD_ROOM_V1,
+            // A monster's speech comes with the ambient sounds; without them it ends the session.
+            presentation::CAPABILITY_AMBIENT_SOUND_V1,
             line_extended::CAPABILITY_CHAT_LINE_SEQUENCE_V1,
         ],
-        &[DomainSnapshot {
-            domain_id: chat::STATE_DOMAIN_CHAT,
-            revision: 0,
-            snapshot_type: guild_room::SNAPSHOT_TYPE_GUILD_CHAT_V1,
-            payload: &snapshot,
-        }],
+        &[
+            DomainSnapshot {
+                domain_id: chat::STATE_DOMAIN_CHAT,
+                revision: 0,
+                snapshot_type: guild_room::SNAPSHOT_TYPE_GUILD_CHAT_V1,
+                payload: &snapshot,
+            },
+            DomainSnapshot {
+                domain_id: presentation::STATE_DOMAIN_AMBIENT_SOUND,
+                revision: 0,
+                snapshot_type: 1,
+                payload: &[],
+            },
+        ],
     )?;
     ready(&mut live)?;
     live.client.wait("the guild channel", |app| {

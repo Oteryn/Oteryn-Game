@@ -138,6 +138,29 @@ fn value(app: &mut App, index: usize) -> String {
         .unwrap_or_default()
 }
 #[test]
+fn a_button_works_while_the_field_that_lost_the_focus_clears_its_ime() -> TestResult {
+    let (mut app, editor) = editor_app()?;
+    // The text widget queues the clear when the press moves the focus to the button; a typed
+    // letter still refuses it.
+    for (edit, captures) in [
+        (bevy::text::TextEdit::Insert("a".into()), false),
+        (bevy::text::TextEdit::clear_ime_compose(), true),
+    ] {
+        for mut text in app
+            .world_mut()
+            .query::<&mut EditableText>()
+            .iter_mut(app.world_mut())
+        {
+            text.pending_edits.clear();
+            text.queue_edit(edit.clone());
+        }
+        control(&mut app, Control::Capture);
+        let editor = app.world().get::<Editor>(editor).ok_or("editor")?;
+        assert_eq!(editor.capturing, captures, "{}", editor.feedback);
+    }
+    Ok(())
+}
+#[test]
 fn capture_key_reports_conflicts_without_replacing_bindings() -> TestResult {
     let (mut app, editor) = editor_app()?;
     set_value(&mut app, 1, "hello");
