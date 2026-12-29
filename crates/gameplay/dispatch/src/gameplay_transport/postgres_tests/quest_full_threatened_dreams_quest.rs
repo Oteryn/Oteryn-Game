@@ -191,8 +191,13 @@ fn scenario(configured_admin: &str) -> TestResult {
     for number in 1..=5 {
         objects.push(find(&format!("/fairy-release-{number}"))?);
     }
+    let mut anchors = Vec::new();
     for (kind, _, _, _, _) in LIGHTS {
-        tiles.push(site(&format!("/light-{kind}-gather"))?);
+        let row = find(&format!("/light-{kind}-gather"))?;
+        let anchor = row.selector.native.as_ref().ok_or("light anchor")?;
+        assert_eq!(anchor.ordinal, 0);
+        tiles.push(anchor.position);
+        anchors.push((anchor.position, anchor.appearance));
         for n in 1..=5 {
             objects.push(find(&format!("/light-{kind}-{n}"))?);
         }
@@ -206,12 +211,18 @@ fn scenario(configured_admin: &str) -> TestResult {
         }
         props.push((prop.position, prop.appearance, Default::default()));
     }
-    let world = super::quest_catalogue_chests_fixtures::catalogue_source_worlds(
-        std::slice::from_ref(&chest),
-        &props,
-        &tiles,
-        false,
-    )?;
+    let (x, y, floor) = chest.position;
+    let book_site = Position { x, y, floor };
+    tiles.extend([west(book_site), west(west(book_site))]);
+    props.push((
+        book_site,
+        chest.appearance,
+        oteryn_world_bundle::sector::Attrs {
+            unique: (chest.unique != 0).then_some(chest.unique),
+            ..Default::default()
+        },
+    ));
+    let world = journey_world(&tiles, &props, &anchors, camp)?;
     run(async |admin| {
         assert!(
             admin == configured_admin,
@@ -767,6 +778,18 @@ fn scenario(configured_admin: &str) -> TestResult {
             relocate(&owner, actor, session, home).await?;
             say!(valindara, "hi", "swan cloak");
             h.root.set_test_quest_clock(1_700_000_000)?;
+            // Each pond mints a separate stack. Store them in the 24-slot Blossom Bag.
+            use crate::gameplay_transport::{
+                item_move::{LoopMoveResult, LoopTarget},
+                item_view::ItemKey,
+            };
+            let bag: Vec<u8> = sqlx::query_scalar(
+                "SELECT uuid_send(item_instance_id) FROM game_item_instances
+                 WHERE lifecycle=1 AND definition_production_key='oteryn:item.tibia.i25780'",
+            )
+            .fetch_one(&h.pool)
+            .await?;
+            let bag = ItemKey::Instance(bag.as_slice().try_into()?);
             for n in 0..20 {
                 if n == 8 || n == 16 {
                     h.root.advance_test_quest_clock(72000)?;
@@ -793,6 +816,26 @@ fn scenario(configured_admin: &str) -> TestResult {
                 assert_eq!(
                     quantity(&h, "oteryn:item.tibia.i26181").await?,
                     i64::try_from(5 * (n + 1))?
+                );
+                let stack: Vec<u8> = sqlx::query_scalar(
+                    "SELECT uuid_send(i.item_instance_id) FROM game_item_instances i
+                     JOIN game_item_container_entries e USING(item_instance_id)
+                     JOIN game_item_container_slots s ON s.item_instance_id=e.parent_item_instance_id
+                     WHERE i.lifecycle=1 AND i.definition_production_key='oteryn:item.tibia.i26181'"
+                ).fetch_one(&h.pool).await?;
+                owner.clock_origin -= std::time::Duration::from_secs(2);
+                assert_eq!(
+                    super::quest_collect_owed_fixtures::move_item(
+                        &owner,
+                        actor,
+                        admitted.item_fence.ok_or("feather fence")?,
+                        5000 + u64::try_from(n)?,
+                        stack.as_slice().try_into()?,
+                        LoopTarget::Container(bag)
+                    )
+                    .await,
+                    LoopMoveResult::Committed,
+                    "store pond collection {n}"
                 );
             }
             relocate(&owner, actor, session, home).await?;
@@ -1198,4 +1241,153 @@ async fn harvest(
         UseDisposition::Committed
     );
     Ok(())
+}
+
+// Like catalogue_source_worlds, with specific ground (ordinal zero) for direct vessel use.
+fn journey_world(
+    cells: &[Position],
+    props: &[(Position, u16, oteryn_world_bundle::sector::Attrs)],
+    anchors: &[(Position, u16)],
+    start: Position,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    use oteryn_world_bundle::{bundle, sector};
+    use std::collections::{BTreeMap, BTreeSet};
+    let (bytes, mut pins) = crate::map::boot::tests::bundle();
+    let mut data = bundle::read(&bytes)?;
+    data.manifest.palette.truncate(1);
+    let mut appearances = BTreeMap::new();
+    let mut tiles = BTreeMap::<(i8, u16, u16), sector::Tile>::new();
+    let ground = |p: oteryn_gameplay_quests::quest::world_callbacks::Position| sector::Tile {
+        x: p.x,
+        y: p.y,
+        flags: 0,
+        house: 0,
+        zones: Vec::new(),
+        items: vec![sector::Item {
+            palette: 0,
+            depth: 0,
+            attrs: Default::default(),
+        }],
+    };
+    for p in cells {
+        tiles
+            .entry((p.floor, p.y, p.x))
+            .or_insert_with(|| ground(*p));
+    }
+    for (p, appearance, attrs) in props {
+        let palette = if let Some(index) = appearances.get(appearance) {
+            *index
+        } else {
+            let index = u32::try_from(data.manifest.palette.len())?;
+            data.manifest.palette.push(bundle::PaletteEntry {
+                key: format!("oteryn:terrain.tibia.i{appearance}"),
+                family: bundle::Family::Terrain,
+                id: index,
+                terrain: Some(bundle::Terrain {
+                    blocks_projectile: None,
+                    kind: bundle::TerrainKind::Common,
+                    walkable: None,
+                    ground_speed: None,
+                }),
+            });
+            appearances.insert(*appearance, index);
+            index
+        };
+        tiles
+            .entry((p.floor, p.y, p.x))
+            .or_insert_with(|| ground(*p))
+            .items
+            .push(sector::Item {
+                palette,
+                depth: 0,
+                attrs: attrs.clone(),
+            });
+    }
+    for (p, appearance) in anchors {
+        let palette = u32::try_from(data.manifest.palette.len())?;
+        data.manifest.palette.push(bundle::PaletteEntry {
+            key: format!("oteryn:terrain.tibia.i{appearance}"),
+            family: bundle::Family::Terrain,
+            id: palette,
+            terrain: Some(bundle::Terrain {
+                blocks_projectile: None,
+                kind: bundle::TerrainKind::Ground,
+                walkable: Some(true),
+                ground_speed: Some(150),
+            }),
+        });
+        tiles
+            .get_mut(&(p.floor, p.y, p.x))
+            .ok_or("gathering ground")?
+            .items[0]
+            .palette = palette;
+    }
+    let coordinates: Vec<_> = tiles.keys().copied().collect();
+    data.manifest.world = bundle::Extent {
+        min_x: coordinates
+            .iter()
+            .map(|(_, _, x)| *x)
+            .min()
+            .ok_or("source minimum x")?,
+        min_y: coordinates
+            .iter()
+            .map(|(_, y, _)| *y)
+            .min()
+            .ok_or("source minimum y")?,
+        max_x: coordinates
+            .iter()
+            .map(|(_, _, x)| *x)
+            .max()
+            .ok_or("source maximum x")?
+            + 1,
+        max_y: coordinates
+            .iter()
+            .map(|(_, y, _)| *y)
+            .max()
+            .ok_or("source maximum y")?
+            + 1,
+        floors: coordinates
+            .iter()
+            .map(|(floor, _, _)| *floor)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect(),
+    };
+    let mut grouped = BTreeMap::<(i8, u16, u16), Vec<sector::Tile>>::new();
+    for ((floor, y, x), tile) in tiles {
+        grouped
+            .entry((floor, y / 32, x / 32))
+            .or_default()
+            .push(tile);
+    }
+    let sectors: Vec<_> = grouped
+        .into_iter()
+        .map(|((floor, sy, sx), tiles)| bundle::Sector {
+            floor,
+            sx,
+            sy,
+            tiles,
+        })
+        .collect();
+    let bytes = oteryn_world_bundle::writer::write(&data.manifest, &sectors, &Default::default())?;
+    pins.digest = bundle::read(&bytes)?.digest;
+    let base = crate::map::load(&bytes, &pins).map_err(super::fixture::debug)?;
+    crate::map::boot::boot(
+        &bytes,
+        &crate::map::boot::BootPins {
+            map_revision: crate::map::overlay::map_revision(&base),
+            bundle: pins,
+            start: crate::map::overlay::TilePos {
+                x: start.x,
+                y: start.y,
+                floor: start.floor,
+            },
+        },
+        crate::foundation::WorldId::decode(&super::fixture::id(42))
+            .map_err(super::fixture::debug)?,
+        crate::foundation::ChannelId::decode(&super::fixture::id(43))
+            .map_err(super::fixture::debug)?,
+        |key| crate::map::boot::native_item_definition(None, key),
+    )
+    .map_err(super::fixture::debug)
 }
