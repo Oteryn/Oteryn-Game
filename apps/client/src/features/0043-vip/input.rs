@@ -3,7 +3,7 @@ pub(in crate::play) mod account;
 use crate::combat_input::PlayCommand;
 use crate::play::{PlayLink, activity_scope::PanelRead, mailbox::{Mailbox, lock}};
 use oteryn_client_ui::vip::{Intent, request};
-use oteryn_input_actions::{ButtonState, Modifier, NormalizedInputEvent};
+use oteryn_input_actions::NormalizedInputEvent;
 
 impl PlayLink {
     #[cfg(bevy_shell)]
@@ -37,9 +37,6 @@ impl PlayLink {
         submit(&mut lock(&self.mailbox), &self.commands, intent);
     }
     pub fn vip_input(&self, events: &[NormalizedInputEvent]) -> bool {
-        if events.iter().any(|event| matches!(event,NormalizedInputEvent::Key {code,state:ButtonState::Pressed,modifiers,repeat:false} if *code==oteryn_input_actions::KeyCode::KEY_F && modifiers.contains(Modifier::Control) && modifiers.contains(Modifier::Alt) && !modifiers.contains(Modifier::Shift) && !modifiers.contains(Modifier::Super))) {
-            self.account_friends_open();return true;
-        }
         if !oteryn_client_ui::vip::open_key(events) {
             return false;
         }

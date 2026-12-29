@@ -150,7 +150,7 @@ fn text(mailbox: &Mailbox) -> String {
 pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail::view::form::Form {
     use crate::play::feature_0115_mail::view::form::Form;
     Form {
-        title: "Account Friends — Ctrl+Alt+F",
+        title: "Account Friends",
         labels: &[
             "Character name",
             "Session friend handle",
@@ -267,7 +267,7 @@ mod tests {
         let form = FeatureForm::all()
             .iter()
             .copied()
-            .find(|form| form.title(&link) == "Account Friends — Ctrl+Alt+F")
+            .find(|form| form.title(&link) == "Account Friends")
             .ok_or("Account Friends form")?;
         let reply = |view: &str| oteryn_client_runtime::vip::VipResponse {
             status: oteryn_session::CommandStatus::Accepted,

@@ -210,10 +210,7 @@ pub(super) fn windows(app: &mut App) -> BTreeMap<&'static str, bool> {
         ("stash", link.stash_panel().open),
         ("tasks", link.task_board_panel().open),
         ("tibia.boss_slots", bosses && slots),
-        (
-            "tibia.friends",
-            form_open(link, "Account Friends — Ctrl+Alt+F"),
-        ),
+        ("tibia.friends", form_open(link, "Account Friends")),
         ("tibia.imbuement_tracker", link.imbue_panel().tracker_open),
         ("tibia.lens_help", link.lens_active()),
         ("tibia.quest_tracker", link.quest_tracker_visible()),

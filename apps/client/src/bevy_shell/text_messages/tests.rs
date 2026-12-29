@@ -317,7 +317,7 @@ fn otc_textmsg_existing_notice_controls_apply_to_screen_areas() -> TestResult {
         assert!(
             host.play.as_ref().ok_or("play")?.view.notification_input(&[
                 NormalizedInputEvent::Key {
-                    code: KeyCode::new(69)?,
+                    code: KeyCode::new(65)?,
                     state: ButtonState::Pressed,
                     modifiers: Modifiers::one(Modifier::Control)
                         .with(Modifier::Alt)

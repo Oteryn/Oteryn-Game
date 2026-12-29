@@ -2,7 +2,7 @@ use crate::cyclopedia_map::*;
 use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
 #[test]
 fn pc06_cyclopedia_map_shortcut_and_request_gate() -> Result<(), Box<dyn std::error::Error>> {
-    let code = KeyCode::new(7)?;
+    let code = KeyCode::new(27)?;
     let modifiers = Modifiers::one(Modifier::Control).with(Modifier::Alt);
     let event = |state, modifiers, repeat| NormalizedInputEvent::Key {
         code,

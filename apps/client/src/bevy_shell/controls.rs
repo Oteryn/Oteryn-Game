@@ -251,13 +251,7 @@ impl HostOwner {
             || self.controls.container(&play.link, &routed, generation)
             || play.link.player_trade_input(&routed)
             || play.link.item_forge_input(&routed)
-            || (routed.iter().any(|event| {
-                matches!(
-                    event,
-                    NormalizedInputEvent::Key { code, .. }
-                        if code.get() == 25 || *code == oteryn_input_actions::KeyCode::KEY_F
-                )
-            }) && play.link.vip_input(&routed))
+            || play.link.vip_input(&routed)
             || play.link.wheel_input(&routed)
         {
             return;
@@ -288,7 +282,6 @@ impl HostOwner {
             || play.link.training_input(&routed)
             || play.link.guild_bank_input(&routed)
             || play.link.timed_item_input(&routed)
-            || play.link.premium_overview_input(&routed)
             || play.link.character_info_input(&routed)
             || play.link.raid_schedule_input(&routed)
             || play.link.guild_war_input(&routed)

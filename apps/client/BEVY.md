@@ -176,7 +176,7 @@ With no text field focused, the existing gameplay shortcuts open:
 - **Ctrl+Shift+P:** Weapon proficiency. Requests the existing server catalogue,
   shows weapon levels and XP progress, and offers perks only at reached levels.
   This protocol has no server event that opens this window.
-- **Ctrl+Shift+H:** Houses. Query the town catalogue and select a numbered row.
+- **Houses** (toolbar button; Ctrl+Shift+H opens the banker hireling). Query the town catalogue and select a numbered row.
   Enter a maximum gold bid and CONFIRM, then Bid to submit an auction bid.
   Owned / incoming loads the separate ownership catalogue; its Previous/Next
   buttons page through owned houses and incoming offers. Use its numbered row
@@ -238,7 +238,8 @@ then Send. The window uses the protocol-supported Name, Statement and Bot report
 types; legacy OTClient moderation penalties are not report actions in this protocol.
 
 **Ctrl+Alt+Z:** explored-world overview (satellite map), exact modifiers; arrows pan,
-Escape or Close dismisses it. F10 stays audio mute and Ctrl+Alt+Shift+F10 notice banners.
+Escape or Close dismisses it. F10 stays audio mute and Ctrl+Alt+Shift+F10 notice banners
+(F11 popups, F8 dismisses the current notices).
 Like every shortcut it is ignored while a modal window or text field has focus.
 
 The gameplay toolbar opens the retained window owners or reveals their HUD panels;

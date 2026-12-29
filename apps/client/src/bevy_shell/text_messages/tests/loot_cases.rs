@@ -186,7 +186,7 @@ fn confirmed_loot_paints_each_item_at_its_own_value() -> TestResult {
             .ok_or("play")?
             .view
             .notification_input(&[NormalizedInputEvent::Key {
-                code: KeyCode::new(69)?,
+                code: KeyCode::new(65)?,
                 state: ButtonState::Pressed,
                 modifiers: Modifiers::one(Modifier::Control)
                     .with(Modifier::Alt)

@@ -496,7 +496,7 @@ fn dismiss_screen_messages_clears_projected_speech() -> Result<(), Box<dyn std::
             .ok_or("play")?
             .view
             .notification_input(&[NormalizedInputEvent::Key {
-                code: KeyCode::new(69)?,
+                code: KeyCode::new(65)?,
                 state: ButtonState::Pressed,
                 modifiers: Modifiers::one(Modifier::Control)
                     .with(Modifier::Alt)

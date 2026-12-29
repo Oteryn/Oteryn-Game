@@ -1,15 +1,13 @@
 //! The entrance map of the house window, opened for several rows in the whole client.
 use super::super::houses::Field;
 use crate::{
-    bevy_shell::click_harness::{
-        Client, SIZES, TestResult, player_keys::button_captioned, scenario,
+    bevy_shell::{
+        click_harness::{Client, SIZES, TestResult, player_keys::button_captioned, scenario},
+        owner::HostOwner,
     },
     play::Outbox,
 };
-use bevy::{
-    input::{ButtonState, keyboard::Key},
-    prelude::*,
-};
+use bevy::prelude::*;
 
 /// The field with the number of the selected row.
 const ROW: usize = 2;
@@ -49,17 +47,11 @@ fn the_entrance_map_follows_the_row_that_the_player_chooses() -> TestResult {
                 link.bevy_house_map_fixture();
                 Ok(())
             })?;
-            let held = [
-                (KeyCode::ControlLeft, Key::Control),
-                (KeyCode::ShiftLeft, Key::Shift),
-            ];
-            for (code, key) in held.clone() {
-                client.key(code, key, ButtonState::Pressed)?;
-            }
-            client.type_text(&[(KeyCode::KeyH, "H")])?;
-            for (code, key) in held {
-                client.key(code, key, ButtonState::Released)?;
-            }
+            client
+                .app
+                .world_mut()
+                .non_send_mut::<HostOwner>()
+                .request_toolbar_house();
             client.wait("the house window", |app| row_field(app).is_some())?;
 
             let mut expected = [

@@ -35,7 +35,7 @@
     "id": "0197-cyclopedia-tracker-open",
     "status": "supported",
     "context": "gameplay",
-    "chord": "CTRL+R",
+    "chord": "CTRL+ALT+SHIFT+W",
     "entry": "input.rs::open_key"
   },
   {
