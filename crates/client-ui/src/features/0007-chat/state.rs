@@ -188,7 +188,6 @@ impl Console {
     pub fn tab_unread(&self, channel: Option<&ChannelTab>) -> bool {
         channel.map_or(self.unread_local, |tab| self.unread_channels.contains(tab))
     }
-    /// Record an incoming line at receipt time, while the current selection is known.
     /// OTClient's `onTalk` drops the line of an ignored player when it arrives, so allowing the
     /// player later does not bring it back.
     pub fn judge_arrivals(&mut self, own_name: &str) {
@@ -199,6 +198,7 @@ impl Console {
                     .is_some_and(|name| name.eq_ignore_ascii_case(own_name))
         });
     }
+    /// Record an incoming line at receipt time, while the current selection is known.
     pub fn receive_line(&mut self, line: &oteryn_client_runtime::chat::ChatLine, own_name: &str) {
         use oteryn_client_runtime::chat::ChatLine;
         if matches!(line, ChatLine::Dropped)
