@@ -108,19 +108,21 @@ async fn play(
         })
         .ok_or("Prince spawn")?;
     let [x, _, y, _, floor, _] = spawn.area;
-    move_actor(
-        owner,
-        admitted.runtime_actor.ok_or("player")?,
-        MovementLocalPosition {
-            x: x - 1,
-            y,
-            floor: i16::try_from(floor)?,
-        },
-    )
-    .await?;
+    let actor = admitted.runtime_actor.ok_or("player")?;
+    let tower = MovementLocalPosition {
+        x: x - 1,
+        y,
+        floor: i16::try_from(floor)?,
+    };
+    move_actor(owner, actor, tower).await?;
 
     // Even the early Prince counts for Nemesis, independently of trial order.
     for kills in 2..=reward.goal + 1 {
+        // Lure the second half one square north. The fixture has no background
+        // decay worker and a single ground stack fills after 64 corpses.
+        if kills == reward.goal / 2 + 1 {
+            move_actor(owner, actor, MovementLocalPosition { y: y - 1, ..tower }).await?;
+        }
         if kills > 2 {
             death(owner, admitted, &prince.creature, 23000 + u64::from(kills)).await?;
         }
