@@ -8,6 +8,7 @@ use oteryn_client_runtime::{
     server_mechanic::{CommandStatus, ServerMechanicCommand, ServerMechanicResponse},
 };
 use oteryn_renderer::TileCoord;
+mod batch16_clicks;
 #[path = "entry_tests.rs"]
 mod entry_tests;
 type ResultTest = Result<(), Box<dyn std::error::Error>>;
