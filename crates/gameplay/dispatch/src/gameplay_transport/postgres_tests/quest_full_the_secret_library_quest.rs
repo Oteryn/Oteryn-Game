@@ -130,6 +130,8 @@ fn dedoras_high_and_dry_postgres() -> TestResult {
                 NpcIntentDisposition::Ok
             );
             assert_eq!(stage(j.h, isle).await?, Some(4));
+            let entry = callback("secret-library/scythe-entry")?;
+            assert_eq!(stage(j.h, &entry.storage[0].track).await?, Some(1));
             Ok(())
         },
     )
