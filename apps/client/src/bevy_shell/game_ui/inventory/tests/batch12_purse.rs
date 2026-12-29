@@ -35,12 +35,18 @@ fn the_store_inbox_button_asks_for_the_items_and_shows_the_ones_in_the_inbox() -
                 outbox.bevy_cyclopedia_initialize(true, false, false);
                 Ok(())
             })?;
-            assert!(!texts(&mut client.app).iter().any(|text| text == "Store Inbox"));
+            assert!(
+                !texts(&mut client.app)
+                    .iter()
+                    .any(|text| text == "Store Inbox")
+            );
             client.click("the store inbox button", purse)?;
             client.wait("the window", |app| {
                 texts(app).iter().any(|text| text == "Store Inbox")
             })?;
-            let asked = client.outbox.poll_cyclopedia_command(&mut client.commands)?;
+            let asked = client
+                .outbox
+                .poll_cyclopedia_command(&mut client.commands)?;
             let PlayCommand::Feature(asked) = asked else {
                 return Err(format!("{size:?}: not a request for the items: {asked:?}").into());
             };
