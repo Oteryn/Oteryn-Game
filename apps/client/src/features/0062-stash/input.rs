@@ -24,6 +24,31 @@ impl PlayLink {
             (mailbox.stash.reverse, mailbox.stash.last_server_page) = previous;
         }
     }
+    /// Asks for one order of the list, both parts of it in a single request.
+    #[cfg(bevy_shell)]
+    pub(crate) fn stash_order(&self, sort: oteryn_client_ui::stash::Sort, reverse: bool) {
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mut mailbox.stash;
+        if !panel.selected || panel.pending || (panel.sort, panel.reverse) == (sort, reverse) {
+            return;
+        }
+        let previous = (panel.sort, panel.reverse, panel.last_server_page);
+        panel.sort = sort;
+        panel.reverse = reverse;
+        panel.last_server_page = None;
+        let registered = prepare_request(panel, Intent::Filter)
+            .and_then(|command| {
+                StashExchange::begin(&mailbox, command, Some((previous.1, previous.2)))
+            })
+            .and_then(|request| mailbox.register_fifo_exchange(&self.commands, request))
+            .is_some();
+        if registered {
+            mailbox.stash.preferences_edit = crate::play::feature_0017_attack::view::next_edit();
+        } else {
+            let panel = &mut mailbox.stash;
+            (panel.sort, panel.reverse, panel.last_server_page) = previous;
+        }
+    }
     pub fn stash_sort(&self) {
         Self::stash_enqueue_sort(&mut lock(&self.mailbox), &self.commands);
     }

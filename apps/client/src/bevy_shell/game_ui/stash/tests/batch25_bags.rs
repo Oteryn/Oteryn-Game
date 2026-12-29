@@ -111,8 +111,7 @@ fn page(live: &mut Live, quantity: u32) -> TestResult {
     })
     .map_err(fault)?;
     live.reply(id, CommandStatus::Accepted, &reply)?;
-    live.client
-        .option_reads(&format!("oteryn:item.weapon.club.mace (r1) × {quantity}"))
+    live.client.option_reads(&format!("mace × {quantity}"))
 }
 
 fn press(live: &mut Live, caption: &str) -> TestResult {
@@ -129,7 +128,8 @@ fn asked(live: &mut Live, request: ContainerRequest) -> TestResult<u64> {
 
 /// Chooses the second bag and asks for its quote; returns the number of the request.
 fn preview_the_second_bag(live: &mut Live) -> TestResult<u64> {
-    press(live, "Stow item 2002 × 1")?;
+    let bag = item_facts::label(&item_facts::Names::default(), 2002);
+    press(live, &format!("Stow {bag} × 1"))?;
     press(live, "Preview whole container")?;
     asked(
         live,

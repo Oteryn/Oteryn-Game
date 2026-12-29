@@ -3,6 +3,7 @@ mod batch17_withdraw;
 mod batch25_bags;
 mod batch32_row_menu;
 mod carried;
+mod filters;
 use crate::{
     combat_input::PlayCommand,
     play::{Outbox, PlayView, play_channel},
@@ -105,12 +106,12 @@ fn stash_window_lists_visible_rows() -> TestResult {
     assert!(
         labels
             .iter()
-            .any(|t| t.contains("item.apple") && t.contains("32"))
+            .any(|t| t.contains("apple") && t.contains("32"))
     );
     assert!(
         labels
             .iter()
-            .any(|t| t.contains("item.berry") && t.contains('4'))
+            .any(|t| t.contains("berry") && t.contains('4'))
     );
     assert_eq!(app.world_mut().query::<&Row>().iter(app.world()).count(), 2);
     Ok(())
@@ -189,7 +190,7 @@ fn stash_keyboard_refresh_restores_quote_on_the_same_hovered_row() -> TestResult
     };
     outbox.bevy_stash_price_fixture([7; 16], 1, "item.apple\nNPC buyback average: 15 gold");
     app.update();
-    assert!(quote(&mut app)?.contains("15 gold"));
+    assert_eq!(quote(&mut app)?, "apple\nNPC buyback average: 15 gold");
 
     refresh_key(&mut app)?;
     let Some(command) =
@@ -218,108 +219,6 @@ fn stash_keyboard_refresh_restores_quote_on_the_same_hovered_row() -> TestResult
     app.update();
     assert!(quote(&mut app)?.contains("16 gold"));
     assert!(commands.try_recv().is_err());
-    Ok(())
-}
-
-#[test]
-fn stash_search_filters_rows() -> TestResult {
-    let (mut app, mut commands, outbox) = fixture()?;
-    while commands.try_recv().is_ok() {}
-    for (field, mut text) in app
-        .world_mut()
-        .query::<(&Field, &mut EditableText)>()
-        .iter_mut(app.world_mut())
-    {
-        *text = EditableText::new(match field {
-            Field::Search => "apple",
-            Field::Category => "other",
-            Field::Trader => "Sam",
-        });
-    }
-    click(&mut app, Kind::Filter)?;
-    let Some(command) = outbox.stash_fixture_request(commands.try_recv()?) else {
-        return Err("stash command missing".into());
-    };
-    let (_, filter) = stash::decode_stash_query(&command.payload).map_err(|e| format!("{e:?}"))?;
-    let filter = filter.ok_or("filter missing")?;
-    assert_eq!(
-        (
-            filter.search.as_str(),
-            filter.category.as_str(),
-            filter.trader.as_str()
-        ),
-        ("apple", "other", "Sam")
-    );
-    let mut response = reply();
-    response.reply.rows.truncate(1);
-    outbox.bevy_stash_result(&response);
-    app.update();
-    assert_eq!(app.world_mut().query::<&Row>().iter(app.world()).count(), 1);
-    click(&mut app, Kind::Sort)?;
-    let Some(command) = outbox.stash_fixture_request(commands.try_recv()?) else {
-        return Err("sort missing".into());
-    };
-    assert!(
-        stash::decode_stash_query(&command.payload)
-            .map_err(|e| format!("{e:?}"))?
-            .1
-            .ok_or("filter")?
-            .stock_order
-    );
-    Ok(())
-}
-#[test]
-fn stash_supply_controls_submit_filters_with_search_and_trader() -> TestResult {
-    let (mut app, mut commands, outbox) = fixture()?;
-    commands.try_recv()?;
-    for (field, mut text) in app
-        .world_mut()
-        .query::<(&Field, &mut EditableText)>()
-        .iter_mut(app.world_mut())
-    {
-        *text = EditableText::new(match field {
-            Field::Search => "apple",
-            Field::Category => "rune ",
-            Field::Trader => "Sam",
-        });
-    }
-    for (selection, expected) in [
-        (SupplySelection::ExcludeDelivery, "rune;!delivery"),
-        (
-            SupplySelection::ExcludeImbuement,
-            "rune;!delivery;!imbuement",
-        ),
-        (SupplySelection::ExcludeDelivery, "rune;!imbuement"),
-        (SupplySelection::Delivery, "delivery;!imbuement"),
-        (SupplySelection::ExcludeImbuement, "delivery"),
-        (SupplySelection::Imbuement, "imbuement"),
-        (SupplySelection::ShowAll, ""),
-    ] {
-        if matches!(
-            selection,
-            SupplySelection::ShowAll | SupplySelection::Delivery | SupplySelection::Imbuement
-        ) {
-            click(&mut app, Kind::SupplyMenu)?;
-            let menu = app
-                .world_mut()
-                .query_filtered::<&Node, With<SupplyMenu>>()
-                .single(app.world())?;
-            assert_eq!(menu.display, Display::Flex);
-        }
-        click(&mut app, Kind::Supply(selection))?;
-        let Some(command) = outbox.stash_fixture_request(commands.try_recv()?) else {
-            return Err("stash browse command missing".into());
-        };
-        let (intent, filter) =
-            stash::decode_stash_query(&command.payload).map_err(|error| format!("{error:?}"))?;
-        let filter = filter.ok_or("filter missing")?;
-        assert_eq!(intent.page, 0);
-        assert_eq!(filter.category, expected);
-        assert_eq!(filter.search, "apple");
-        assert_eq!(filter.trader, "Sam");
-        outbox.bevy_stash_result(&reply());
-        app.update();
-    }
     Ok(())
 }
 
@@ -620,6 +519,7 @@ fn stash_stow_controls_are_disabled_while_request_pending() -> TestResult {
         &State::default(),
         &panel,
         &mut InputFocus::default(),
+        None,
     );
     queue.apply(app.world_mut());
     assert!(
@@ -695,42 +595,6 @@ fn manage_containers_opens_quick_loot_from_the_stash() -> TestResult {
     Ok(())
 }
 
-#[test]
-fn reverse_button_requests_opposite_name_and_quantity_orders() -> TestResult {
-    let (mut app, mut commands, outbox) = fixture()?;
-    commands.try_recv()?;
-    for stock in [false, true] {
-        if stock {
-            click(&mut app, Kind::Sort)?;
-            commands.try_recv()?;
-            outbox.bevy_stash_result(&reply());
-            app.update();
-        }
-        click(&mut app, Kind::Reverse)?;
-        let Some(command) = outbox.stash_fixture_request(commands.try_recv()?) else {
-            return Err("browse".into());
-        };
-        assert_eq!(command.intent.page, 0);
-        let panel = app
-            .world()
-            .non_send::<HostOwner>()
-            .play
-            .as_ref()
-            .ok_or("play")?
-            .link
-            .stash_panel();
-        assert!(panel.reverse);
-        assert_eq!(panel.sort == oteryn_client_ui::stash::Sort::Stock, stock);
-        outbox.bevy_stash_result(&reply());
-        app.update();
-        click(&mut app, Kind::Reverse)?;
-        commands.try_recv()?;
-        outbox.bevy_stash_result(&reply());
-        app.update();
-    }
-    Ok(())
-}
-
 fn click_label(app: &mut App, caption: &str) -> TestResult {
     let entity = app
         .world_mut()
@@ -738,7 +602,9 @@ fn click_label(app: &mut App, caption: &str) -> TestResult {
         .iter(app.world())
         .find_map(|(text, parent)| {
             let entity = parent.parent();
-            (text.0 == caption && app.world().get::<Control>(entity).is_some()).then_some(entity)
+            let button = app.world().get::<Control>(entity).is_some()
+                || app.world().get::<super::menu::Entry>(entity).is_some();
+            (text.0 == caption && button).then_some(entity)
         })
         .ok_or_else(|| format!("missing button {caption}"))?;
     app.world_mut().trigger(Activate { entity });
@@ -753,10 +619,14 @@ fn stash_row_context_sends_market_and_loot_actions() -> TestResult {
         pointer::{Location, PointerButton, PointerId},
     };
     for (caption, action, cached_market) in [
-        ("Market", stash::StashRowAction::Market, false),
-        ("Market", stash::StashRowAction::Market, true),
-        ("Loot add", stash::StashRowAction::LootAdd, false),
-        ("Loot remove", stash::StashRowAction::LootRemove, false),
+        ("Show in Market", stash::StashRowAction::Market, false),
+        ("Show in Market", stash::StashRowAction::Market, true),
+        ("Add to Loot List", stash::StashRowAction::LootAdd, false),
+        (
+            "Remove from Loot List",
+            stash::StashRowAction::LootRemove,
+            false,
+        ),
     ] {
         let (mut app, mut commands, outbox) =
             fixture_with_market(action == stash::StashRowAction::Market)?;
@@ -990,51 +860,6 @@ fn stash_row_context_sends_market_and_loot_actions() -> TestResult {
             ));
         }
         assert!(commands.try_recv().is_err());
-    }
-    Ok(())
-}
-
-#[test]
-fn stash_otui_filter_and_footer_geometry() -> TestResult {
-    let (mut app, _, _) = fixture()?;
-    let fields = app
-        .world_mut()
-        .query::<(&Field, &ChildOf)>()
-        .iter(app.world())
-        .map(|(field, parent)| (*field, parent.parent()))
-        .collect::<Vec<_>>();
-    assert_eq!(fields.len(), 3);
-    let mut bar = None;
-    for (field, slot) in fields {
-        let node = app.world().get::<Node>(slot).ok_or("filter slot")?;
-        assert_eq!(
-            node.width,
-            px(if matches!(field, Field::Search) {
-                160.
-            } else {
-                190.
-            })
-        );
-        assert_eq!(node.height, px(20.));
-        let parent = app
-            .world()
-            .get::<ChildOf>(slot)
-            .ok_or("filter bar")?
-            .parent();
-        assert_eq!(*bar.get_or_insert(parent), parent);
-    }
-    for (kind, width) in [
-        (Kind::ManageContainers, 140.),
-        (Kind::Close, 110.),
-        (Kind::SupplyMenu, 190.),
-    ] {
-        let actual = app
-            .world_mut()
-            .query::<(&Control, &Node)>()
-            .iter(app.world())
-            .find_map(|(control, node)| (control.kind == kind).then_some(node.width))
-            .ok_or("stash button")?;
-        assert_eq!(actual, px(width));
     }
     Ok(())
 }

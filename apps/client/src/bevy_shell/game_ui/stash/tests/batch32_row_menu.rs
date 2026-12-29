@@ -7,6 +7,7 @@ use crate::bevy_shell::{
         batch17_script::{Answer, Played, fault},
     },
 };
+use bevy::input::{ButtonState, keyboard::Key};
 use oteryn_session::{
     market::MarketRow,
     market_details::{self, COMMAND_TYPE_MARKET_DETAILS, Query, Reply, Statistics, encode_query},
@@ -157,7 +158,7 @@ fn open(size: [u32; 2]) -> TestResult<Played> {
         serve(kind, payload, &mut refused)
     })?;
     played.client.press_chord("Ctrl+S")?;
-    played.reads("oteryn:item.weapon.club.mace (r1) × 7")?;
+    played.reads("mace × 7")?;
     Ok(played)
 }
 
@@ -184,7 +185,7 @@ fn at_rest(played: &mut Played) -> TestResult {
 fn choose(played: &mut Played, caption: &str, action: u64) -> TestResult {
     at_rest(played)?;
     played.client.player_right_click("the third row", third)?;
-    played.press(caption)?;
+    played.client.choose(caption)?;
     assert_eq!(chosen(played)?, intent(action)?, "{caption}");
     Ok(())
 }
@@ -200,14 +201,14 @@ fn the_menu_of_the_third_row_names_that_item_to_quick_loot_and_the_market() -> T
         for size in SIZES {
             let mut played = open(size)?;
 
-            choose(&mut played, "Loot add", LOOT_ADD)?;
+            choose(&mut played, "Add to Loot List", LOOT_ADD)?;
             played.reads("Stash row action refused. Refresh the stash and try again.")?;
-            choose(&mut played, "Loot add", LOOT_ADD)?;
+            choose(&mut played, "Add to Loot List", LOOT_ADD)?;
             played.reads("Item added to the quick-loot filter")?;
-            choose(&mut played, "Loot remove", LOOT_REMOVE)?;
+            choose(&mut played, "Remove from Loot List", LOOT_REMOVE)?;
             played.reads("Item removed from the quick-loot filter")?;
 
-            choose(&mut played, "Market", MARKET)?;
+            choose(&mut played, "Show in Market", MARKET)?;
             // The Market opens on the book of the item: five for 247 gold each.
             played.texts("the offer of the mace", |texts| {
                 texts.iter().any(|text| text == "1235")
@@ -246,10 +247,10 @@ fn a_right_release_beside_a_held_left_button_only_opens_the_row_menu() -> TestRe
     })
 }
 
-/// The left button held from before the right click keeps its own click: its release opens the
-/// withdrawal of the row, although the menu opened in between.
+/// The menu takes the pointer, so the left button held from before the right click withdraws
+/// nothing when it is let go; the menu waits for the choice and Escape closes it alone.
 #[test]
-fn the_left_release_after_the_row_menu_opened_still_withdraws() -> TestResult {
+fn the_left_release_after_the_row_menu_opened_keeps_the_menu() -> TestResult {
     scenario(|| {
         for right_first in [true, false] {
             let mut played = open(SIZES[0])?;
@@ -260,19 +261,20 @@ fn the_left_release_after_the_row_menu_opened_still_withdraws() -> TestResult {
             for _ in 0..3 {
                 played.client.app.update();
             }
+            played.client.release_left()?;
+            for _ in 0..3 {
+                played.client.app.update();
+            }
             let state = played.client.app.world().resource::<State>();
             assert_eq!(state.row_menu, Some([23; 16]), "right first: {right_first}");
             assert!(state.amount.is_none(), "right first: {right_first}");
-            played.client.release_left()?;
-            played
-                .client
-                .wait("the withdrawal of the third row", |app| {
-                    let state = app.world().resource::<State>();
-                    state
-                        .amount
-                        .as_ref()
-                        .is_some_and(|amount| matches!(amount.target, AmountTarget::Withdraw(2)))
-                })?;
+            for state in [ButtonState::Pressed, ButtonState::Released] {
+                played.client.key(KeyCode::Escape, Key::Escape, state)?;
+            }
+            played.client.wait("the closed menu", |app| {
+                let state = app.world().resource::<State>();
+                state.row_menu.is_none() && state.menu.is_none() && state.panel.is_some()
+            })?;
         }
         Ok(())
     })

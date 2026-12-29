@@ -1,5 +1,7 @@
 //! Supply stash over the retained panel and its existing command owner.
 mod amount;
+mod filters;
+mod menu;
 mod supply_filter;
 #[cfg(test)]
 mod tests;
@@ -9,44 +11,39 @@ mod prices;
 
 use super::{
     super::{owner::HostOwner, ui::Skins},
-    GameModal,
+    GameModal, item_facts,
     modal::ModalGuard,
 };
 use bevy::picking::{events::PointerClick, pointer::PointerButton};
 use bevy::{
     input_focus::InputFocus, prelude::*, text::EditableText, ui::Pressed, ui_widgets::Activate,
 };
+use filters::Combo;
 use oteryn_client_ui::stash::{
     ContainerStow, Intent, StashPanel, stash::StashRowAction, visible_rows, visible_withdraw,
 };
 use oteryn_client_ui_bevy as source;
 use oteryn_session::container_batch::Request as ContainerRequest;
-use supply_filter::{SupplyFilter, SupplyMenu, SupplySelection};
+use supply_filter::{SupplyFilter, SupplySelection};
 #[derive(Component)]
 struct Quantity;
 #[derive(Component)]
 struct Row([u8; 16]);
-#[derive(Component, Clone, Copy)]
-enum Field {
-    Search,
-    Category,
-    Trader,
-}
-type StashFields = Or<(With<Field>, With<Quantity>)>;
+#[derive(Component)]
+struct Search;
+type StashFields = Or<(With<Search>, With<Quantity>)>;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Close,
-    Filter,
-    SupplyMenu,
+    Search,
     Supply(SupplySelection),
+    Menu(Combo),
+    Pick(Combo, usize),
     ManageContainers,
-    Sort,
-    Reverse,
     Previous,
     Next,
     Refresh,
     Row(usize),
-    RowAction([u8; 16], StashRowAction),
     Stow(usize),
     StowAmount,
     StowMatching,
@@ -83,10 +80,15 @@ struct State {
     root: Option<Entity>,
     amount: Option<Amount>,
     dirty: bool,
-    filter: Option<(Entity, Kind)>,
+    filter: Option<Kind>,
+    /// The selector whose list is open.
+    selector: Option<Combo>,
+    names: item_facts::Names,
     confirm: Option<Entity>,
     market_available: bool,
     row_menu: Option<[u8; 16]>,
+    /// The layer of the open row menu.
+    menu: Option<Entity>,
     carried_menu: Option<(usize, bool)>,
     loot_available: bool,
     /// The container whose contents wait for the player's confirmation without a server quote.
@@ -96,10 +98,14 @@ pub(super) fn install(app: &mut App) {
     amount::install(app);
     app.init_resource::<State>()
         .add_message::<bevy::input::keyboard::KeyboardInput>()
-        .add_systems(Update, (keyboard, project, prices::hover).chain())
+        .add_systems(
+            Update,
+            (keyboard, project, menu::close, prices::hover).chain(),
+        )
         .add_systems(
             PostUpdate,
-            (finish_filter, finish_confirm).after(bevy::text::EditableTextSystems),
+            ((filters::search, filters::finish).chain(), finish_confirm)
+                .after(bevy::text::EditableTextSystems),
         );
 }
 fn valid(owner: &HostOwner, state: &State) -> bool {
@@ -173,16 +179,6 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
         Kind::Close => {
             play.link.stash_close();
             state.amount = None;
-        }
-        Kind::RowAction(row, action) if state.row_menu == Some(row) && state.amount.is_none() => {
-            if let Some(panel) = &state.panel {
-                play.link.stash_row_action(
-                    panel,
-                    oteryn_client_ui::stash::stash::StashRowIntent { row, action },
-                );
-            }
-            state.row_menu = None;
-            state.dirty = true;
         }
         Kind::Row(row) => {
             state.row_menu = None;
@@ -346,8 +342,17 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
             state.carried_menu = None;
             state.dirty = true;
         }
-        Kind::Reverse if state.amount.is_none() => play.link.stash_reverse(),
-        Kind::Sort if state.amount.is_none() => play.link.stash_sort(),
+        Kind::Pick(Combo::Order, index) if state.amount.is_none() => {
+            if let Some((sort, reverse)) = filters::order(index) {
+                play.link.stash_order(sort, reverse);
+            }
+            state.selector = None;
+            state.dirty = true;
+        }
+        Kind::Menu(combo) if state.amount.is_none() => {
+            state.selector = (state.selector != Some(combo)).then_some(combo);
+            state.dirty = true;
+        }
         Kind::Refresh if state.amount.is_none() => play.link.stash_request(Intent::Refresh),
         _ => {
             return;
@@ -355,122 +360,31 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
     }
     state.filter = None;
 }
-fn open_row_menu(
-    mut event: On<PointerClick>,
-    rows: Query<(&Row, &Control)>,
-    guard: ModalGuard,
-    owner: NonSend<HostOwner>,
-    mut state: ResMut<State>,
-) {
-    if event.button != PointerButton::Secondary || !guard.allows(event.entity) {
-        return;
-    }
-    let Ok((row, control)) = rows.get(event.entity) else {
-        return;
-    };
-    if control.generation != state.generation
-        || control.revision != state.revision
-        || state.amount.is_some()
-        || !valid(&owner, &state)
-        || !state.panel.as_ref().is_some_and(|panel| {
-            panel.selected
-                && panel.actions_selected
-                && !panel.pending
-                && panel
-                    .rows
-                    .iter()
-                    .any(|item| item.handle == row.0 && !item.migration_required)
-        })
-    {
-        return;
-    }
-    event.propagate(false);
-    state.carried_menu = None;
-    state.row_menu = (state.row_menu != Some(row.0)).then_some(row.0);
-    state.dirty = true;
-}
-
 fn activate(
     event: On<Activate>,
     controls: Query<&Control>,
-    mut ui: ParamSet<(ModalGuard, Query<&mut Node, With<SupplyMenu>>)>,
+    guard: ModalGuard,
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
 ) {
     let Ok(control) = controls.get(event.entity) else {
         return;
     };
-    if !ui.p0().allows(event.entity)
+    if !guard.allows(event.entity)
         || control.generation != state.generation
         || control.revision != state.revision
     {
         return;
     }
-    if matches!(
-        control.kind,
-        Kind::Filter | Kind::Supply(_) | Kind::SupplyMenu
-    ) {
-        if state.amount.is_some() || !valid(&owner, &state) {
-            return;
-        }
-        if control.kind == Kind::SupplyMenu {
-            if let Ok(mut node) = ui.p1().single_mut() {
-                node.display = if node.display == Display::None {
-                    Display::Flex
-                } else {
-                    Display::None
-                };
+    match control.kind {
+        Kind::Supply(_) | Kind::Pick(Combo::Category | Combo::Trader, _) => {
+            if state.amount.is_none() && valid(&owner, &state) {
+                state.selector = None;
+                state.filter = Some(control.kind);
             }
-        } else {
-            state.filter = Some((event.entity, control.kind));
         }
-    } else if control.kind == Kind::Confirm {
-        state.confirm = Some(event.entity);
-    } else {
-        perform(&owner, &mut state, control.kind);
-    }
-}
-fn finish_filter(
-    owner: NonSend<HostOwner>,
-    mut state: ResMut<State>,
-    fields: Query<(&Field, &EditableText)>,
-    guard: ModalGuard,
-) {
-    let Some((entity, kind)) = state.filter else {
-        return;
-    };
-    if !guard.allows(entity) || !valid(&owner, &state) {
-        state.filter = None;
-        return;
-    }
-    if fields.iter().any(|(_, text)| {
-        text.pending_paste.is_some()
-            || text
-                .pending_edits
-                .iter()
-                .any(bevy::text::TextEdit::is_destructive)
-    }) {
-        return;
-    }
-    let (mut search, mut category, mut trader) = (String::new(), String::new(), String::new());
-    for (field, text) in &fields {
-        let value = text.value().to_string();
-        match field {
-            Field::Search => search = value,
-            Field::Category => category = value,
-            Field::Trader => trader = value,
-        }
-    }
-    state.filter = None;
-    if let Some(play) = &owner.play {
-        let mut supply = SupplyFilter::parse(&play.link.stash_panel().category);
-        if !category.is_empty() || supply.special_label().is_none() {
-            supply.category = category;
-        }
-        if let Kind::Supply(selection) = kind {
-            supply.select(selection);
-        }
-        play.link.stash_filter(search, supply.encode(), trader);
+        Kind::Confirm => state.confirm = Some(event.entity),
+        kind => perform(&owner, &mut state, kind),
     }
 }
 fn keyboard(
@@ -484,7 +398,8 @@ fn keyboard(
         events.clear();
         return;
     };
-    if !guard.allows(root) {
+    // An open row menu lies above the window and takes Escape first.
+    if !guard.allows(state.menu.unwrap_or(root)) {
         events.clear();
         return;
     }
@@ -533,6 +448,7 @@ fn keyboard(
             }
         } else if event.key_code == KeyCode::Escape && !event.repeat {
             let menu_open = state.row_menu.take().is_some()
+                | state.selector.take().is_some()
                 | state.carried_menu.take().is_some()
                 | state.contents.take().is_some();
             if menu_open {
@@ -615,7 +531,7 @@ fn project(
     skins: Res<Skins>,
     mut state: ResMut<State>,
     mut focus: ResMut<InputFocus>,
-    fields: Query<(), StashFields>,
+    fields: Query<(Entity, &EditableText, Has<Search>), StashFields>,
     held: Query<(), (With<Control>, With<Pressed>)>,
 ) {
     if !owner.modal_active()
@@ -653,6 +569,18 @@ fn project(
     if !changed && (!state.dirty || !held.is_empty()) {
         return;
     }
+    // The search field stays across an answer, with the text and the cursor in it, unless the
+    // answer brings another search than the one the player sees.
+    let search = fields
+        .iter()
+        .find(|(_, _, search)| *search)
+        .filter(|_| same_session)
+        .zip(state.panel.as_ref().zip(panel.as_ref()))
+        .and_then(|((entity, text, _), (old, new))| {
+            let typed = text.value().to_string();
+            let typed = typed.trim();
+            (typed != old.query.trim() || typed == new.query.trim()).then_some(entity)
+        });
     if changed {
         let previous = state.panel.take();
         let kept = previous
@@ -681,6 +609,7 @@ fn project(
             kept.is_some_and(|(old, new)| same_amount_item(old, new, AmountTarget::Stow(*handle)))
         });
         state.filter = None;
+        state.selector = None;
         // The amount dialog shows nothing else, so keep its editor and focus.
         if state.amount.is_some() && !state.dirty {
             state.panel = panel;
@@ -688,9 +617,22 @@ fn project(
         }
         state.confirm = None;
     }
+    let search = search.filter(|_| {
+        state.amount.is_none()
+            && state.contents.is_none()
+            && panel
+                .as_ref()
+                .is_some_and(|panel| !matches!(panel.container_stow, ContainerStow::Quoted { .. }))
+    });
     if let Some(root) = state.root.take() {
-        if focus.get().is_some_and(|entity| fields.contains(entity)) {
+        if focus
+            .get()
+            .is_some_and(|entity| search != Some(entity) && fields.contains(entity))
+        {
             focus.clear();
+        }
+        if let Some(search) = search {
+            commands.entity(search).remove::<ChildOf>();
         }
         commands.entity(root).despawn();
     }
@@ -698,6 +640,11 @@ fn project(
     state.revision = state.revision.wrapping_add(1);
     state.panel = panel;
     state.dirty = false;
+    if state.panel.is_some()
+        && let Some(play) = &owner.play
+    {
+        state.names = item_facts::names(&play.link);
+    }
     if let Some(panel) = &state.panel {
         state.root = Some(widgets::build(
             &mut commands,
@@ -705,6 +652,7 @@ fn project(
             &state,
             panel,
             &mut focus,
+            search,
         ));
     }
 }

@@ -36,6 +36,13 @@ pub(super) fn label(names: &Names, definition: u32) -> String {
     })
 }
 
+/// The same for a list that names its items by key.
+pub(super) fn key_name(names: &Names, key: &str) -> String {
+    PlayLink::key_definition(key)
+        .and_then(|definition| names.get(&definition).cloned())
+        .unwrap_or_else(|| key_label(key))
+}
+
 pub(super) fn key_label(key: &str) -> String {
     if let Some(number) = key.strip_prefix("oteryn:item.tibia.i") {
         return format!("Item {number}");
