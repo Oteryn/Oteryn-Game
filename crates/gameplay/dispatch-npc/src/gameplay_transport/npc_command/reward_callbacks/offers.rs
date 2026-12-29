@@ -20,7 +20,7 @@ mod r4a3_offer_entries;
 // and the 10 Shaman overlay offers.
 // The quest repairs add 3 shared rows, a Spirithunters row and 3 classic mission rows
 // for One-Eyed Joe: 991 rows, the Rafzan offer and the 10 Shaman overlay offers.
-const MAX_OFFERS: usize = 1002;
+const MAX_OFFERS: usize = 1200;
 // Each Phase B key may publish a shard. Bound their combined rows separately
 // from the existing sources, which already use nearly all of MAX_OFFERS.
 const MAX_ENTRY_OFFERS: usize = oteryn_gameplay_quests::quest::authored_bindings::MAX_BOUND_QUESTS;
