@@ -38,8 +38,27 @@ fn caption(app: &mut App, page: &str) -> Option<String> {
     None
 }
 
+/// Set in the process that runs the scenario: the default language belongs to the whole
+/// process, so other tests of this one would read their captions in the picked language.
+const CHILD: &str = "OTERYN_TEST_PICKED_LANGUAGE";
+const NAME: &str = "bevy_shell::game_ui::options::tests::batch18_language::the_picked_language_captions_the_client_after_a_restart";
+
 #[test]
 fn the_picked_language_captions_the_client_after_a_restart() -> TestResult {
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe()?)
+            .args(["--exact", NAME, "--nocapture"])
+            .env(CHILD, "1")
+            .output()?;
+        let text = String::from_utf8_lossy(&output.stdout);
+        let ran = output.status.success() && text.contains("1 passed");
+        let errors = String::from_utf8_lossy(&output.stderr);
+        return if ran {
+            Ok(())
+        } else {
+            Err(format!("{text}{errors}").into())
+        };
+    }
     scenario(|| {
         let folder = tempfile::tempdir()?;
         let path = folder.path().join("preferences.json");
@@ -60,7 +79,6 @@ fn the_picked_language_captions_the_client_after_a_restart() -> TestResult {
                 "after the choice {code}"
             );
         }
-        set_default(Language::En);
         Ok(())
     })
 }
