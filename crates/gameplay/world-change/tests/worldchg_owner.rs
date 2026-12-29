@@ -120,6 +120,12 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
                     Some(oteryn_gameplay_world_change::owner::ContributionPhase::BelowThreshold);
             }
             if key == "warpath" {
+                use oteryn_gameplay_world_change::recipes::{Selected, chance_permille};
+                // DailyWorldChanges::roll leaves the committed reset variants empty.
+                assert_eq!(chance_permille(key), Some(373));
+                assert_eq!(entry["trigger"]["chance_permille"], 373);
+                assert!(!is_active(&active, key));
+                active.recipes = Selected::select(|_| 0)?;
                 let binding = &entry["binding"];
                 assert_eq!(binding["kind"], "reset_variant");
                 assert_eq!(binding["active"], "warpath/east_femor_hills");
