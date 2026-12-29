@@ -614,6 +614,7 @@ mod batch11_window;
 mod batch12_hotkeys;
 mod batch13_loot;
 mod batch13_window;
+mod batch18_picked;
 mod sound;
 
 #[test]
