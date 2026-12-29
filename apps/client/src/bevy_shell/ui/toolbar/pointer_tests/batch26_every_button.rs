@@ -288,18 +288,26 @@ fn every_button_opens_and_closes_its_own_window_part_4_of_4() -> TestResult {
 fn a_dimmed_dialog_fences_the_buttons_of_the_other_windows() -> TestResult {
     scenario(|| {
         let mut client = Client::new(SIZES[1], |owner, _| {
-            owner.settings.preferences.toolbar_order = Some(vec!["bug".into(), "premium".into()]);
+            owner.settings.preferences.toolbar_order = Some(vec!["bug".into(), "forge".into()]);
             Ok(())
         })?;
         let before = windows(&mut client.app);
-        let other = client.reach("premium", |app| find(app, "premium"))?;
+        let forge = client.reach("forge", |app| find(app, "forge"))?;
+        let bug = client.reach("bug", |app| find(app, "bug"))?;
+        client.click("forge", |app| find(app, "forge"))?;
+        client.wait("the forge", |app| changed(app, &before) == ["forge"])?;
         client.click("bug", |app| find(app, "bug"))?;
-        client.wait("the report window", |app| changed(app, &before) == ["bug"])?;
-        client.player_click_at(other)?;
+        client.wait("the report over it", |app| {
+            changed(app, &before) == ["bug", "forge"]
+        })?;
+        client.player_click_at(forge)?;
         for _ in 0..AFTER {
             client.app.update();
         }
-        assert_eq!(changed(&mut client.app, &before), ["bug"]);
-        Ok(())
+        assert_eq!(changed(&mut client.app, &before), ["bug", "forge"]);
+        client.player_click_at(bug)?;
+        client.wait("only the report to close", |app| {
+            changed(app, &before) == ["forge"]
+        })
     })
 }
