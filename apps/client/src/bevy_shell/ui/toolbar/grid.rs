@@ -449,6 +449,9 @@ fn activate(
     if !beside && !modal.allows(event.entity) {
         return;
     }
+    if super::closing::close(&mut owner, &mut manager, &windows, *button) {
+        return;
+    }
     match *button {
         ControlButton::Store => {
             open_toolbar(&mut owner, Control::Shortcut("store"));

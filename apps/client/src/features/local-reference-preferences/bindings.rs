@@ -31,16 +31,21 @@ pub fn preference_bindings() -> Result<Vec<PreferenceBinding>, PreferenceError> 
 /// the player can still bind them, and the feature keeps reading its own chord internally.
 /// Global opens the Market only from the depot locker, and its Ctrl+M toggles server messages.
 /// Prey, VIP and skills open through Global's own window actions (Ctrl+Y, Ctrl+P, Alt+S), Ctrl+K
-/// shows the hotkey options, and Global gives the boss slots no chord.
+/// shows the hotkey options, and Global gives the boss slots no chord. The typing marks are drawn
+/// over the characters and have no window, so Ctrl+Shift+T is the Task Board's alone.
+/// Ctrl+R mounts (OTClient game_playermount) and Ctrl+Alt+D shows the debug information
+/// (OTClient client_debug_info), so the Cyclopedia tracker and map have no default chord either.
 const UNBOUND_BY_DEFAULT: &[&str] = &[
     "0009-highscores-open",
     "0043-vip-open",
+    "0057-cyclopedia-map-open",
     "0060-player-trade-open",
     "0063-market-open",
-    "0072-task-board-open",
     "0140-prey-open",
     "0147-exiva-settings-open",
+    "0197-cyclopedia-tracker-open",
     "0225-boss-difficulty-open",
+    "0233-player-typing-open",
     "0274-loyalty-skills-open",
 ];
 

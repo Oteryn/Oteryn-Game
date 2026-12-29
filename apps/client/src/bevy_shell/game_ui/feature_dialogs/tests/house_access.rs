@@ -250,21 +250,20 @@ fn house_window_action_with_map(
         let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
         keys.press(KeyCode::ControlLeft);
         keys.press(KeyCode::ShiftLeft);
-        keys.press(KeyCode::AltLeft);
     }
-    // Ctrl+Alt+Shift+H belongs to the cast chat binding; the house window stays closed.
+    // Ctrl+Shift+H is registered for the banker hireling; the house window stays closed.
     press_h(&mut app);
     assert!(
         !app.world_mut()
             .query::<&Text>()
             .iter(app.world())
             .any(|text| text.0 == "Enter one member UUID per line."),
-        "Ctrl+Alt+Shift+H opened the house window"
+        "Ctrl+Shift+H opened the house window"
     );
     app.world_mut()
-        .resource_mut::<ButtonInput<KeyCode>>()
-        .release(KeyCode::AltLeft);
-    press_h(&mut app);
+        .non_send_mut::<HostOwner>()
+        .request_toolbar_house();
+    app.update();
     for expected in [
         if map_during_read || caption == "Catalogue filters" || timing == ReplyTiming::CatalogueNext
         {

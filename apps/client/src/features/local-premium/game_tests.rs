@@ -28,18 +28,7 @@ fn result(payload: Vec<u8>) -> GatedCommandResult {
 fn premium_game_real_controller_sends_existing_command_and_refuses_stale_data() -> TestResult {
     let (link, mut commands, outbox) = crate::play::play_channel();
     outbox.premium_game_initialize(true);
-    assert!(
-        link.premium_overview_input(&[oteryn_input_actions::NormalizedInputEvent::Key {
-            code: oteryn_input_actions::KeyCode::new(19)?,
-            state: oteryn_input_actions::ButtonState::Pressed,
-            modifiers: oteryn_input_actions::Modifiers::one(
-                oteryn_input_actions::Modifier::Control
-            )
-            .with(oteryn_input_actions::Modifier::Alt)
-            .with(oteryn_input_actions::Modifier::Shift),
-            repeat: false,
-        }])
-    );
+    link.premium_overview_open();
     let command = match commands.try_recv()? {
         crate::combat_input::PlayCommand::Feature(c) => c,
         _ => return Err("wrong command".into()),

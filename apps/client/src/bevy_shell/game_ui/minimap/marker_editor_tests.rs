@@ -261,11 +261,15 @@ fn secondary_minimap_cancel_does_not_persist_a_mark() -> TestResult {
     Ok(())
 }
 fn route_create_mark(app: &mut App) -> TestResult {
-    use oteryn_input_actions::{ButtonState, Modifier, Modifiers, NormalizedInputEvent};
-    let key = NormalizedInputEvent::Key {
+    use oteryn_input_actions::{Modifier, Modifiers};
+    route_mark_key(app, Modifiers::one(Modifier::Alt).with(Modifier::Shift))
+}
+/// M with these modifiers, through the game's router.
+fn route_mark_key(app: &mut App, modifiers: oteryn_input_actions::Modifiers) -> TestResult {
+    let key = oteryn_input_actions::NormalizedInputEvent::Key {
         code: oteryn_input_actions::KeyCode::new(16)?,
-        state: ButtonState::Pressed,
-        modifiers: Modifiers::one(Modifier::Alt).with(Modifier::Shift),
+        state: oteryn_input_actions::ButtonState::Pressed,
+        modifiers,
         repeat: false,
     };
     app.world_mut()
@@ -306,6 +310,22 @@ fn create_mark_opens_editor_at_character_position() -> TestResult {
             .iter(app.world())
             .any(|text| text.0 == caption)
     );
+    Ok(())
+}
+
+#[test]
+fn the_marker_editor_key_opens_the_editor_at_the_character() -> TestResult {
+    use oteryn_input_actions::{Modifier, Modifiers};
+    let mut app = fixture()?;
+    let at = player_position(&app)?;
+    route_mark_key(
+        &mut app,
+        Modifiers::one(Modifier::Control)
+            .with(Modifier::Alt)
+            .with(Modifier::Shift),
+    )?;
+    activate(&mut app, "Save mark")?;
+    assert_eq!(local_marks(&app)?, vec![at]);
     Ok(())
 }
 

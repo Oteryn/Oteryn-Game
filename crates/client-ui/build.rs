@@ -8,6 +8,20 @@ mod localization_build;
 mod spell_metadata;
 use std::path::Path;
 
+/// Every supported default key as an id and its upper-case chord.
+fn registered_keys(entries: &[serde_json::Value]) -> Result<String, String> {
+    let mut source = String::from("static REGISTERED_KEYS: &[(&str, &str)] = &[\n");
+    for entry in entries {
+        if entry["kind"] == "keybindings" && entry["status"] == "supported" {
+            let id = entry["id"].as_str().ok_or("key id")?;
+            let chord = entry["chord"].as_str().ok_or("key chord")?.to_uppercase();
+            source.push_str(&format!("    ({id:?}, {chord:?}),\n"));
+        }
+    }
+    source.push_str("];\n");
+    Ok(source)
+}
+
 fn run() -> Result<(), String> {
     let manifest = std::env::var("CARGO_MANIFEST_DIR").map_err(|e| e.to_string())?;
     let root = Path::new(&manifest).join("../..");
@@ -51,6 +65,11 @@ fn run() -> Result<(), String> {
     let (rust, report) = client_fragments::render(&entries, &coverage)?;
     std::fs::write(Path::new(&out).join("client_registrations.rs"), rust)
         .map_err(|e| e.to_string())?;
+    std::fs::write(
+        Path::new(&out).join("registered_keys.rs"),
+        registered_keys(&entries)?,
+    )
+    .map_err(|e| e.to_string())?;
     std::fs::write(
         Path::new(&out).join("client-mechanic-coverage.json"),
         report,

@@ -12,48 +12,6 @@ const PARTS: usize = 4;
 /// The frames in which a second window could still follow the first one.
 const AFTER: usize = 5;
 
-/// These entries only ever open their window; it closes by its own button or Escape.
-const OPENS_ONLY: &[&str] = &[
-    "bestiary",
-    "bug",
-    "cyclopedia",
-    "forge",
-    "highscores",
-    "houses",
-    "imbuing",
-    "map",
-    "memorial",
-    "outfit",
-    "premium",
-    "prey",
-    "private",
-    "proficiency",
-    "report",
-    "returner",
-    "rewards",
-    "sanctions",
-    "shell.change_channel",
-    "shell.cyclopedia_map",
-    "shell.depot",
-    "shell.inspection",
-    "shell.loot",
-    "shell.market",
-    "shell.notices",
-    "shell.party",
-    "shell.quests",
-    "shell.social",
-    "shell.store_inbox",
-    "shell.unjustified_points",
-    "stash",
-    "tasks",
-    "tibia.boss_slots",
-    "tibia.friends",
-    "tibia.kill_tracker",
-    "tibia.manage_shortcuts",
-    "tibia.player_guide",
-    "wheel",
-];
-
 /// The window an entry opens, where another entry shares it; `None` opens nothing by itself.
 fn window_of(id: &'static str) -> Option<&'static str> {
     match id {
@@ -210,10 +168,7 @@ pub(super) fn windows(app: &mut App) -> BTreeMap<&'static str, bool> {
         ("stash", link.stash_panel().open),
         ("tasks", link.task_board_panel().open),
         ("tibia.boss_slots", bosses && slots),
-        (
-            "tibia.friends",
-            form_open(link, "Account Friends — Ctrl+Alt+F"),
-        ),
+        ("tibia.friends", form_open(link, "Account Friends")),
         ("tibia.imbuement_tracker", link.imbue_panel().tracker_open),
         ("tibia.lens_help", link.lens_active()),
         ("tibia.quest_tracker", link.quest_tracker_visible()),
@@ -271,11 +226,11 @@ fn click_twice(id: &'static str) -> TestResult {
     {
         return Err(format!("{shown:?} on the screen, not {layer}").into());
     }
-    if wanted.is_none() || OPENS_ONLY.contains(&id) {
+    if wanted.is_none() {
         return Ok(());
     }
-    if id == "tibia.lens_help" {
-        // The help lies over the whole screen, so the click on the button lands on it.
+    if id == "tibia.lens_help" || super::super::closing::DIMMED.contains(&id) {
+        // The help or the dimmed background lies over the button and takes the click.
         client.player_click_at(place)?;
     } else {
         client.click(id, |app| find(app, id))?;
@@ -327,4 +282,32 @@ fn every_button_opens_and_closes_its_own_window_part_3_of_4() -> TestResult {
 #[test]
 fn every_button_opens_and_closes_its_own_window_part_4_of_4() -> TestResult {
     part(3)
+}
+
+#[test]
+fn a_dimmed_dialog_fences_the_buttons_of_the_other_windows() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[1], |owner, _| {
+            owner.settings.preferences.toolbar_order = Some(vec!["bug".into(), "forge".into()]);
+            Ok(())
+        })?;
+        let before = windows(&mut client.app);
+        let forge = client.reach("forge", |app| find(app, "forge"))?;
+        let bug = client.reach("bug", |app| find(app, "bug"))?;
+        client.click("forge", |app| find(app, "forge"))?;
+        client.wait("the forge", |app| changed(app, &before) == ["forge"])?;
+        client.click("bug", |app| find(app, "bug"))?;
+        client.wait("the report over it", |app| {
+            changed(app, &before) == ["bug", "forge"]
+        })?;
+        client.player_click_at(forge)?;
+        for _ in 0..AFTER {
+            client.app.update();
+        }
+        assert_eq!(changed(&mut client.app, &before), ["bug", "forge"]);
+        client.player_click_at(bug)?;
+        client.wait("only the report to close", |app| {
+            changed(app, &before) == ["forge"]
+        })
+    })
 }

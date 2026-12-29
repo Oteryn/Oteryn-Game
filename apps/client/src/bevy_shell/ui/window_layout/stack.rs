@@ -125,16 +125,32 @@ fn layer_of(
         .find(|candidate| layers.contains(*candidate))
 }
 
-/// Whether every visible modal is an ordinary window, so the toolbar can open another.
+/// The visible windows: the ordinary ones the toolbar acts beside, and the dimmed dialogs.
 #[derive(SystemParam)]
 pub(in crate::bevy_shell) struct OpenWindows<'w, 's> {
     modals: Query<'w, 's, Entity, (With<GameModal>, Without<WindowLayer>)>,
+    layers: Query<'w, 's, (Entity, &'static WindowLayer)>,
     tree: Tree<'w, 's>,
 }
 
 impl OpenWindows<'_, '_> {
+    /// Whether every visible modal is an ordinary window, so the toolbar can open another.
     pub(in crate::bevy_shell) fn only_windows(&self) -> bool {
         !self.modals.iter().any(|modal| shown(modal, &self.tree))
+    }
+    /// Whether the ordinary window of this layout id is on the screen.
+    pub(in crate::bevy_shell) fn shows(&self, id: &str) -> bool {
+        self.layers
+            .iter()
+            .any(|(entity, layer)| layer.0 == id && shown(entity, &self.tree))
+    }
+    /// Whether this entity is the overlay of the only dialog that dims the screen.
+    pub(in crate::bevy_shell) fn only_dialog(&self, entity: Entity) -> bool {
+        self.modals.contains(entity)
+            && self
+                .modals
+                .iter()
+                .all(|modal| modal == entity || !shown(modal, &self.tree))
     }
 }
 

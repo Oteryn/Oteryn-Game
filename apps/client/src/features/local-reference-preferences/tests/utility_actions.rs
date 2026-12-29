@@ -205,7 +205,7 @@ fn global_chat_chords_are_the_default_hotkeys_and_conflict_with_nothing()
     for id in [
         "0009-highscores-open",
         "0060-player-trade-open",
-        "0072-task-board-open",
+        "0233-player-typing-open",
         "0147-exiva-settings-open",
     ] {
         let binding = bindings.iter().find(|b| b.id == id).ok_or("binding")?;

@@ -3,11 +3,9 @@ use super::super::houses::Field;
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
     game_ui::live_client_tests::{Live, texts},
+    owner::HostOwner,
 };
-use bevy::{
-    input::{ButtonState, keyboard::Key},
-    prelude::*,
-};
+use bevy::prelude::*;
 use oteryn_client_runtime::{CommandStatus, house};
 use oteryn_protocol_oteryn::{
     house::{
@@ -129,17 +127,11 @@ fn sorted(size: [u32; 2]) -> TestResult<Live> {
     client.wait("the houses of the session", |app| {
         Live::play(app).is_some_and(|play| play.link.house_panel().model.selected)
     })?;
-    let held = [
-        (KeyCode::ControlLeft, Key::Control),
-        (KeyCode::ShiftLeft, Key::Shift),
-    ];
-    for (code, key) in held.clone() {
-        client.key(code, key, ButtonState::Pressed)?;
-    }
-    client.type_text(&[(KeyCode::KeyH, "H")])?;
-    for (code, key) in held {
-        client.key(code, key, ButtonState::Released)?;
-    }
+    client
+        .app
+        .world_mut()
+        .non_send_mut::<HostOwner>()
+        .request_toolbar_house();
     client.option_type("the world", |app| field(app, 0), WORLD_TEXT)?;
     client.option_type("the town", |app| field(app, 1), TOWN)?;
     client.option_press("Query", |app| button_captioned(app, "Query"))?;

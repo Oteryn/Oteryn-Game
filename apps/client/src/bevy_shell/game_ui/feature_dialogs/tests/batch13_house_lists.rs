@@ -2,8 +2,9 @@
 //! client.
 use super::super::houses::Field;
 use crate::{
-    bevy_shell::click_harness::{
-        Client, SIZES, TestResult, player_keys::button_captioned, scenario,
+    bevy_shell::{
+        click_harness::{Client, SIZES, TestResult, player_keys::button_captioned, scenario},
+        owner::HostOwner,
     },
     play::Outbox,
 };
@@ -41,7 +42,7 @@ fn field(app: &mut App, wanted: usize) -> Option<Entity> {
         .find_map(|(entity, field)| (field.0 == wanted).then_some(entity))
 }
 
-/// The house window, opened with its shortcut.
+/// The house window, opened as the toolbar does.
 fn house_window(size: [u32; 2]) -> TestResult<Client> {
     let mut client = Client::new(size, |owner, _: &Outbox| {
         owner
@@ -52,17 +53,11 @@ fn house_window(size: [u32; 2]) -> TestResult<Client> {
             .bevy_house_list_fixture();
         Ok(())
     })?;
-    let held = [
-        (KeyCode::ControlLeft, Key::Control),
-        (KeyCode::ShiftLeft, Key::Shift),
-    ];
-    for (code, key) in held.clone() {
-        client.key(code, key, ButtonState::Pressed)?;
-    }
-    client.type_text(&[(KeyCode::KeyH, "H")])?;
-    for (code, key) in held {
-        client.key(code, key, ButtonState::Released)?;
-    }
+    client
+        .app
+        .world_mut()
+        .non_send_mut::<HostOwner>()
+        .request_toolbar_house();
     client.wait("the house window", |app| field(app, LIST).is_some())?;
     client.drain();
     Ok(client)

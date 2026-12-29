@@ -129,7 +129,8 @@ fn read(properties: &mut super::protocol::Panels, commands: &UnboundedSender<Pla
 }
 
 /// While the writing window is open and idle, reads the text of an item it was pointed at
-/// while another request was pending.
+/// while another request was pending. An item whose Post or Write was just answered is not
+/// read: the read's own notice would replace the answer. A later Write still reads it first.
 pub(in crate::play) fn tick(mailbox: &mut Mailbox, commands: &UnboundedSender<PlayCommand>) {
     let properties = &mut mailbox.properties;
     if properties.mail.pending
@@ -142,6 +143,9 @@ pub(in crate::play) fn tick(mailbox: &mut Mailbox, commands: &UnboundedSender<Pl
         return;
     };
     let handle = handle.get();
+    if properties.mail_answered == Some(handle) {
+        return;
+    }
     let settled = match properties.mail_inscription.known {
         Known::Read { handle: read, .. } | Known::Refused(read) | Known::TooLong(read) => {
             read == handle
@@ -149,6 +153,7 @@ pub(in crate::play) fn tick(mailbox: &mut Mailbox, commands: &UnboundedSender<Pl
         Known::Unread | Known::Reading(_) => false,
     };
     if !settled {
+        properties.mail_answered = None;
         read(properties, commands);
     }
 }

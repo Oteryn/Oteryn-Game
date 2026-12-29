@@ -3,7 +3,10 @@
 mod classic;
 #[path = "controls/container.rs"]
 mod container;
-use super::owner::HostOwner;
+use super::{
+    owner::HostOwner,
+    ui::{Control, toolbar::open_toolbar},
+};
 use crate::{input::MouseActions, spell::SpellHotkeys};
 use oteryn_input_actions::{InputError, Modifier, NormalizedInputEvent, RepeatPolicy};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +41,31 @@ pub(super) struct Controls {
     satellite: bool,
     container_tool: Option<ContainerToolRequest>,
     house: Option<u64>,
+    /// Requests to windows whose own system holds their state, with the session they are for.
+    windows: std::cell::RefCell<Vec<(u64, WindowRequest)>>,
+}
+/// What a key or a toolbar button asks of a window that keeps its own state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum WindowRequest {
+    ToggleExpertPvp,
+    /// Close the window of this toolbar entry, as its Escape key does.
+    Close(&'static str),
+}
+/// The keys of the panels the control buttons open, by the button.
+fn panel_key(events: &[NormalizedInputEvent]) -> Option<Control> {
+    if oteryn_client_ui::battle::toggle_key(events) {
+        Some(Control::Panel("battle"))
+    } else if oteryn_client_ui::boss_encounter::open_key(events) {
+        Some(Control::Panel("bosstiary"))
+    } else if oteryn_client_ui::party_skull::open_key(events) {
+        Some(Control::UnjustifiedPoints)
+    } else if oteryn_client_ui::spell_action_bar::open_key(events) {
+        Some(Control::Shortcut("bars"))
+    } else if oteryn_client_ui::vip_presence::open_key(events) {
+        Some(Control::Panel("vip"))
+    } else {
+        None
+    }
 }
 impl Controls {
     pub fn new() -> Result<Self, InputError> {
@@ -49,6 +77,7 @@ impl Controls {
             satellite: false,
             container_tool: None,
             house: None,
+            windows: Default::default(),
         })
     }
     fn container(
@@ -251,13 +280,7 @@ impl HostOwner {
             || self.controls.container(&play.link, &routed, generation)
             || play.link.player_trade_input(&routed)
             || play.link.item_forge_input(&routed)
-            || (routed.iter().any(|event| {
-                matches!(
-                    event,
-                    NormalizedInputEvent::Key { code, .. }
-                        if code.get() == 25 || *code == oteryn_input_actions::KeyCode::KEY_F
-                )
-            }) && play.link.vip_input(&routed))
+            || play.link.vip_input(&routed)
             || play.link.wheel_input(&routed)
         {
             return;
@@ -288,7 +311,6 @@ impl HostOwner {
             || play.link.training_input(&routed)
             || play.link.guild_bank_input(&routed)
             || play.link.timed_item_input(&routed)
-            || play.link.premium_overview_input(&routed)
             || play.link.character_info_input(&routed)
             || play.link.raid_schedule_input(&routed)
             || play.link.guild_war_input(&routed)
@@ -301,7 +323,34 @@ impl HostOwner {
         {
             return;
         }
-        if play.link.prey_input(&routed) {
+        if play.link.prey_input(&routed) || play.view.container_input(&play.link, &routed) {
+            return;
+        }
+        if oteryn_client_ui::cyclopedia_map::open_key(&routed) {
+            play.link.cyclopedia_atlas_open();
+            return;
+        }
+        if oteryn_client_ui::task_board::soulseals_key(&routed) {
+            play.link.open_soulseals();
+            return;
+        }
+        if oteryn_client_ui::pvp_expert::open_key(&routed) {
+            self.request_window(WindowRequest::ToggleExpertPvp);
+            return;
+        }
+        if oteryn_client_ui::loyalty_skills::open_key(&routed) {
+            // The loyalty bonus is a part of the skills widget.
+            self.settings
+                .run_utility(&play.link, crate::play::UtilityAction::ToggleSkillsWidget);
+            return;
+        }
+        if let Some(control) = panel_key(&routed) {
+            // The presence key opens the VIP list and leaves an open one alone.
+            let shown = matches!(control, Control::Panel("vip"))
+                && (self.settings.preferences.panel_visible("vip") || play.link.vip_is_open());
+            if !shown {
+                open_toolbar(self, control);
+            }
             return;
         }
         if oteryn_client_ui::highscores::open_key(&routed) {
@@ -342,7 +391,7 @@ impl HostOwner {
             play.link.store_toggle_open();
             return;
         }
-        if oteryn_client_ui::minimap::create_mark_key(&routed) && play.view.minimap_input(&routed) {
+        if play.view.minimap_input(&routed) {
             return;
         }
         play.view.cursor_spell_input(&routed);
@@ -457,6 +506,25 @@ impl HostOwner {
         }
     }
 
+    pub(super) fn request_window(&self, request: WindowRequest) {
+        self.controls
+            .windows
+            .borrow_mut()
+            .push((self.generation(), request));
+    }
+    /// Whether this session asked for it; the request is spent, an older session's too.
+    pub(super) fn take_window_request(&self, request: WindowRequest) -> bool {
+        let mut asked = false;
+        self.controls
+            .windows
+            .borrow_mut()
+            .retain(|(generation, waiting)| {
+                let taken = *waiting == request;
+                asked |= taken && *generation == self.generation();
+                !taken
+            });
+        asked
+    }
     pub(super) fn request_toolbar_map(&mut self) {
         self.controls.satellite = true;
     }

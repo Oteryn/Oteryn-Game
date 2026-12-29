@@ -191,17 +191,24 @@ fn keyboard(
     mut state: ResMut<State>,
     guard: ModalGuard,
 ) {
-    for event in events.read() {
-        if event.state == bevy::input::ButtonState::Pressed
-            && !event.repeat
-            && event.key_code == KeyCode::Escape
-            && overlays.iter().any(|entity| guard.allows(entity))
-        {
-            let control = Control {
-                key: state.key,
-                kind: Kind::Close,
-            };
-            perform(&mut owner, &mut state, control);
-        }
+    let escaped = events
+        .read()
+        .filter(|event| {
+            event.state == bevy::input::ButtonState::Pressed
+                && !event.repeat
+                && event.key_code == KeyCode::Escape
+                && overlays.iter().any(|entity| guard.allows(entity))
+        })
+        .count();
+    // The toolbar button asks for the same close as Escape.
+    let asked = usize::from(owner.take_window_request(
+        crate::bevy_shell::controls::WindowRequest::Close("proficiency"),
+    ));
+    for _ in 0..escaped + asked {
+        let control = Control {
+            key: state.key,
+            kind: Kind::Close,
+        };
+        perform(&mut owner, &mut state, control);
     }
 }

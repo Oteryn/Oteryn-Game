@@ -233,7 +233,7 @@ fn house_list_window_sends_existing_list_intent() -> TestResult {
 #[test]
 fn house_browser_shows_and_closes_the_entrance_map_of_the_selected_row() -> TestResult {
     use crate::play::{PlayView, play_channel};
-    use bevy::input::keyboard::{Key as LogicalKey, KeyboardInput};
+    use bevy::input::keyboard::KeyboardInput;
     let (link, mut receiver, _) = play_channel();
     link.use_shared_frontend();
     link.bevy_house_map_fixture();
@@ -253,19 +253,9 @@ fn house_browser_shows_and_closes_the_entrance_map_of_the_selected_row() -> Test
     super::super::super::modal::install(&mut app);
     super::super::houses::install(&mut app);
     app.update();
-    {
-        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-        keys.press(KeyCode::ControlLeft);
-        keys.press(KeyCode::ShiftLeft);
-    }
-    app.world_mut().write_message(KeyboardInput {
-        key_code: KeyCode::KeyH,
-        logical_key: LogicalKey::Character("H".into()),
-        state: bevy::input::ButtonState::Pressed,
-        text: None,
-        repeat: false,
-        window: Entity::PLACEHOLDER,
-    });
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .request_toolbar_house();
     app.update();
     let button = |app: &mut App, caption: &str| {
         app.world_mut()
@@ -367,7 +357,7 @@ fn house_browser_shows_and_closes_the_entrance_map_of_the_selected_row() -> Test
 #[test]
 fn house_browser_rejects_an_invalid_row_instead_of_reusing_the_previous_map() -> TestResult {
     use crate::play::{PlayView, play_channel};
-    use bevy::input::keyboard::{Key as LogicalKey, KeyboardInput};
+    use bevy::input::keyboard::KeyboardInput;
     let (link, _, _) = play_channel();
     link.use_shared_frontend();
     link.bevy_house_map_fixture();
@@ -387,19 +377,9 @@ fn house_browser_rejects_an_invalid_row_instead_of_reusing_the_previous_map() ->
     super::super::super::modal::install(&mut app);
     super::super::houses::install(&mut app);
     app.update();
-    {
-        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-        keys.press(KeyCode::ControlLeft);
-        keys.press(KeyCode::ShiftLeft);
-    }
-    app.world_mut().write_message(KeyboardInput {
-        key_code: KeyCode::KeyH,
-        logical_key: LogicalKey::Character("H".into()),
-        state: bevy::input::ButtonState::Pressed,
-        text: None,
-        repeat: false,
-        window: Entity::PLACEHOLDER,
-    });
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .request_toolbar_house();
     app.update();
     let show_map = |app: &mut App, row: &str| -> Result<Vec<String>, String> {
         for (field, mut text) in app
