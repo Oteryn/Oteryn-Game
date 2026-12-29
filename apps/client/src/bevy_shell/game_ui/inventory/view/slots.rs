@@ -335,7 +335,7 @@ pub(super) fn slot_node(
             bevy::picking::hover::Hovered::default(),
         ))
         .observe(actions::select)
-        .observe(actions::click)
+        .observe(slot_click::click)
         .observe(actions::drag_start)
         .observe(actions::drag_drop)
         .id();

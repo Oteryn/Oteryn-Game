@@ -16,14 +16,17 @@ pub struct GameplayPreferences {
     pub confirm_stow_container: bool,
 }
 
+/// The values of `loot_click`; 0 leaves looting to the menu and 3 is the left click.
+pub(crate) const RIGHT_CLICK_LOOT: u8 = 1;
 #[cfg(any(test, bevy_shell))]
-const RIGHT_CLICK_LOOT: u8 = 1;
+pub(crate) const SHIFT_RIGHT_CLICK_LOOT: u8 = 2;
 
 impl Default for GameplayPreferences {
     fn default() -> Self {
         Self {
             allow_inspection: false,
-            loot_click: 0,
+            // OTClient `lootControlMode`: looting with the right click of Classic.
+            loot_click: RIGHT_CLICK_LOOT,
             sort_recursive: false,
             warn_recursive_sort: true,
             inspect_context_menu: true,
@@ -66,12 +69,18 @@ impl PlayView {
         secondary: bool,
         shortcut: Option<oteryn_input_actions::Modifier>,
     ) -> bool {
+        let gesture = (
+            self.preferences().gameplay.loot_click,
+            secondary,
+            shortcut,
+        );
         if !matches!(
-            (self.preferences().gameplay.loot_click, secondary, shortcut),
+            gesture,
             (RIGHT_CLICK_LOOT, true, None)
-                | (2, true, Some(oteryn_input_actions::Modifier::Shift))
+                | (SHIFT_RIGHT_CLICK_LOOT, true, Some(oteryn_input_actions::Modifier::Shift))
                 | (3, false, None)
-        ) {
+        ) || gesture.0 == RIGHT_CLICK_LOOT && !self.right_click_loots()
+        {
             return false;
         }
         if !self.quick_loot_available(link) {
@@ -119,7 +128,14 @@ impl PlayView {
     #[cfg(bevy_shell)]
     pub(crate) fn secondary_click_reserved_for_loot(&self) -> bool {
         let gameplay = &self.preferences().gameplay;
-        gameplay.loot_click == RIGHT_CLICK_LOOT || gameplay.secondary_click_loots_nearby
+        self.right_click_loots() || gameplay.secondary_click_loots_nearby
+    }
+
+    /// OTClient's `lootControlMode` belongs to Classic; elsewhere the right click is the menu.
+    #[cfg(any(test, bevy_shell))]
+    fn right_click_loots(&self) -> bool {
+        self.preferences().gameplay.loot_click == RIGHT_CLICK_LOOT
+            && self.preferences().controls.scheme == crate::play::MouseScheme::Classic
     }
 
     #[cfg(any(test, bevy_shell))]

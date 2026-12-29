@@ -89,6 +89,8 @@ pub use tooltips::{HoverTooltip, TooltipTarget};
 pub(crate) use bindings::parse_action_chord;
 pub use bindings::{PreferenceBinding, PreferenceInput, preference_bindings};
 pub use controls::{ControlPreferences, MousePreset, MouseScheme, MovementKeys, RotationModifier};
+#[cfg(bevy_shell)]
+pub(crate) use gameplay::{RIGHT_CLICK_LOOT, SHIFT_RIGHT_CLICK_LOOT};
 pub use help::{HelpTopic, help_text};
 pub use profile_contexts::HotkeyProfiles;
 pub use shortcuts::SHORTCUTS;

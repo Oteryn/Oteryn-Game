@@ -87,7 +87,7 @@ fn classic_controls_open_the_item_menu_with_ctrl_and_either_button() -> TestResu
             .init_resource::<InventoryUi>()
             .insert_resource(keys)
             .insert_resource(UiScale(1.));
-        let entity = app.world_mut().spawn(slot).observe(actions::click).id();
+        let entity = app.world_mut().spawn(slot).observe(slot_click::click).id();
         app.world_mut().trigger(PointerClick {
             entity,
             button,

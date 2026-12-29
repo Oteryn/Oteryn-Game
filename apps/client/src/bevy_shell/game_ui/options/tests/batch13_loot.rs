@@ -71,9 +71,15 @@ fn meet(owner: &mut HostOwner, outbox: &Outbox) -> TestResult {
     Ok(())
 }
 
-/// The client after the player chose the quick loot click of this place in the list.
+/// The client after the player chose the quick loot click of this place in the list. The plain
+/// right click loots only in Classic; it is the menu elsewhere, as in OTClient.
 fn chosen(choice: usize) -> TestResult<Client> {
-    let mut client = Client::new(SIZES[0], meet)?;
+    let mut client = Client::new(SIZES[0], |owner, outbox| {
+        if choice == 1 {
+            owner.settings.preferences.controls.scheme = crate::play::MouseScheme::Classic;
+        }
+        meet(owner, outbox)
+    })?;
     let choice = format!("gameplay.loot_click.{choice}");
     client.open_options(&[
         "options.advanced",

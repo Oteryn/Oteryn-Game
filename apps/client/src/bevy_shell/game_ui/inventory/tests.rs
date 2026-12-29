@@ -767,7 +767,7 @@ fn configured_direct_click_opens_the_backpack_without_a_context_menu() -> TestRe
             app.insert_non_send(owner)
                 .init_resource::<InventoryUi>()
                 .insert_resource(UiScale(1.));
-            let entity = app.world_mut().spawn(slot).observe(actions::click).id();
+            let entity = app.world_mut().spawn(slot).observe(slot_click::click).id();
             app.world_mut().trigger(PointerClick {
                 entity,
                 button,
@@ -839,7 +839,7 @@ fn left_smart_inventory_click_looks_at_a_blocking_item() -> TestResult {
     app.insert_non_send(owner)
         .init_resource::<InventoryUi>()
         .insert_resource(UiScale(1.));
-    let entity = app.world_mut().spawn(slot).observe(actions::click).id();
+    let entity = app.world_mut().spawn(slot).observe(slot_click::click).id();
     app.world_mut().trigger(PointerClick {
         entity,
         button: PointerButton::Primary,

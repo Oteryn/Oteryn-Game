@@ -19,6 +19,7 @@ mod extras;
 #[cfg(test)]
 mod manual_sort_tests;
 mod presentation;
+mod slot_click;
 #[cfg(test)]
 mod tests;
 mod tooltips;
@@ -188,6 +189,8 @@ struct InventoryUi {
     dragged: Option<Slot>,
     prompt: Option<Prompt>,
     ground_source: Option<world_drag::GroundSource>,
+    /// Both buttons looked at an item and one of them is still down.
+    looked_with_both: bool,
 }
 #[derive(Component, Clone, Copy)]
 enum Control {

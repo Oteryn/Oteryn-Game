@@ -281,13 +281,20 @@ fn recovery_logout_discards_carried_use_on_refusal() -> Result<(), Error> {
         app.update();
 
         let entity = slot(&mut app, carried).ok_or("carried slot")?.0;
+        // The right click of Classic uses the item.
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .settings
+            .preferences
+            .controls
+            .scheme = crate::play::MouseScheme::Classic;
         app.world_mut().trigger(PointerClick {
             entity,
             pointer: pointer(),
-            button: PointerButton::Primary,
+            button: PointerButton::Secondary,
             hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
             duration: Duration::ZERO,
-            count: 2,
+            count: 1,
         });
         refuse_logout(&mut app, &mut peer, 1, 1).await?;
         // A fresh logout provides an ordered wire receipt after the refusal.
