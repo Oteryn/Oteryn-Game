@@ -60,6 +60,7 @@
       "failure_reply": [
         "You don't have a pan."
       ],
+      "failure_topic": 0,
       "sources": [
         "https://tibia.fandom.com/wiki/Small_Health_Potion_Quest/Spoiler?oldid=748299",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/billy.lua:133-142"
@@ -109,6 +110,7 @@
       "failure_reply": [
         "You don't have a pan."
       ],
+      "failure_topic": 0,
       "sources": [
         "https://tibia.fandom.com/wiki/Small_Health_Potion_Quest/Spoiler?oldid=748299",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/billy.lua:133-142"
