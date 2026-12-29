@@ -43,15 +43,15 @@ fn callback<'a>(rows: &'a [RewardCallback], suffix: &str) -> TestResult<&'a Rewa
 
 #[test]
 fn cave_explorer_outfits_first_half_of_the_fame() -> TestResult {
-    run("cave_explorer_outfits_first_half_of_the_fame", 0)
+    run::<0>("cave_explorer_outfits_first_half_of_the_fame")
 }
 
 #[test]
 fn cave_explorer_outfits_journey() -> TestResult {
-    run("cave_explorer_outfits_journey", HALF)
+    run::<HALF>("cave_explorer_outfits_journey")
 }
 
-fn run(name: &'static str, earned: i64) -> TestResult {
+fn run<const EARNED: i64>(name: &'static str) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -65,7 +65,7 @@ fn run(name: &'static str, earned: i64) -> TestResult {
                 accept.minimum_level,
                 true,
                 16,
-                move |owner, a, h| Box::pin(journey(owner, a, h, earned)),
+                |owner, a, h| Box::pin(journey(owner, a, h, EARNED)),
             )
         });
     eprintln!(
