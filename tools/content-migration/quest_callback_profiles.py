@@ -810,11 +810,11 @@ def _requested_inputs(root, extra_keys=(), railway=True, *, native_profile_admis
             for task in grizzly["tasks"]
             if task.get("item")
         )
-    if native_profile_admission:
-        # questpc7_smith_item_profile.py owns the giant smithhammer's complete weapon
-        # profile; the Cyclops chest that also grants it adds no second owner. The
-        # canonical stack header of the granted item still comes from this request.
-        keys.discard("oteryn:item.tibia.i3208")
+    # questpc7_smith_item_profile.py owns the giant smithhammer's complete weapon
+    # profile and its Global stack header; the Cyclops chest that also grants it
+    # adds no second owner.
+    keys.discard("oteryn:item.tibia.i3208")
+    authored_keys.discard("oteryn:item.tibia.i3208")
     # world_change_profiles.py owns the Heart of the Sea made by the Deepling vortex.
     keys.discard("oteryn:item.tibia.i14018")
     if not native_profile_admission:
