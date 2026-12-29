@@ -157,10 +157,10 @@ fn a_chord_of_another_action_is_refused_on_the_hotkey_page() -> TestResult {
         assert_eq!(opened(&mut client, STORE_CHORD)?, ONLY_STORE);
 
         open_keys(&mut client)?;
-        give_key(&mut client, ("market", MARKET), "f2")?;
+        give_key(&mut client, ("market", MARKET), "f7")?;
         client.option_reads("Key binding changed")?;
         client.close_options()?;
-        assert_eq!(opened(&mut client, "F2")?, ONLY_MARKET);
+        assert_eq!(opened(&mut client, "F7")?, ONLY_MARKET);
         assert_eq!(opened(&mut client, STORE_CHORD)?, ONLY_STORE);
         Ok(())
     })
@@ -178,23 +178,23 @@ fn each_hotkey_preset_keeps_its_own_keys() -> TestResult {
         open_keys(&mut client)?;
         let next = ("next hotkey preset", "utility-next-hotkey-preset");
         give_key(&mut client, next, NEXT_PRESET)?;
-        give_key(&mut client, ("market", MARKET), "f1")?;
+        give_key(&mut client, ("market", MARKET), "f6")?;
         name_preset(&mut client, "hunt")?;
         client.option_click("hotkeys.set.add")?;
         client.option_reach("the copy", |app| named(app, "hotkeys.set.hunt"))?;
         // The copy starts with the keys of the first preset.
-        give_key(&mut client, ("market", MARKET), "f2")?;
-        give_key(&mut client, ("store", STORE), "f1")?;
+        give_key(&mut client, ("market", MARKET), "f7")?;
+        give_key(&mut client, ("store", STORE), "f6")?;
         client.close_options()?;
         assert_eq!(preset(&client), "hunt");
-        assert_eq!(opened(&mut client, "F1")?, ONLY_STORE);
+        assert_eq!(opened(&mut client, "F6")?, ONLY_STORE);
 
         client.press_chord(NEXT_PRESET)?;
         assert_eq!(preset(&client), "Default");
-        assert_eq!(opened(&mut client, "F1")?, ONLY_MARKET);
+        assert_eq!(opened(&mut client, "F6")?, ONLY_MARKET);
         client.press_chord(NEXT_PRESET)?;
         assert_eq!(preset(&client), "hunt");
-        assert_eq!(opened(&mut client, "F1")?, ONLY_STORE);
+        assert_eq!(opened(&mut client, "F6")?, ONLY_STORE);
 
         open_keys(&mut client)?;
         name_preset(&mut client, "boss")?;
@@ -203,7 +203,7 @@ fn each_hotkey_preset_keeps_its_own_keys() -> TestResult {
         assert!(named(&mut client.app, "hotkeys.set.hunt").is_none());
         client.close_options()?;
         assert_eq!(preset(&client), "boss");
-        assert_eq!(opened(&mut client, "F1")?, ONLY_STORE);
+        assert_eq!(opened(&mut client, "F6")?, ONLY_STORE);
 
         open_keys(&mut client)?;
         client.option_click("hotkeys.set.remove")?;
@@ -212,7 +212,7 @@ fn each_hotkey_preset_keeps_its_own_keys() -> TestResult {
         })?;
         client.close_options()?;
         assert_eq!(preset(&client), "Default");
-        assert_eq!(opened(&mut client, "F1")?, ONLY_MARKET);
+        assert_eq!(opened(&mut client, "F6")?, ONLY_MARKET);
         Ok(())
     })
 }

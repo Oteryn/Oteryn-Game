@@ -105,8 +105,8 @@ fn started(settings: &Path, page: Page) -> TestResult<Client> {
     Ok(client)
 }
 
-/// Changes every row of the page except the skipped ones; `first` opens the others.
-fn page_survives(page: Page, first: &'static str, skipped: &'static [&'static str]) -> TestResult {
+/// Changes every row of the page except the skipped ones; `last` would close the others.
+fn page_survives(page: Page, last: &'static str, skipped: &'static [&'static str]) -> TestResult {
     scenario(move || {
         let folder = tempfile::tempdir()?;
         let settings = folder.path().join("preferences.json");
@@ -117,7 +117,7 @@ fn page_survives(page: Page, first: &'static str, skipped: &'static [&'static st
             .filter(|row| !skipped.contains(&row.id))
             .copied()
             .collect();
-        order.sort_by_key(|row| row.id != first);
+        order.sort_by_key(|row| row.id == last);
         for row in &order {
             change(&mut client, *row)?;
         }

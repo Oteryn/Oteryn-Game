@@ -41,7 +41,15 @@ fn app() -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
         true,
         true,
     );
-    Ok((inventory_app(link)?, commands, outbox))
+    let mut app = inventory_app(link)?;
+    // These options are on from the start and ask the server by themselves; a test of the time on
+    // the items turns the one it needs on.
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        owner.settings.preferences.expiry_inventory = false;
+        owner.settings.preferences.expiry_containers = false;
+    }
+    Ok((app, commands, outbox))
 }
 
 fn inventory_app(link: PlayLink) -> Result<App> {

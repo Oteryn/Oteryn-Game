@@ -35,6 +35,8 @@ pub fn preference_bindings() -> Result<Vec<PreferenceBinding>, PreferenceError> 
 /// over the characters and have no window, so Ctrl+Shift+T is the Task Board's alone.
 /// Ctrl+R mounts (OTClient game_playermount) and Ctrl+Alt+D shows the debug information
 /// (OTClient client_debug_info), so the Cyclopedia tracker and map have no default chord either.
+/// OTClient gives F1 and F2 to the first two bar slots and no key to the others
+/// (game_actionbar/json/cipsoft-default-options-minimal.json).
 const UNBOUND_BY_DEFAULT: &[&str] = &[
     "0009-highscores-open",
     "0043-vip-open",
@@ -47,6 +49,8 @@ const UNBOUND_BY_DEFAULT: &[&str] = &[
     "0225-boss-difficulty-open",
     "0233-player-typing-open",
     "0274-loyalty-skills-open",
+    "local-spell-action-bar-spell-3",
+    "local-spell-action-bar-spell-4",
 ];
 
 fn unbound_by_default(id: &str) -> bool {

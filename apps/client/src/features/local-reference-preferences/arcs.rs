@@ -17,8 +17,8 @@ pub struct ArcPreferences {
 impl Default for ArcPreferences {
     fn default() -> Self {
         Self {
-            health: false,
-            mana: false,
+            health: true,
+            mana: true,
             distance: 20,
             size: 60,
             width: None,
@@ -26,7 +26,7 @@ impl Default for ArcPreferences {
             experience: false,
             skill: false,
             tracked_skill: 0,
-            opacity: 85,
+            opacity: 35,
         }
     }
 }
@@ -76,7 +76,14 @@ impl ArcPreferences {
     }
 
     pub fn valid(self) -> bool {
-        self.tracked_skill < 8 && self.distance <= 120 && (20..=120).contains(&self.size) && [self.width, self.height].into_iter().flatten().all(|v| (20..=120).contains(&v)) && self.opacity <= 100
+        self.tracked_skill < 8
+            && self.distance <= 120
+            && (20..=120).contains(&self.size)
+            && [self.width, self.height]
+                .into_iter()
+                .flatten()
+                .all(|v| (20..=120).contains(&v))
+            && self.opacity <= 100
     }
     pub fn layout(
         self,
@@ -112,10 +119,13 @@ impl ArcPreferences {
                         f64::from(self.distance)
                     };
                     [
-                        (f64::from(half_width) + offset + angle.cos() * f64::from(self.width.unwrap_or(self.size)))
-                            .round() as i32,
-                        (f64::from(half_height) + angle.sin() * f64::from(self.height.unwrap_or(self.size))).round()
-                            as i32,
+                        (f64::from(half_width)
+                            + offset
+                            + angle.cos() * f64::from(self.width.unwrap_or(self.size)))
+                        .round() as i32,
+                        (f64::from(half_height)
+                            + angle.sin() * f64::from(self.height.unwrap_or(self.size)))
+                        .round() as i32,
                     ]
                 })
                 .collect();
@@ -145,7 +155,9 @@ impl ArcPreferences {
 }
 impl crate::play::PlayView {
     pub fn hud_arc_layout(&self) -> Option<ArcLayout> {
-        if !self.preferences().player_hud_enabled { return None; }
+        if !self.preferences().player_hud_enabled {
+            return None;
+        }
         let icons = self.special_condition_rows(true);
         let mut layout = if let Some(layout) = self
             .preferences()
@@ -158,7 +170,8 @@ impl crate::play::PlayView {
             if icons.is_empty() || !options.valid() || options.opacity == 0 {
                 return None;
             }
-            let half_width = i32::from(options.distance) + i32::from(options.width.unwrap_or(options.size)) + 8;
+            let half_width =
+                i32::from(options.distance) + i32::from(options.width.unwrap_or(options.size)) + 8;
             let half_height = i32::from(options.height.unwrap_or(options.size)) + 8;
             let center = self.scene.hud_center();
             ArcLayout {

@@ -5,6 +5,7 @@ fn t162_monk_combo_tracks_server_harmony_and_has_independent_controls()
     let mut play = view()?;
     let mut preferences = play.preferences().clone();
     preferences.hud_bars = false;
+    preferences.health_circle = false;
     preferences.show_harmony = false;
     preferences.show_serene = false;
     preferences.resource_hud.combo = true;
@@ -36,7 +37,10 @@ fn t162_monk_combo_tracks_server_harmony_and_has_independent_controls()
     saved["harmony_left"] = true.into();
     play.set_preferences(serde_json::from_value(saved)?)?;
     let left = &play.scene().sprites().instances()[base..];
-    assert!(left.iter().all(|quad| quad.position[0] < charged[0].position[0]));
+    assert!(
+        left.iter()
+            .all(|quad| quad.position[0] < charged[0].position[0])
+    );
     play.set_preferences(preferences.clone())?;
     play.cast(std::num::NonZeroU32::MIN);
     assert!(play.resource_status().contains("Combo charges: 3/5"));

@@ -99,14 +99,7 @@ fn the_border_marks_the_hovered_tile_only_while_the_option_is_on() -> TestResult
     scenario(|| {
         for size in SIZES {
             let mut client = Client::new(size, |owner, _| two_creatures(owner))?;
-            client.hover_tile(at(RAT))?;
-            client.app.update();
-            assert!(
-                border(&mut client.app).is_none(),
-                "{size:?}: off by default"
-            );
-
-            turn_over_the_highlight(&mut client, &["options.advanced", "options.page.Interface"])?;
+            // OTClient has the option on from the start.
             for place in [RAT, WOLF] {
                 let point = client.hover_tile(at(place))?;
                 let side = {
@@ -122,7 +115,7 @@ fn the_border_marks_the_hovered_tile_only_while_the_option_is_on() -> TestResult
                 );
             }
 
-            turn_over_the_highlight(&mut client, &[])?;
+            turn_over_the_highlight(&mut client, &["options.advanced", "options.page.Interface"])?;
             client.hover_tile(at(RAT))?;
             for _ in 0..3 {
                 client.app.update();

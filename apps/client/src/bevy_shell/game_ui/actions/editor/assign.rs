@@ -309,7 +309,7 @@ mod gift_of_life_replacement_tests {
         assert!(link.assign_bar_action(0, serde_json::from_str(GIFT)?));
         let mut owner = app.world_mut().non_send_mut::<HostOwner>();
         owner.play.as_mut().ok_or("play")?.link = link;
-        let code = KeyCode::new(30)?;
+        let code = KeyCode::new(58)?;
         for _ in 0..2 {
             let keys = [ButtonState::Pressed, ButtonState::Released].map(|state| {
                 NormalizedInputEvent::Key {

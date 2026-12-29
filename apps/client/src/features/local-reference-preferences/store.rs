@@ -68,11 +68,18 @@ impl PreferenceStore {
     fn transfer_bytes(path: &Path) -> io::Result<Vec<u8>> {
         use std::io::Read;
         let mut bytes = Vec::new();
-        let read = || std::fs::File::open(path)?.take((1 << 20) + 1).read_to_end(&mut bytes);
+        let read = || {
+            std::fs::File::open(path)?
+                .take((1 << 20) + 1)
+                .read_to_end(&mut bytes)
+        };
         #[cfg(bevy_shell)]
-        crate::bevy_shell::diagnostics::timed("settings_read",read)?;
+        crate::bevy_shell::diagnostics::timed("settings_read", read)?;
         #[cfg(not(bevy_shell))]
-        {let mut read=read;read()?;}
+        {
+            let mut read = read;
+            read()?;
+        }
         if bytes.len() > 1 << 20 {
             return Err(io::Error::other(tr!("Settings file exceeds 1 MiB")));
         }
@@ -107,9 +114,16 @@ impl PreferenceStore {
         }
         // The single visibility setting in older files applied to both HUD regions.
         if let Some(fields) = document.as_object_mut() {
-            match (fields.get("status_panel_visible"), fields.get("status_bar_visible")) {
-                (Some(panel), None) => { fields.insert("status_bar_visible".into(), panel.clone()); }
-                (None, Some(bar)) => { fields.insert("status_panel_visible".into(), bar.clone()); }
+            match (
+                fields.get("status_panel_visible"),
+                fields.get("status_bar_visible"),
+            ) {
+                (Some(panel), None) => {
+                    fields.insert("status_bar_visible".into(), panel.clone());
+                }
+                (None, Some(bar)) => {
+                    fields.insert("status_panel_visible".into(), bar.clone());
+                }
                 _ => {}
             }
         }
@@ -143,11 +157,18 @@ impl PreferenceStore {
             .write(true)
             .create_new(true)
             .open(path)?;
-        let write=|| file.write_all(&bytes).and_then(|()| file.sync_all()).map(|()|bytes.len());
+        let write = || {
+            file.write_all(&bytes)
+                .and_then(|()| file.sync_all())
+                .map(|()| bytes.len())
+        };
         #[cfg(bevy_shell)]
-        let result=crate::bevy_shell::diagnostics::timed("settings_write_sync",write);
+        let result = crate::bevy_shell::diagnostics::timed("settings_write_sync", write);
         #[cfg(not(bevy_shell))]
-        let result={let mut write=write;write()};
+        let result = {
+            let mut write = write;
+            write()
+        };
         if let Err(error) = result {
             let _ = std::fs::remove_file(path);
             return Err(error);
@@ -484,6 +505,98 @@ mod legacy_chords {
         let reloaded = reloaded?;
         assert!(!reloaded.custom_hotkeys.contains_key("CTRL+P"));
         assert_eq!(reloaded.custom_hotkeys.len(), 5);
+        Ok(())
+    }
+
+    /// Writes the current defaults changed by `edit` as a version 1 file and reads it.
+    fn read_version_1(
+        edit: impl FnOnce(&mut serde_json::Value),
+    ) -> Result<ReferencePreferences, Box<dyn std::error::Error>> {
+        let fixture = crate::play::screenshot::TestDir::new()?;
+        let path = fixture.join("version-1.json");
+        let mut doc = serde_json::to_value(ReferencePreferences::default())?;
+        doc["schema_version"] = 1.into();
+        for (field, old) in [
+            ("expiry_containers", false),
+            ("expiry_inventory", false),
+            ("highlight_mouse_target", false),
+            ("animated_cursor", false),
+            ("system_cursor", true),
+            ("health_circle", false),
+        ] {
+            doc[field] = old.into();
+        }
+        doc["status_bar_style"] = 0.into();
+        doc["arcs"]["health"] = false.into();
+        doc["arcs"]["mana"] = false.into();
+        doc["arcs"]["opacity"] = 85.into();
+        doc["game_window"]["hotkey_messages"] = true.into();
+        for row in doc["bar_layout"]["rows"].as_array_mut().ok_or("bar rows")? {
+            row["locked"] = true.into();
+        }
+        edit(&mut doc);
+        std::fs::write(&path, serde_json::to_vec(&doc)?)?;
+        let loaded = PreferenceStore::read_transfer(&path);
+        std::fs::remove_file(&path)?;
+        Ok(loaded?)
+    }
+
+    #[test]
+    fn stored_copies_of_the_old_defaults_get_the_new_ones() -> Result<(), Box<dyn std::error::Error>>
+    {
+        assert_eq!(read_version_1(|_| ())?, ReferencePreferences::default());
+        Ok(())
+    }
+
+    #[test]
+    fn own_choices_of_an_old_file_stay() -> Result<(), Box<dyn std::error::Error>> {
+        let kept = read_version_1(|doc| {
+            doc["status_bar_style"] = 2.into();
+            doc["system_cursor"] = false.into();
+            doc["large_cursor"] = true.into();
+            doc["arcs"]["mana"] = true.into();
+            doc["arcs"]["opacity"] = 60.into();
+        })?;
+        assert_eq!(kept.status_bar_style, 2);
+        assert!(kept.large_cursor && !kept.animated_cursor && !kept.system_cursor);
+        assert!(!kept.arcs.health && kept.arcs.mana);
+        assert_eq!(kept.arcs.opacity, 60);
+        // A choice made after the upgrade is never changed again.
+        let fixture = crate::play::screenshot::TestDir::new()?;
+        let path = fixture.join("version-2.json");
+        let mut store = PreferenceStore::defaults(path.clone());
+        let mut own = kept;
+        own.expiry_inventory = false;
+        own.bar_layout.rows[0].locked = true;
+        store.apply(own.clone())?;
+        let reloaded = PreferenceStore::load(path.clone())?;
+        std::fs::remove_file(path)?;
+        assert_eq!(reloaded.preferences(), &own);
+        Ok(())
+    }
+
+    #[test]
+    fn an_own_f1_key_keeps_the_old_digit_of_the_first_slot()
+    -> Result<(), Box<dyn std::error::Error>> {
+        const FIRST: &str = "local-spell-action-bar-spell-1";
+        const SECOND: &str = "local-spell-action-bar-spell-2";
+        let text = serde_json::json!({"kind": "text", "text": "hi", "send": true});
+        for (field, value) in [
+            ("custom_hotkeys", serde_json::json!({ "F1": text })),
+            ("action_keys", serde_json::json!({"7": "F1"})),
+            (
+                "keybindings",
+                serde_json::json!({"0009-highscores-open": "F1"}),
+            ),
+        ] {
+            let kept = read_version_1(|doc| doc[field] = value.clone())?;
+            assert_eq!(
+                kept.keybindings.get(FIRST).map(String::as_str),
+                Some("1"),
+                "{field}"
+            );
+            assert!(!kept.keybindings.contains_key(SECOND), "{field}");
+        }
         Ok(())
     }
 }

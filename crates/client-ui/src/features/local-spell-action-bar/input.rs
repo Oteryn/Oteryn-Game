@@ -6,7 +6,8 @@ use oteryn_input_actions::{
 };
 use std::num::NonZeroU32;
 pub const SPELL_SLOTS: u16 = 4;
-const FIRST_DIGIT_KEY: u16 = 30;
+/// F1; the registrations bind the first slots to F1 and the keys after it.
+const FIRST_SLOT_KEY: u16 = 58;
 const ACTION_PREFIX: &str = "client.spell.";
 // oteryn-choice: configure bindings with Ctrl+Shift+I; empty fields unbind a slot.
 pub fn open_key(events: &[NormalizedInputEvent]) -> bool {
@@ -33,7 +34,7 @@ impl SpellHotkeys {
                 gameplay.clone(),
                 InputChord::new(
                     Modifiers::NONE,
-                    vec![InputAtom::Key(KeyCode::new(FIRST_DIGIT_KEY + slot - 1)?)],
+                    vec![InputAtom::Key(KeyCode::new(FIRST_SLOT_KEY + slot - 1)?)],
                 )?,
                 ActionId::new(format!("{ACTION_PREFIX}{slot}"))?,
                 repeat,

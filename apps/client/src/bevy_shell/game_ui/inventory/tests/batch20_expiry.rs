@@ -28,7 +28,7 @@ const UNUSED: u64 = 102;
 const INTERFACE: [&str; 2] = ["options.advanced", "options.page.Interface"];
 
 /// The client in the game with the worn backpack open and both items in it.
-fn join(size: [u32; 2]) -> TestResult<Live> {
+fn join(size: [u32; 2], expiry_containers: bool) -> TestResult<Live> {
     let entries = vec![entry(RUNNING, 1)?, entry(UNUSED, 1)?];
     let inventory = item_view::encode_character_inventory_with_equip_drop(
         &item_view::CharacterInventory {
@@ -67,6 +67,7 @@ fn join(size: [u32; 2]) -> TestResult<Live> {
     let (play, server) = Server::admit(&[4, 6, 12, 14, 39], &domains)?;
     let client = Client::new(size, |owner, _| {
         owner.play = Some(play);
+        owner.settings.preferences.expiry_containers = expiry_containers;
         Ok(())
     })?;
     let mut live = Live { client, server };
@@ -151,8 +152,9 @@ fn answered(live: &mut Live, id: u64, revision: u64, remaining_ms: u64) -> TestR
 fn the_time_on_items_in_a_bag_follows_the_container_and_the_unused_option() -> TestResult {
     scenario(|| {
         for size in SIZES {
-            let mut live = join(size)?;
-            turn(&mut live, &INTERFACE, &["interface.expiry_containers"])?;
+            let default = crate::play::ReferencePreferences::default().expiry_containers;
+            assert!(default, "OTClient has the option on from the start");
+            let mut live = join(size, default)?;
             asked(&mut live, 1, RUNNING)?;
             answered(&mut live, 1, 1, 90_000)?;
             reads(&mut live, [Some("1m30"), None])?;
@@ -168,9 +170,9 @@ fn the_time_on_items_in_a_bag_follows_the_container_and_the_unused_option() -> T
             live.client
                 .app
                 .insert_resource(TimeUpdateStrategy::Automatic);
-            // The window opens again on the page it was closed on.
-            turn(&mut live, &[], &["interface.expiry_unused"])?;
+            turn(&mut live, &INTERFACE, &["interface.expiry_unused"])?;
             reads(&mut live, [Some("1m30"), Some("45s")])?;
+            // The window opens again on the page it was closed on.
             turn(&mut live, &[], &["interface.expiry_unused"])?;
             reads(&mut live, [Some("1m30"), None])?;
             turn(&mut live, &[], &["interface.expiry_containers"])?;
@@ -200,7 +202,8 @@ fn number(app: &mut App, before: &str, after: &str) -> Option<u64> {
 fn the_frame_rate_and_the_measured_command_time_stand_over_the_map() -> TestResult {
     scenario(|| {
         for size in SIZES {
-            let mut live = join(size)?;
+            // Without this option the client sends nothing by itself.
+            let mut live = join(size, false)?;
             assert_eq!(indicator(&mut live.client.app), None, "both are off");
             turn(
                 &mut live,

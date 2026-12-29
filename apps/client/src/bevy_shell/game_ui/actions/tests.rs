@@ -439,6 +439,19 @@ fn unlocking_and_selecting_slot_opens_shared_editor_without_casting() -> TestRes
         .iter(app.world())
         .find_map(|(entity, control)| matches!(control, ActionControl::Lock(0)).then_some(entity))
         .ok_or("lock")?;
+    // The bars start unlocked, as in OTClient: the first click locks the bar.
+    app.world_mut().trigger(Activate { entity: lock });
+    assert!(
+        app.world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .bar_layout()
+            .rows[0]
+            .locked
+    );
     app.world_mut().trigger(Activate { entity: lock });
     assert!(
         !app.world()
@@ -601,6 +614,18 @@ fn native_drop_swaps_only_unlocked_slots_then_casts_new_binding() -> TestResult 
         ),
         hit: HitData::new(window, 0., None, None),
     };
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .bar_gesture(BarGesture::Configure {
+            bar: 0,
+            dock: crate::play::BarDock::Bottom,
+            enabled: true,
+            locked: true,
+        });
     app.world_mut().trigger(drop());
     assert!(
         app.world()
