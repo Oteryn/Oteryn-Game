@@ -67,6 +67,7 @@ impl PlayView {
             prewalk: None,
             steps: Default::default(),
             inputs: VecDeque::new(),
+            long_walk: None,
             chase_cancelled: false,
             cursor_spell: None,
             entities: Vec::new(),

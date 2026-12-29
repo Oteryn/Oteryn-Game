@@ -361,13 +361,14 @@ fn minimap_rectangle_captures_clicks_before_world_selection() -> Result<(), Batc
     })?;
     play.click_screen(4.0, 4.0)?;
     assert_eq!(play.scene().target(), None);
+    // Too far for one walk command: the client looks for the way itself.
     assert_eq!(
-        play.inputs.pop_front(),
-        Some(Input::TargetWalk(ActorPosition {
+        play.long_walk.as_ref().map(|walk| walk.goal()),
+        Some(ActorPosition {
             x: 86,
             y: 189,
             floor: 7
-        }))
+        })
     );
     assert!(play.inputs.is_empty());
     let mut hidden = play.preferences().clone();
@@ -557,13 +558,14 @@ fn minimap_edge_clicks_never_queue_out_of_world_navigation() -> Result<(), Batch
     assert!(play.inputs.is_empty());
     crate::play::feature_local_minimap::state::lock(&play.minimap).x = 65_534;
     assert!(play.minimap_click(66.0, 50.0));
+    assert!(play.inputs.is_empty());
     assert_eq!(
-        play.inputs.pop_front(),
-        Some(Input::TargetWalk(ActorPosition {
+        play.long_walk.as_ref().map(|walk| walk.goal()),
+        Some(ActorPosition {
             x: 65_535,
             y: 65_535,
             floor: 7
-        }))
+        })
     );
     Ok(())
 }
@@ -706,6 +708,15 @@ fn committed_quest_markers_reach_minimap_and_snapshot_replacement_clears_them()
 
 #[cfg(bevy_shell)]
 impl PlayView {
+    /// The player has explored its row of tiles as far as `to`.
+    pub(crate) fn bevy_explored_row(&mut self, to: i32) {
+        let mut map = crate::play::feature_local_minimap::state::lock(&self.minimap);
+        for x in self.own.x..=to {
+            map.cells.insert((self.floor, x, self.own.y), 24);
+            map.ground.insert((self.floor, x, self.own.y), true);
+        }
+    }
+
     pub(crate) fn bevy_minimap_colours_fixture(&mut self) {
         let mut map = crate::play::feature_local_minimap::state::lock(&self.minimap);
         map.cells.insert((self.floor, self.own.x, self.own.y), 180);

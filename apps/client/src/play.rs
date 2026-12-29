@@ -76,6 +76,8 @@ pub struct PlayView {
     steps: input::StepInput,
     /// Hotkey and click input not yet sent, in the given order.
     inputs: VecDeque<Input>,
+    /// A click walk that takes more than one walk command.
+    long_walk: Option<feature_0064_target_move::state::LongWalk>,
     chase_cancelled: bool,
     cursor_spell: Option<NonZeroU32>,
     /// The other entities the server reports as visible.

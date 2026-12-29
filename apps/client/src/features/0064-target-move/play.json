@@ -1,1 +1,1 @@
-{"concerns":["input","protocol","view"],"events":{}}
+{"concerns":["input","protocol","state","view"],"events":{}}

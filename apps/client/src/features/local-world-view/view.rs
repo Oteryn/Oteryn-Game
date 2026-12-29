@@ -161,6 +161,8 @@ impl PlayView {
         next.live_map = true;
         super::super::feature_local_minimap::state::lock(&next.minimap)
             .observe_colours(map, &next.local.world().minimap_colors);
+        super::super::feature_local_minimap::state::lock(&next.minimap)
+            .observe_ground(map, &next.local.world().blocked_tiles);
         next.remember_minimap(map);
         Ok(next)
     }
@@ -269,6 +271,7 @@ impl PlayView {
             }
             self.guild_emblems.clear();
             self.inputs.clear();
+            self.long_walk = None;
             self.steps.wanted = None;
             self.cursor_spell = None;
             self.in_flight = false;

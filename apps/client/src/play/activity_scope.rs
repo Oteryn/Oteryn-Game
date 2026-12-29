@@ -324,6 +324,7 @@ impl PlayView {
         scope: &ActivityScopeSnapshot,
     ) -> Result<(), oteryn_renderer::BatchError> {
         self.inputs.clear();
+        self.long_walk = None;
         self.steps.wanted = None;
         self.in_flight = false;
         self.cursor_spell = None;

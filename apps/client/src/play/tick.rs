@@ -94,6 +94,7 @@ impl PlayView {
         }
         if link.logout_pending() {
             self.inputs.clear();
+            self.long_walk = None;
             self.steps.wanted = None;
             self.cancel_touch_controls();
             return Ok(());
@@ -195,11 +196,7 @@ impl PlayView {
             self.battle_instinct_refresh = Some(now);
         }
 
-        link.target_walk_follow_up(oteryn_session::ActorPosition {
-            x: self.own.x,
-            y: self.own.y,
-            floor: self.floor,
-        });
+        self.follow_target_walk(link);
         self.movement = link.movement_status();
         self.pump_touch_step(link);
         // Hotkeys and clicks go out in the order they were given. The step of the direction keys

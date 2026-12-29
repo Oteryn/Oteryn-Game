@@ -88,6 +88,20 @@ impl Drop for EditorOwner {
 }
 type CellPosition = (i16, i32, i32);
 
+/// What is known of a tile for a walk over the explored map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::play) enum Known {
+    Unseen,
+    Blocked,
+    Ground,
+    /// Stairs, holes, ladders and doors.
+    Stairs,
+}
+const STAIRS_COLOUR: u8 = 210;
+/// Trees, mountains, swamp, walls, lava and water. A tile of an earlier session has only its
+/// colour left to tell whether it can be walked on.
+const BLOCKED_COLOURS: [u8; 6] = [12, 40, 86, 114, 186, 192];
+
 #[derive(Debug)]
 enum CacheAccess {
     Owner { _lock: Arc<transfer::CacheLock> },
@@ -130,6 +144,8 @@ struct Saved {
 #[derive(Debug)]
 pub struct Minimap {
     pub cells: BTreeMap<CellPosition, u8>,
+    /// Whether the tiles seen in this session can be walked on; never saved.
+    pub(in crate::play) ground: BTreeMap<CellPosition, bool>,
     pub markers: Vec<Marker>,
     /// Current Character facts; never serialized into the World-only local cache.
     pub quest_marks: oteryn_client_ui::personal_map_marks::PersonalMapMarks,
@@ -173,6 +189,7 @@ impl Default for Minimap {
     fn default() -> Self {
         Self {
             cells: BTreeMap::new(),
+            ground: BTreeMap::new(),
             markers: Vec::new(),
             quest_marks: Default::default(),
             quest_marks_status: None,
@@ -258,6 +275,7 @@ impl Minimap {
             self.world = None;
             self.binding = None;
             self.cells.clear();
+            self.ground.clear();
             self.markers.clear();
             self.cells_dirty = false;
             self.tracking = true;
@@ -274,6 +292,7 @@ impl Minimap {
             self.quest_marks = Default::default();
             self.binding = None;
             self.cells.clear();
+            self.ground.clear();
             self.markers.clear();
             self.cells_dirty = false;
         }
@@ -323,6 +342,7 @@ impl Minimap {
                 self.feedback = error.to_string();
             }
             self.cells.clear();
+            self.ground.clear();
             self.markers.clear();
             self.cells_dirty = false;
             self.binding = Some(binding);
@@ -403,6 +423,47 @@ impl Minimap {
         #[cfg(bevy_shell)]
         self.record_seen(seen);
         self.save_if_due();
+    }
+
+    /// Remembers which tiles of the player's floor in the seen window can be walked on.
+    pub(in crate::play) fn observe_ground(
+        &mut self,
+        map: &WorldMapViewSnapshot,
+        blocked: &std::collections::BTreeSet<CellPosition>,
+    ) {
+        use oteryn_session::world_map::{VIEW_HEIGHT, VIEW_LEFT, VIEW_TOP, VIEW_WIDTH};
+        let origin = map.header.origin;
+        if self.ground.len() >= MAX_CELLS {
+            self.ground.clear();
+        }
+        for y in 0..VIEW_HEIGHT {
+            for x in 0..VIEW_WIDTH {
+                let x = origin.x.saturating_add(x - VIEW_LEFT);
+                let y = origin.y.saturating_add(y - VIEW_TOP);
+                self.ground.insert((origin.floor, x, y), false);
+            }
+        }
+        for tile in &map.tiles {
+            let key = (tile.position.floor, tile.position.x, tile.position.y);
+            if tile.ground_speed > 0
+                && !blocked.contains(&key)
+                && let Some(walkable) = self.ground.get_mut(&key)
+            {
+                *walkable = true;
+            }
+        }
+    }
+
+    pub(in crate::play) fn known(&self, floor: i16, x: i32, y: i32) -> Known {
+        let ground = self.ground.get(&(floor, x, y)).copied();
+        match (ground, self.cells.get(&(floor, x, y))) {
+            (Some(false), _) => Known::Blocked,
+            (None, None) => Known::Unseen,
+            (_, Some(&STAIRS_COLOUR)) => Known::Stairs,
+            (Some(true), _) => Known::Ground,
+            (None, Some(colour)) if BLOCKED_COLOURS.contains(colour) => Known::Blocked,
+            (None, Some(_)) => Known::Ground,
+        }
     }
 
     fn save_if_due(&mut self) {

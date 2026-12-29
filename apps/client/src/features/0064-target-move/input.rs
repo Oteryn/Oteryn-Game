@@ -1,4 +1,5 @@
 //! Ctrl+arrows turn, Ctrl+F follows the selected actor, Escape stops walking/following.
+use super::state::{LongWalk, Next, REACH, Sent};
 use crate::combat_input::PlayCommand;
 use crate::play::{Input, PlayLink, PlayView, mailbox::lock};
 use oteryn_client_runtime::server_mechanic::ServerMechanicCommand;
@@ -141,6 +142,7 @@ impl PlayView {
 
     fn cancel_target_move_input(&mut self, link: &PlayLink) {
         self.steps.wanted = None;
+        self.long_walk = None;
         oteryn_client_ui::target_move::cancel(&mut lock(&link.mailbox).target_walk);
         self.creature_drag.source = None;
         self.inputs
@@ -195,7 +197,15 @@ impl PlayView {
 impl PlayView {
     pub(in crate::play) fn walk_to(&mut self, tile: TileCoord) {
         self.steps.wanted = None;
-        if tile == self.own() {
+        self.long_walk = None;
+        let own = self.own();
+        if tile == own {
+            return;
+        }
+        if own.x.abs_diff(tile.x) > REACH || own.y.abs_diff(tile.y) > REACH {
+            self.inputs
+                .retain(|input| !matches!(input, Input::TargetWalk(_)));
+            self.long_walk = Some(LongWalk::new((own.x, own.y), (tile.x, tile.y), self.floor));
             return;
         }
         self.queue(Input::TargetWalk(ActorPosition {
@@ -203,6 +213,69 @@ impl PlayView {
             y: tile.y,
             floor: self.floor,
         }));
+    }
+
+    /// Follows the click walk to its end; a long one gets its next piece here.
+    pub(in crate::play) fn follow_target_walk(&mut self, link: &PlayLink) {
+        let own = ActorPosition {
+            x: self.own.x,
+            y: self.own.y,
+            floor: self.floor,
+        };
+        let before = lock(&link.mailbox).target_walk.goal;
+        link.target_walk_follow_up(own);
+        let Some(mut walk) = self.long_walk.take() else {
+            return;
+        };
+        let sent = {
+            let mut mailbox = lock(&link.mailbox);
+            if self.death.dead
+                || walk.floor != self.floor
+                || self.steps.wanted.is_some()
+                || mailbox.world_input_blocked()
+            {
+                return;
+            }
+            let state = &mut mailbox.target_walk;
+            if !state.selected {
+                state.feedback = Some(tr!("Server walking unavailable"));
+                return;
+            }
+            Sent {
+                before,
+                after: state.goal,
+                pending: state.pending,
+                no_path: state.response.is_some_and(|response| {
+                    response.disposition
+                        == Some(oteryn_client_ui::target_move::WalkDisposition::NoPath)
+                }),
+            }
+        };
+        // The last piece still waits for the answer to the one before it.
+        if self
+            .inputs
+            .iter()
+            .any(|input| matches!(input, Input::TargetWalk(_)))
+        {
+            self.long_walk = Some(walk);
+            return;
+        }
+        let next = walk.advance(
+            (own.x, own.y),
+            sent,
+            &crate::play::feature_local_minimap::state::lock(&self.minimap),
+        );
+        match next {
+            Next::Wait => self.long_walk = Some(walk),
+            Next::Send(position) => {
+                self.long_walk = Some(walk);
+                self.queue(Input::TargetWalk(position));
+            }
+            Next::NoWay => {
+                lock(&link.mailbox).target_walk.feedback = Some(tr!("No path to that tile"));
+            }
+            Next::End => {}
+        }
     }
 }
 

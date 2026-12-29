@@ -64,15 +64,12 @@ fn a_minimap_click_beyond_250_tiles_is_refused_with_a_text() -> TestResult {
     let (link, mut commands, outbox) = play_channel();
     outbox.bevy_target_walk_selected();
     let mut app = fixture_with_link(link)?;
-    enable_live_minimap(
-        &mut app
-            .world_mut()
-            .non_send_mut::<HostOwner>()
-            .play
-            .as_mut()
-            .ok_or("play")?
-            .view,
-    )?;
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        let view = &mut owner.play.as_mut().ok_or("play")?.view;
+        enable_live_minimap(view)?;
+        view.bevy_explored_row(350);
+    }
     app.add_systems(Update, crate::bevy_shell::ui::toolbar::project_toolbar);
     pointer_layout::install(&mut app, UVec2::new(1280, 720));
     app.update();
@@ -131,11 +128,11 @@ fn a_minimap_click_beyond_250_tiles_is_refused_with_a_text() -> TestResult {
     assert_eq!(
         sent(&mut app, &mut commands)?,
         [PlayCommand::TargetWalk(oteryn_session::ActorPosition {
-            x: 350,
+            x: 112,
             y: 200,
             floor: 7,
         })],
-        "exactly 250 tiles away"
+        "the first piece of the way to a tile exactly 250 tiles away"
     );
     Ok(())
 }

@@ -3,6 +3,8 @@ use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, Normalized
 
 #[path = "click_walk_end.rs"]
 mod click_walk_end;
+#[path = "long_walk.rs"]
+mod long_walk;
 
 #[test]
 fn native_turn_stop_and_follow_send_target_move_without_a_step()
