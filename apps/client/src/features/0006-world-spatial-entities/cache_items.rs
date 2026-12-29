@@ -1,4 +1,16 @@
 // UI cells share the scene's verified assets and packed atlas.
+/// The appearance facts that decide which entries an item's menu has.
+#[cfg(bevy_shell)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ItemFlags {
+    pub(crate) container: bool,
+    pub(crate) rotate: bool,
+    pub(crate) wrap: bool,
+    pub(crate) unwrap: bool,
+    /// The item can be picked up and moved.
+    pub(crate) carriable: bool,
+}
+
 impl PresentationCache {
     pub(super) fn container_flag(&self, appearance: u16) -> Option<bool> {
         let assets = self.assets.as_ref()?.lock().unwrap_or_else(PoisonError::into_inner);
@@ -8,6 +20,18 @@ impl PresentationCache {
     pub(super) fn stackable_flag(&self, appearance: u16) -> Option<bool> {
         let assets = self.assets.as_ref()?.lock().unwrap_or_else(PoisonError::into_inner);
         assets.index.get(u32::from(appearance)).map(|item| item.stackable)
+    }
+
+    #[cfg(bevy_shell)]
+    pub(super) fn item_flags(&self, appearance: u16) -> Option<ItemFlags> {
+        let assets = self.assets.as_ref()?.lock().unwrap_or_else(PoisonError::into_inner);
+        assets.index.get(u32::from(appearance)).map(|item| ItemFlags {
+            container: item.container,
+            rotate: item.rotate,
+            wrap: item.wrapable,
+            unwrap: item.unwrapable,
+            carriable: item.pickupable && !item.unmoveable,
+        })
     }
 
     pub(super) fn item_rotatable(&self, appearance: u16) -> bool {

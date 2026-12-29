@@ -11,7 +11,7 @@ use oteryn_client_ui::inspection::{Panel, Request};
 use oteryn_session::EntityRef;
 pub(in crate::bevy_shell) fn player_context(
     owner: &HostOwner,
-    tile: oteryn_renderer::TileCoord,
+    player: oteryn_session::EntityRef,
 ) -> Option<oteryn_session::EntityRef> {
     if owner.phase != Phase::Playing || owner.modal_active() {
         return None;
@@ -25,14 +25,15 @@ pub(in crate::bevy_shell) fn player_context(
     {
         return None;
     }
-    play.view.party_target(tile)
+    play.view
+        .party_context_entity(player)
+        .map(|(entity, _)| entity)
 }
 pub(in crate::bevy_shell) fn inspect_player(
     owner: &HostOwner,
-    tile: oteryn_renderer::TileCoord,
     entity: oteryn_session::EntityRef,
 ) -> bool {
-    if player_context(owner, tile) != Some(entity) {
+    if player_context(owner, entity).is_none() {
         return false;
     }
     owner.play.as_ref().is_some_and(|play| {

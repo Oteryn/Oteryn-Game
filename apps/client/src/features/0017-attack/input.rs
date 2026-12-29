@@ -53,17 +53,18 @@ impl crate::play::PlayView {
         target: oteryn_session::EntityRef,
         link: &PlayLink,
     ) -> Option<(oteryn_session::ActorPosition, bool)> {
-        let position = self.context_creature_position(target)?;
+        self.context_creature_position(target)?;
         let mailbox = lock(&link.mailbox);
-        if Some(target.identity) == self.scene.own_identity()
-            || !mailbox
-                .battle
-                .rows
-                .iter()
-                .any(|actor| actor.entity == target && actor.position == position)
-        {
+        if Some(target.identity) == self.scene.own_identity() {
             return None;
         }
+        // The report may be one step ahead of the drawn creature: the creature decides, not the tile.
+        let position = mailbox
+            .battle
+            .rows
+            .iter()
+            .find(|actor| actor.entity == target)?
+            .position;
         Some((
             position,
             mailbox

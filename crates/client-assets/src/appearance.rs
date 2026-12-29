@@ -113,6 +113,14 @@ struct FlagsMsg {
     hook: Option<HookMsg>,
     #[prost(bool, optional, tag = "22")]
     rotate: Option<bool>,
+    #[prost(bool, optional, tag = "14")]
+    unmove: Option<bool>,
+    #[prost(bool, optional, tag = "18")]
+    take: Option<bool>,
+    #[prost(bool, optional, tag = "37")]
+    wrap: Option<bool>,
+    #[prost(bool, optional, tag = "38")]
+    unwrap: Option<bool>,
     #[prost(message, optional, tag = "23")]
     light: Option<LightMsg>,
     #[prost(message, optional, tag = "30")]
@@ -174,6 +182,10 @@ pub struct Appearance {
     pub usable: bool,
     pub container: bool,
     pub rotate: bool,
+    pub pickupable: bool,
+    pub unmoveable: bool,
+    pub wrapable: bool,
+    pub unwrapable: bool,
     pub unpassable: bool,
     pub pattern_width: u32,
     pub pattern_height: u32,
@@ -399,6 +411,10 @@ fn convert(id: u32, object: AppearanceMsg) -> Option<Appearance> {
         unpassable: flags.unpass.unwrap_or(false),
         container: flags.container.unwrap_or(false),
         rotate: flags.rotate.unwrap_or(false),
+        pickupable: flags.take.unwrap_or(false),
+        unmoveable: flags.unmove.unwrap_or(false),
+        wrapable: flags.wrap.unwrap_or(false),
+        unwrapable: flags.unwrap.unwrap_or(false),
         pattern_width: width,
         pattern_height: height,
         pattern_depth: depth,

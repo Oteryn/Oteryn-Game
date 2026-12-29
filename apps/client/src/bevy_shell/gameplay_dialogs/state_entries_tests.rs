@@ -228,32 +228,35 @@ fn invited_player_menu_joins_their_party() -> Result {
 #[test]
 fn leader_menus_revoke_pass_leave_and_share() -> Result {
     let members = || vec![entry(1, "Self", true, 0), entry(2, "Friend", false, 0)];
-    for (tile, caption, expected) in [
+    let alone = || vec![entry(1, "Self", true, 0)];
+    for (tile, party, caption, expected) in [
         (
             OTHER,
+            members(),
             "Pass leadership to Friend",
             party::PartyIntent::PassLeadership(2),
         ),
         (
             OTHER,
+            alone(),
             "Revoke Friend's party invitation",
             party::PartyIntent::Revoke(actor(2, OTHER.x, 0).entity),
         ),
-        (OWN, "Leave Party", party::PartyIntent::Leave),
+        (OWN, members(), "Leave Party", party::PartyIntent::Leave),
     ] {
         let (mut app, mut commands, events) = app()?;
-        load_party(&app, &mut commands, &events, members(), vec![])?;
+        load_party(&app, &mut commands, &events, party, vec![])?;
         events.bevy_party_outgoing(vec![actor(2, OTHER.x, 0).entity]);
         open(&mut app, tile);
         let offered: &[&str] = if tile == OWN {
             &["Leave Party", "Enable Shared Experience"]
         } else {
-            &[
-                "Revoke Friend's party invitation",
-                "Pass leadership to Friend",
-            ]
+            // One party row at a time, as the reference chooses it by the shields.
+            &[caption]
         };
         assert_eq!(shown(&mut app), offered);
+        assert!(!has_row(&mut app, "Invite to Party"));
+        assert!(!has_row(&mut app, "Party"));
         choose(&mut app, caption)?;
         assert_eq!(party_intent(&mut commands, &events)?, expected);
     }

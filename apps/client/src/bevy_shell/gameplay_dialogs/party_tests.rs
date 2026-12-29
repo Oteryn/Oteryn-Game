@@ -555,7 +555,11 @@ fn combined_menu_preserves_base_look_and_real_name_and_old_choices_cannot_replac
     let tile = TileCoord::new(101, 100);
     {
         let mut owner = app.world_mut().non_send_mut::<HostOwner>();
-        let target = party::context(&owner, tile).ok_or("party context")?;
+        let clicked = owner
+            .play
+            .as_ref()
+            .and_then(|play| play.view.party_context_target(tile));
+        let target = party::context(&owner, clicked).ok_or("party context")?;
         let mut menu = Menu::new(
             oteryn_client_runtime::world_interaction::Target::Creature(player().entity),
             true,

@@ -722,10 +722,8 @@ async fn inspect_consent_flow() -> TestResult {
         consent_peer::connect(&requester, &recipient).await?;
     let (mut recipient_app, recipient_link, mut recipient_wire) =
         consent_peer::connect(&recipient, &requester).await?;
-    let target = oteryn_renderer::TileCoord::new(101, 100);
     assert!(inspect_player(
         requester_app.world().non_send::<HostOwner>(),
-        target,
         recipient.entity,
     ));
 

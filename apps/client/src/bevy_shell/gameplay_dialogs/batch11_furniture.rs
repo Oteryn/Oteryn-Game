@@ -1,9 +1,7 @@
 //! Rotate, Wrap and Unwrap of one of two items that lie side by side, in the whole client.
 use crate::{
     bevy_shell::{
-        click_harness::{
-            Client, SIZES, TestResult, actor, player_keys::button_captioned, scenario, show_actors,
-        },
+        click_harness::{Client, SIZES, TestResult, actor, scenario, show_actors},
         owner::HostOwner,
     },
     combat_input::PlayCommand,
@@ -23,19 +21,21 @@ const ITEMS: [(TileCoord, u8); 2] = [
     (TileCoord { x: 101, y: 100 }, 7),
     (TileCoord { x: 99, y: 100 }, 8),
 ];
-/// This object has the rotate flag in the pinned appearances.
+/// This object has the rotate and the wrap flag in the pinned appearances.
 const ROTATABLE: u16 = 2025;
+/// A furniture kit: it has the unwrap flag.
+const KIT: u16 = 23473;
 
-fn furnish(owner: &mut HostOwner, outbox: &Outbox) -> TestResult {
+fn furnish(owner: &mut HostOwner, outbox: &Outbox, looks: [u16; 2]) -> TestResult {
     let mut items = Vec::new();
-    for (tile, handle) in ITEMS {
+    for ((tile, handle), look) in ITEMS.into_iter().zip(looks) {
         items.push(WorldSpatialEntity {
             display_name: None,
             detail: EntityDetail::ObjectWithAppearance {
                 item_definition_ref: 42,
                 quantity: 1,
                 item_handle: Some(u64::from(handle).try_into()?),
-                appearance_id: ROTATABLE.try_into()?,
+                appearance_id: look.try_into()?,
             },
             ..actor(
                 EntityKind::GroundItem,
@@ -70,7 +70,7 @@ fn rotate_in_the_menu_names_the_clicked_one_of_two_items() -> TestResult {
             for (tile, handle) in ITEMS {
                 let mut client = Client::new(size, |owner, outbox| {
                     outbox.bevy_item_rotate_selected();
-                    furnish(owner, outbox)
+                    furnish(owner, outbox, [ROTATABLE; 2])
                 })?;
                 client.right_click_tile(tile)?;
                 client.choose("Rotate")?;
@@ -120,10 +120,20 @@ fn wrap_and_unwrap_in_the_menu_act_on_the_clicked_one_of_two_items() -> TestResu
             for (index, (tile, handle)) in ITEMS.into_iter().enumerate() {
                 let mut client = Client::new(size, |owner, outbox| {
                     outbox.bevy_house_extensions_selected();
-                    furnish(owner, outbox)
+                    furnish(owner, outbox, [KIT, ROTATABLE])
                 })?;
                 client.right_click_tile(tile)?;
-                client.choose("Wrap/Unwrap")?;
+                let caption = ["Unwrap", "Wrap"][index];
+                assert_eq!(
+                    client
+                        .menu_rows()
+                        .iter()
+                        .filter(|row| row.to_lowercase().contains("wrap"))
+                        .collect::<Vec<_>>(),
+                    [caption],
+                    "the item's own flag names the entry"
+                );
+                client.choose(caption)?;
                 let query = feature(&mut client)?;
                 assert_eq!(house_wrap::decode_catalogue_query(&query.payload), Some(0));
                 let catalogue = catalogue(tile);
@@ -139,24 +149,13 @@ fn wrap_and_unwrap_in_the_menu_act_on_the_clicked_one_of_two_items() -> TestResu
                         payload,
                     },
                 );
-                // The first press shows what will happen, the second one does it.
-                let button = |app: &mut bevy::prelude::App| button_captioned(app, "Wrap / place");
-                client.click("Wrap / place", button)?;
-                client.wait("the review", |app| {
-                    let owner = app.world().non_send::<HostOwner>();
-                    owner.play.as_ref().is_some_and(|play| {
-                        play.link
-                            .house_furniture_panel()
-                            .feedback
-                            .contains("Press Wrap / place again to confirm")
-                    })
-                })?;
-                client.click("Wrap / place", button)?;
+                // The change follows at once; no window comes between.
                 let request = catalogue.request(index).ok_or("request")?;
                 assert_eq!(
                     feature(&mut client)?.payload,
                     request.encode_with_handle(u64::from(handle).try_into()?)
                 );
+                assert!(!client.link()?.house_furniture_panel().open);
             }
         }
         Ok(())

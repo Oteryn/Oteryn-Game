@@ -110,6 +110,7 @@ pub(in crate::play) fn apply(
                     || wire::Request::decode_with_handle(&command.payload).is_some()) =>
         {
             committed = true;
+            panel.direct = false;
             panel.catalogue = None;
             panel.handles.clear();
             lfmt!(

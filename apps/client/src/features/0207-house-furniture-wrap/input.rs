@@ -58,6 +58,7 @@ impl PlayLink {
         if panel.pending {
             return;
         }
+        panel.direct = false;
         if panel.handles_selected {
             panel.clicked = None;
             panel.reviewed_payload = None;
@@ -77,6 +78,54 @@ impl PlayLink {
         mailbox.request_panel_read(crate::play::activity_scope::PanelRead::HouseFurniture, &self.commands, |mailbox, commands| {
             submit(mailbox, commands, Intent::Refresh);
         });
+    }
+    /// Wraps or unwraps the item at once, as the reference's `g_game.wrap`. The server needs the
+    /// revision of the item, so its list is read first and the change follows without a window.
+    #[cfg(bevy_shell)]
+    pub(crate) fn wrap_item(
+        &self,
+        handle: oteryn_client_runtime::inventory::ItemHandle,
+    ) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mut mailbox.properties.house_furniture_wrap;
+        if !panel.selected || !panel.handles_selected || panel.pending {
+            return false;
+        }
+        panel.clicked = Some(handle);
+        panel.reviewed_payload = None;
+        panel.catalogue = None;
+        panel.handles.clear();
+        panel.choice.clear();
+        submit(&mut mailbox, &self.commands, Intent::Refresh);
+        let panel = &mut mailbox.properties.house_furniture_wrap;
+        panel.direct = panel.pending;
+        panel.direct
+    }
+    /// Continues a direct wrap when the server answered: the change, the next page of the list,
+    /// or the reason it ended.
+    pub(in crate::play) fn pump_direct_wrap(&self) {
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mailbox.properties.house_furniture_wrap;
+        if !panel.direct || panel.pending {
+            return;
+        }
+        if panel.clicked.is_some() && panel.handles.contains(&panel.clicked) {
+            // The first request is the window's review, the second one is sent.
+            submit(&mut mailbox, &self.commands, Intent::Apply);
+            submit(&mut mailbox, &self.commands, Intent::Apply);
+        } else if panel.catalogue.as_ref().is_some_and(|page| page.more) {
+            submit(&mut mailbox, &self.commands, Intent::Next);
+        }
+        let panel = &mut mailbox.properties.house_furniture_wrap;
+        if !panel.pending {
+            panel.direct = false;
+            let feedback = panel.feedback.clone();
+            if !feedback.is_empty() {
+                mailbox
+                    .world_context
+                    .set_feedback(feedback, std::time::Instant::now());
+            }
+        }
     }
     pub fn house_furniture_input(&self, events: &[NormalizedInputEvent]) -> bool {
         if !oteryn_client_ui::house_furniture_wrap::open_key(events) {

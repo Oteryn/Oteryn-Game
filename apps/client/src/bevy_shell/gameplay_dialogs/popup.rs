@@ -97,13 +97,19 @@ impl Item {
             }
             "Cyclopedia" => context_caption("Cyclopedia", "Cyklopedia"),
             "Weapon Proficiency" => context_caption("Weapon Proficiency", "Biegłość w broni"),
-            "Rotate house furniture" => context_caption("Rotate house furniture", "Obróć mebel"),
             "Rotate" => context_caption("Rotate", "Obróć"),
             "Stop Attack" => context_caption("Stop Attack", "Przerwij atak"),
             "Attack" => context_caption("Attack", "Atakuj"),
             "Follow" => context_caption("Follow", "Podążaj"),
             "Stop Follow" => context_caption("Stop Follow", "Przestań podążać"),
             "Wrap/Unwrap" => context_caption("Wrap/Unwrap", "Zapakuj lub rozpakuj"),
+            "Wrap" => context_caption("Wrap", "Zapakuj"),
+            "Unwrap" => context_caption("Unwrap", "Rozpakuj"),
+            "Loot corpse" => context_caption("Loot corpse", "Ograb zwłoki"),
+            "Prey Dialog" => context_caption("Prey Dialog", "Okno ofiar"),
+            "Manage Loot Containers" => {
+                context_caption("Manage Loot Containers", "Zarządzaj pojemnikami na łupy")
+            }
             "Browse Field" => context_caption("Browse Field", "Przeglądaj pole"),
             "Add marker on this tile" => {
                 context_caption("Add marker on this tile", "Dodaj znacznik na polu")

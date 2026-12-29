@@ -49,9 +49,6 @@ impl PlayView {
     ) -> Option<Menu> {
         self.context_creature_position(target)?;
         let mailbox = lock(&link.mailbox);
-        if mailbox.world_context.pending {
-            return None;
-        }
         let menu = Menu::new(
             oteryn_client_runtime::world_interaction::Target::Creature(target),
             mailbox.world_context.look,
@@ -73,6 +70,67 @@ impl PlayView {
                 ))
             .then_some(row.position)
         })
+    }
+
+    /// The kind and name of a creature in view, for the menu opened on it.
+    #[cfg(bevy_shell)]
+    pub(crate) fn context_creature(
+        &self,
+        target: oteryn_session::EntityRef,
+    ) -> Option<(oteryn_session::EntityKind, Option<String>)> {
+        self.context_creature_position(target)?;
+        let row = self.entities.iter().find(|row| row.entity == target)?;
+        let name = row
+            .display_name
+            .as_ref()
+            .and_then(|name| name.as_str().ok())
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned);
+        Some((row.kind, name))
+    }
+
+    /// The appearance facts of the item that a use on `tile` acts on.
+    #[cfg(bevy_shell)]
+    pub(crate) fn ground_item_flags(
+        &self,
+        tile: TileCoord,
+    ) -> Option<crate::scene::ItemFlags> {
+        let item = self.scene.item_target_at(tile)?;
+        self.scene.item_flags(self.ground_appearance(item))
+    }
+
+    /// As the reference's `createThingMenu`, leaves one of Open, Use with and Use for the item on
+    /// `tile`. An item without appearance data keeps every entry the session admits.
+    #[cfg(bevy_shell)]
+    pub(crate) fn one_use_entry(&self, tile: TileCoord, menu: &mut Menu) {
+        let Some(item) = self.scene.item_target_at(tile) else {
+            return;
+        };
+        let appearance = self.ground_appearance(item);
+        let wanted = match self.scene.smart_item_action(appearance) {
+            Some(action @ (Action::Open | Action::UseWith)) => action,
+            None if self.scene.item_flags(appearance).is_none() => return,
+            _ => Action::Use,
+        };
+        let keep = |entries: &mut Vec<(&'static str, Action)>| {
+            // A base map object has no handle to aim with; the server resolves its plain use.
+            let wanted = if entries.iter().any(|(_, action)| *action == wanted) {
+                wanted
+            } else {
+                Action::Use
+            };
+            entries.retain(|(_, action)| {
+                *action == wanted
+                    || !matches!(
+                        action,
+                        Action::Open | Action::Use | Action::UseWith | Action::UseRune
+                    )
+            });
+        };
+        keep(&mut menu.entries);
+        if let Some(item) = &mut menu.item {
+            keep(&mut item.entries);
+        }
     }
 
     fn ground_appearance(&self, item: crate::play::GroundItem) -> u16 {
@@ -122,9 +180,6 @@ impl PlayView {
     ) -> Option<Menu> {
         let target = self.world_context_target_for(tile, prefer_item)?;
         let mailbox = lock(&link.mailbox);
-        if mailbox.world_context.pending {
-            return None;
-        }
         let mut menu = Menu::new(
             target,
             mailbox.world_context.look,
@@ -296,6 +351,13 @@ impl PlayView {
     }
 }
 impl PlayLink {
+    /// Shows why the client refused a world menu choice.
+    #[cfg(bevy_shell)]
+    pub(crate) fn world_context_refused(&self, reason: &str) {
+        lock(&self.mailbox)
+            .world_context
+            .set_feedback(reason.into(), std::time::Instant::now());
+    }
     pub fn world_context_feedback(&self) -> Option<String> {
         lock(&self.mailbox)
             .world_context
