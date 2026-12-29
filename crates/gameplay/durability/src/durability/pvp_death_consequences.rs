@@ -110,12 +110,15 @@ pub(super) async fn apply_pvp_death_in_transaction(
             PvpContributorKind::Damage => 1,
             PvpContributorKind::Assist => 2,
         };
+        // A fresh assist can outlive the last damage hit of a compact contributor.
+        // Only the live reader independently proves the exact receipt window.
+        let aged_damage = live_contributors && kind == Some(1) && expected_kind == 2;
         if row
             .try_get::<i64, _>("last_at_us")
             .map_err(DurabilityError::from)?
             > now_us
             || super::character_progression::uuid_text(&id)? != *contributor.character_id.as_bytes()
-            || kind.is_some_and(|kind| kind != expected_kind)
+            || (kind.is_some_and(|kind| kind != expected_kind) && !aged_damage)
         {
             return Err(CharacterProgressionError::InvalidInput);
         }
