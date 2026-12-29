@@ -1,5 +1,40 @@
 
 impl crate::play::PlayLink {
+    /// What refused or failed item, container and use actions say in the status line, one entry
+    /// per kind of action. Success and waiting stay silent.
+    #[cfg(bevy_shell)]
+    pub(crate) fn item_notices(&self) -> [Option<String>; 4] {
+        use oteryn_client_ui::localization::tr;
+        const SILENT: [&str; 5] = [
+            "Item moved",
+            "Opened",
+            "Closed",
+            "Waiting for server",
+            "Container page request refused. Retrying…",
+        ];
+        let mailbox = crate::play::mailbox::lock(&self.mailbox);
+        let look = mailbox.screen_look.as_ref().map(|look| look.text.as_str());
+        let told = |text: Option<String>| {
+            text.filter(|text| {
+                !text.is_empty()
+                    && *text != oteryn_client_ui::item_use::view::targeting_hint()
+                    && Some(text.as_str()) != look
+                    && !SILENT.iter().any(|silent| text == silent || text == tr(silent))
+            })
+        };
+        [
+            told(mailbox.containers.feedback.map(str::to_owned)),
+            told(
+                mailbox
+                    .item_movement
+                    .feedback
+                    .filter(|_| !mailbox.item_movement.pending)
+                    .map(str::to_owned),
+            ),
+            told(mailbox.browse_field.feedback.clone()),
+            told(mailbox.world_context.feedback(std::time::Instant::now())),
+        ]
+    }
     pub fn item_movement_status(&self) -> &'static str {
         let movement = self.item_movement();
         if movement.dragged.is_some() {

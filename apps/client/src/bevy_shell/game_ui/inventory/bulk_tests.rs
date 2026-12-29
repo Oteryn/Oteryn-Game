@@ -233,11 +233,23 @@ fn bound_owner_rejects_actual_server_modal_and_closed_command_channel() -> Resul
     Ok(())
 }
 
+/// Whether the player reads `text` in a window, or the last container action ended with it.
 fn has_text(app: &mut App, text: &str) -> bool {
-    app.world_mut()
-        .query::<&Text>()
-        .iter(app.world())
-        .any(|value| value.0 == text)
+    let answered = app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .is_some_and(|play| {
+            play.link.container_panel().feedback == Some(text)
+                || play.link.browse_field_panel().feedback.as_deref() == Some(text)
+        });
+    answered
+        || app
+            .world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|value| value.0 == text)
 }
 
 fn replace_views(outbox: &crate::play::Outbox, views: ContainerViews) {

@@ -263,6 +263,10 @@ fn send_stamina(
 }
 
 impl Outbox {
+    #[cfg(all(test, bevy_shell))]
+    pub(crate) fn bevy_own_vocation(&self, vocation: u8) {
+        lock(&self.0).hud_resource.vocation = Some(vocation);
+    }
     pub(crate) fn hud_stamina_initialize(&self, selected: bool) {
         let mut mailbox = lock(&self.0);
         if selected {

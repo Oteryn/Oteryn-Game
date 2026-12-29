@@ -306,13 +306,13 @@ fn browse_nested_open_retires_feedback_through_bag_close() -> Result {
     push(&outbox, field.clone());
     app.update();
     assert!(link(&app)?.browse_field_panel().feedback.is_none());
-    assert_eq!(
-        app.world_mut()
+    assert_eq!(link(&app)?.container_panel().feedback, Some("Opened"));
+    assert!(
+        !app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .filter(|t| t.0 == "Opened")
-            .count(),
-        1
+            .any(|t| t.0 == "Opened"),
+        "the inventory shows no status text"
     );
     let close = app
         .world_mut()

@@ -239,3 +239,90 @@ fn a_running_drag_shows_the_item_the_target_cursor_and_the_slot_under_the_pointe
         Ok(())
     })
 }
+
+#[test]
+fn a_refused_action_speaks_in_the_status_line_and_leaves_the_slots_in_place() -> TestResult {
+    const REFUSED: &str = "Item move refused";
+    scenario(|| {
+        for size in SIZES {
+            let mut client = client(size, None, vec![entry(7, 1)?])?;
+            let place = |app: &mut App| {
+                let head = head(app)?;
+                Some(
+                    app.world()
+                        .get::<bevy::ui::UiGlobalTransform>(head)?
+                        .translation,
+                )
+            };
+            let before = place(&mut client.app).ok_or("the head slot")?;
+            client.link()?.container_contents_refused();
+            client.wait("the refusal in the game window", |app| {
+                let world = app.world_mut();
+                let map = world.resource::<super::super::super::GameRegions>().world;
+                world
+                    .query::<(&Text, &ChildOf)>()
+                    .iter(world)
+                    .any(|(text, parent)| text.0 == REFUSED && parent.parent() == map)
+            })?;
+            let world = client.app.world_mut();
+            assert_eq!(
+                world
+                    .query::<&Text>()
+                    .iter(world)
+                    .filter(|text| text.0 == REFUSED)
+                    .count(),
+                1
+            );
+            assert_eq!(place(&mut client.app), Some(before));
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn a_monk_sees_the_weapon_mirrored_in_the_empty_shield_slot() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let weapon = entry(21, 1)?;
+            let mut client = Client::new(size, move |_, outbox| {
+                PlayLink::bevy_items_fixture(
+                    outbox,
+                    Some(CharacterInventory {
+                        main_backpack: None,
+                        entries: Vec::new(),
+                        equipment: vec![EquippedItem {
+                            slot: EquipmentSlot::RightHand,
+                            item: weapon,
+                        }],
+                    }),
+                    Some(Default::default()),
+                    false,
+                    true,
+                );
+                Ok(())
+            })?;
+            let mirrored = |app: &mut App| {
+                let world = app.world_mut();
+                let (icon, parent) = world
+                    .query_filtered::<(&super::super::super::ItemIcon, &ChildOf), With<view::Mirrored>>()
+                    .iter(world)
+                    .map(|(icon, parent)| (icon.0, parent.parent()))
+                    .next()?;
+                let slot = world.get::<Slot>(parent)?;
+                Some((icon, slot.location, slot.item))
+            };
+            assert_eq!(
+                mirrored(&mut client.app),
+                None,
+                "only monks fight with both hands"
+            );
+            client.outbox.bevy_own_vocation(10);
+            client.wait("the mirrored weapon", |app| mirrored(app).is_some())?;
+            assert_eq!(
+                mirrored(&mut client.app),
+                Some((weapon, Location::Equipment(EquipmentSlot::LeftHand), None))
+            );
+        }
+        Ok(())
+    })
+}

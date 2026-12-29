@@ -2,6 +2,65 @@
 use super::*;
 use oteryn_client_ui::container_tree::pages::PageAction;
 
+/// The places of the weapon and the shield among the equipment slots.
+const WEAPON: usize = 4;
+const SHIELD: usize = 5;
+
+/// `onFreeCapacityChange`: thousands of ounces from 100000, whole ounces from 1000, tenths
+/// from 100 and hundredths below; `free` counts hundredths.
+fn free_capacity(free: u32) -> String {
+    let decimals = |parts: u32, digits: usize| {
+        let base = 10_u32.pow(u32::try_from(digits).unwrap_or(0));
+        let text = format!("{}.{:0digits$}", parts / base, parts % base);
+        text.trim_end_matches('0').trim_end_matches('.').to_owned()
+    };
+    match free {
+        10_000_000.. => format!("{}k", (free / 100_000).min(9999)),
+        100_000.. => (free / 100).to_string(),
+        10_000.. => decimals(free / 10, 1),
+        _ => decimals(free, 2),
+    }
+}
+
+/// The weapon a monk holds in both hands: a faint mirrored picture, never an item to take.
+#[derive(Component)]
+pub(in crate::bevy_shell::game_ui::inventory) struct Mirrored;
+
+fn mirror(commands: &mut Commands, cell: Entity, item: ItemEntry) {
+    let icon = commands
+        .spawn((
+            Mirrored,
+            ItemIcon(item),
+            ImageNode {
+                color: Color::NONE,
+                ..default()
+            },
+            Node {
+                position_type: PositionType::Absolute,
+                width: px(32.),
+                height: px(32.),
+                ..default()
+            },
+            bevy::ui::UiTransform::from_scale(Vec2::new(-1., 1.)),
+            Pickable::IGNORE,
+        ))
+        .id();
+    // Half of the slot's own colour over the picture shows it at half opacity.
+    let veil = commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100.),
+                height: percent(100.),
+                ..default()
+            },
+            BackgroundColor(Color::srgba_u8(66, 66, 65, 128)),
+            Pickable::IGNORE,
+        ))
+        .id();
+    commands.entity(cell).add_children(&[icon, veil]);
+}
+
 pub(super) fn equipment_grid(
     commands: &mut Commands,
     skins: &Skins,
@@ -14,7 +73,7 @@ pub(super) fn equipment_grid(
     let cap = snapshot
         .inventory
         .capacity
-        .map_or_else(|| "—".to_owned(), |capacity| capacity.free_oz().to_string());
+        .map_or_else(|| "—".to_owned(), |capacity| free_capacity(capacity.free));
     let minimised = snapshot.widget.minimised;
     let size = if minimised { MINIMISED } else { EQUIPMENT };
     let area = commands
@@ -170,6 +229,13 @@ pub(super) fn equipment_grid(
             commands
                 .entity(cell)
                 .try_insert(super::super::expiry::EquipmentCell);
+            if index == SHIELD
+                && snapshot.monk
+                && slot.item.is_none()
+                && let Some(weapon) = snapshot.slots.get(WEAPON).and_then(|slot| slot.item)
+            {
+                mirror(commands, cell, weapon);
+            }
         }
         if let Some((caption, value)) = stat {
             stat_box(

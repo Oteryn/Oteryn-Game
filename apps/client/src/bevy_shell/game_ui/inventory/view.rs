@@ -16,11 +16,11 @@ struct Snapshot {
     movement: oteryn_client_ui::inventory::movement::Movement,
     selection: Option<Slot>,
     menu: Option<(Slot, Vec2)>,
-    world_feedback: Option<String>,
     sort_available: bool,
     windows: std::collections::BTreeMap<u8, presentation::Window>,
     browse: bool,
-    browse_feedback: Option<String>,
+    /// Whether the weapon is mirrored in the empty shield slot (`updateMonkMirrorItem`).
+    monk: bool,
     /// The soul points of the status widget's vitals and the inventory widget state.
     soul: Option<u32>,
     widget: super::super::hud::EquipmentWidget,
@@ -191,7 +191,7 @@ pub(super) fn project(
         containers,
         windows: ui.windows.clone(),
         browse: browse.selected,
-        browse_feedback: browse.feedback,
+        monk: matches!(play.link.own_hud_vocation().0, Some(10 | 11)),
         soul: play
             .link
             .actor_vitals()
@@ -213,7 +213,6 @@ pub(super) fn project(
         movement,
         selection: ui.selection,
         menu: ui.menu,
-        world_feedback: play.link.world_context_feedback(),
         sort_available: play.link.container_sort_panel().selected,
         manual_sort: play.link.container_manual_sort_active(),
     };
@@ -237,15 +236,13 @@ pub(super) fn project(
             && old.containers.views == snapshot.containers.views
             && old.containers.same_pages(&snapshot.containers)
             && old.containers.corpse() == snapshot.containers.corpse()
-            && old.containers.feedback == snapshot.containers.feedback
             && old.slots == snapshot.slots
             && old.movement == snapshot.movement
             && old.menu == snapshot.menu
-            && old.world_feedback == snapshot.world_feedback
             && old.sort_available == snapshot.sort_available
             && old.windows == snapshot.windows
             && old.browse == snapshot.browse
-            && old.browse_feedback == snapshot.browse_feedback
+            && old.monk == snapshot.monk
             && old.preview == snapshot.preview
             && old.soul == snapshot.soul
             && old.widget == snapshot.widget
@@ -407,18 +404,6 @@ pub(super) fn project(
     }
     open.idle = !open.views.is_empty() && !fallback;
     panes.show(open);
-    if let Some(message) = snapshot.containers.feedback.or(snapshot.movement.feedback) {
-        label(&mut commands, &skins, equipment, message);
-    }
-    if let Some(message) = &snapshot.browse_feedback {
-        label(&mut commands, &skins, equipment, message);
-    }
-    if let Some(message) = &snapshot.world_feedback {
-        label(&mut commands, &skins, equipment, message);
-    }
-    if snapshot.movement.pending {
-        label(&mut commands, &skins, equipment, "Moving item…");
-    }
     if let Some((slot, position)) = snapshot.menu {
         context(
             &mut commands,
@@ -640,4 +625,6 @@ fn stat_box(
     commands.entity(parent).add_child(entity);
 }
 mod slots;
+#[cfg(test)]
+pub(super) use slots::Mirrored;
 use slots::{container, equipment_grid, grid};

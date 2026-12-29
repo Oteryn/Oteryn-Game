@@ -246,7 +246,7 @@ fn live_inventory_delta_updates_visible_cells_without_inventing_items() -> TestR
         app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .any(|text| text.0 == "Count: 12\nRight-click for Look and item actions")
+            .any(|text| text.0 == "Count: 12")
     );
     let changed = entry(11, 4)?;
     inventory(&outbox, vec![changed]);

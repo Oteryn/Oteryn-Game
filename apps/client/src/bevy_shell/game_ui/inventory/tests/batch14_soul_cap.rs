@@ -102,10 +102,10 @@ fn capacity_and_soul_frames_change_the_boxes_beside_the_equipment() -> TestResul
         for size in SIZES {
             let mut live = join(size)?;
             wait(&mut live, "Soul", "100")?;
-            assert_ne!(shown(&mut live.client.app, "Cap").as_deref(), Some("412"));
+            assert_ne!(shown(&mut live.client.app, "Cap").as_deref(), Some("412.9"));
 
             send_free(&mut live, 1, 41_299)?;
-            wait(&mut live, "Cap", "412")?;
+            wait(&mut live, "Cap", "412.9")?;
             assert_eq!(
                 shown(&mut live.client.app, "Soul").as_deref(),
                 Some("100"),
@@ -119,11 +119,11 @@ fn capacity_and_soul_frames_change_the_boxes_beside_the_equipment() -> TestResul
                 &vitals(97)?,
             )?;
             wait(&mut live, "Soul", "97")?;
-            assert_eq!(shown(&mut live.client.app, "Cap").as_deref(), Some("412"));
+            assert_eq!(shown(&mut live.client.app, "Cap").as_deref(), Some("412.9"));
 
             // Something heavy was picked up, then everything that was left to carry.
-            send_free(&mut live, 2, 500)?;
-            wait(&mut live, "Cap", "5")?;
+            send_free(&mut live, 2, 507)?;
+            wait(&mut live, "Cap", "5.07")?;
             send_free(&mut live, 3, 0)?;
             wait(&mut live, "Cap", "0")?;
         }

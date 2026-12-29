@@ -40,10 +40,7 @@ fn summary(
             text.push('\n');
         }
     }
-    text.push_str(&format!(
-        "Count: {}\nRight-click for Look and item actions",
-        item.count
-    ));
+    text.push_str(&format!("Count: {}", item.count));
     text
 }
 

@@ -49,6 +49,7 @@ struct ScreenMessages {
     namespace: u64,
     chat_cursor: Option<(u64, u64)>,
     last_look: Option<u64>,
+    item_notices: [Option<String>; 4],
 }
 
 // Lua's #text counts UTF-8 bytes. This fork uses 50 ms/byte with a four-second minimum.
@@ -246,6 +247,16 @@ fn project(
         if let Some(message) = play.link.look_message() {
             state.observe_look(&message, now);
         }
+        let item_notices = play.link.item_notices();
+        for (now_told, told) in item_notices.iter().zip(state.item_notices.clone()) {
+            if let Some(text) = now_told
+                .as_ref()
+                .filter(|text| Some(*text) != told.as_ref())
+            {
+                state.show(Area::Bottom, text, [255; 3], now);
+            }
+        }
+        state.item_notices = item_notices;
         if state.dismissals != dismissals {
             state.slots = default();
             state.tracked_drop = None;
