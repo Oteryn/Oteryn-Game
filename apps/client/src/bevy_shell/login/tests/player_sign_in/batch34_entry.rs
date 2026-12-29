@@ -25,9 +25,13 @@ fn bar(app: &mut App, name: &str) -> Option<Entity> {
     found.into_iter().find(|entity| visible(world, *entity))
 }
 
-/// The button of the small help or settings window: unlike the buttons under it with the same
-/// caption, it has no name and is no control of the login form.
-fn popup(app: &mut App, caption: &str) -> Option<Entity> {
+/// The layers of the change history and of the small help and settings window.
+const HISTORY_LAYER: i32 = 205;
+const POPUP_LAYER: i32 = 280;
+
+/// The button with this caption in the window of the layer; the page under it has buttons with
+/// the same captions.
+fn layered(app: &mut App, layer: i32, caption: &str) -> Option<Entity> {
     let world = app.world_mut();
     let texts: Vec<Entity> = world
         .query::<(Entity, &Text)>()
@@ -39,10 +43,28 @@ fn popup(app: &mut App, caption: &str) -> Option<Entity> {
         .filter(|text| visible(world, *text))
         .filter_map(|text| Some(world.get::<ChildOf>(text)?.parent()))
         .find(|button| {
-            world.get::<bevy::ui_widgets::Button>(*button).is_some()
-                && world.get::<Name>(*button).is_none()
-                && world.get::<LoginControl>(*button).is_none()
+            let mut current = Some(*button);
+            while let Some(entity) = current {
+                if world
+                    .get::<GlobalZIndex>(entity)
+                    .is_some_and(|index| index.0 == layer)
+                {
+                    return world.get::<bevy::ui_widgets::Button>(*button).is_some();
+                }
+                current = world.get::<ChildOf>(entity).map(ChildOf::parent);
+            }
+            false
         })
+}
+
+fn popup(app: &mut App, caption: &str) -> Option<Entity> {
+    layered(app, POPUP_LAYER, caption)
+}
+
+fn close_history(client: &mut Client) -> TestResult {
+    client.click("the cross of the change history", |app| {
+        layered(app, HISTORY_LAYER, "×")
+    })
 }
 
 fn reads(client: &mut Client, part: &str) -> TestResult {
@@ -113,9 +135,7 @@ fn each_entry_of_the_login_page_opens_closes_and_leaves_login_free() -> TestResu
         press_bar(&mut client, "Historia zmian")?;
         reads(&mut client, HISTORY)?;
         reads(&mut client, concat!("v", env!("CARGO_PKG_VERSION")))?;
-        client.click("the cross of the change history", |app| {
-            button_captioned(app, "×")
-        })?;
+        close_history(&mut client)?;
         login_is_free(&mut client, "the change history")?;
         press_bar(&mut client, "Historia zmian")?;
         reads(&mut client, HISTORY)?;
@@ -157,9 +177,7 @@ fn each_entry_of_the_login_page_opens_closes_and_leaves_login_free() -> TestResu
         open_help(&mut client)?;
         press_popup(&mut client, "Historia zmian")?;
         reads(&mut client, HISTORY)?;
-        client.click("the cross of the change history", |app| {
-            button_captioned(app, "×")
-        })?;
+        close_history(&mut client)?;
         login_is_free(&mut client, "the change history of the help")?;
 
         open_menu(&mut client)?;
