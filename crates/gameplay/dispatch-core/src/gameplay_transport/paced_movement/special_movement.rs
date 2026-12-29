@@ -371,7 +371,7 @@ fn bath_definition(runtime: &ChannelRuntimeV1, map: &BundleMap) -> Option<Condit
     )
 }
 
-pub fn movement_policy_outcome(policy: CheckoutResult<bool>) -> Result<Option<bool>, HolderBusy> {
+pub fn movement_policy_outcome<T>(policy: CheckoutResult<T>) -> Result<Option<T>, HolderBusy> {
     match policy.checkout_outcome() {
         CheckoutOutcome::Acquired(value) => Ok(Some(value)),
         CheckoutOutcome::Busy(busy) => Err(busy),

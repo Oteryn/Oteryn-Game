@@ -546,7 +546,10 @@ async fn an_ended_session_is_closed_only_after_several_reads() {
 async fn the_world_policy_is_read_again_after_a_new_publication() {
     let copies = filled(1);
     assert_eq!(copies.optional_pvp(session(1)), None);
-    copies.install_world(copies.note_world(), true);
+    copies.install_world(
+        copies.note_world(),
+        crate::durability::spell_field_policy::FieldWorldType::NoPvp,
+    );
     assert_eq!(copies.optional_pvp(session(1)), Some(true));
     assert_eq!(copies.optional_pvp(session(2)), None, "no proven session");
     let reading = copies.note_world();
@@ -555,7 +558,10 @@ async fn the_world_policy_is_read_again_after_a_new_publication() {
     published.publication = Some("2".into());
     copies.settle(&round, &published);
     assert_eq!(copies.optional_pvp(session(1)), None);
-    copies.install_world(reading, true);
+    copies.install_world(
+        reading,
+        crate::durability::spell_field_policy::FieldWorldType::NoPvp,
+    );
     assert_eq!(copies.optional_pvp(session(1)), None, "read the old policy");
 }
 

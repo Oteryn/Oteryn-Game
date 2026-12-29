@@ -316,6 +316,14 @@ pub type Cell = (i32, i32, i32);
 /// only the few cells it considers, so an implementation answers by lookup, not by a set built
 /// per step.
 pub trait CellBlocker: Sync {
+    fn permits_party_walkthrough(
+        &self,
+        _runtime: &ChannelRuntimeV1,
+        _mover: (ExactActorRef, GameSessionId),
+        _occupant: (ExactActorRef, GameSessionId),
+    ) -> bool {
+        false
+    }
     fn permits_house_door(&self, _cell: LogicalCell) -> bool {
         false
     }
@@ -1078,14 +1086,24 @@ impl BundleStepProof<'_> {
             && Some(self.destination.y) == origin.y.checked_add(dy)
             && self.destination.floor == origin.floor
         {
-            let can_walk_through = !self.starts_stairhop
-                && matches!(self.cells.index(), NativeMovementCollisionIndex::Bundle(index)
-                    if pos(self.destination.x, self.destination.y, i32::from(self.destination.floor))
-                        .and_then(|tile| index.map().zone_flags(tile))
-                        .is_some_and(|(_, protection_zone)| protection_zone))
+            let ordinary = !self.starts_stairhop
                 && !runtime.forced_player_step_current(self.actor, self.session);
+            let in_protection_zone = matches!(self.cells.index(), NativeMovementCollisionIndex::Bundle(index)
+                if pos(self.destination.x, self.destination.y, i32::from(self.destination.floor))
+                    .and_then(|tile| index.map().zone_flags(tile))
+                    .is_some_and(|(_, protection_zone)| protection_zone));
             if runtime
-                .player_step_occupied(self.actor, self.destination, |_, _| can_walk_through)
+                .player_step_occupied(self.actor, self.destination, |occupant, session| {
+                    ordinary
+                        && (in_protection_zone
+                            || session.is_some_and(|session| {
+                                self.closed.permits_party_walkthrough(
+                                    runtime,
+                                    (self.actor, self.session),
+                                    (occupant, session),
+                                )
+                            }))
+                })
                 .map_err(MovementError::Actor)?
             {
                 return Err(MovementError::Blocked);

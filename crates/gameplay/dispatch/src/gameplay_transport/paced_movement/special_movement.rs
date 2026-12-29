@@ -33,8 +33,13 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
     ) -> Result<Option<bool>, HolderBusy> {
         self.movement()
-            .observe_special_movement_policy(actor, session)
+            .observe_special_movement_world(actor, session)
             .await
+            .map(|mode| {
+                mode.map(|mode| {
+                    mode == crate::durability::spell_field_policy::FieldWorldType::NoPvp
+                })
+            })
     }
 
     pub(in crate::gameplay_transport) async fn special_movement_policy(
