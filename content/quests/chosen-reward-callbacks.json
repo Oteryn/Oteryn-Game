@@ -883,10 +883,71 @@
         "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L227",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
-        "https://www.tibiawiki.com.br/index.php?oldid=431579"
+        "https://www.tibiawiki.com.br/index.php?oldid=431579",
+        "https://tibia.fandom.com/wiki/Just_in_Time",
+        "content/quests/authored-bindings/the-explorer-society.json#return-ice-mortimer"
       ],
       "requires_premium": true,
-      "weekday": "Wednesday"
+      "weekday": "Wednesday",
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+          "minimum": 0,
+          "maximum": 7
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/trader/cheese-just-in-time",
+      "quest": "oteryn:quest.the_travelling_trader_quest",
+      "npc": "oteryn:npc.rashid",
+      "keywords": [
+        "cheese"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 7
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i169",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i3035",
+        "count": 10,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": "oteryn:achievement/just_in_time",
+      "reply": [
+        "Ah, the smell of fresh scarab cheese! Here's 1000 gold for your next purchase.",
+        "Ask Briasol in Ab'Dendriel for a 'fine vase'. Don't move it once it's packed. Bring it to Ankrahmun on Thursday and say 'vase'."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L227",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
+        "https://www.tibiawiki.com.br/index.php?oldid=431579",
+        "https://tibia.fandom.com/wiki/Just_in_Time",
+        "content/quests/authored-bindings/the-explorer-society.json#return-ice-mortimer"
+      ],
+      "requires_premium": true,
+      "weekday": "Wednesday",
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+          "minimum": 8,
+          "maximum": 8
+        }
+      ]
     },
     {
       "key": "oteryn:quest-reward/chosen/trader/buy-vase",
