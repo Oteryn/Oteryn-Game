@@ -527,6 +527,7 @@ mod legacy_chords {
             doc[field] = old.into();
         }
         doc["status_bar_style"] = 0.into();
+        doc["skills_layout"]["combat_groups"] = 0.into();
         doc["arcs"]["health"] = false.into();
         doc["arcs"]["mana"] = false.into();
         doc["arcs"]["opacity"] = 85.into();
@@ -556,11 +557,13 @@ mod legacy_chords {
             doc["large_cursor"] = true.into();
             doc["arcs"]["mana"] = true.into();
             doc["arcs"]["opacity"] = 60.into();
+            doc["skills_layout"]["combat_groups"] = 2.into();
         })?;
         assert_eq!(kept.status_bar_style, 2);
         assert!(kept.large_cursor && !kept.animated_cursor && !kept.system_cursor);
         assert!(!kept.arcs.health && kept.arcs.mana);
         assert_eq!(kept.arcs.opacity, 60);
+        assert_eq!(kept.skills_layout.combat_groups, 2);
         // A choice made after the upgrade is never changed again.
         let fixture = crate::play::screenshot::TestDir::new()?;
         let path = fixture.join("version-2.json");

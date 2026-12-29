@@ -168,6 +168,10 @@ impl ReferencePreferences {
             self.system_cursor = false;
             self.animated_cursor = true;
         }
+        if self.skills_layout.combat_groups == 0 {
+            self.skills_layout.combat_groups =
+                crate::play::feature_0274_loyalty_skills::view::ALL_COMBAT_GROUPS;
+        }
         if self.status_bar_style == 0 {
             self.status_bar_style = super::defaults::COMPACT_STATUS_BAR;
         }

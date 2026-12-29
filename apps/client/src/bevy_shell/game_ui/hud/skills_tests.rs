@@ -97,10 +97,7 @@ fn skills_hover_and_visibility_reset_controls_are_reachable()
             .ok_or_else(|| format!("missing {label}").into())
     };
     // Tibia opens the skills settings from the widget's right-click menu.
-    open_skills_menu(&mut app)?;
-    let toggle = find(&mut app, "Toggle Magic")?;
-    app.world_mut().trigger(Activate { entity: toggle });
-    app.update();
+    choose(&mut app, "Show row: Magic")?;
     let host = app.world().non_send::<HostOwner>();
     assert!(!host.settings.preferences.skills_layout.order.contains(&0));
     assert_eq!(
@@ -109,8 +106,7 @@ fn skills_hover_and_visibility_reset_controls_are_reachable()
             .map(|p| p.link.skills_widget().rows.len()),
         Some(7)
     );
-    app.world_mut().trigger(Activate { entity: toggle });
-    app.update();
+    choose(&mut app, "Show row: Magic")?;
     let host = app.world().non_send::<HostOwner>();
     assert_eq!(
         host.play
@@ -118,18 +114,14 @@ fn skills_hover_and_visibility_reset_controls_are_reachable()
             .map(|p| p.link.skills_widget().rows.len()),
         Some(8)
     );
-    let progress = find(&mut app, "Show/hide all bars")?;
-    app.world_mut().trigger(Activate { entity: progress });
-    app.update();
+    choose(&mut app, "Show all Skill Bars")?;
     assert!(
         app.world_mut()
             .query::<(&Track, &Node)>()
             .iter(app.world())
             .all(|(_, node)| node.display == Display::None)
     );
-    let reset = find(&mut app, "Reset XP counter")?;
-    app.world_mut().trigger(Activate { entity: reset });
-    app.update();
+    choose(&mut app, "Reset Experience Counter")?;
     app.world_mut()
         .non_send_mut::<HostOwner>()
         .settings
@@ -206,15 +198,7 @@ fn skills_toggle_one_bar_keeps_skill_and_other_bars_visible()
     let (mut app, _, outbox) = super::super::tests::app()?;
     outbox.bevy_hud_skills_fixture()?;
     app.update();
-    open_skills_menu(&mut app)?;
-    let button = app
-        .world_mut()
-        .query::<(Entity, &Name)>()
-        .iter(app.world())
-        .find_map(|(e, name)| (name.as_str() == "Toggle Magic progress bar").then_some(e))
-        .ok_or("missing individual progress control")?;
-    app.world_mut().trigger(Activate { entity: button });
-    app.update();
+    choose(&mut app, "Magic")?;
     for (track, node) in app.world_mut().query::<(&Track, &Node)>().iter(app.world()) {
         assert_eq!(
             node.display,
@@ -238,6 +222,35 @@ fn skills_toggle_one_bar_keeps_skill_and_other_bars_visible()
         8
     );
     Ok(())
+}
+
+/// Opens the menu, chooses the entry and checks that the menu closes.
+fn choose(app: &mut App, caption: &str) -> Result<(), Box<dyn std::error::Error>> {
+    open_skills_menu(app)?;
+    let entry = menu_entry(app, caption).ok_or_else(|| format!("missing {caption}"))?;
+    app.world_mut().trigger(Activate { entity: entry });
+    app.update();
+    assert!(
+        menu_entry(app, caption).is_none(),
+        "the menu closes after {caption}"
+    );
+    Ok(())
+}
+
+fn menu_entry(app: &mut App, caption: &str) -> Option<Entity> {
+    use crate::bevy_shell::gameplay_dialogs::popup::PopupEntry;
+    let world = app.world_mut();
+    world
+        .query_filtered::<(Entity, &Children), With<PopupEntry>>()
+        .iter(world)
+        .find(|(_, children)| {
+            children.iter().any(|child| {
+                world
+                    .get::<Text>(child)
+                    .is_some_and(|text| text.0 == caption)
+            })
+        })
+        .map(|(entry, _)| entry)
 }
 
 fn open_skills_menu(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
@@ -276,19 +289,25 @@ fn skills_combat_group_toggle_shows_confirmed_offence() -> Result<(), Box<dyn st
     let (mut app, _commands, outbox) = super::super::tests::app()?;
     outbox.bevy_cyclopedia_initialize(true, false, false);
     app.update();
-    open_skills_menu(&mut app)?;
-    let entity = app
+    let header = app
         .world_mut()
-        .query::<(Entity, &Name)>()
-        .iter(app.world())
-        .find_map(|(e, n)| (n.as_str() == "Toggle Offence stats").then_some(e))
-        .ok_or("Offence toggle")?;
-    app.world_mut().trigger(Activate { entity });
+        .query_filtered::<Entity, With<Header>>()
+        .single(app.world())?;
+    app.world_mut()
+        .entity_mut(header)
+        .insert(InheritedVisibility::VISIBLE);
     app.update();
+    // The group is on from the start.
     let mut stats = CombatStats::new(CharacterTab::Offence, 1, 1, 1).map_err(|_| "stats")?;
     stats
         .set(CombatStat::AttackTotal, 35)
         .map_err(|_| "attack")?;
+    stats
+        .set(CombatStat::LifeLeech, 114_000)
+        .map_err(|_| "life leech")?;
+    stats
+        .set(CombatStat::ManaLeech, 0)
+        .map_err(|_| "mana leech")?;
     outbox.skills_combat_result(
         CharacterTab::Offence,
         &oteryn_client_runtime::raw_feature::GatedCommandResult {
@@ -299,20 +318,28 @@ fn skills_combat_group_toggle_shows_confirmed_offence() -> Result<(), Box<dyn st
         },
     );
     app.update();
-    assert!(
-        app.world_mut()
+    let rows = |app: &mut App| {
+        let world = app.world_mut();
+        world
             .query::<&Text>()
-            .iter(app.world())
-            .any(|t| t.0.contains("Attack Total: 35"))
+            .iter(world)
+            .map(|text| text.0.clone())
+            .filter(|text| {
+                ["Attack Value", "35", "Life Leech", "+ 11.4%", "Mana Leech"]
+                    .contains(&text.as_str())
+            })
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    // One row per value; a zero has none.
+    assert_eq!(
+        rows(&mut app),
+        ["Attack Value", "35", "Life Leech", "+ 11.4%"]
+            .map(str::to_owned)
+            .into()
     );
-    app.world_mut().trigger(Activate { entity });
+    choose(&mut app, "Offence Stats")?;
     app.update();
-    assert!(
-        !app.world_mut()
-            .query::<(&Text, &Node)>()
-            .iter(app.world())
-            .any(|(t, n)| t.0.contains("Attack Total: 35") && n.display != Display::None)
-    );
+    assert!(rows(&mut app).is_empty());
     Ok(())
 }
 
@@ -423,25 +450,10 @@ fn skills_menu_follows_swapped_mouse_buttons() -> Result<(), Box<dyn std::error:
         count: 1,
     });
     app.update();
-    let mut entity = app
-        .world_mut()
-        .query::<(Entity, &Name)>()
-        .iter(app.world())
-        .find_map(|(e, name)| (name.as_str() == "Toggle Magic progress bar").then_some(e))
-        .ok_or("menu control")?;
-    loop {
-        if let Some(node) = app.world().get::<Node>(entity) {
-            assert_ne!(
-                node.display,
-                Display::None,
-                "the swapped click opens the menu"
-            );
-        }
-        let Some(parent) = app.world().get::<ChildOf>(entity) else {
-            break;
-        };
-        entity = parent.parent();
-    }
+    assert!(
+        menu_entry(&mut app, "Magic").is_some(),
+        "the swapped click opens the menu"
+    );
     Ok(())
 }
 

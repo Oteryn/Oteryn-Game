@@ -22,6 +22,20 @@ pub enum SkillsNumbers {
     Current,
 }
 
+/// Offence, defence and misc stats: OTClient shows all three from the start.
+pub(crate) const ALL_COMBAT_GROUPS: u8 = 0b111;
+#[cfg(bevy_shell)]
+const ALL_HEAD_BARS: u8 = 0b11;
+
+/// A row with a bar under it.
+#[cfg(bevy_shell)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SkillsBar {
+    Level,
+    Stamina,
+    Skill(u8),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SkillsLayout {
@@ -29,6 +43,8 @@ pub struct SkillsLayout {
     pub numbers: SkillsNumbers,
     pub progress: bool,
     pub hidden_bars: u8,
+    /// Bits of the bars under the level (0) and stamina (1) rows.
+    pub hidden_head_bars: u8,
     pub combat_groups: u8,
 }
 
@@ -39,8 +55,52 @@ impl Default for SkillsLayout {
             numbers: SkillsNumbers::All,
             progress: true,
             hidden_bars: 0,
-            combat_groups: 0,
+            hidden_head_bars: 0,
+            combat_groups: ALL_COMBAT_GROUPS,
         }
+    }
+}
+
+#[cfg(bevy_shell)]
+impl SkillsLayout {
+    fn bar_bit(&mut self, bar: SkillsBar) -> (&mut u8, u8) {
+        match bar {
+            SkillsBar::Level => (&mut self.hidden_head_bars, 1),
+            SkillsBar::Stamina => (&mut self.hidden_head_bars, 2),
+            SkillsBar::Skill(family) => (&mut self.hidden_bars, 1 << (family & 7)),
+        }
+    }
+
+    pub(crate) fn bar_shown(&self, bar: SkillsBar) -> bool {
+        self.progress
+            && match bar {
+                SkillsBar::Level => self.hidden_head_bars & 1 == 0,
+                SkillsBar::Stamina => self.hidden_head_bars & 2 == 0,
+                SkillsBar::Skill(family) => self.hidden_bars & (1 << (family & 7)) == 0,
+            }
+    }
+
+    /// Hides or shows the bar of one row.
+    pub(crate) fn toggle_bar(&mut self, bar: SkillsBar) {
+        if !self.progress {
+            // All bars were hidden together: from here each one counts for itself.
+            self.progress = true;
+            self.hidden_bars = u8::MAX;
+            self.hidden_head_bars = ALL_HEAD_BARS;
+        }
+        let (bits, bit) = self.bar_bit(bar);
+        *bits ^= bit;
+    }
+
+    pub(crate) fn all_bars_shown(&self) -> bool {
+        self.progress && self.hidden_bars == 0 && self.hidden_head_bars & ALL_HEAD_BARS == 0
+    }
+
+    /// Shows every bar, or hides every bar when none is hidden.
+    pub(crate) fn toggle_all_bars(&mut self) {
+        self.progress = !self.all_bars_shown();
+        self.hidden_bars = 0;
+        self.hidden_head_bars = 0;
     }
 }
 

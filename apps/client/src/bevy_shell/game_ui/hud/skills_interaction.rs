@@ -1,31 +1,18 @@
 //! Session estimates use observed replies, never an assumed server XP curve.
 use super::*;
-use bevy::{
-    picking::{events::PointerClick, pointer::PointerButton},
-    window::PrimaryWindow,
-};
+use bevy::window::PrimaryWindow;
 use std::time::Duration;
+#[path = "skills_groups.rs"]
+mod groups;
+#[path = "skills_menu.rs"]
+mod menu;
 
-#[derive(Clone, Copy, Component)]
-enum Control {
-    Skill(u8),
-    Group(usize),
-    Bar(u8),
-    Progress,
-    Reset,
-    Defaults,
-}
-#[derive(Component)]
-struct Menu;
-#[derive(Component)]
-struct Group(usize);
 #[derive(Component)]
 struct Tooltip;
 type SkillRows = Or<(With<Slot>, With<Header>)>;
 #[derive(Default, Resource)]
 struct State {
     generation: Option<u64>,
-    menu: bool,
     baseline: Option<(Duration, u64)>,
     level: Option<(Duration, u32, u16)>,
     latest: Option<(u64, u32, u16)>,
@@ -103,102 +90,15 @@ pub(super) fn install(app: &mut App) {
     app.init_resource::<State>()
         .init_resource::<UiScale>()
         .add_systems(Startup, setup.after(super::setup))
-        .add_systems(Update, (hover, project).chain().after(super::project))
-        .add_systems(Update, groups)
-        .add_observer(activate)
-        .add_observer(context_menu);
+        .add_systems(Update, (hover, project).chain().after(super::project));
+    groups::install(app);
+    menu::install(app);
 }
 fn polish() -> bool {
     use oteryn_client_ui::localization::{Language, current};
     current() == Language::Pl
 }
-fn control(commands: &mut Commands, skins: &Skins, parent: Entity, action: Control, name: &str) {
-    let button = commands
-        .spawn((
-            Name::new(name.to_owned()),
-            action,
-            source::button(skins.buttons.clone(), 155.),
-        ))
-        .id();
-    let caption = if polish() {
-        let skill =
-            |id: u8| skill_caption(oteryn_client_ui::skill_progress::SKILL_LABELS[usize::from(id)]);
-        match action {
-            Control::Skill(id) => skill(id).to_owned(),
-            Control::Bar(id) => format!("Pasek: {}", skill(id)),
-            Control::Progress => "Pokaż/ukryj paski".into(),
-            Control::Reset => "Wyzeruj licznik PD".into(),
-            Control::Defaults => "Przywróć widoczność".into(),
-            Control::Group(i) => ["Atak", "Obrona", "Pozostałe"][i].to_owned(),
-        }
-    } else {
-        name.to_owned()
-    };
-    let text = commands
-        .spawn(source::button_caption(&caption, skins.font.clone()))
-        .id();
-    commands.entity(button).add_child(text);
-    commands.entity(parent).add_child(button);
-}
-fn setup(
-    mut commands: Commands,
-    regions: Res<super::super::super::GameRegions>,
-    skins: Res<Skins>,
-) {
-    // SkillsWidget.qml: the settings open from the widget's right-click menu.
-    let menu = commands
-        .spawn((
-            Menu,
-            Node {
-                display: Display::None,
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ))
-        .id();
-    for (family, name) in oteryn_client_ui::skill_progress::SKILL_LABELS
-        .iter()
-        .enumerate()
-    {
-        control(
-            &mut commands,
-            &skins,
-            menu,
-            Control::Skill(family as u8),
-            &format!("Toggle {name}"),
-        );
-        control(
-            &mut commands,
-            &skins,
-            menu,
-            Control::Bar(family as u8),
-            &format!("Toggle {name} progress bar"),
-        );
-    }
-    for (action, name) in [
-        (Control::Progress, "Show/hide all bars"),
-        (Control::Reset, "Reset XP counter"),
-        (Control::Defaults, "Restore skill visibility"),
-    ] {
-        control(&mut commands, &skins, menu, action, name);
-    }
-    commands.entity(regions.skills).add_child(menu);
-    for (index, (_, name)) in crate::play::SKILLS_GROUPS.iter().enumerate() {
-        control(
-            &mut commands,
-            &skins,
-            menu,
-            Control::Group(index),
-            &format!("Toggle {name} stats"),
-        );
-        let row = commands
-            .spawn((
-                Group(index),
-                source::text("", source::font(skins.font.clone(), false)),
-            ))
-            .id();
-        commands.entity(regions.skills).add_child(row);
-    }
+fn setup(mut commands: Commands, skins: Res<Skins>) {
     commands
         .spawn((
             Name::new("Skills tooltip"),
@@ -214,109 +114,6 @@ fn setup(
             GlobalZIndex(120),
         ))
         .try_insert(TextLayout::default());
-}
-fn activate(
-    event: On<Activate>,
-    controls: Query<&Control>,
-    guard: ModalGuard,
-    mut owner: NonSendMut<HostOwner>,
-    time: Res<Time<Real>>,
-    mut state: ResMut<State>,
-) {
-    if !guard.allows(event.entity)
-        || owner.modal_active()
-        || owner.play.is_none()
-        || state.generation != Some(owner.generation())
-    {
-        return;
-    }
-    let Ok(control) = controls.get(event.entity) else {
-        return;
-    };
-    match control {
-        Control::Reset => state.reset(time.elapsed()),
-        _ => {
-            let mut prefs = owner.settings.preferences.clone();
-            match control {
-                Control::Skill(family) => {
-                    if prefs.skills_layout.order.contains(family) {
-                        prefs.skills_layout.order.retain(|id| id != family);
-                    } else {
-                        prefs.skills_layout.order.push(*family);
-                    }
-                }
-                Control::Group(index) => prefs.skills_layout.combat_groups ^= 1 << index,
-                Control::Bar(family) => prefs.skills_layout.hidden_bars ^= 1 << family,
-                Control::Progress => prefs.skills_layout.progress = !prefs.skills_layout.progress,
-                Control::Defaults => prefs.skills_layout = default(),
-                _ => {}
-            }
-            owner.settings.apply(prefs);
-            let HostOwner { settings, play, .. } = &mut *owner;
-            if let Some(play) = play {
-                settings.sync_skills_layout(&play.link);
-            }
-        }
-    }
-}
-fn groups(
-    owner: NonSend<HostOwner>,
-    time: Res<Time<Real>>,
-    mut rows: Query<(&Group, &mut Node, &mut Text)>,
-    mut last: Local<[Option<(u64, Duration)>; 3]>,
-) {
-    for (group, mut node, mut text) in &mut rows {
-        let enabled = owner.settings.preferences.skills_layout.combat_groups & (1 << group.0) != 0;
-        let Some(play) = owner.play.as_ref().filter(|_| enabled) else {
-            if node.display != Display::None {
-                node.display = Display::None;
-            }
-            last[group.0] = None;
-            continue;
-        };
-        let now = time.elapsed();
-        let refresh = last[group.0].is_none_or(|(g, t)| {
-            g != owner.generation() || now.saturating_sub(t) >= Duration::from_secs(10)
-        });
-        if refresh {
-            last[group.0] = Some((owner.generation(), now));
-        }
-        let label = crate::play::SKILLS_GROUPS[group.0].1;
-        let value = play.link.skills_group(group.0, refresh).map_or_else(
-            || format!("{label}: unavailable"),
-            |rows| format!("{label}\n{rows}"),
-        );
-        if node.display != Display::Flex {
-            node.display = Display::Flex;
-        }
-        if text.0 != value {
-            text.0 = value;
-        }
-    }
-}
-fn context_menu(
-    event: On<PointerClick>,
-    rows: Query<(), SkillRows>,
-    owner: NonSend<HostOwner>,
-    guard: ModalGuard,
-    mut state: ResMut<State>,
-) {
-    let preferences = &owner.settings.preferences;
-    let swapped = (preferences.controls.mouse == crate::play::MousePreset::LeftHanded)
-        ^ preferences.swap_mouse_buttons;
-    let secondary = if swapped {
-        PointerButton::Primary
-    } else {
-        PointerButton::Secondary
-    };
-    if event.button == secondary
-        && rows.contains(event.entity)
-        && guard.allows(event.entity)
-        && !owner.modal_active()
-        && owner.play.is_some()
-    {
-        state.menu = !state.menu;
-    }
 }
 fn hover(
     owner: NonSend<HostOwner>,
@@ -335,8 +132,8 @@ fn hover(
             _ => (entity, time.elapsed()),
         });
 }
-// Disjoint node queries separate the menu and floating tooltip.
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+// The tooltip reads the pointer, the scale and the values of the hovered row.
+#[allow(clippy::too_many_arguments)]
 fn project(
     owner: NonSend<HostOwner>,
     #[cfg(feature = "live-ui")] preview: Option<Res<Preview>>,
@@ -346,8 +143,7 @@ fn project(
     mut state: ResMut<State>,
     slots: Query<&Slot>,
     headers: Query<&InheritedVisibility, With<Header>>,
-    mut menus: Query<&mut Node, (With<Menu>, Without<Tooltip>)>,
-    mut tooltips: Query<(&mut Node, &mut Text), (With<Tooltip>, Without<Menu>)>,
+    mut tooltips: Query<(&mut Node, &mut Text), With<Tooltip>>,
 ) {
     let now = time.elapsed();
     let Ok((mut node, mut text)) = tooltips.single_mut() else {
@@ -365,16 +161,6 @@ fn project(
             generation: Some(owner.generation()),
             ..default()
         };
-    }
-    for mut node in &mut menus {
-        let display = if state.menu {
-            Display::Flex
-        } else {
-            Display::None
-        };
-        if node.display != display {
-            node.display = display;
-        }
     }
     #[cfg(feature = "live-ui")]
     let offline = preview.is_some();
