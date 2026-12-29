@@ -154,7 +154,23 @@ async fn scenario(admin: String) -> TestResult {
     let greeting = talk(1, "hi").await;
     assert_eq!(greeting.disposition, NpcIntentDisposition::Ok);
     assert!(greeting.conversation.and_then(|s| s.open).is_some());
-    let status = talk(2, "mission")
+    let transcript: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/npcs/regional-dialogue.json"
+    ))?;
+    let replies = transcript["contacts"][&season.claim_npc]["keywords"]
+        .as_array()
+        .ok_or("keywords")?;
+    let mut command = 2;
+    for row in replies {
+        let reply = talk(command, row["key"].as_str().ok_or("keyword")?).await;
+        assert_eq!(reply.disposition, NpcIntentDisposition::Ok);
+        assert_eq!(
+            serde_json::to_value(reply.conversation.ok_or("reply")?.lines)?,
+            row["reply"]
+        );
+        command += 1;
+    }
+    let status = talk(command, "mission")
         .await
         .conversation
         .ok_or("journal")?
@@ -165,7 +181,7 @@ async fn scenario(admin: String) -> TestResult {
             .any(|j| status == [j.text()]),
         "{status:?}"
     );
-    for command in [3, 4] {
+    for command in [command + 1, command + 2] {
         let reply = talk(command, "reward").await;
         assert_eq!(reply.disposition, NpcIntentDisposition::Ok);
         assert_eq!(reply.conversation.ok_or("refusal")?.lines, status);
@@ -173,6 +189,7 @@ async fn scenario(admin: String) -> TestResult {
 
     // Feed the same command as kill_reward settlement, in a past event year.
     let year = 2025_i32;
+    let cohort_year = u64::try_from(year)?;
     let (mut at, save): (i64,i64) = sqlx::query_as(
         "WITH t AS (SELECT make_timestamptz($1,$2,$3,10,1,0,'Europe/Berlin') AS opened)
          SELECT (extract(epoch FROM opened)*1000)::bigint,
@@ -189,7 +206,7 @@ async fn scenario(admin: String) -> TestResult {
                 fence.scope_ownership_generation,
                 BossDeath {
                     season,
-                    cohort_year: year as u64,
+                    cohort_year,
                     phase,
                     boss: boss.into(),
                     at_ms,
