@@ -93,13 +93,18 @@ async fn play(
         Ok(())
     };
     check(0).await?;
+    let unfocused = talk_outcome(owner, a, npc, 100, "yes").await?;
+    assert_eq!(unfocused.disposition, NpcIntentDisposition::NoConversation);
+    check(0).await?;
     let hi = talk_outcome(owner, a, npc, 101, "hi").await?;
     assert_eq!(
         hi.conversation.ok_or("greeting")?.lines,
         ["Greetings! It's good to see you {alive}."]
     );
     let early = talk_outcome(owner, a, npc, 102, "yes").await?;
-    assert_eq!(early.disposition, NpcIntentDisposition::Rejected);
+    // Ordinary chat accepts unrecognised text at topic zero. No quest reply or receipt.
+    assert_eq!(early.disposition, NpcIntentDisposition::Ok);
+    assert!(early.conversation.is_none() && !early.inventory_changed);
     check(0).await?;
     let offer = talk_outcome(owner, a, npc, 103, "strong").await?;
     assert_eq!(
@@ -114,10 +119,14 @@ async fn play(
     assert_eq!(yes.conversation.ok_or("acceptance")?.lines, row.reply);
     check(1).await?;
     let replay = talk_outcome(owner, a, npc, 105, "yes").await?;
-    assert_eq!(replay.disposition, NpcIntentDisposition::Rejected);
+    assert!(replay.conversation.is_none() && !replay.inventory_changed);
     check(1).await?;
-    talk_outcome(owner, a, yana, 106, "hi").await?;
-    let premature = talk_outcome(owner, a, yana, 107, "worth").await?;
+    talk_outcome(owner, a, npc, 106, "bye").await?;
+    let closed = talk_outcome(owner, a, npc, 107, "yes").await?;
+    assert_eq!(closed.disposition, NpcIntentDisposition::NoConversation);
+    check(1).await?;
+    talk_outcome(owner, a, yana, 108, "hi").await?;
+    let premature = talk_outcome(owner, a, yana, 109, "worth").await?;
     assert_eq!(
         premature.conversation.ok_or("Yana requirement")?.lines,
         [
