@@ -106,7 +106,7 @@ def materialize(quest, check=False):
         [payment] = [rule for rule in document["rules"]
                      if rule["key"].endswith("/pythius_the_rotten/golden-mug")]
         [clock] = [effect for effect in payment["effects"]
-                   if effect["kind"] == "set_now_plus" and effect["value"] == 180]
+                   if effect["kind"] == "set_now_plus" and effect["value"] in (0, 180)]
         clock["value"] = 0
     payload = json.dumps(document, ensure_ascii=False, indent=2) + "\n"
     if check:
