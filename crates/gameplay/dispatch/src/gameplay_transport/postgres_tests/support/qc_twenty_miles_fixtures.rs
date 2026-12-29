@@ -819,11 +819,26 @@ pub(super) async fn exercise(
     ).await?;
     owner.refresh_quest_session(admitted.game_session_id, false).await;
     say!(3, "guardian-skulls-laid", ["yes"], true);
+    let rewards = [
+        "oteryn:item.tibia.i16119",
+        "oteryn:item.tibia.i16120",
+        "oteryn:item.tibia.i16121",
+        "oteryn:item.tibia.i3098",
+    ];
+    for item in rewards {
+        only_live_item(h, item).await?;
+    }
+    assert_eq!(sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/snake_charmer'",
+    ).fetch_one(&h.pool).await?, 1);
     stage(h, 2).await?;
     for (energy, _) in energies {
         assert_eq!(track(h, &energy).await?, 0);
     }
     say!(1, "guardian-skulls-laid", ["mission", "yes"], true);
+    for item in rewards {
+        only_live_item(h, item).await?;
+    }
     if matches!(name, GOLD | SPLIT_GOLD | EARLIER_SPLIT_GOLD | BORROWED_REPORT | BORROWED_SONGS) {
         let gold = "oteryn:item.tibia.i21746";
         let issued = only_live_item(h, gold).await?;

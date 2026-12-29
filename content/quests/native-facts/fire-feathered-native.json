@@ -9,5 +9,6 @@
   "GUARDIAN_FLOOR": -14,
   "INPUT_COUNT": 1,
   "EMPTY": 0,
-  "CHARGED": 1
+  "CHARGED": 1,
+  "FIRST_REPORT": "oteryn:quest-reward/fire-feathered-first-report"
 }

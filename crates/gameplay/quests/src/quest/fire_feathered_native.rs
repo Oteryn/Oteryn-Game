@@ -23,7 +23,8 @@ facts! {
     GUARDIAN_FLOOR: i8,
     INPUT_COUNT: u16,
     EMPTY: i64,
-    CHARGED: i64,
+    pub CHARGED: i64,
+    pub FIRST_REPORT: text,
 }
 
 /// An orb, the item that it takes and the track that it sets.
@@ -39,6 +40,8 @@ pub(super) struct Orb {
     #[serde(deserialize_with = "leaked")]
     pub(super) input: Key,
     consumed: bool,
+    #[serde(default, deserialize_with = "mechanic_tables::leaked_option")]
+    achievement: Option<Key>,
 }
 
 fn orbs() -> &'static [Orb] {
@@ -59,7 +62,7 @@ pub fn callbacks() -> Vec<Callback> {
         failure_teleport: None,
         item_reward: None,
         reward_bundle: false,
-        achievements: Vec::new(),
+        achievements: orb.achievement.into_iter().map(str::to_owned).collect(),
         activation: None,
         requirements: None,track_initials: Default::default(),required_completed_quests:Vec::new(),admission: None, requires_premium: false,actor_kind: Default::default(), opening_only: false, requires_world_admission: false, facing: None, state_ops: Vec::new(), world_requirements: Vec::new(),
         key:orb.key.into(),quest:QUEST.into(),trigger:Trigger::Use,
@@ -145,10 +148,17 @@ pub(super) fn retain_predecessor(catalogue: &mut super::QuestStateCatalogue) -> 
         .filter(|track| track.quest == QUEST && track.key != PERSONAL_COMPLETION)
         .cloned()
         .collect();
+    let first = super::reward_callbacks::embedded_callbacks()?
+        .iter()
+        .find(|row| row.key == FIRST_REPORT)
+        .ok_or("missing Guardian reward")?;
+    let marker = super::reward_callbacks::reward_rule_key(first)?;
     let transitions = catalogue
         .transitions
         .values()
-        .filter(|transition| transition.quest == QUEST)
+        .filter(|transition| {
+            transition.quest == QUEST && transition.key != FIRST_REPORT && transition.key != marker
+        })
         .cloned()
         .map(|mut transition| {
             if transition.key == COMPLETE {
@@ -217,3 +227,7 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "fire_feathered_rewards_tests.rs"]
+mod reward_tests;

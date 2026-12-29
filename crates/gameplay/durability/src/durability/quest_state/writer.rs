@@ -3043,7 +3043,9 @@ impl DurabilityRoot {
                             return Ok(Ok(super::stage_refusal::at_exit(&request)));
                         }
                     }
-                    if request.transition_key==oteryn_gameplay_quests::quest::fire_feathered_native::COMPLETE {
+                    if matches!(request.transition_key.as_str(),
+                        oteryn_gameplay_quests::quest::fire_feathered_native::COMPLETE
+                        | oteryn_gameplay_quests::quest::fire_feathered_native::FIRST_REPORT) {
                         let world=fence.runtime_scope.world_id();
                         let epoch:String=sqlx::query_scalar("SELECT coalesce((SELECT reset_epoch FROM game_world_reset_active WHERE world_id=encode($1,'hex')::uuid),0)::text")
                             .bind(world.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
