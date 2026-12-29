@@ -15,6 +15,8 @@ facts! {
     "../../../../../content/quests/native-facts/fire-feathered-native.json",
     pub QUEST: text,
     pub COMPLETE: text,
+    pub INTERRUPTED_REWARD: text,
+    pub AWAKE_STAGE: u8,
     pub PERSONAL_COMPLETION: text,
     GUARDIAN_X: u16,
     GUARDIAN_Y: u16,

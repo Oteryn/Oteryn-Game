@@ -1,6 +1,8 @@
 {
   "QUEST": "oteryn:quest.fire_feathered_native",
   "COMPLETE": "oteryn:quest-transition/fire-feathered/native-complete",
+  "INTERRUPTED_REWARD": "oteryn:quest-reward/qc-twenty-miles-guardian-skulls-laid",
+  "AWAKE_STAGE": 3,
   "PERSONAL_COMPLETION": "oteryn:quest-progress/fire-feathered-native/completed",
   "GUARDIAN_X": 33553,
   "GUARDIAN_Y": 31624,

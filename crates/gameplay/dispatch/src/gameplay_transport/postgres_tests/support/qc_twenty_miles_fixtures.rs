@@ -807,6 +807,8 @@ pub(super) async fn exercise(
     }
     awaken_fire_feathered(owner, h).await?;
     say!(1, "guardian-skulls-laid", ["mission", "yes"], false);
+    assert_eq!(track(h, STAGE).await?, 2);
+    say!(1, "guardian-skulls-laid", ["mission", "yes"], false);
     stage(h, 2).await?;
     let energies = oteryn_gameplay_quests::quest::fire_feathered_native::tracks()
         .into_iter()
