@@ -408,7 +408,7 @@ fn check_hud_refresh(timing: JournalReply) -> Result {
     let (app, commands, outbox) =
         crate::bevy_shell::game_ui::hud::tests::unstarted_app(false, None)?;
     let (mut app, commands, outbox, original_id) = start_vocation_lookup_in(app, commands, outbox)?;
-    activate_spell_control(&mut app, |kind| matches!(kind, Kind::Close))?;
+    close_spell_list(&mut app)?;
     app.update();
     if timing == JournalReply::BeforeHover {
         refuse_statistics(&outbox, original_id);
@@ -538,7 +538,7 @@ fn queued_cyclopedia_my_vocation_survives_refused_hud_statistics() -> Result {
             matches!(outbox.fixture_feature_command(commands.try_recv()?), Some(command) if command.capability == 449)
         );
         app.update();
-        activate_spell_control(&mut app, |kind| matches!(kind, Kind::Close))?;
+        close_spell_list(&mut app)?;
         app.update();
 
         let (ready, started) = oneshot::channel();
@@ -603,7 +603,7 @@ fn reply_bound_joined_my_vocation_survives_newer_general_stats_refusal() -> Resu
             matches!(outbox.fixture_feature_command(commands.try_recv()?), Some(command) if command.capability == 449)
         );
         app.update();
-        activate_spell_control(&mut app, |kind| matches!(kind, Kind::Close))?;
+        close_spell_list(&mut app)?;
         app.update();
 
         let (ready, started) = oneshot::channel();
@@ -626,7 +626,7 @@ fn reply_bound_joined_my_vocation_survives_newer_general_stats_refusal() -> Resu
                 app.update();
                 app.update();
                 activate_spell_control(&mut app, |kind| matches!(kind, Kind::MyVocation))?;
-                activate_spell_control(&mut app, |kind| matches!(kind, Kind::Close))?;
+                close_spell_list(&mut app)?;
                 app.update();
                 let event = oteryn_input_actions::NormalizedInputEvent::Key {
                     code: oteryn_input_actions::KeyCode::new(24)?,

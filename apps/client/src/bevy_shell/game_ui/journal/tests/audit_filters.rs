@@ -570,7 +570,7 @@ fn spell_list_reopened_after_newer_general_stats_success_has_no_stale_refusal() 
     use oteryn_client_runtime::cyclopedia_character::{GeneralStats, TabExtension, TabView};
 
     let (mut app, mut commands, outbox, original_id) = start_vocation_lookup()?;
-    activate_spell_control(&mut app, |kind| matches!(kind, Kind::Close))?;
+    close_spell_list(&mut app)?;
     app.update();
     refuse_statistics(&outbox, original_id);
     app.update();
@@ -704,6 +704,18 @@ fn journal_status_is(app: &mut App, expected: &str) -> bool {
         .query_filtered::<&Text, With<Status>>()
         .iter(app.world())
         .any(|text| text.0 == expected)
+}
+
+/// The Close button of the Cyclopedia window that holds the spells.
+fn close_spell_list(app: &mut App) -> Result {
+    let close = app
+        .world_mut()
+        .query_filtered::<Entity, With<crate::bevy_shell::game_ui::cyclopedia_frame::Close>>()
+        .iter(app.world())
+        .next()
+        .ok_or("missing Close of the Spell List")?;
+    app.world_mut().trigger(Activate { entity: close });
+    Ok(())
 }
 
 fn activate_spell_control(app: &mut App, matches_kind: impl Fn(Kind) -> bool) -> Result {

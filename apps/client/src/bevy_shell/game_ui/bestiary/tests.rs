@@ -154,11 +154,15 @@ impl Book {
         let reply = progression::CharmProgressionReply {
             outcome: progression::CharmProgressionOutcome::Query,
             fee_gold: 0,
-            bestiary: vec![progression::bestiary::BestiaryRaceProgress {
-                race: std::num::NonZeroU32::new(9).ok_or("race")?,
-                kill_count: kills,
-                kill_thresholds: [10, 20, 30],
-            }],
+            // The server lists only creatures the player has killed.
+            bestiary: match kills {
+                0 => Vec::new(),
+                _ => vec![progression::bestiary::BestiaryRaceProgress {
+                    race: std::num::NonZeroU32::new(9).ok_or("race")?,
+                    kill_count: kills,
+                    kill_thresholds: [10, 20, 30],
+                }],
+            },
             charms: Default::default(),
         };
         self.progress =
@@ -366,10 +370,8 @@ fn bestiary_catalogue_selection_details_and_close_use_retained_owner() -> Result
     }
     assert!(!hint.contains("Gold coin"));
 
+    let checkbox = batch24_stage::track_box(app).ok_or("Track Kills")?;
     let world = app.world_mut();
-    let checkbox = world
-        .query_filtered::<Entity, With<bevy::ui_widgets::Checkbox>>()
-        .single(world)?;
     world.trigger(ValueChange {
         source: checkbox,
         value: true,
@@ -401,11 +403,8 @@ fn bestiary_catalogue_selection_details_and_close_use_retained_owner() -> Result
     assert_eq!(pages(&sent), [(9, 0), (9, 1)]);
     let app = &mut fixture.app;
     assert_eq!(hints(app).matches("Gold coin (1-2)").count(), 2);
-    let world = app.world_mut();
-    let locked = world
-        .query_filtered::<Has<InteractionDisabled>, With<bevy::ui_widgets::Checkbox>>()
-        .single(world)?;
-    assert!(locked);
+    let track = batch24_stage::track_box(app).ok_or("Track Kills")?;
+    assert!(app.world().get::<InteractionDisabled>(track).is_some());
 
     let focused = close(app).ok_or("close")?;
     app.world_mut()

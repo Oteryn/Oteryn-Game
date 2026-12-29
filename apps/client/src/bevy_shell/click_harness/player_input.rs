@@ -3,6 +3,7 @@ use super::{Client, DEADLINE, TestResult};
 use crate::bevy_shell::{
     game_ui::{GameRegions, viewport::WorldViewport},
     gameplay_dialogs::popup::PopupEntry,
+    local_art::skin::Dress,
     owner::HostOwner,
 };
 use crate::play::PlayView;
@@ -114,6 +115,10 @@ impl Client {
         let rows = world.get::<Children>(root);
         rows.into_iter()
             .flatten()
+            // The pieces of the menu's own frame are children too, but no rows.
+            .filter(|row| {
+                world.get::<PopupEntry>(**row).is_some() || world.get::<Dress>(**row).is_some()
+            })
             .map(|row| {
                 if world.get::<PopupEntry>(*row).is_none() {
                     return "-".to_owned();

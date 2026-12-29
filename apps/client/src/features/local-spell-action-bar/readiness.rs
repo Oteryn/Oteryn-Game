@@ -81,10 +81,9 @@ pub(super) fn action_ready(mailbox: &Mailbox, action: &BarAction, preview: bool)
     NonZeroU32::new(entry.cast_index).is_some_and(|index| {
         // Preview and activation skip known cooldowns. The server still
         // resolves races when the local timer reaches zero first.
-        mailbox.spell_bar.remaining_ms_at(
-            index,
-            &entry.cooldown_groups,
-            std::time::Instant::now(),
-        ) == 0
+        mailbox
+            .spell_bar
+            .remaining_ms_at(index, &entry.cooldown_groups, std::time::Instant::now())
+            == 0
     })
 }

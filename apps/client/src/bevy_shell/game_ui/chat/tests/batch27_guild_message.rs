@@ -99,6 +99,17 @@ fn line(played: &mut Played, part: &str) -> TestResult {
         .map_err(|error| format!("{error}: {last:?}").into())
 }
 
+/// The client's answer above the input; it is no message, so the log does not get it.
+fn refused(played: &mut Played) -> TestResult {
+    played.client.wait("the refusal above the input", |app| {
+        let world = app.world_mut();
+        world
+            .query_filtered::<(&Text, &Node), With<widgets::ComposerFeedback>>()
+            .iter(world)
+            .any(|(text, node)| text.0 == REFUSED && node.display == Display::Flex)
+    })
+}
+
 /// Types the command into the empty message field and presses Enter; returns the sent bytes.
 fn set_message(played: &mut Played) -> TestResult<Vec<u8>> {
     let command = format!("!setmotd {NEW}");
@@ -169,7 +180,7 @@ fn the_leader_types_a_new_guild_message_that_nobody_hears() -> TestResult {
             wanted.extend_from_slice(&3_u64.to_be_bytes());
             wanted.extend_from_slice(NEW.as_bytes());
             assert_eq!(set_message(&mut played)?, wanted);
-            line(&mut played, REFUSED)?;
+            refused(&mut played)?;
             assert!(!transcript(&played.client.app).contains(NEW));
 
             assert_eq!(set_message(&mut played)?, wanted);

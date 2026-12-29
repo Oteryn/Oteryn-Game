@@ -143,9 +143,9 @@ fn the_picked_boss_goes_into_slot_two_after_a_refused_try() -> TestResult {
                 text.contains("Slot 1: Select Boss") && text.contains("Slot 2: Select Boss")
             })?;
 
-            // "Select" does nothing before a boss is picked, and typing takes a pick back.
+            // "Select" takes no click before a boss is picked, and typing takes a pick back.
             let [(_, first), (key, name)] = BOSSES;
-            press(&mut client, "Select", Kind::Select(1))?;
+            client.wait("Select without a pick", select_waits)?;
             choose(&mut client, 1, first)?;
             client.option_type("the search of slot two", |app| find(app, 1), "maxx")?;
             client.wait("one boss in the list", |app| {
@@ -154,7 +154,7 @@ fn the_picked_boss_goes_into_slot_two_after_a_refused_try() -> TestResult {
                     && state.rows[1].1.is_none()
                     && state.rows[0].0.len() == 2
             })?;
-            press(&mut client, "Select", Kind::Select(1))?;
+            client.wait("Select without a pick", select_waits)?;
 
             choose(&mut client, 1, name)?;
             press(&mut client, "Select", Kind::Select(1))?;
@@ -184,6 +184,12 @@ fn the_picked_boss_goes_into_slot_two_after_a_refused_try() -> TestResult {
         }
         Ok(())
     })
+}
+
+/// Whether "Select" of the second slot is shown but cannot be pressed.
+fn select_waits(app: &mut App) -> bool {
+    action(app, Kind::Select(1))
+        .is_some_and(|entity| app.world().get::<InteractionDisabled>(entity).is_some())
 }
 
 fn find(app: &mut App, list: usize) -> Option<Entity> {

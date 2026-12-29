@@ -317,12 +317,6 @@ fn npc_tab_styles_and_sends_only_live_keyword_spans() -> TestResult {
             value: npc_service::NpcConversation { open, lines },
         })]);
     };
-    // Aurelia's greeting from the live NPC dialogue catalogue.
-    reply(
-        Some((actor, npc_service::NpcConversationState::Open)),
-        vec!["Welcome to my {shop}! Are you looking for a {trade}?".into()],
-        1,
-    );
     let mut owner = HostOwner::new(None)?;
     owner.play = Some(crate::bevy_shell::owner::ActivePlay {
         view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
@@ -330,6 +324,13 @@ fn npc_tab_styles_and_sends_only_live_keyword_spans() -> TestResult {
     });
     app.insert_non_send(owner).init_resource::<ChatState>();
     app.add_systems(Update, project);
+    app.update();
+    // Aurelia's greeting from the live NPC dialogue catalogue.
+    reply(
+        Some((actor, npc_service::NpcConversationState::Open)),
+        vec!["Welcome to my {shop}! Are you looking for a {trade}?".into()],
+        1,
+    );
     app.update();
     {
         let play = app

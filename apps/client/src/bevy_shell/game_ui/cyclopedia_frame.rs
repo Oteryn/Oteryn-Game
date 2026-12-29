@@ -254,7 +254,7 @@ fn foot(
             if current() == Language::Pl {
                 "Zamknij"
             } else {
-                "Close"
+                oteryn_client_ui::localization::tr("Close")
             },
             skins.font.clone(),
         ),

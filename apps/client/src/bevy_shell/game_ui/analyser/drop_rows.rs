@@ -76,17 +76,18 @@ pub(super) fn project(
         }
         commands.entity(entity).despawn_children();
         for (item, label) in &rows {
+            // The whole row takes the click: a text node takes it only on its letters.
             let row = commands
                 .spawn((
                     Row(*item),
                     Name::new(format!("Tracked item {item}")),
                     ContentMenu,
-                    source::text(label, source::font(skins.font.clone(), false)),
                     Node {
                         width: percent(100.),
                         flex_shrink: 0.,
                         ..default()
                     },
+                    children![source::text(label, source::font(skins.font.clone(), false))],
                 ))
                 .observe(open)
                 .id();

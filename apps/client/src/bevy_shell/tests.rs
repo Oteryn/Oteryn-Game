@@ -38,10 +38,15 @@ fn ctrl_m_toggles_server_messages_only_outside_blocked_input() -> TestResult {
     let before = shown(&host);
     press(&mut host, true);
     assert_eq!(shown(&host), before);
-    host.open_graphics();
+    let dialog = {
+        let play = host.play.as_ref().ok_or("play")?;
+        play.link.bevy_server_modal_fixture()
+    };
     press(&mut host, false);
     assert_eq!(shown(&host), before);
-    host.cancel();
+    drop(dialog);
+    // The options are an ordinary window: the player's keys work beside them.
+    host.open_graphics();
     press(&mut host, false);
     assert_eq!(
         shown(&host),
@@ -107,10 +112,15 @@ fn taskboard_shortcut_opens_the_portable_owner_only_outside_blocked_input() -> T
     };
     host.route_input(std::slice::from_ref(&shortcut), true);
     assert!(!is_open(&host));
-    host.open_graphics();
+    let dialog = {
+        let play = host.play.as_ref().ok_or("play")?;
+        play.link.bevy_server_modal_fixture()
+    };
     host.route_input(std::slice::from_ref(&shortcut), false);
     assert!(!is_open(&host));
-    host.cancel();
+    drop(dialog);
+    // The options are an ordinary window: the player's keys work beside them.
+    host.open_graphics();
     host.route_input(std::slice::from_ref(&shortcut), false);
     assert!(
         is_open(&host),
@@ -397,6 +407,8 @@ fn existing_input_owners_turn_before_walk_and_clear_all_held_mappings_on_modal_r
     host.open_graphics();
     host.route_input(&[key(Modifiers::NONE)], true);
     host.cancel();
+    // No step goes out in the 100 ms after a turn.
+    std::thread::sleep(std::time::Duration::from_millis(120));
     host.route_input(&[key(Modifiers::NONE)], false);
     let play = host.play.as_mut().ok_or("play")?;
     play.view
@@ -473,10 +485,15 @@ fn proficiency_shortcut_requests_catalogue_only_outside_blocked_input() -> TestR
     };
     owner.route_input(std::slice::from_ref(&key), true);
     assert!(commands.try_recv().is_err());
-    owner.open_graphics();
+    let dialog = {
+        let play = owner.play.as_ref().ok_or("play")?;
+        play.link.bevy_server_modal_fixture()
+    };
     owner.route_input(std::slice::from_ref(&key), false);
     assert!(commands.try_recv().is_err());
-    owner.cancel();
+    drop(dialog);
+    // The options are an ordinary window: the player's keys work beside them.
+    owner.open_graphics();
     owner.route_input(&[key], false);
     let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("proficiency catalogue request missing".into());

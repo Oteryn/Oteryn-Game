@@ -68,19 +68,37 @@ fn tick(app: &mut App) -> Result {
     play.view.tick(&play.link).map_err(|e| format!("{e:?}"))?;
     Ok(())
 }
+/// The button of the death window; the hidden options window has an Ok and a Cancel too.
+fn death_button(
+    app: &mut App,
+    name: &str,
+    caption: &str,
+) -> std::result::Result<Entity, Box<dyn std::error::Error>> {
+    let world = app.world_mut();
+    let button = world
+        .query::<(Entity, &Name)>()
+        .iter(world)
+        .find_map(|(entity, found)| (found.as_str() == name).then_some(entity))
+        .ok_or("death button missing")?;
+    let captioned = world
+        .get::<Children>(button)
+        .into_iter()
+        .flatten()
+        .any(|child| {
+            world
+                .get::<Text>(*child)
+                .is_some_and(|text| text.0 == caption)
+        });
+    assert!(captioned, "{name} does not read {caption}");
+    Ok(button)
+}
 #[test]
 fn death_ok_and_cancel_are_mouse_accessible() -> Result {
     let (mut app, _, mut receiver) = fixture()?;
-    let mut buttons = Vec::new();
-    for caption in ["Ok", "Cancel"] {
-        let label = app
-            .world_mut()
-            .query::<(Entity, &Text)>()
-            .iter(app.world())
-            .find_map(|(e, t)| (t.0 == caption).then_some(e))
-            .ok_or("death button missing")?;
-        buttons.push(app.world().get::<ChildOf>(label).ok_or("parent")?.parent());
-    }
+    let buttons = [
+        death_button(&mut app, "death.ok", "Ok")?,
+        death_button(&mut app, "death.cancel", "Cancel")?,
+    ];
     app.world_mut().trigger(Activate { entity: buttons[0] });
     assert!(
         app.world()
@@ -116,13 +134,7 @@ fn death_cancel_and_escape_use_safe_logout_and_keypad_enter_acknowledges() -> Re
                     window: Entity::PLACEHOLDER,
                 });
         } else {
-            let label = app
-                .world_mut()
-                .query::<(Entity, &Text)>()
-                .iter(app.world())
-                .find_map(|(e, t)| (t.0 == "Cancel").then_some(e))
-                .ok_or("Cancel")?;
-            let entity = app.world().get::<ChildOf>(label).ok_or("button")?.parent();
+            let entity = death_button(&mut app, "death.cancel", "Cancel")?;
             app.world_mut().trigger(Activate { entity });
         }
         app.update();
@@ -172,13 +184,7 @@ fn death_scroll_resets_when_the_next_report_opens() -> Result {
         Some(180.)
     );
 
-    let label = app
-        .world_mut()
-        .query::<(Entity, &Text)>()
-        .iter(app.world())
-        .find_map(|(entity, text)| (text.0 == "Ok").then_some(entity))
-        .ok_or("Ok")?;
-    let button = app.world().get::<ChildOf>(label).ok_or("button")?.parent();
+    let button = death_button(&mut app, "death.ok", "Ok")?;
     app.world_mut().trigger(Activate { entity: button });
     assert!(
         app.world()
@@ -280,13 +286,7 @@ fn leave(app: &mut App, key: Option<KeyCode>) -> Result {
                 window: Entity::PLACEHOLDER,
             });
     } else {
-        let label = app
-            .world_mut()
-            .query::<(Entity, &Text)>()
-            .iter(app.world())
-            .find_map(|(entity, text)| (text.0 == "Cancel").then_some(entity))
-            .ok_or("Cancel")?;
-        let entity = app.world().get::<ChildOf>(label).ok_or("button")?.parent();
+        let entity = death_button(app, "death.cancel", "Cancel")?;
         app.world_mut().trigger(Activate { entity });
     }
     app.update();

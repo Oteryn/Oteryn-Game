@@ -110,6 +110,15 @@ fn check_equip_tier(tiered: bool, bad_tier: &str, good_tier: &str) -> TestResult
             ],
         })
     );
+    // Saving the multiaction closed the window.
+    assert!(!app.world().resource::<EditorState>().active());
+    app.world_mut()
+        .resource_mut::<EditorState>()
+        .open(0, generation);
+    app.update();
+    let object = captioned(&mut app, "Object 256")?;
+    app.world_mut().trigger(Activate { entity: object });
+    set(&mut app, 5, good_tier);
     app.world_mut().trigger(Activate { entity: equip });
     app.world()
         .non_send::<HostOwner>()

@@ -1,18 +1,18 @@
 //! Persisted heterogeneous slot assignments; every active action uses an existing command path.
-use super::item_actions::{item_source, rune_entry};
 use super::super::protocol::{parameterless_cast_selected, send_parameter_cast, send_text_cast};
+use super::item_actions::{item_source, rune_entry};
 use crate::combat_input::{BarFallback, PlayCommand};
-#[path = "readiness.rs"]
-mod readiness;
 #[path = "multiaction.rs"]
 mod multiaction;
-pub(in crate::play) use multiaction::bar_cast_current;
-use multiaction::activate_multi;
+#[path = "readiness.rs"]
+mod readiness;
 use crate::play::feature_0287_actor_spell_catalog::view::ArchiveBindings;
 use crate::play::{
     PlayLink,
     mailbox::{Mailbox, lock},
 };
+use multiaction::activate_multi;
+pub(in crate::play) use multiaction::bar_cast_current;
 use oteryn_session::spell_catalog::SpellCatalogEntry;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, num::NonZeroU32, time::Instant};
@@ -118,8 +118,12 @@ fn send_by_default() -> bool {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", deny_unknown_fields)]
 pub enum BarAction {
-    ToggleContainer { definition: NonZeroU32 },
-    Special { action: crate::play::SpecialAction },
+    ToggleContainer {
+        definition: NonZeroU32,
+    },
+    Special {
+        action: crate::play::SpecialAction,
+    },
     /// Live catalog identity, resolved again on every activation.
     Spell {
         name: String,
@@ -180,7 +184,10 @@ fn valid_leaf(action: &BarAction) -> bool {
             !text.trim().is_empty() && text.len() <= 1020 && !text.contains('\0')
         }
         BarAction::Equip { upgrade_tier, .. } => *upgrade_tier <= MAX_UPGRADE_TIER,
-        BarAction::ToggleContainer { .. } | BarAction::Special { .. } | BarAction::Multi { .. } | BarAction::Passive { .. } => false,
+        BarAction::ToggleContainer { .. }
+        | BarAction::Special { .. }
+        | BarAction::Multi { .. }
+        | BarAction::Passive { .. } => false,
         _ => true,
     }
 }
@@ -192,7 +199,9 @@ fn valid_action(action: &BarAction) -> bool {
                     .iter()
                     .all(|action| valid_leaf(action) && !matches!(action, BarAction::Text { .. }))
         }
-        BarAction::ToggleContainer { .. } | BarAction::Special { .. } | BarAction::Passive { .. } => true,
+        BarAction::ToggleContainer { .. }
+        | BarAction::Special { .. }
+        | BarAction::Passive { .. } => true,
         _ => valid_leaf(action),
     }
 }
@@ -519,7 +528,9 @@ pub(super) fn gift_status_label(mailbox: &Mailbox, compact: bool, numbers: bool)
         GiftStatus::Ready(stage) => {
             translate("Stage {stage} · Ready").replace("{stage}", &stage.to_string())
         }
-        GiftStatus::Cooldown { .. } if compact && !mailbox.local_preferences.action_bar.cooldowns => {
+        GiftStatus::Cooldown { .. }
+            if compact && !mailbox.local_preferences.action_bar.cooldowns =>
+        {
             return name.into();
         }
         GiftStatus::Cooldown { seconds, .. } if compact && numbers => {
@@ -619,27 +630,43 @@ fn activate_action(
         }
         BarAction::ToggleContainer { definition } => {
             let carried = super::item_actions::carried_items(mailbox);
-            let mut matching = carried.iter().filter(|item| item.item_definition_ref == definition);
+            let mut matching = carried
+                .iter()
+                .filter(|item| item.item_definition_ref == definition);
             let open_view = matching.clone().find_map(|item| {
-                mailbox.containers.views.as_ref()?.views.iter()
+                mailbox
+                    .containers
+                    .views
+                    .as_ref()?
+                    .views
+                    .iter()
                     .find(|view| view.container_handle == item.handle && view.browse.is_none())
                     .map(|view| view.view_id)
             });
             let intent = if let Some(view) = open_view {
-                if !mailbox.containers.activate(view) { return; }
+                if !mailbox.containers.activate(view) {
+                    return;
+                }
                 mailbox.containers.close()
             } else {
-                matching.next().and_then(|item| mailbox.containers.open(item.handle, None))
+                matching
+                    .next()
+                    .and_then(|item| mailbox.containers.open(item.handle, None))
             };
             if let Some(intent) = intent {
-                if commands.send(crate::combat_input::PlayCommand::ContainerView(intent)).is_ok() {
+                if commands
+                    .send(crate::combat_input::PlayCommand::ContainerView(intent))
+                    .is_ok()
+                {
                     mailbox.containers.open = true;
                 } else {
                     mailbox.containers.end();
                 }
             }
         }
-        BarAction::Special { action } => { action.execute(mailbox, commands); }
+        BarAction::Special { action } => {
+            action.execute(mailbox, commands);
+        }
         BarAction::Multi { .. } => {}
         BarAction::Use {
             definition,

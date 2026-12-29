@@ -38,9 +38,12 @@ fn closed(client: &mut Client) -> TestResult {
 }
 
 fn saved(client: &mut Client) -> TestResult<Option<BarAction>> {
-    let mut settings = crate::play::SettingsState::new(None);
-    settings.sync_bar_actions(client.link()?);
-    Ok(settings.preferences.bar_actions.0.get(&0).cloned())
+    // The client's own settings take the assignment over with its next frame.
+    let mut owner = client.app.world_mut().non_send_mut::<HostOwner>();
+    let owner = &mut *owner;
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    owner.settings.sync_bar_actions(link);
+    Ok(owner.settings.preferences.bar_actions.0.get(&0).cloned())
 }
 
 #[test]

@@ -260,7 +260,13 @@ fn a_tracked_mission_shows_its_progress_in_place_of_the_old_text() -> TestResult
                 control(app, |kind| matches!(kind, Kind::Close))
             })?;
             quest_delta(&client, 2, log(NEW, true));
-            client.option_reads(NEW)?;
+            client.reach_in_widget("the new text", |app| {
+                let world = app.world_mut();
+                world
+                    .query::<(Entity, &Text)>()
+                    .iter(world)
+                    .find_map(|(entity, text)| (text.0 == NEW).then_some(entity))
+            })?;
             let progressed = tracker_texts(&mut client.app);
             assert!(!progressed.iter().any(|text| text == OLD), "{progressed:?}");
         }
@@ -285,7 +291,7 @@ fn the_right_button_removes_missions_from_the_docked_tracker() -> TestResult {
             })?;
             client.click("the quest tracker button", tracker_button)?;
             answer_list(&mut client)?;
-            client.scroll_sidebar_to("the tracked mission", tracked_row)?;
+            client.reach_in_widget("the tracked mission", tracked_row)?;
             client.player_right_click("the tracked mission", tracked_row)?;
             client.choose("Remove")?;
             let pairs: Vec<_> = TRACKED.map(|quest| (quest, 1)).collect();

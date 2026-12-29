@@ -426,7 +426,7 @@ mod tests {
         route_keyboard(
             &mut owner,
             NormalizedInputEvent::Key {
-                code: KeyCode::new(23)?,
+                code: KeyCode::new(11)?,
                 state: ButtonState::Pressed,
                 modifiers: Modifiers::one(Modifier::Control),
                 repeat: false,

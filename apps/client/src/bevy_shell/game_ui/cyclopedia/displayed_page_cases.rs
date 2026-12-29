@@ -626,3 +626,66 @@ fn cyclo3_stale_holdings_page_click_cannot_restore_the_previous_filter() -> Test
     );
     Ok(())
 }
+
+#[test]
+fn cyclopedia_familiar_page_is_reachable_and_distinguishes_catalogue_from_unlocks() -> TestResult {
+    use oteryn_client_runtime::cyclopedia_character::gallery;
+    let (mut app, mut commands, outbox) = fixture()?;
+    command(&outbox, &mut commands)?;
+    response(&outbox, vec![]);
+    app.update();
+    click(&mut app, Kind::Group(cyclopedia::Group::Appearances))?;
+    let caption = app
+        .world_mut()
+        .query::<(Entity, &Text)>()
+        .iter(app.world())
+        .find_map(|(entity, text)| (text.0 == "Familiars").then_some(entity))
+        .ok_or("Familiars tab absent")?;
+    let button = app
+        .world()
+        .get::<ChildOf>(caption)
+        .ok_or("tab parent")?
+        .parent();
+    app.world_mut().trigger(Activate { entity: button });
+    app.update();
+    assert_eq!(
+        command(&outbox, &mut commands)?.payload,
+        gallery::request(0)
+    );
+    response(
+        &outbox,
+        gallery::Page {
+            offset: 0,
+            total: 2,
+            entries: vec![
+                gallery::Entry {
+                    kind: gallery::Kind::Mount,
+                    key: "oteryn:mount/bear".into(),
+                    look_type: 12,
+                },
+                gallery::Entry {
+                    kind: gallery::Kind::Familiar,
+                    key: "oteryn:familiar/sorcerer".into(),
+                    look_type: 13,
+                },
+            ],
+        }
+        .encode()
+        .map_err(|_| "gallery encode")?,
+    );
+    app.update();
+    let rows = texts(&mut app);
+    assert!(rows.iter().any(|row| row == "Familiar: Sorcerer"));
+    assert!(
+        !rows
+            .iter()
+            .any(|row| row == "Mount: Bear" || row.contains("oteryn:mount/bear"))
+    );
+    assert!(rows.iter().any(|row| row.contains("not account unlocks")));
+    click(&mut app, Kind::Refresh)?;
+    assert_eq!(
+        command(&outbox, &mut commands)?.payload,
+        gallery::request(0)
+    );
+    Ok(())
+}

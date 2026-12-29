@@ -26,6 +26,7 @@ pub(in crate::bevy_shell::game_ui::npc_shop) fn build(
     let transcript = commands
         .spawn(source::text("", source::font(skin.font.clone(), false)))
         .try_insert((
+            Pickable::default(),
             TextLayout::default(),
             Node {
                 width: percent(100.),

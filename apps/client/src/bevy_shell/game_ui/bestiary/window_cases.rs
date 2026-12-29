@@ -187,7 +187,9 @@ fn the_player_searches_by_typing_and_keeps_the_loot_list_with_the_menu_of_a_drop
 
             // The first try is refused, so the drop stays off the list.
             let add = "Add to Loot List (skipped loot)";
-            let remove = "Remove from Loot List (skipped loot)";
+            // The first accepted change tells which list is in use, so the menu names it no more.
+            let remove = "Remove from Loot List";
+            let add_again = "Add to Loot List";
             let mut last = Vec::new();
             for asked in [add, add, remove] {
                 played.client.option_press("the drop", drop_tile)?;
@@ -218,13 +220,13 @@ fn the_player_searches_by_typing_and_keeps_the_loot_list_with_the_menu_of_a_drop
 
             // Escape closes the menu first, then the window.
             played.client.option_press("the drop", drop_tile)?;
-            played.wait("the menu", |app| text(app, add).is_some())?;
+            played.wait("the menu", |app| text(app, add_again).is_some())?;
             for _ in 0..2 {
                 assert!(drop_tile(&mut played.client.app).is_some());
                 for state in [ButtonState::Pressed, ButtonState::Released] {
                     played.client.key(KeyCode::Escape, Key::Escape, state)?;
                 }
-                played.wait("no menu", |app| text(app, add).is_none())?;
+                played.wait("no menu", |app| text(app, add_again).is_none())?;
             }
             played.wait("the closed window", |app| search(app).is_none())?;
         }

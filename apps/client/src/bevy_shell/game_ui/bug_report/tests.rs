@@ -54,6 +54,13 @@ fn action(app: &mut App, kind: Kind) -> std::result::Result<Entity, Box<dyn std:
         .find_map(|(e, a)| (a.kind == kind).then_some(e))
         .ok_or_else(|| "missing action".into())
 }
+/// The category, the position and the review sit behind Details; a hidden button takes no click.
+fn show_details(app: &mut App) -> Result {
+    let details = action(app, Kind::Details)?;
+    app.world_mut().trigger(Activate { entity: details });
+    app.update();
+    Ok(())
+}
 fn edit(app: &mut App, field: usize, value: &str) -> Result {
     let entity = app
         .world_mut()
@@ -72,6 +79,7 @@ fn edit(app: &mut App, field: usize, value: &str) -> Result {
 #[test]
 fn bug_report_send_calls_flow() -> Result {
     let (mut app, mut commands, outbox) = fixture()?;
+    show_details(&mut app)?;
     let category = action(&mut app, Kind::Category(2))?;
     app.world_mut().trigger(Activate { entity: category });
     app.update();
@@ -159,6 +167,7 @@ fn bug_report_empty_text_disabled() -> Result {
 #[test]
 fn bug_report_sends_the_edited_text_and_close_clears_focus() -> Result {
     let (mut app, mut commands, _) = fixture()?;
+    show_details(&mut app)?;
     let category = action(&mut app, Kind::Category(3))?;
     app.world_mut().trigger(Activate { entity: category });
     app.update();
@@ -210,6 +219,7 @@ fn bug_report_sends_the_edited_text_and_close_clears_focus() -> Result {
 #[test]
 fn bug_report_map_coordinates_and_refusal_reach_window() -> Result {
     let (mut app, mut commands, outbox) = fixture()?;
+    show_details(&mut app)?;
     let category = action(&mut app, Kind::Category(0))?;
     app.world_mut().trigger(Activate { entity: category });
     app.update();
@@ -262,6 +272,7 @@ fn bug_report_map_coordinates_and_refusal_reach_window() -> Result {
 #[test]
 fn bug_report_deferred_edits_cannot_send_reviewed_old_text() -> Result {
     let (mut app, mut commands, _) = fixture()?;
+    show_details(&mut app)?;
     let category = action(&mut app, Kind::Category(3))?;
     app.world_mut().trigger(Activate { entity: category });
     app.update();

@@ -340,6 +340,10 @@ async fn open_blessings(app: &mut App) -> TestResult {
 }
 
 fn activate_label(app: &mut App, label: &str) -> TestResult {
+    if label == "Kill credits" {
+        // Its category is closed until the player opens it.
+        click(app, Kind::Group(cyclopedia::Group::Battle))?;
+    }
     let entity = app
         .world_mut()
         .query::<(&Text, &ChildOf)>()

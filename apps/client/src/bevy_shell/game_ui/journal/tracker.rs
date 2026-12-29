@@ -382,6 +382,8 @@ fn project(
                         ))
                         .id();
                     commands.entity(description).try_insert((
+                        // The text of a mission opens its menu too.
+                        Pickable::default(),
                         TextLayout::default(),
                         Node {
                             width: percent(100.),

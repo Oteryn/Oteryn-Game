@@ -41,6 +41,7 @@ fn restored_window_after(
     ))
     .init_asset::<Image>()
     .init_asset::<Font>()
+    .init_resource::<InputFocus>()
     .insert_non_send(owner)
     .add_systems(Startup, crate::bevy_shell::ui::setup);
     install(&mut app);

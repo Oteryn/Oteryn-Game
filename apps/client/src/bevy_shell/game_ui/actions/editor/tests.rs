@@ -693,8 +693,11 @@ fn ninth_row_slot_accepts_an_assignment_through_the_editor() -> TestResult {
     }
     app.update();
     let lock = control_of(&mut app, ActionControl::Lock(8))?;
-    app.world_mut().trigger(Activate { entity: lock });
-    app.update();
+    // A bar starts unlocked: this locks it and unlocks it again.
+    for _ in 0..2 {
+        app.world_mut().trigger(Activate { entity: lock });
+        app.update();
+    }
     let slot = 8 * super::super::ROW_SLOTS;
     let entity = control_of(&mut app, ActionControl::Slot(slot))?;
     app.world_mut()

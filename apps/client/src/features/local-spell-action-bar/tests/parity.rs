@@ -413,7 +413,7 @@ fn native_battle_keys_cast_catalogue_bindings_and_obey_death_gate()
     let (link, mut commands, outbox) = play_channel();
     assert!(link.bind_action_key(0, "SUPER+ALT+F12"));
     let keys = [
-        (0x31, Modifiers::NONE),
+        (0x70, Modifiers::NONE),
         (0x7b, Modifiers::one(Modifier::Super).with(Modifier::Alt)),
     ];
     for cast_index in [71, 97] {
@@ -541,7 +541,7 @@ fn native_battle_key_uses_hovered_entity_generation_without_crosshair()
         crate::play::feature_local_spell_action_bar::view::native_key(
             &mut mailbox,
             &link.commands,
-            0x31,
+            0x70,
             Modifiers::NONE
         )
     );

@@ -119,6 +119,13 @@ fn even_scaling_applies_to_scene_tile_size() -> TestResult {
         .spawn(Control::Check("graphics.even_scaling"))
         .observe(toggle)
         .id();
+    // The map fits its place until the player picks a size for it.
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences
+        .graphics
+        .fit_viewport = false;
     app.world_mut().trigger(ValueChange {
         source: check,
         value: true,

@@ -409,7 +409,9 @@ fn open_animus(app: &mut App) -> Result<(), Error> {
     let event = NormalizedInputEvent::Key {
         code: oteryn_input_actions::KeyCode::new(4)?,
         state: ButtonState::Pressed,
-        modifiers: Modifiers::one(Modifier::Control),
+        modifiers: Modifiers::one(Modifier::Control)
+            .with(Modifier::Alt)
+            .with(Modifier::Shift),
         repeat: false,
     };
     app.world_mut()
@@ -470,7 +472,8 @@ fn bestiary_shows_reported_echo_warden_first_defeat() -> Result<(), Error> {
         ));
         scenario(&[67], exchanges, move |app| {
             open_bestiary(app)?;
-            ready(app, |app| labels(app).contains("Health:"))?;
+            // The page has its captions before the answer; the answer brings the value.
+            ready(app, |app| labels(app).lines().any(|line| line == "20"))?;
             let text = labels(app);
             assert!(text.contains(expected), "Missing {expected} in {text}");
             if completed.is_none() {

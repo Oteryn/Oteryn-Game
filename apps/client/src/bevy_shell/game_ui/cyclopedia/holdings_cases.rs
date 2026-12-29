@@ -477,6 +477,20 @@ async fn holdings_scenario(edit_back: bool) -> TestResult {
         .await?;
 
         type_holdings_search(&mut app, "sword")?;
+        // An edit before the session takes the request would replace it.
+        let asked = |app: &App| {
+            app.world()
+                .non_send::<HostOwner>()
+                .play
+                .as_ref()
+                .is_some_and(|play| {
+                    let items = play.link.cyclopedia_character_panel().items;
+                    items.pending_offset.is_some()
+                })
+        };
+        while !asked(&app) {
+            tokio::task::yield_now().await;
+        }
         set_holdings_search(&mut app, "shield")?;
         app.update();
         holdings_exchange(

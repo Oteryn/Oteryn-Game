@@ -54,6 +54,42 @@ impl Client {
         self.click(what, find)
     }
 
+    /// Brings the list of a docked widget into the column, then turns the wheel over that list
+    /// until the control in it shows.
+    pub fn reach_in_widget(
+        &mut self,
+        what: &str,
+        find: impl Fn(&mut App) -> Option<Entity>,
+    ) -> TestResult {
+        let list = |app: &mut App| {
+            let mut entity = find(app)?;
+            loop {
+                entity = app.world().get::<ChildOf>(entity)?.parent();
+                if app.world().get::<ScrollArea>(entity).is_some() {
+                    return Some(entity);
+                }
+            }
+        };
+        self.scroll_sidebar_to(&format!("the list of {what}"), list)?;
+        for _ in 0..40 {
+            for _ in 0..3 {
+                self.app.update();
+            }
+            let control = find(&mut self.app).ok_or_else(|| format!("{what} vanished"))?;
+            if self.place(control).is_ok() {
+                return Ok(());
+            }
+            let page = list(&mut self.app);
+            let height = |entity| {
+                let at = self.app.world().get::<UiGlobalTransform>(entity)?;
+                Some(at.translation.y)
+            };
+            let above = page.and_then(height) > height(control);
+            self.wheel_over("the list", |_| page, if above { 1. } else { -1. })?;
+        }
+        Err(format!("the wheel does not reach {what} in its list").into())
+    }
+
     /// Clicks the named control of the options window.
     pub fn click_option(&mut self, name: &str) -> TestResult {
         self.click_scrolled(name, |app| {

@@ -486,7 +486,7 @@ fn open_cyclopedia_offence_intent_survives_committed_activity_handoff() -> TestR
             let link = &owner.play.as_ref().ok_or("play")?.link;
             link.blessings_set_open(true);
             link.appearance_open();
-            link.item_catalogue_set_open(true);
+            // The item catalogue is a tab of this window now; it would replace the open one.
             link.market_set_open(true);
             link.store_inbox_set_open(true);
         }
@@ -529,7 +529,7 @@ fn open_cyclopedia_offence_intent_survives_committed_activity_handoff() -> TestR
             assert!(character.blessings.open);
             assert!(character.inbox_items.open);
             assert!(link.appearance_panel().open);
-            assert!(link.inspection_panel().catalogue_open);
+            assert!(!link.inspection_panel().catalogue_open);
             assert!(link.market_panel().open);
         }
 

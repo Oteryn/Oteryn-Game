@@ -25,33 +25,21 @@ use oteryn_session::ChatRoomSet;
 #[derive(Resource, Default)]
 struct Copied(String);
 
-/// Takes the place of the operating system's clipboard for the edits that the keys queued.
-fn clipboard(
-    mut copied: ResMut<Copied>,
-    mut composers: Query<&mut EditableText, With<ChatComposer>>,
-) {
+/// Takes the place of the operating system's clipboard for the pastes that the keys queued.
+fn clipboard(copied: Res<Copied>, mut composers: Query<&mut EditableText, With<ChatComposer>>) {
     for mut field in &mut composers {
         if !field
             .pending_edits
             .iter()
-            .any(|edit| matches!(edit, TextEdit::Copy | TextEdit::Paste))
+            .any(|edit| matches!(edit, TextEdit::Paste))
         {
             continue;
         }
-        let selected = field
-            .editor()
-            .selected_text()
-            .unwrap_or_default()
-            .to_owned();
         for edit in std::mem::take(&mut field.pending_edits) {
-            match edit {
-                TextEdit::Copy => copied.0.clone_from(&selected),
-                TextEdit::Paste => {
-                    let text = copied.0.as_str().into();
-                    field.pending_edits.push(TextEdit::Insert(text));
-                }
-                other => field.pending_edits.push(other),
-            }
+            field.pending_edits.push(match edit {
+                TextEdit::Paste => TextEdit::Insert(copied.0.as_str().into()),
+                other => other,
+            });
         }
     }
 }
@@ -171,6 +159,11 @@ fn chat_text_is_selected_copied_and_pasted_with_the_keyboard() -> TestResult {
             client
                 .app
                 .init_resource::<Copied>()
+                .add_observer(
+                    |request: On<super::super::widgets::CopyText>, mut copied: ResMut<Copied>| {
+                        copied.0.clone_from(&request.0);
+                    },
+                )
                 .add_systems(PostUpdate, clipboard.before(EditableTextSystems));
             client.link()?.chat_set_mode(ComposerMode::Auto);
             client.click("the chat input", composer)?;

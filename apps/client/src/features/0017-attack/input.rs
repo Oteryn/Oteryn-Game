@@ -271,7 +271,12 @@ fn stop_is_available_during_pvp_mode_confirmation() {
         Ok(PlayCommand::Battle(CombatCommand::Stop))
     ));
     assert!(lock(&link.mailbox).properties.pvp_expert.pending);
+    // Every click goes out; the server answers them in order.
     link.battle_request(Action::Stop);
+    assert!(matches!(
+        commands.try_recv(),
+        Ok(PlayCommand::Battle(CombatCommand::Stop))
+    ));
     assert!(commands.try_recv().is_err());
 }
 

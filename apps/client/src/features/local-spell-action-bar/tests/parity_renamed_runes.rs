@@ -135,10 +135,13 @@ fn per_slot_spell_aim_survives_dropped_reply_and_reconnect_without_duplicate_cas
         )?;
         assert!(link.assign_bar_action(slot, action));
         let mut view = view()?;
-        view.cast(NonZeroU32::new(u32::try_from(slot + 1)?) .ok_or("slot")?);
+        view.cast(NonZeroU32::new(u32::try_from(slot + 1)?).ok_or("slot")?);
         view.tick(&link).map_err(|_| "tick")?;
         observed.push(commands.try_recv()?);
-        assert!(commands.try_recv().is_err(), "a lost reply must not replay the cast");
+        assert!(
+            commands.try_recv().is_err(),
+            "a lost reply must not replay the cast"
+        );
     }
     assert_eq!(
         observed,

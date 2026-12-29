@@ -29,6 +29,8 @@ pub(in crate::play) fn submit(
     }
     match super::protocol::command(panel, intent) {
         Ok(command) => {
+            // The answer of this request replaces the notice of an older screenshot refresh.
+            panel.capture_feedback = None;
             if oteryn_client_ui::charm_progression::request(panel, command.kind)
                 && commands.send(PlayCommand::Feature(command)).is_err()
             {

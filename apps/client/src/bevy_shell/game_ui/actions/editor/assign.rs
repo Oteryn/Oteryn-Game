@@ -443,6 +443,17 @@ mod gift_of_life_replacement_tests {
         assert!(link.assign_bar_action(0, serde_json::from_str(GIFT)?));
         let mut app = lifecycle_app(link, true).map_err(|error| error.to_string())?;
         lifecycle_open_journal(&mut app);
+        // The archive assigns the spell that the player chose in its list.
+        let list = app
+            .world_mut()
+            .query_filtered::<Entity, With<crate::bevy_shell::game_ui::parts::List>>()
+            .single(app.world())
+            .map_err(|error| format!("{error:?}"))?;
+        app.world_mut().trigger(bevy::ui_widgets::ValueChange {
+            source: list,
+            value: 0_usize,
+            is_final: true,
+        });
         let assign = captioned(&mut app, "Slot 1")?;
         app.world_mut().trigger(Activate { entity: assign });
         let link = &app

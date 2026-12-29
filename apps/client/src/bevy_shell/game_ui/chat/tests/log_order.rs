@@ -159,6 +159,21 @@ fn an_unsent_line_is_explained_for_four_seconds_and_not_in_the_log() -> TestResu
             let play = Live::play(&live.client.app).ok_or("play")?;
             crate::play::feature_0007_chat::protocol::edit_chat_fixture(&play.link, |panel| {
                 panel.feedback = Some(ANSWER.into());
+                panel.console.filters.information = false;
+            });
+        }
+        // The Information filter of the console keeps it away.
+        for _ in 0..3 {
+            live.client.app.update();
+        }
+        assert_eq!(
+            overlay(&mut live.client.app),
+            Some((String::new(), Display::None))
+        );
+        {
+            let play = Live::play(&live.client.app).ok_or("play")?;
+            crate::play::feature_0007_chat::protocol::edit_chat_fixture(&play.link, |panel| {
+                panel.console.filters.information = true;
             });
         }
         live.client.wait("the answer above the input", |app| {

@@ -3,7 +3,10 @@ use super::{super::super::cyclopedia_frame::tests as frame, *};
 use crate::{
     bevy_shell::{
         click_harness::{
-            Client, SIZES, TestResult, options_page::named, player_keys::button_captioned, scenario,
+            Client, SIZES, TestResult,
+            options_page::named,
+            player_keys::{PlayerKey, button_captioned},
+            scenario,
         },
         game_ui::{cyclopedia_navigation::Subject, parts::Cell},
     },
@@ -247,7 +250,7 @@ fn the_archives_open_anew_without_the_last_vocation_and_search() -> TestResult {
             client.option_press("Haste", |app| spell(app, "Haste"))?;
             details(&mut client, &["Haste"], &[HINT])?;
 
-            client.press_chord("Escape")?;
+            client.player_key(PlayerKey::ESCAPE)?;
             client.wait("no window", |app| named(app, "archive.details").is_none())?;
             assert_eq!(archives(&mut client)?, SpellQuery::default());
             answer(&client, 0, 3, book())?;

@@ -154,13 +154,23 @@ struct Sound {
     player: Player<Recording>,
     events: Rc<RefCell<Vec<Event>>>,
     sent: u64,
+    /// The sound settings of the game after the last change.
+    applied: AudioSettings,
 }
 impl Sound {
     fn open(page: &str) -> TestResult<Self> {
         let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
         assert!(client.link()?.chat_open_conversation("Friend"));
         client.open_options(&["options.advanced", "options.page.Sound", page])?;
+        let applied = client
+            .app
+            .world()
+            .non_send::<HostOwner>()
+            .settings
+            .preferences
+            .audio;
         Ok(Self {
+            applied,
             client,
             player: Player::default(),
             events: Rc::new(RefCell::new(Vec::new())),
@@ -168,9 +178,10 @@ impl Sound {
         })
     }
 
-    /// Clicks Apply and waits until the game itself has other sound settings.
+    /// Clicks Apply and waits until the game itself has other sound settings. An edit takes
+    /// effect at once, so the game may have them before the click.
     fn apply(&mut self) -> TestResult {
-        let before = self.settings()?;
+        let before = self.applied;
         self.client.option_click("options.apply")?;
         self.client.wait("the applied sound settings", |app| {
             let owner = app.world().non_send::<HostOwner>();
@@ -180,12 +191,10 @@ impl Sound {
                     .play
                     .as_ref()
                     .is_some_and(|play| play.view.preferences().audio == now)
-        })
-    }
-
-    fn settings(&self) -> TestResult<AudioSettings> {
+        })?;
         let owner = self.client.app.world().non_send::<HostOwner>();
-        Ok(owner.settings.preferences.audio)
+        self.applied = owner.settings.preferences.audio;
+        Ok(())
     }
 
     fn toggle(&mut self, name: &str) -> TestResult {

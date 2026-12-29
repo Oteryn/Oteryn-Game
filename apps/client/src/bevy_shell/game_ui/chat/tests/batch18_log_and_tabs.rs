@@ -161,7 +161,8 @@ fn caption_colour(app: &mut App, wanted: &Tab) -> Option<Color> {
 
 /// Clicks the right arrow of the tab bar until the tab is selected.
 fn next_to(live: &mut Live, wanted: &Tab) -> TestResult {
-    for _ in 0..4 {
+    // Server Log, Loot and NPCs come before the first conversation.
+    for _ in 0..5 {
         for _ in 0..3 {
             live.client.app.update();
         }

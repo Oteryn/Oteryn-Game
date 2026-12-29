@@ -3,7 +3,9 @@ use crate::{
     combat_input::{CombatCommand, CombatReport, PlayCommand},
     play::{Outbox, Stepper},
 };
-use oteryn_session::{LogoutResult, SessionError, SpellCastDisposition, StepDirection, StepOutcome};
+use oteryn_session::{
+    LogoutResult, SessionError, SpellCastDisposition, StepDirection, StepOutcome,
+};
 
 pub(super) fn run_spell_multiaction(
     outbox: &Outbox,
@@ -16,7 +18,8 @@ pub(super) fn run_spell_multiaction(
         while let Some(command) = next.take() {
             match command {
                 PlayCommand::BarCast(command, fallback) => {
-                    next = outbox.bar_cast_run(&mut session, command, *fallback)
+                    next = outbox
+                        .bar_cast_run(&mut session, command, *fallback)
                         .await?
                         .and_then(|fallback| outbox.resume_bar_cast(fallback));
                 }
@@ -25,7 +28,11 @@ pub(super) fn run_spell_multiaction(
         }
         Ok::<(), SessionError>(())
     })??;
-    assert!(session.0.is_empty(), "Unconsumed cast replies: {:?}", session.0);
+    assert!(
+        session.0.is_empty(),
+        "Unconsumed cast replies: {:?}",
+        session.0
+    );
     Ok(())
 }
 
@@ -34,8 +41,10 @@ struct CastReplies(std::collections::VecDeque<(u32, SpellCastDisposition)>);
 impl Stepper for CastReplies {
     async fn combat(&mut self, command: CombatCommand) -> Result<CombatReport, SessionError> {
         let (index, disposition) = self.0.pop_front().ok_or(SessionError::SessionUnusable)?;
-        assert!(matches!(command, CombatCommand::Cast(spell) if spell.get() == index),
-            "Expected cast {index}, got {command:?}");
+        assert!(
+            matches!(command, CombatCommand::Cast(spell) if spell.get() == index),
+            "Expected cast {index}, got {command:?}"
+        );
         Ok(CombatReport::Cast(disposition))
     }
 
@@ -275,14 +284,16 @@ fn rune_shortcut_shows_cooldown_and_multiaction_previews_fallback()
         assert_eq!(labels[1].lines().last(), Some("60000 ms"));
         assert_eq!(labels[0], "1: Next 2/2: Spell");
         #[cfg(bevy_shell)]
-        assert!(link.slot_cooldown_fills()[1] > 0, "the rune icon must show an overlay");
+        assert!(
+            link.slot_cooldown_fills()[1] > 0,
+            "the rune icon must show an overlay"
+        );
         Ok(())
     })
 }
 
 #[test]
-fn archived_rune_slot_counts_visible_definition()
--> Result<(), Box<dyn std::error::Error>> {
+fn archived_rune_slot_counts_visible_definition() -> Result<(), Box<dyn std::error::Error>> {
     on_rune_scenario_stack(|| {
         let (link, _, _, _) = rune_fixture(false)?;
         let labels = link.spell_slot_labels();
@@ -435,7 +446,10 @@ fn multiaction_respects_local_cooldowns_and_handles_server_races()
     for replies in [
         &[(1, SpellCastDisposition::Cast)][..],
         &[(1, SpellCastDisposition::Rejected)],
-        &[(1, SpellCastDisposition::CoolingDown), (2, SpellCastDisposition::Cast)],
+        &[
+            (1, SpellCastDisposition::CoolingDown),
+            (2, SpellCastDisposition::Cast),
+        ],
     ] {
         view.cast(NonZeroU32::MIN);
         view.tick(&link).map_err(|_| "tick")?;
@@ -494,7 +508,8 @@ fn multiaction_without_a_cursor_falls_through_to_the_next_action()
 
 #[cfg(bevy_shell)]
 #[test]
-fn a_slot_press_without_a_place_under_the_pointer_shows_the_crosshair() -> Result<(), Box<dyn std::error::Error>> {
+fn a_slot_press_without_a_place_under_the_pointer_shows_the_crosshair()
+-> Result<(), Box<dyn std::error::Error>> {
     on_rune_scenario_stack(|| {
         let (link, mut commands, _, _) = rune_fixture(false)?;
         crate::play::mailbox::lock(&link.mailbox).bar_actions.cursor = None;

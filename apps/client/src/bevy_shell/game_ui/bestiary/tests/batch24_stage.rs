@@ -20,7 +20,7 @@ fn press(client: &mut Client, what: &str, act: &Act) -> TestResult {
     client.click_scrolled(what, |app| control(app, act))
 }
 
-fn track_box(app: &mut App) -> Option<Entity> {
+pub(super) fn track_box(app: &mut App) -> Option<Entity> {
     let world = app.world_mut();
     world
         .query_filtered::<Entity, With<bevy::ui_widgets::Checkbox>>()

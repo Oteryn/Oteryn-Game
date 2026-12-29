@@ -20,11 +20,11 @@ mod layout;
 pub use layout::{BarDock, BarGesture, BarLayout};
 #[path = "assignments.rs"]
 mod assignments;
+#[path = "item_cooldowns.rs"]
+mod item_cooldowns;
 #[cfg(bevy_shell)]
 #[path = "slot_state.rs"]
 mod slot_state;
-#[path = "item_cooldowns.rs"]
-mod item_cooldowns;
 use crate::play::PlayView;
 use crate::spell::SPELL_SLOTS;
 pub(crate) use assignments::BarActionsState;
@@ -76,7 +76,16 @@ impl crate::play::PlayLink {
         crate::play::feature_0287_actor_spell_catalog::view::resolve_archive_bindings(&mut mailbox);
         Some(SlotSnapshot {
             action: mailbox.bar_actions.saved.0.get(&slot).cloned(),
-            cast_index: mailbox.spell_bar.bar.spell(index),
+            // The first slots start with cast indices that the catalogue may not hold; such a
+            // slot shows nothing and is empty.
+            cast_index: mailbox.spell_bar.bar.spell(index).filter(|cast| {
+                mailbox
+                    .spell_catalog
+                    .catalog
+                    .entries()
+                    .iter()
+                    .any(|entry| entry.cast_index == cast.get())
+            }),
         })
     }
 }

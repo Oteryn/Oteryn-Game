@@ -137,9 +137,9 @@ fn cl25j_feature_commands_cross_the_session_loop()
                 ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent,
             };
             assert!(link.daily_boost_input(&[NormalizedInputEvent::Key {
-                code: KeyCode::KEY_B,
+                code: KeyCode::KEY_D,
                 state: ButtonState::Pressed,
-                modifiers: Modifiers::one(Modifier::Control),
+                modifiers: Modifiers::one(Modifier::Control).with(Modifier::Alt).with(Modifier::Shift),
                 repeat: false,
             }]));
             link.item_forge_request(vec![2]);
@@ -171,9 +171,11 @@ fn daily_boost_shell_input_queries_selected_session() {
     use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
     let (link, mut commands, _) = crate::play::play_channel();
     let event = NormalizedInputEvent::Key {
-        code: KeyCode::KEY_B,
+        code: KeyCode::KEY_D,
         state: ButtonState::Pressed,
-        modifiers: Modifiers::one(Modifier::Control),
+        modifiers: Modifiers::one(Modifier::Control)
+            .with(Modifier::Alt)
+            .with(Modifier::Shift),
         repeat: false,
     };
     assert!(link.daily_boost_input(std::slice::from_ref(&event)));
@@ -196,7 +198,11 @@ fn daily_boost_shell_input_queries_selected_session() {
     });
 
     #[cfg(bevy_shell)]
-    assert!(link.take_window_notices().pop_back().is_some_and(|notice| notice.text.contains("Boosted creature: Rat")));
+    assert!(
+        link.take_window_notices()
+            .pop_back()
+            .is_some_and(|notice| notice.text.contains("Boosted creature: Rat"))
+    );
     assert_eq!(
         oteryn_client_ui::daily_boost::panel_text(&link.daily_boost_panel()),
         "Daily spotlight\nReset epoch: 42\nBoosted creature: Rat\nrat\nBoosted boss: Boss\nboss\n"
@@ -211,13 +217,17 @@ fn daily_boost_open_requests_potion_durations_for_the_xp_boost_lines()
     let (link, mut incoming, outbox) = play_channel();
     outbox.daily_boost_initialize(true);
     outbox.potion_durations_initialize(true);
-    let code = KeyCode::new(5)?;
-    assert!(link.daily_boost_input(&[NormalizedInputEvent::Key {
-        code,
-        state: ButtonState::Pressed,
-        modifiers: Modifiers::one(Modifier::Control),
-        repeat: false,
-    }]));
+    let code = KeyCode::new(7)?;
+    assert!(
+        link.daily_boost_input(&[NormalizedInputEvent::Key {
+            code,
+            state: ButtonState::Pressed,
+            modifiers: Modifiers::one(Modifier::Control)
+                .with(Modifier::Alt)
+                .with(Modifier::Shift),
+            repeat: false,
+        }])
+    );
     let mut capabilities = Vec::new();
     while let Ok(PlayCommand::Feature(command)) = incoming.try_recv() {
         capabilities.push(command.capability);
@@ -248,12 +258,22 @@ fn open_daily_boost_refreshes_both_observations_after_refusal() {
     let (link, mut incoming, outbox) = play_channel();
     outbox.daily_boost_initialize(true);
     outbox.potion_durations_initialize(true);
-    let event = NormalizedInputEvent::Key { code: KeyCode::KEY_B,
-        state: ButtonState::Pressed, modifiers: Modifiers::one(Modifier::Control), repeat: false };
+    let event = NormalizedInputEvent::Key {
+        code: KeyCode::KEY_D,
+        state: ButtonState::Pressed,
+        modifiers: Modifiers::one(Modifier::Control)
+            .with(Modifier::Alt)
+            .with(Modifier::Shift),
+        repeat: false,
+    };
     assert!(link.daily_boost_input(std::slice::from_ref(&event)));
     while incoming.try_recv().is_ok() {}
-    let refused = oteryn_session::GatedCommandResult { command_id: 1, server_sequence: 1,
-        status: oteryn_session::CommandStatus::Rejected, payload: Vec::new() };
+    let refused = oteryn_session::GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: oteryn_session::CommandStatus::Rejected,
+        payload: Vec::new(),
+    };
     outbox.daily_boost_result(&refused);
     outbox.potion_durations_result(&refused);
     assert!(link.daily_boost_panel().open);

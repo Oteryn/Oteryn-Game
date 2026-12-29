@@ -304,8 +304,14 @@ fn finish_frame(
     dom: ModalTree,
     frame: Res<FrameModal>,
     editors: Query<(), With<EditableText>>,
+    windows: Query<(), With<Window>>,
     mut focus: ResMut<InputFocus>,
 ) {
+    // Bevy starts with the focus on the primary window, which counts as nothing focused: only
+    // then can the message field take the keyboard at login.
+    if focus.get().is_some_and(|entity| windows.contains(entity)) {
+        focus.clear();
+    }
     let actual = dom.frontmost();
     if let Some(entity) = focus.get()
         && (!dom.visible(entity)

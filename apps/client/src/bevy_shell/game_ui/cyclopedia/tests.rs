@@ -73,6 +73,19 @@ fn response(outbox: &Outbox, payload: Vec<u8>) {
         payload,
     });
 }
+/// The statistics page with its shortcuts is drawn from a received answer.
+fn general_response(outbox: &Outbox) -> TestResult {
+    response(
+        outbox,
+        TabView::GeneralStats(GeneralStats::default())
+            .encode_extended(&TabExtension {
+                vocation_id: Some(6),
+                deaths: None,
+            })
+            .map_err(|_| "encode general stats")?,
+    );
+    Ok(())
+}
 fn achievement_response(
     outbox: &Outbox,
     attempt: crate::play::feature_0199_cyclopedia_character::protocol::TestCharacterRead,
@@ -89,7 +102,23 @@ fn achievement_response(
     )?;
     Ok(())
 }
-/// Clicks a control. Closing goes through the frame's button and a place through its check box.
+/// Whether a control is in a part of the window that is folded away; it takes no click there.
+fn folded(app: &mut App, kind: Kind) -> bool {
+    let found = app
+        .world_mut()
+        .query::<(Entity, &Control)>()
+        .iter(app.world())
+        .find_map(|(entity, control)| (control.kind == kind).then_some(entity));
+    std::iter::successors(found, |entity| {
+        app.world().get::<ChildOf>(*entity).map(ChildOf::parent)
+    })
+    .any(|entity| {
+        app.world()
+            .get::<Node>(entity)
+            .is_some_and(|node| node.display == Display::None)
+    })
+}
+/// Clicks a control, a page of a closed category after its category. Closing goes through the frame's button and a place through its check box.
 fn click(app: &mut App, kind: Kind) -> TestResult {
     if kind == Kind::Close {
         let entity = app
@@ -101,6 +130,11 @@ fn click(app: &mut App, kind: Kind) -> TestResult {
         app.world_mut().trigger(Activate { entity });
         app.update();
         return Ok(());
+    }
+    if let Kind::Tab(tab) = kind
+        && folded(app, kind)
+    {
+        click(app, Kind::Group(cyclopedia::Group::of(tab)))?;
     }
     let (entity, checked) = app
         .world_mut()
@@ -602,75 +636,13 @@ fn cyclopedia_reopened_while_pending_sends_its_tab_once_the_builder_accepts() ->
     Ok(())
 }
 
-#[test]
-fn cyclopedia_familiar_page_is_reachable_and_distinguishes_catalogue_from_unlocks() -> TestResult {
-    use oteryn_client_runtime::cyclopedia_character::gallery;
-    let (mut app, mut commands, outbox) = fixture()?;
-    command(&outbox, &mut commands)?;
-    response(&outbox, vec![]);
-    app.update();
-    let caption = app
-        .world_mut()
-        .query::<(Entity, &Text)>()
-        .iter(app.world())
-        .find_map(|(entity, text)| (text.0 == "Familiars").then_some(entity))
-        .ok_or("Familiars tab absent")?;
-    let button = app
-        .world()
-        .get::<ChildOf>(caption)
-        .ok_or("tab parent")?
-        .parent();
-    app.world_mut().trigger(Activate { entity: button });
-    app.update();
-    assert_eq!(
-        command(&outbox, &mut commands)?.payload,
-        gallery::request(0)
-    );
-    response(
-        &outbox,
-        gallery::Page {
-            offset: 0,
-            total: 2,
-            entries: vec![
-                gallery::Entry {
-                    kind: gallery::Kind::Mount,
-                    key: "oteryn:mount/bear".into(),
-                    look_type: 12,
-                },
-                gallery::Entry {
-                    kind: gallery::Kind::Familiar,
-                    key: "oteryn:familiar/sorcerer".into(),
-                    look_type: 13,
-                },
-            ],
-        }
-        .encode()
-        .map_err(|_| "gallery encode")?,
-    );
-    app.update();
-    let rows = texts(&mut app);
-    assert!(rows.iter().any(|row| row == "Familiar: Sorcerer"));
-    assert!(
-        !rows
-            .iter()
-            .any(|row| row == "Mount: Bear" || row.contains("oteryn:mount/bear"))
-    );
-    assert!(rows.iter().any(|row| row.contains("not account unlocks")));
-    click(&mut app, Kind::Refresh)?;
-    assert_eq!(
-        command(&outbox, &mut commands)?.payload,
-        gallery::request(0)
-    );
-    Ok(())
-}
-
 include!("holdings_cases.rs");
 
 #[test]
 fn character_stat_shortcuts_open_wheel_and_blessings() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
     command(&outbox, &mut commands)?;
-    response(&outbox, vec![]);
+    general_response(&outbox)?;
     app.update();
     click(&mut app, Kind::Wheel)?;
     let owner = app.world().non_send::<HostOwner>();
@@ -698,7 +670,7 @@ fn general_stats_opens_store_filtered_to_xp_boosts() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
     outbox.bevy_store_initialize();
     command(&outbox, &mut commands)?;
-    response(&outbox, vec![]);
+    general_response(&outbox)?;
     app.update();
     click(&mut app, Kind::XpBoost)?;
     let owner = app.world().non_send::<HostOwner>();

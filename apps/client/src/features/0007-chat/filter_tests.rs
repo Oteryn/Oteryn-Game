@@ -78,7 +78,6 @@ fn console_filters_route_real_notices_store_results_and_private_tabs()
     let terms = [
         "ridge event",
         "safe area",
-        "Wait 5 seconds",
         offer_unavailable,
         "Meet at the bridge",
     ];
@@ -86,13 +85,20 @@ fn console_filters_route_real_notices_store_results_and_private_tabs()
     for term in terms {
         assert!(original.contains(term), "missing {term}: {original}");
     }
-    for index in 0..5 {
+    // The client's own refusal stands above the input and not in the log; the Information
+    // filter works there.
+    assert!(!original.contains("Wait 5 seconds"));
+    assert!(
+        link.chat_panel()
+            .feedback
+            .is_some_and(|text| text.contains("Wait 5 seconds"))
+    );
+    for index in 0..4 {
         let mut filters = ConsoleFilters::default();
         match index {
             0 => filters.events = false,
             1 => filters.status = false,
-            2 => filters.information = false,
-            3 => filters.store = false,
+            2 => filters.store = false,
             _ => filters.private_messages = false,
         };
         lock(&link.mailbox).chat.console.filters = filters;

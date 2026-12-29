@@ -363,7 +363,7 @@ pub(super) fn setup(
         .id();
     commands
         .entity(compose)
-        .add_children(&[mode, frame, typing, chat_mode, feedback]);
+        .add_children(&[mode, frame, typing, feedback, chat_mode]);
     // The read-only copy of a tab takes the right half of the console (`toggleReadOnlyMode`).
     let mirror = commands
         .spawn((

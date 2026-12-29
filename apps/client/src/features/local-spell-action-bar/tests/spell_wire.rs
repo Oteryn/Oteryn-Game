@@ -177,13 +177,7 @@ async fn peer(
     // A normal refusal needs no vitals delta; it must reach the native feedback unchanged.
     write_frame(
         &mut stream,
-        &encode_command_result(
-            1,
-            11,
-            command.command_id,
-            reply.0,
-            &reply.1,
-        )?,
+        &encode_command_result(1, 11, command.command_id, reply.0, &reply.1)?,
     )
     .await?;
     Ok(stream)
@@ -198,8 +192,12 @@ pub(crate) async fn open_spell_peer(
         targeted,
         expected,
         catalog,
-        (CommandStatus::Accepted, actor_spell::encode_spell_cast_result(SpellCastDisposition::TargetIllegal)),
-    ).await
+        (
+            CommandStatus::Accepted,
+            actor_spell::encode_spell_cast_result(SpellCastDisposition::TargetIllegal),
+        ),
+    )
+    .await
 }
 
 pub(crate) async fn open_spell_peer_with_reply(

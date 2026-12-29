@@ -91,6 +91,7 @@ fn an_item_slot_greys_at_no_items_and_stays_down_while_the_item_is_worn() -> Tes
     scenario(|| {
         let mut client = Client::new(SIZES[0], |owner, outbox| {
             carry(outbox, false, true)?;
+            outbox.bevy_hotkey_equip_items(vec![42]);
             let link = show_bar(owner)?;
             assert!(link.assign_bar_action(
                 0,
@@ -152,6 +153,8 @@ fn a_dragged_slot_follows_the_pointer_and_its_target_has_a_white_border() -> Tes
     scenario(|| {
         let mut client = Client::new(SIZES[0], |owner, outbox| {
             backpack(owner, outbox)?;
+            // A new bar starts with a spell in slot 4.
+            assert!(show_bar(owner)?.assign_spell_slot(3, None));
             assert!(show_bar(owner)?.assign_bar_action(
                 0,
                 BarAction::Text {

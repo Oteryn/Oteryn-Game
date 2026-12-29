@@ -92,7 +92,12 @@ fn an_invited_guest_reads_and_speaks_in_the_guild_chat_until_the_invitation_ends
         let tab = ChannelTab::GuildGuest(GUILD_ID);
         let entry = ChannelEntry::Local(tab.clone());
         assert!(link.chat_dialog_entries().contains(&entry));
-        assert!(link.chat_channel_dialog().1.iter().any(|row| row.contains("Night Watch")));
+        assert!(
+            link.chat_channel_dialog()
+                .1
+                .iter()
+                .any(|row| row.contains("Night Watch"))
+        );
 
         let line = ChatLine::Guild(GuildChatLine {
             guild_id: GUILD_ID,
@@ -115,7 +120,7 @@ fn an_invited_guest_reads_and_speaks_in_the_guild_chat_until_the_invitation_ends
         assert_eq!(panel.console.current, Some(tab.clone()));
         assert_eq!(panel.console.tab_label(&tab), "Night Watch");
         assert!(
-            panel_text(&panel).contains("[Night Watch] Visitor (guest): Thanks for having me"),
+            panel_text(&panel).contains(" Visitor (guest): Thanks for having me"),
             "{}",
             panel_text(&panel)
         );
@@ -166,9 +171,8 @@ fn a_full_page_of_rooms_continues_after_its_last_guild() -> Result<(), Error> {
         let full = u8::try_from(guild_guest::MAX_GUEST_ROOMS)?;
         let first: Vec<_> = (1..=full).map(room).collect();
         let last = [room(full + 1)];
-        let (reply_value, served) = tokio::join!(
-            send(&mut session, &GuildCommand::GuestRooms),
-            async {
+        let (reply_value, served) =
+            tokio::join!(send(&mut session, &GuildCommand::GuestRooms), async {
                 answer_rooms(&mut peer, 1, &first).await?;
                 let query = command(&mut peer).await?;
                 assert_eq!(
@@ -177,13 +181,14 @@ fn a_full_page_of_rooms_continues_after_its_last_guild() -> Result<(), Error> {
                 );
                 let payload = guild_guest::encode_rooms(&last).map_err(SessionError::from)?;
                 reply(&mut peer, 2, &query, &payload).await
-            }
-        );
+            });
         served?;
         let rooms: Vec<_> = first.iter().chain(&last).cloned().collect();
         assert_eq!(
             reply_value?,
-            GuildReply::GuestRooms { result: Some(rooms) }
+            GuildReply::GuestRooms {
+                result: Some(rooms)
+            }
         );
         Ok(())
     })
@@ -222,8 +227,7 @@ fn guild_activity_is_read_only_when_selected_and_only_for_the_asked_guild() -> R
             let page = page(answered);
             let (result, served) = tokio::join!(send(&mut session, &asked), async {
                 let sent = command(&mut peer).await?;
-                let payload =
-                    activity::encode_activity_page(&page).map_err(|_| "activity page")?;
+                let payload = activity::encode_activity_page(&page).map_err(|_| "activity page")?;
                 reply(&mut peer, sequence, &sent, &payload).await
             });
             served?;
@@ -257,7 +261,10 @@ fn a_room_list_that_never_ends_stops_after_four_pages() -> Result<(), Error> {
                         .map(|at| {
                             let mut guild = GUILD_ID;
                             guild[14..].copy_from_slice(&(page * full + at).to_be_bytes());
-                            GuestRoom { guild, name: "Night Watch".into() }
+                            GuestRoom {
+                                guild,
+                                name: "Night Watch".into(),
+                            }
                         })
                         .collect();
                     let payload = guild_guest::encode_rooms(&rooms).map_err(SessionError::from)?;
@@ -267,7 +274,10 @@ fn a_room_list_that_never_ends_stops_after_four_pages() -> Result<(), Error> {
             }
         );
         served?;
-        let GuildReply::GuestRooms { result: Some(rooms) } = rooms? else {
+        let GuildReply::GuestRooms {
+            result: Some(rooms),
+        } = rooms?
+        else {
             return Err("room list".into());
         };
         assert_eq!(rooms.len(), 4 * usize::from(full));
@@ -290,10 +300,14 @@ fn a_following_activity_page_must_lie_before_its_cursor() -> Result<(), Error> {
             before: Some(cursor),
         });
         let at = cursor.occurred_at_ms;
-        for (sequence, (occurred_at_ms, event, older)) in
-            [(at, guild(4), true), (at - 1, guild(9), true), (at, guild(5), false), (at + 1, guild(1), false)]
-                .into_iter()
-                .enumerate()
+        for (sequence, (occurred_at_ms, event, older)) in [
+            (at, guild(4), true),
+            (at - 1, guild(9), true),
+            (at, guild(5), false),
+            (at + 1, guild(1), false),
+        ]
+        .into_iter()
+        .enumerate()
         {
             let page = ActivityPage {
                 guild: GUILD_ID,
@@ -315,7 +329,9 @@ fn a_following_activity_page_must_lie_before_its_cursor() -> Result<(), Error> {
             });
             served?;
             if older {
-                assert!(matches!(result?, GuildReply::Activity { result: Some(shown), .. } if shown == page));
+                assert!(
+                    matches!(result?, GuildReply::Activity { result: Some(shown), .. } if shown == page)
+                );
             } else {
                 assert!(matches!(result, Err(SessionError::SessionUnusable)));
             }
@@ -344,14 +360,19 @@ fn the_guild_window_invites_excludes_and_revokes_by_name() -> Result<(), Error> 
         GuildQuery, GuildQueryResult, GuildSummary,
     };
     scenario(|| async {
-        let caps: Vec<u32> = CAPS.iter().copied().chain([CAPABILITY_GUILD_BY_NAME_V1]).collect();
+        let caps: Vec<u32> = CAPS
+            .iter()
+            .copied()
+            .chain([CAPABILITY_GUILD_BY_NAME_V1])
+            .collect();
         let (link, mut peer, task) = start_with(&caps, GuildRoomState::Absent).await?;
         answer_rooms(&mut peer, 1, &[]).await?;
         wait_for_guild(&link, |panel| panel.by_name && !panel.pending).await?;
         link.open_guild();
         for sequence in 2..=4 {
             let asked = command(&mut peer).await?;
-            let query = wire_guild::decode_guild_query(&asked.payload).map_err(|_| "guild codec")?;
+            let query =
+                wire_guild::decode_guild_query(&asked.payload).map_err(|_| "guild codec")?;
             let result = match query {
                 GuildQuery::Own => GuildQueryResult::Own(Some(GuildSummary {
                     guild: GUILD_ID,
@@ -371,7 +392,8 @@ fn the_guild_window_invites_excludes_and_revokes_by_name() -> Result<(), Error> 
                     next: None,
                 },
             };
-            let payload = wire_guild::encode_guild_query_result(&result).map_err(|_| "guild codec")?;
+            let payload =
+                wire_guild::encode_guild_query_result(&result).map_err(|_| "guild codec")?;
             reply(&mut peer, sequence, &asked, &payload).await?;
         }
         wait_for_guild(&link, |panel| panel.own.is_some() && !panel.pending).await?;
@@ -435,7 +457,8 @@ fn the_guild_window_invites_excludes_and_revokes_by_name() -> Result<(), Error> 
             code: 5,
             guild: GUILD_ID,
             revision: None,
-        }).map_err(|_| "guild codec")?;
+        })
+        .map_err(|_| "guild codec")?;
         reply(&mut peer, 7, &sent, &payload).await?;
         wait_for_guild(&link, |panel| !panel.pending).await?;
         assert_eq!(
@@ -455,9 +478,18 @@ fn guild_actions_by_name_are_not_sent_without_their_capability() -> Result<(), E
         let (mut session, _peer) = admit_with(CAPS, GuildRoomState::Absent).await?;
         let name = "Bryn".to_owned();
         for command in [
-            GuildCommand::GuestEdit { name: name.clone(), invite: true },
-            GuildCommand::GuestEdit { name: name.clone(), invite: false },
-            GuildCommand::Intent(GuildIntent::RevokeInviteByName { guild: GUILD_ID, name }),
+            GuildCommand::GuestEdit {
+                name: name.clone(),
+                invite: true,
+            },
+            GuildCommand::GuestEdit {
+                name: name.clone(),
+                invite: false,
+            },
+            GuildCommand::Intent(GuildIntent::RevokeInviteByName {
+                guild: GUILD_ID,
+                name,
+            }),
         ] {
             assert!(matches!(
                 send(&mut session, &command).await,

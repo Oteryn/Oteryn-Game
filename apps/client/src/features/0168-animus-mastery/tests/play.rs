@@ -154,7 +154,9 @@ fn animus_native_input_pages_and_replay_use_the_session_queue_and_clear_on_logou
             let open = NormalizedInputEvent::Key {
                 code: KeyCode::new(4)?,
                 state: ButtonState::Pressed,
-                modifiers: Modifiers::one(Modifier::Control),
+                modifiers: Modifiers::one(Modifier::Control)
+                    .with(Modifier::Alt)
+                    .with(Modifier::Shift),
                 repeat: false,
             };
             assert!(link.animus_input(&[open]));

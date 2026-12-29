@@ -192,9 +192,9 @@ async fn fixture_for(
     });
     let mut app = test_app(link)?;
     if recovery_character.is_some() {
+        app.init_resource::<bevy::input_focus::InputFocus>();
         crate::bevy_shell::game_ui::proficiency::install(&mut app);
         if extra.contains(&17) {
-            app.init_resource::<bevy::input_focus::InputFocus>();
             crate::bevy_shell::game_ui::actions::install(&mut app);
         }
     }
