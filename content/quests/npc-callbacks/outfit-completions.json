@@ -257,11 +257,21 @@
       },
       "achievement": "oteryn:achievement/peazzekeeper",
       "reply": [
-        "Thank you for your help."
+        "Hm, alright zen. Give me a minute. ...",
+        "Zo, zere you go. Now finally leave me be."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cranky_lizard_crone.lua:sha256:8ac41cc1e41785f8b3bf0d2d4b965673e73428511b5290fc327a2b2ea1ddaa3f",
+        "https://tibia.fandom.com/wiki/Wayfarer_Outfits_Quest/Spoiler#Transcripts",
         "https://tibia.fandom.com/index.php?curid=46398&oldid=844411"
+      ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "failure_reply": [
+        "You do not have all the required items."
       ],
       "requires_completed_quests": [
         "oteryn:quest.the_spirit_will_get_you_quest"
@@ -318,11 +328,21 @@
       },
       "achievement": "oteryn:achievement/peazzekeeper",
       "reply": [
-        "Thank you for your help."
+        "Alright let me zee. ...",
+        "Here you are. Now begone."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cranky_lizard_crone.lua:sha256:8ac41cc1e41785f8b3bf0d2d4b965673e73428511b5290fc327a2b2ea1ddaa3f",
+        "https://tibia.fandom.com/wiki/Wayfarer_Outfits_Quest/Spoiler#Transcripts",
         "https://tibia.fandom.com/index.php?curid=46398&oldid=844411"
+      ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "failure_reply": [
+        "You do not have all the required items."
       ],
       "requires_completed_quests": [
         "oteryn:quest.the_spirit_will_get_you_quest"
