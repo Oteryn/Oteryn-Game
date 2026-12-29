@@ -13,6 +13,9 @@ use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
+use oteryn_gameplay_dispatch_core::gameplay_transport::{
+    observe_parking, with_fresh_command_window,
+};
 use oteryn_protocol_oteryn::creature_push::CreaturePushDisposition;
 #[cfg(any(test, feature = "test-support"))]
 use oteryn_protocol_oteryn::creature_push::CreaturePushIntent;
@@ -32,6 +35,16 @@ pub enum PushTiming {
     Due(MovementLocalPosition),
     /// Another owner took the lane or a lock during the tile read; attempts left.
     Retry(MovementLocalPosition, u8),
+}
+
+impl PushTiming {
+    /// The attempts that remain after one more, or `None` when contention has used them up.
+    fn attempts_left(&self) -> Option<u8> {
+        match self {
+            Self::Retry(_, left) => left.checked_sub(1),
+            _ => Some(CONTENTION_RETRIES - 1),
+        }
+    }
 }
 
 /// Attempts after the first before contention answers as a refusal.
@@ -199,7 +212,9 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
                 #[cfg(any(test, feature = "test-support"))]
                 let _ = PUSH_DELAY_STARTED.try_with(|started| started.notify_one());
                 tokio::time::sleep(PUSH_DELAY).await;
-                return Box::pin(self.push_now(
+                // The delay used up the window the command began with. The push starts now, so
+                // it waits for a busy lane or connection as long as any other command may.
+                return with_fresh_command_window(self.push_now(
                     actor,
                     session,
                     target_ref,
@@ -323,10 +338,8 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
                 if let Some(disposition) = disposition {
                     return disposition;
                 }
-                let left = match timing {
-                    PushTiming::Retry(_, 0) => return NotPossible,
-                    PushTiming::Retry(_, left) => left - 1,
-                    _ => CONTENTION_RETRIES - 1,
+                let Some(left) = timing.attempts_left() else {
+                    return NotPossible;
                 };
                 Box::pin(self.push_now(
                     actor,
@@ -378,15 +391,14 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
                 {
                     return NotMovable;
                 }
-                let (outcome, duration) = self
-                    .tutorial_paced_step_from(
-                        target,
-                        target_session,
-                        direction,
-                        Some(snapshot),
-                        Some(MovementWitness::ForcedPush(actor, pusher)),
-                    )
-                    .await;
+                let ((outcome, duration), busy) = observe_parking(self.tutorial_paced_step_from(
+                    target,
+                    target_session,
+                    direction,
+                    Some(snapshot),
+                    Some(MovementWitness::ForcedPush(actor, pusher)),
+                ))
+                .await;
                 #[cfg(any(test, feature = "test-support"))]
                 eprintln!(
                     "M25 physical PUSH movement outcome={:?}",
@@ -403,6 +415,23 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
                 self.host
                     .record_actor_step_deadline_now(target, &holder, due)
                     .await;
+                // The step met a busy lane or connection and moved nobody: ask again, and prove
+                // everything again. The player's command must not begin its delay anew.
+                if outcome.disposition == StepDisposition::Rejected
+                    && busy.is_some()
+                    && let Some(left) = timing.attempts_left()
+                {
+                    return Box::pin(self.push_now(
+                        actor,
+                        session,
+                        target_ref,
+                        to_x,
+                        to_y,
+                        wire_floor,
+                        PushTiming::Retry(from, left),
+                    ))
+                    .await;
+                }
                 if outcome.disposition == StepDisposition::Moved {
                     self.host
                         .source_boss_exit_after_movement(target, target_session, outcome.moved_to)
