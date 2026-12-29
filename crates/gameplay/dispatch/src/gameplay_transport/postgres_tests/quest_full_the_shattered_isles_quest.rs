@@ -149,7 +149,17 @@ async fn scenario(admin: String) -> TestResult {
     .map_err(debug)?;
     let model = npcs_catalogue.service_model_for_project().map_err(debug)?;
     let authored = oteryn_gameplay_quests::quest::authored_bindings::native_dialogue_npcs()?;
-    let native_contacts: Vec<_> = authored.iter().map(String::as_str).collect();
+    let programs = oteryn_gameplay_quests::quest::npc_rules::NpcRuleCatalog::runtime()?;
+    let native_contacts: Vec<_> = authored
+        .iter()
+        .map(String::as_str)
+        .chain(
+            programs
+                .programs()
+                .iter()
+                .flat_map(|program| program.document.rules.iter().map(|rule| rule.npc.as_str())),
+        )
+        .collect();
     owner
         .states
         .chat
