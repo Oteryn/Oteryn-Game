@@ -11,17 +11,6 @@ fn panel(app: &App) -> Result<MarketPanel, Box<dyn std::error::Error>> {
         .link
         .market_panel())
 }
-fn press(app: &mut App, wanted: impl Fn(&Kind) -> bool) -> TestResult {
-    let entity = app
-        .world_mut()
-        .query::<(Entity, &Action)>()
-        .iter(app.world())
-        .find_map(|(entity, action)| wanted(&action.kind).then_some(entity))
-        .ok_or("action button")?;
-    app.world_mut().trigger(Activate { entity });
-    app.update();
-    Ok(())
-}
 fn open_book(
     app: &mut App,
     commands: &mut CommandsReceiver,
@@ -86,49 +75,52 @@ fn current_offers_from_a_later_history_page_opens_book_page_zero() -> TestResult
     command(&mut commands)?;
     reply(&outbox, 4, vec![row()]);
     app.update();
-    press(&mut app, |kind| {
-        matches!(kind, Kind::Intent(Intent::NextPage))
-    })?;
+    act(&mut app, Kind::Intent(Intent::NextPage))?;
     assert_eq!(command(&mut commands)?.page, 1);
     reply(&outbox, 4, vec![row()]);
     app.update();
     assert_eq!(panel(&app)?.page, 1);
-    press(&mut app, |kind| matches!(kind, Kind::Book(0)))?;
+    click(&mut app, "market.tab.browse")?;
     book_page_zero(&mut commands)
 }
 
 #[test]
-fn details_from_history_asks_for_the_open_item_book() -> TestResult {
+fn market_from_history_asks_for_the_open_item_book() -> TestResult {
     let (mut app, mut commands, outbox, root) = setup()?;
     open_book(&mut app, &mut commands, &outbox, root, vec![row()])?;
     click(&mut app, "market.tab.history")?;
     command(&mut commands)?;
     reply(&outbox, 4, vec![row()]);
     app.update();
-    press(&mut app, |kind| matches!(kind, Kind::Statistics))?;
+    assert!(
+        find(&mut app, "market.tab.details").is_err(),
+        "the pages of the own offers have no Details button"
+    );
+    click(&mut app, "market.tab.browse")?;
     book_page_zero(&mut commands)
 }
 
 #[test]
-fn a_funds_reply_keeps_the_selected_offer_and_typed_quantity() -> TestResult {
+fn a_funds_reply_keeps_the_selected_offer_and_limits_the_quantity() -> TestResult {
     let (mut app, mut commands, outbox, root) = setup()?;
     open_book(&mut app, &mut commands, &outbox, root, vec![row()])?;
     click(&mut app, "market.offer.select.0")?;
     edit(&mut app, "market.offer.quantity", "3")?;
     funds(&mut app, &mut commands, &outbox)?;
     app.update();
-    assert_eq!(app.world().resource::<State>().offer, Some(0));
+    // The purse holds 102 gold: one piece of the three at 100 gold each is affordable.
+    assert_eq!(app.world().resource::<State>().offers[0], Some(row().offer));
     click(&mut app, "market.offer.accept")?;
     let request = command(&mut commands)?;
     assert_eq!(
         (request.action, request.offer, request.amount),
-        (8, row().offer, 3)
+        (8, row().offer, 1)
     );
     Ok(())
 }
 
 #[test]
-fn selection_follows_the_same_offer_and_never_a_changed_or_other_one() -> TestResult {
+fn selection_follows_the_same_offer_and_falls_back_to_the_first_row() -> TestResult {
     let (mut app, mut commands, outbox, _) = setup()?;
     click(&mut app, "market.tab.own")?;
     command(&mut commands)?;
@@ -139,45 +131,42 @@ fn selection_follows_the_same_offer_and_never_a_changed_or_other_one() -> TestRe
     other.offer[0] = 9;
     let mut repriced = row();
     repriced.price = 101;
-    for (rows, expected) in [
-        (vec![other.clone(), row()], Some(1)),
-        (vec![row()], Some(0)),
-        (vec![repriced], None),
-        (vec![row()], None),
+    for (rows, expected, price) in [
+        (vec![other.clone(), row()], 1, 100),
+        (vec![row()], 0, 100),
+        (vec![repriced], 0, 101),
+        (vec![row()], 0, 100),
     ] {
-        press(&mut app, |kind| {
-            matches!(kind, Kind::Intent(Intent::Refresh))
-        })?;
+        act(&mut app, Kind::Intent(Intent::Refresh))?;
         command(&mut commands)?;
         reply(&outbox, 3, rows);
         app.update();
         app.update();
-        assert_eq!(app.world().resource::<State>().offer, expected);
+        let state = app.world().resource::<State>();
+        let panel = state.seen.as_ref().ok_or("panel")?;
+        let (index, chosen) = state.chosen(panel, 0).ok_or("chosen offer")?;
+        assert_eq!(
+            (index, chosen.offer, chosen.price),
+            (expected, row().offer, price)
+        );
     }
     click(&mut app, "market.offer.select.0")?;
-    press(&mut app, |kind| {
-        matches!(kind, Kind::Intent(Intent::Refresh))
-    })?;
+    act(&mut app, Kind::Intent(Intent::Refresh))?;
     command(&mut commands)?;
-    reply(&outbox, 3, vec![other]);
+    reply(&outbox, 3, vec![other.clone()]);
     app.update();
-    assert_eq!(app.world().resource::<State>().offer, None);
+    // Without the chosen offer the first row of the table is chosen, as when the page opens.
+    assert_eq!(app.world().resource::<State>().offers[0], Some(other.offer));
     Ok(())
 }
 
 #[test]
-fn apply_filters_reports_values_it_cannot_send() -> TestResult {
-    for (field, value) in [
-        ("market.filter.vocation", "bad"),
-        ("market.filter.minimum", "x"),
-        ("market.filter.vocation", "7"),
-    ] {
-        let (mut app, mut commands, _, _) = setup()?;
-        edit(&mut app, field, value)?;
-        click(&mut app, "market.filter.apply")?;
-        assert!(commands.try_recv().is_err());
-        assert!(panel(&app)?.details.feedback.is_some(), "{field}={value}");
-    }
+fn a_filter_the_server_cannot_read_is_not_sent() -> TestResult {
+    let (mut app, mut commands, _, _) = setup()?;
+    let before = panel(&app)?;
+    act(&mut app, Kind::Class(99))?;
+    assert!(commands.try_recv().is_err());
+    assert_eq!(panel(&app)?, before);
     Ok(())
 }
 

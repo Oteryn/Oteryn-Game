@@ -26,7 +26,7 @@ fn trade_refresh(panel: &mut MarketPanel) -> Option<TradeRefresh> {
     let refresh = if panel.view == MarketView::Browse && panel.details.statistics.is_some() {
         let query = market_details::Query::Book {
             definition: panel.definition,
-            page: panel.page,
+            page: panel.details.book_first_page(),
         };
         let book = market_details::request_automatic(panel, query)?;
         panel.details.book_has_next = false;

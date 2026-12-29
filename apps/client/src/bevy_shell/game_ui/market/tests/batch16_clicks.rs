@@ -1,5 +1,6 @@
 //! The market window opened, typed into and clicked over a real session.
 use super::super::*;
+use super::{hovers, list_row};
 use crate::bevy_shell::{
     click_harness::{
         SIZES, TestResult, options_page::named, player_keys::button_captioned, scenario,
@@ -11,7 +12,8 @@ use oteryn_session::{
         self, CAPABILITY_MARKET_V1, COMMAND_TYPE_MARKET, MarketReply, MarketRequest, MarketRow,
     },
     market_details::{
-        COMMAND_TYPE_MARKET_DETAILS, Filter, Query, Reply, Statistics, encode_query, encode_reply,
+        COMMAND_TYPE_MARKET_DETAILS, Filter, Query, Reply, Statistics, decode_query, encode_query,
+        encode_reply,
     },
 };
 
@@ -86,19 +88,32 @@ fn offer(number: u8, definition: u32, side: u8, amount: u32, price: u64, state: 
 }
 
 fn search(app: &mut App) -> Option<Entity> {
-    let world = app.world_mut();
-    world
-        .query_filtered::<Entity, With<Search>>()
-        .iter(world)
-        .next()
+    named(app, "market.search")
 }
 
-fn action(app: &mut App, wanted: fn(Kind) -> bool) -> Option<Entity> {
-    let world = app.world_mut();
-    world
-        .query::<(Entity, &Action)>()
-        .iter(world)
-        .find_map(|(entity, action)| wanted(action.kind).then_some(entity))
+/// The search starts by itself once the typing rests. A slow machine can rest between two
+/// letters, so shorter beginnings of the word may be asked for first.
+fn searched(live: &mut Live, word: &str, reply: &Reply) -> TestResult {
+    let reply = encode_reply(reply).map_err(|error| format!("{error:?}"))?;
+    loop {
+        let (id, payload) = live.request(COMMAND_TYPE_MARKET_DETAILS)?;
+        let query = decode_query(&payload).map_err(|error| format!("{error:?}"))?;
+        let Query::Catalogue { filter, page: 0 } = query else {
+            return Err(format!("{query:?} instead of the search").into());
+        };
+        live.server.accept(id, &reply)?;
+        if filter.search == word {
+            assert_eq!(
+                filter,
+                Filter {
+                    search: word.into(),
+                    ..Filter::default()
+                }
+            );
+            return Ok(());
+        }
+        assert!(word.starts_with(&filter.search), "{:?}", filter.search);
+    }
 }
 
 #[test]
@@ -108,17 +123,9 @@ fn a_typed_name_finds_the_ware_whose_own_book_opens() -> TestResult {
             let mut live = open(size)?;
             live.client
                 .option_type("the search field", search, "sword")?;
-            live.client.click("Search", |app| {
-                action(app, |kind| matches!(kind, Kind::Search))
-            })?;
-            let filter = Filter {
-                search: "sword".into(),
-                ..Filter::default()
-            };
-            answers(
+            searched(
                 &mut live,
-                "the search",
-                &catalogue(filter),
+                "sword",
                 &wares(vec![
                     ware(GIANT_SWORD, "Giant Sword", "Swords", 55),
                     ware(FIRE_SWORD, "Fire Sword", "Swords", 30),
@@ -128,7 +135,7 @@ fn a_typed_name_finds_the_ware_whose_own_book_opens() -> TestResult {
             assert!(!live.says("Battle Axe"), "a ware of the old page stays");
 
             live.client
-                .click_scrolled("Fire Sword", |app| button_captioned(app, "Fire Sword"))?;
+                .click_scrolled("Fire Sword", |app| list_row(app, "market.items", 1))?;
             answers(
                 &mut live,
                 "the book of the clicked ware",
@@ -152,12 +159,12 @@ fn a_typed_name_finds_the_ware_whose_own_book_opens() -> TestResult {
                 },
             )?;
             // Amount times the piece price of the sell and of the buy offer.
-            live.shows("28077")?;
-            live.shows("31527")?;
-            live.shows("In depot: 3")?;
+            live.shows("28,077")?;
+            live.shows("31,527")?;
+            assert!(hovers(&mut live.client.app, "3x Fire Sword"));
 
             live.client
-                .click_scrolled("Giant Sword", |app| button_captioned(app, "Giant Sword"))?;
+                .click_scrolled("Giant Sword", |app| list_row(app, "market.items", 0))?;
             // The server answers so while it still writes this order book.
             answers(
                 &mut live,
@@ -169,40 +176,68 @@ fn a_typed_name_finds_the_ware_whose_own_book_opens() -> TestResult {
                 &Reply::Refused { code: 15 },
             )?;
             live.shows("Market refused: order book busy")?;
+
+            live.client.click("the X beside the search", |app| {
+                named(app, "market.search.clear")
+            })?;
+            answers(
+                &mut live,
+                "the whole catalogue",
+                &catalogue(Filter::default()),
+                &wares(vec![ware(AXE, "Battle Axe", "Axes", 0)]),
+            )?;
+            live.shows("Battle Axe")?;
+            live.client
+                .click("Close", |app| named(app, "market.close"))?;
+            live.client.wait("the closed window", |app| {
+                named(app, "market.window").is_none()
+            })?;
         }
         Ok(())
     })
 }
 
 #[test]
-fn level_depot_and_category_filters_reach_the_server_together() -> TestResult {
+fn locker_class_and_category_filters_reach_the_server_at_once() -> TestResult {
     scenario(|| {
         let mut live = open(SIZES[0])?;
-        live.client.option_type(
-            "the minimum level",
-            |app| named(app, "market.filter.minimum"),
-            "50",
-        )?;
-        for name in ["market.filter.depot", "market.filter.apply"] {
-            live.client.click_scrolled(name, |app| named(app, name))?;
-        }
         let mut filter = Filter {
-            minimum_level: Some(50),
             depot_only: true,
             ..Filter::default()
         };
+        live.client
+            .click_scrolled("Show Locker only", |app| named(app, "market.filter.depot"))?;
         answers(
             &mut live,
-            "the filters",
+            "the locker filter",
             &catalogue(filter.clone()),
             &wares(vec![ware(GIANT_SWORD, "Giant Sword", "Swords", 55)]),
         )?;
-        live.shows("Giant Sword")?;
+        live.client.wait("the filtered items", |app| {
+            list_row(app, "market.items", 0).is_some() && list_row(app, "market.items", 1).is_none()
+        })?;
         assert!(!live.says("Battle Axe"), "a ware of the old page stays");
 
         live.client
-            .click_scrolled("Axes", |app| button_captioned(app, "Axes"))?;
+            .click_scrolled("the class box", |app| named(app, "market.filter.class"))?;
+        live.client
+            .click("Class 3", |app| button_captioned(app, "Class 3"))?;
+        filter.forge_class = Some(3);
+        answers(
+            &mut live,
+            "both filters",
+            &catalogue(filter.clone()),
+            &wares(vec![ware(GIANT_SWORD, "Giant Sword", "Swords", 55)]),
+        )?;
+        live.client.wait("the answer", |app| {
+            list_row(app, "market.items", 0).is_some()
+        })?;
+
+        // Another category starts without a class, as in OTClient; the locker filter stays.
+        live.client
+            .click_scrolled("Axes", |app| list_row(app, "market.categories", 1))?;
         filter.category = Some("Axes".into());
+        filter.forge_class = None;
         // `market.rs` of the same server refuses with 9 when it cannot prove the Character.
         answers(
             &mut live,
@@ -211,7 +246,7 @@ fn level_depot_and_category_filters_reach_the_server_together() -> TestResult {
             &Reply::Refused { code: 9 },
         )?;
         live.shows("Market metadata is unavailable")?;
-        live.shows("No catalogue items loaded")
+        live.shows("No items found")
     })
 }
 
@@ -242,7 +277,7 @@ fn reply((action, code): (u8, u8), offer: [u8; 16], rows: Vec<MarketRow>) -> Tes
 }
 
 #[test]
-fn own_offers_and_history_show_every_row_of_the_asked_page() -> TestResult {
+fn own_offers_and_history_show_every_page_in_two_tables() -> TestResult {
     scenario(|| {
         let none = [0; 16];
         for size in SIZES {
@@ -255,69 +290,59 @@ fn own_offers_and_history_show_every_row_of_the_asked_page() -> TestResult {
                 .map(|n| offer(n, FIRE_SWORD, 2, u32::from(n), 4000, 1))
                 .collect();
             live.server.accept(id, &reply((3, 1), none, first)?)?;
-            live.shows("Page 1")?;
-            for n in 1..=32 {
-                let total = n * 4000;
-                live.shows(&format!("sell · amount {n} · price 4000 · total {total}"))?;
-            }
-
-            live.client.click_scrolled("Next", |app| {
-                action(app, |kind| matches!(kind, Kind::Intent(Intent::NextPage)))
-            })?;
+            // The second page follows by itself.
             let id = asks(&mut live, 3, 1, none)?;
             let last = vec![
                 offer(40, GIANT_SWORD, 1, 5, 17000, 1),
                 offer(41, AXE, 2, 8, 90, 1),
             ];
             live.server.accept(id, &reply((3, 1), none, last)?)?;
-            live.shows("Page 2")?;
-            live.shows("buy · amount 5 · price 17000 · total 85000")?;
-            live.shows("sell · amount 8 · price 90 · total 720")?;
-            assert!(!live.says("price 4000"), "an offer of the first page stays");
+            live.shows("Sell Offers (33):")?;
+            live.shows("Buy Offers (1):")?;
+            live.shows("4,000")?;
+            live.shows("85,000")?;
 
-            // The second offer of the page is cancelled, once in vain.
-            live.client.click_scrolled("the second offer", |app| {
-                named(app, "market.offer.select.1")
-            })?;
+            // Sorted by the piece price, the cheapest offer is the first row.
+            live.client
+                .click("Piece Price", |app| named(app, "sell.2"))?;
+            live.shows("720")?;
+            live.shows("Battle Axe")?;
+            live.client
+                .click("the axe", |app| list_row(app, "market.offers.sell", 0))?;
             let cancelled = offer(41, AXE, 2, 8, 90, 1).offer;
             for refused in [true, false] {
-                live.client.click_scrolled("Cancel selected offer", |app| {
-                    named(app, "market.offer.cancel")
-                })?;
+                live.client
+                    .click("Cancel Offer", |app| named(app, "market.offer.cancel.sell"))?;
                 let id = asks(&mut live, 7, 0, cancelled)?;
                 if refused {
                     live.server.accept(id, &reply((0, 6), none, Vec::new())?)?;
                     live.shows("Market refused: offer is no longer available")?;
-                    live.shows("sell · amount 8 · price 90 · total 720")?;
+                    live.shows("720")?;
                 } else {
                     live.server
                         .accept(id, &reply((7, 1), cancelled, Vec::new())?)?;
                 }
             }
-            // A settled change reads the page again.
-            let id = asks(&mut live, 3, 1, none)?;
+            // A settled change reads the list again from its first page.
+            let id = asks(&mut live, 3, 0, none)?;
             let left = vec![offer(40, GIANT_SWORD, 1, 5, 17000, 1)];
             live.server.accept(id, &reply((3, 1), none, left)?)?;
-            live.shows("buy · amount 5 · price 17000")?;
-            live.client.wait("the cancelled offer is gone", |app| {
-                named(app, "market.offer.select.0").is_some()
-                    && named(app, "market.offer.select.1").is_none()
-            })?;
+            live.shows("Sell Offers (0):")?;
+            live.shows("Buy Offers (1):")?;
+            assert!(!live.says("720"), "the cancelled offer stays");
 
             live.client
                 .click("Offer History", |app| named(app, "market.tab.history"))?;
             let id = asks(&mut live, 4, 0, none)?;
             let ended = vec![
-                offer(41, AXE, 2, 8, 90, 2),
+                offer(41, AXE, 2, 8, 90, 3),
                 offer(50, FIRE_SWORD, 1, 6, 3900, 2),
             ];
             live.server.accept(id, &reply((4, 1), none, ended)?)?;
-            live.shows("sell · amount 8 · price 90 · total 720")?;
-            live.shows("buy · amount 6 · price 3900 · total 23400")?;
-            assert!(
-                !live.says("price 17000"),
-                "an own offer stays in the history"
-            );
+            for text in ["720", "Cancelled", "23,400", "Accepted"] {
+                live.shows(text)?;
+            }
+            assert!(!live.says("85,000"), "an own offer stays in the history");
         }
         Ok(())
     })

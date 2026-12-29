@@ -203,7 +203,8 @@ fn scenario() -> Result {
             let entity = button.0;
             app.world_mut().trigger(Activate { entity });
             app.update();
-            settle(&mut app)
+            settle(&mut app)?;
+            click(&mut app, Kind::Submit)
         })();
     runtime
         .block_on(async {

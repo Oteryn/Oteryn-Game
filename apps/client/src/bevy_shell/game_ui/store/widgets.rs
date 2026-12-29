@@ -1,12 +1,18 @@
+mod boxes;
 mod browse;
-#[path = "widgets/extensions.rs"]
-mod extensions;
-use super::*;
+mod history;
+use super::{
+    super::{hud::grouped, parts::scrollbar},
+    *,
+};
 use bevy::{
     input_focus::tab_navigation::{TabGroup, TabIndex},
     text::TextCursorStyle,
     ui_widgets::{ScrollArea, TextInput},
 };
+/// Texts of OTClient's store: a price the player cannot pay, a debit and a credit.
+const RED: Color = Color::srgb_u8(211, 60, 60);
+const GREEN: Color = Color::srgb_u8(60, 211, 60);
 pub(super) fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> Entity {
     let root = commands
         .spawn((
@@ -50,277 +56,78 @@ pub(super) fn render(
     state: &State,
     snapshot: &Snapshot,
 ) -> Entity {
-    let root = column(commands, frame, Val::Auto, 0);
     let panel = &snapshot.store;
-    if let Some(quote) = &state.confirmation {
-        label(
-            commands,
-            skin,
-            root,
-            oteryn_client_ui::tr!("Confirm purchase"),
-        );
-        for offer in &quote.quote.offers {
-            label(
-                commands,
-                skin,
-                root,
-                &format!(
-                    "Buy {} for {} {}?\nOffer: {}\nCatalogue: {}",
-                    offer.title,
-                    offer.price,
-                    offer.currency,
-                    offer.offer_key,
-                    quote.quote.catalog_revision
-                ),
-            );
-        }
-        if store::is_name_change(panel) {
-            label(
-                commands,
-                skin,
-                root,
-                &format!("New character name: {}", quote.fields[4]),
-            );
-        }
-        if !quote.fields[0].is_empty() {
-            label(
-                commands,
-                skin,
-                root,
-                &if hiring(&quote.quote) {
-                    oteryn_client_ui::lfmt!(
-                        "Name: {}; sex: {}; owned hireling: {}",
-                        quote.fields[0],
-                        hireling_sex(&quote.fields).unwrap_or_default(),
-                        quote.fields[2]
-                    )
-                } else {
-                    oteryn_client_ui::lfmt!(
-                        "Name: {}; owned hireling: {}",
-                        quote.fields[0],
-                        quote.fields[2]
-                    )
-                },
-            );
-        }
-        let controls = row(commands, root);
-        button(
-            commands,
-            skin,
-            controls,
-            key,
-            Kind::Confirm,
-            oteryn_client_ui::tr!("Confirm"),
-            true,
-        );
-        button(
-            commands,
-            skin,
-            controls,
-            key,
-            Kind::Cancel,
-            oteryn_client_ui::tr!("Cancel"),
-            true,
-        );
-        return root;
-    }
-    // The quote of a locked purchase stays frozen, so its balance can be older than the page's.
-    let balance = panel
-        .browser
-        .page
-        .as_ref()
-        .map(|page| page.total)
-        .or_else(|| panel.catalogue.as_ref().map(|quote| quote.total_coins));
-    let wallet = row(commands, root);
-    if let Some(balance) = balance {
-        wallet_label(
-            commands,
-            skin,
-            wallet,
-            &oteryn_client_ui::lfmt!("Coin balance: {}", balance),
-        );
-    } else {
-        wallet_label(
-            commands,
-            skin,
-            wallet,
-            oteryn_client_ui::tr!("Coin balance not received"),
-        );
-    }
-    if let Some(page) = &panel.browser.page
-        && page.transferable_known
-    {
-        wallet_label(
-            commands,
-            skin,
-            wallet,
-            &oteryn_client_ui::lfmt!("Transferable coins: {}", page.transferable),
-        );
-    }
-    if let Some(tokens) = panel.cosmetic_tokens {
-        wallet_label(
-            commands,
-            skin,
-            wallet,
-            &oteryn_client_ui::lfmt!("Cosmetic Tokens (this character): {}", tokens),
-        );
-    }
-    let ready = idle(panel);
-    if panel.confirmed_purchase.is_some() {
-        button(
-            commands,
-            skin,
-            root,
-            key,
-            Kind::RetryPurchase,
-            oteryn_client_ui::tr!("Retry purchase"),
-            ready && panel.gift.confirmed.is_none() && panel.hireling_modal_id.is_none(),
-        );
-    }
-    button(
-        commands,
-        skin,
-        wallet,
-        key,
-        Kind::CoinCheckout,
-        oteryn_client_ui::tr!("Get Oteryn coins"),
-        ready && snapshot.coin_checkout,
-    );
-    let tabs = row(commands, root);
-    if panel.home_supported {
-        button(
-            commands,
-            skin,
-            tabs,
-            key,
-            Kind::Home,
-            oteryn_client_ui::tr!("Home"),
-            ready && panel.confirmed_purchase.is_none(),
-        );
-    }
-    for (kind, title) in [
-        (Kind::Products, oteryn_client_ui::tr!("Products")),
-        (Kind::Gift, oteryn_client_ui::tr!("Gift coins")),
-        (Kind::Transfer, oteryn_client_ui::tr!("Transfer coins")),
-        (
-            Kind::History(false),
-            oteryn_client_ui::tr!("Purchase history"),
-        ),
-        (Kind::Ledger(false), oteryn_client_ui::tr!("Coin history")),
-    ] {
-        button(
-            commands,
-            skin,
-            tabs,
-            key,
-            kind,
-            title,
-            ready
-                && (!matches!(kind, Kind::History(_))
-                    || snapshot.history.selected && !snapshot.history.pending),
-        );
-    }
-    if panel.name_input_supported {
-        button(
-            commands,
-            skin,
-            tabs,
-            key,
-            Kind::NameChange,
-            oteryn_client_ui::tr!("Character Name Change"),
-            ready && panel.confirmed_purchase.is_none(),
-        );
-    }
-    let body = column(commands, root, Val::Auto, 1);
+    let root = commands
+        .spawn(Node {
+            flex_grow: 1.,
+            min_height: px(0.),
+            flex_direction: FlexDirection::Column,
+            row_gap: px(6.),
+            ..default()
+        })
+        .id();
+    commands.entity(frame).add_child(root);
+    let content = commands
+        .spawn((
+            Node {
+                flex_grow: 1.,
+                min_height: px(0.),
+                column_gap: px(8.),
+                ..default()
+            },
+            ChildOf(root),
+        ))
+        .id();
+    browse::categories(commands, skin, content, key, state, panel);
+    let page = commands
+        .spawn((
+            source::frame(skin.inset.clone(), [1.; 4]),
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_width: px(0.),
+                min_height: px(0.),
+                padding: px(6.).all(),
+                row_gap: px(5.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+            ChildOf(content),
+        ))
+        .id();
     match state.page {
-        Page::Products => browse::products(commands, skin, body, key, panel, &state.fields),
-        Page::Gift | Page::Transfer => gift(commands, skin, body, key, state, panel),
-        Page::NameChange => {
-            extensions::name_change(
-                commands,
-                skin,
-                body,
-                key,
-                &state.fields[4],
-                ready && panel.confirmed_purchase.is_none(),
-            );
-            if store::is_name_change(panel) {
-                browse::buy(commands, skin, body, key, panel, &state.fields);
-            } else if ready {
-                label(
-                    commands,
-                    skin,
-                    body,
-                    oteryn_client_ui::tr!("No products on this page"),
-                );
-            }
+        Page::Products if panel.browser.recent => {
+            browse::home(commands, skin, page, key, panel);
         }
-        Page::History => {
-            label(
-                commands,
-                skin,
-                body,
-                &purchase_history::panel_text(&snapshot.history),
-            );
-            let controls = row(commands, body);
-            button(
-                commands,
-                skin,
-                controls,
-                key,
-                Kind::History(false),
-                oteryn_client_ui::tr!("Refresh"),
-                ready && snapshot.history.selected && !snapshot.history.pending,
-            );
-            button(
-                commands,
-                skin,
-                controls,
-                key,
-                Kind::History(true),
-                oteryn_client_ui::tr!("Next page"),
-                ready
-                    && !snapshot.history.pending
-                    && snapshot
-                        .history
-                        .page
-                        .as_ref()
-                        .is_some_and(|p| !p.next_page_cursor.is_empty()),
-            );
-        }
-        Page::Ledger => {
-            label(
-                commands,
-                skin,
-                body,
-                &store::coin_history_text(&panel.coin_history),
-            );
-            let controls = row(commands, body);
-            button(
-                commands,
-                skin,
-                controls,
-                key,
-                Kind::Ledger(false),
-                oteryn_client_ui::tr!("Refresh"),
-                ready,
-            );
-            button(
-                commands,
-                skin,
-                controls,
-                key,
-                Kind::Ledger(true),
-                oteryn_client_ui::tr!("Next page"),
-                ready
-                    && panel
-                        .coin_history
-                        .page
-                        .as_ref()
-                        .is_some_and(|p| !p.next_page_cursor.is_empty()),
-            );
+        Page::Products => browse::products(commands, skin, page, key, panel, &state.fields),
+        Page::History | Page::Ledger => {
+            history::page(commands, skin, page, key, state, snapshot);
         }
     }
+    let notice = notices::current(state, panel);
+    messages(commands, skin, root, key, state, panel, notice.is_some());
+    commands.spawn((
+        Node {
+            height: px(1.),
+            flex_shrink: 0.,
+            ..default()
+        },
+        BackgroundColor(Color::srgb_u8(110, 110, 110)),
+        ChildOf(root),
+    ));
+    footer(commands, skin, root, key, state, snapshot);
+    boxes::render(commands, skin, root, key, state, panel, notice);
+    root
+}
+fn messages(
+    commands: &mut Commands,
+    skin: &Skins,
+    root: Entity,
+    key: Key,
+    state: &State,
+    panel: &StorePanel,
+    boxed: bool,
+) {
     if !panel.selected {
         label(
             commands,
@@ -337,141 +144,146 @@ pub(super) fn render(
             oteryn_client_ui::tr!("Waiting for the server…"),
         );
     }
-    if let Some(result) = &panel.purchase
-        && !state.notice_ended
+    if let Some(feedback) = &panel.feedback
+        && !boxed
+        && state.gifting.is_none()
+        && state.read.as_ref() != Some(feedback)
     {
-        label(commands, skin, root, store::purchase_notice(result.code));
+        let line = row(commands, root);
+        label(commands, skin, line, feedback);
+        if state.page == Page::Products {
+            button(
+                commands,
+                skin,
+                line,
+                key,
+                Kind::Products,
+                oteryn_client_ui::tr!("Refresh"),
+                idle(panel) && panel.confirmed_purchase.is_none(),
+            );
+        }
     }
-    if let Some(feedback) = &panel.feedback {
-        label(commands, skin, root, feedback);
-    }
-    button(
-        commands,
-        skin,
-        root,
-        key,
-        Kind::Close,
-        oteryn_client_ui::tr!("Close"),
-        true,
-    );
-    root
 }
-fn gift(
+/// The coins and what they are for on the left, the history and Close on the right.
+fn footer(
     commands: &mut Commands,
     skin: &Skins,
     root: Entity,
     key: Key,
     state: &State,
-    panel: &StorePanel,
+    snapshot: &Snapshot,
 ) {
-    label(
-        commands,
-        skin,
-        root,
-        if state.page == Page::Gift {
-            oteryn_client_ui::tr!("Gift coins")
-        } else {
-            oteryn_client_ui::tr!("Transfer coins")
-        },
-    );
-    label(
-        commands,
-        skin,
-        root,
-        "Review the exact recipient and amount before confirming. Gifts and transfers cannot be recalled. Amount must be a positive multiple of 25.",
-    );
-    field(
-        commands,
-        skin,
-        root,
-        0,
-        oteryn_client_ui::tr!("Recipient name"),
-        &state.fields[0],
-    );
-    field(
-        commands,
-        skin,
-        root,
-        1,
-        oteryn_client_ui::tr!("Coins"),
-        &state.fields[1],
-    );
-    if let Some(review) = &panel.gift_reviewed {
-        label(
-            commands,
-            skin,
-            root,
-            &format!(
-                "Reviewed recipient: {}; coins: {}",
-                review.recipient, review.amount
-            ),
-        );
-    }
-    if !panel.gift.receipt.is_empty() {
-        label(commands, skin, root, &panel.gift.receipt);
-    }
+    let panel = &snapshot.store;
     let ready = idle(panel);
-    let controls = row(commands, root);
-    for (control, title, enabled) in [
-        (
-            0,
-            oteryn_client_ui::tr!("Review recipient and amount"),
-            ready && panel.gift.confirmed.is_none(),
-        ),
-        (
-            1,
-            oteryn_client_ui::tr!("Confirm reviewed transfer"),
-            ready && panel.gift.quote.is_some() && panel.gift.confirmed.is_none(),
-        ),
-        (
-            3,
-            oteryn_client_ui::tr!("Retry confirmation"),
-            ready && panel.gift.confirmed.is_some(),
-        ),
-        (
-            4,
-            oteryn_client_ui::tr!("Refresh receipt"),
-            ready && (panel.gift.confirmed.is_some() || panel.gift.last_operation.is_some()),
-        ),
-    ] {
-        button(
-            commands,
-            skin,
-            controls,
-            key,
-            Kind::GiftControl(control),
-            title,
-            enabled,
-        );
+    let bar = row(commands, root);
+    // The quote of a locked purchase stays frozen, so its balance can be older than the page's.
+    let balance = panel
+        .browser
+        .page
+        .as_ref()
+        .map(|page| page.total)
+        .or_else(|| panel.catalogue.as_ref().map(|quote| quote.total_coins));
+    let coins = balance.map_or_else(
+        || oteryn_client_ui::tr!("Coin balance not received").to_owned(),
+        |balance| oteryn_client_ui::lfmt!("Coin balance: {}", grouped(balance)),
+    );
+    wallet(commands, skin, bar, &coins);
+    if let Some(page) = &panel.browser.page
+        && page.transferable_known
+    {
+        let coins = oteryn_client_ui::lfmt!("Transferable coins: {}", grouped(page.transferable));
+        wallet(commands, skin, bar, &coins);
     }
+    if let Some(tokens) = panel.cosmetic_tokens {
+        let tokens =
+            oteryn_client_ui::lfmt!("Cosmetic Tokens (this character): {}", grouped(tokens));
+        wallet(commands, skin, bar, &tokens);
+    }
+    button(
+        commands,
+        skin,
+        bar,
+        key,
+        Kind::CoinCheckout,
+        oteryn_client_ui::tr!("Get Oteryn coins"),
+        ready && snapshot.coin_checkout,
+    );
+    button(
+        commands,
+        skin,
+        bar,
+        key,
+        Kind::Transfer,
+        oteryn_client_ui::tr!("Transfer coins"),
+        ready,
+    );
+    commands.spawn((
+        Node {
+            flex_grow: 1.,
+            ..default()
+        },
+        ChildOf(bar),
+    ));
+    let (kind, enabled) = if state.page == Page::Products {
+        (
+            Kind::History(false),
+            ready && snapshot.history.selected && !snapshot.history.pending,
+        )
+    } else {
+        // The same button leaves the history again.
+        (Kind::Products, ready)
+    };
+    button(commands, skin, bar, key, kind, "History", enabled);
+    button(
+        commands,
+        skin,
+        bar,
+        key,
+        Kind::Close,
+        oteryn_client_ui::tr!("Close"),
+        true,
+    );
 }
-fn column(commands: &mut Commands, parent: Entity, width: Val, role: u32) -> Entity {
+/// A scrolled column with its bar; `role` keeps its place when the window is drawn again.
+fn scrolled(commands: &mut Commands, parent: Entity, role: u32) -> Entity {
+    let line = commands
+        .spawn((
+            Node {
+                flex_grow: 1.,
+                min_height: px(0.),
+                ..default()
+            },
+            ChildOf(parent),
+        ))
+        .id();
     let entity = commands
         .spawn((
             ScrollArea,
             crate::bevy_shell::game_ui::install::RememberScroll("store", role),
             Node {
-                width,
+                flex_grow: 1.,
+                flex_basis: px(0.),
                 min_width: px(0.),
                 min_height: px(0.),
-                flex_grow: if width == Val::Auto { 1. } else { 0. },
                 flex_direction: FlexDirection::Column,
-                row_gap: px(6.),
+                row_gap: px(4.),
                 overflow: Overflow::scroll_y(),
                 ..default()
             },
+            ChildOf(line),
         ))
         .id();
-    commands.entity(parent).add_child(entity);
+    scrollbar(commands, line, entity);
     entity
 }
 fn row(commands: &mut Commands, parent: Entity) -> Entity {
     let entity = commands
         .spawn(Node {
             width: percent(100.),
-            column_gap: px(6.),
-            row_gap: px(6.),
+            column_gap: px(5.),
+            row_gap: px(5.),
             flex_wrap: FlexWrap::Wrap,
+            align_items: AlignItems::Center,
             flex_shrink: 0.,
             ..default()
         })
@@ -479,12 +291,11 @@ fn row(commands: &mut Commands, parent: Entity) -> Entity {
     commands.entity(parent).add_child(entity);
     entity
 }
-fn wallet_label(commands: &mut Commands, skin: &Skins, parent: Entity, value: &str) {
+fn wallet(commands: &mut Commands, skin: &Skins, parent: Entity, value: &str) {
     let entity = commands
         .spawn((
             source::text(value, source::font(skin.font.clone(), false)),
             Node {
-                flex_grow: 1.,
                 padding: UiRect::all(px(4.)),
                 ..default()
             },
@@ -499,7 +310,7 @@ fn label(commands: &mut Commands, skin: &Skins, parent: Entity, value: &str) -> 
         .try_insert((
             TextLayout::default(),
             Node {
-                width: percent(100.),
+                max_width: percent(100.),
                 flex_shrink: 0.,
                 ..default()
             },
@@ -508,38 +319,33 @@ fn label(commands: &mut Commands, skin: &Skins, parent: Entity, value: &str) -> 
     commands.entity(parent).add_child(entity);
     entity
 }
-fn field(
-    commands: &mut Commands,
-    skin: &Skins,
-    parent: Entity,
-    index: usize,
-    title: &str,
-    value: &str,
-) {
-    label(commands, skin, parent, title);
+fn field(commands: &mut Commands, skin: &Skins, parent: Entity, index: usize, value: &str) {
     let mut text = EditableText::new(value);
-    text.max_characters = Some(if index >= 3 { 128 } else { 64 });
-    let entity = commands
-        .spawn((
-            Field(index),
-            TextInput,
-            text,
-            source::font(skin.font.clone(), false),
-            TextColor(source::TEXT_COLOR),
-            TextLayout::no_wrap(),
-            TextCursorStyle::default(),
-            TabIndex(index as i32),
-            source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                width: percent(100.),
-                height: px(25.),
-                flex_shrink: 0.,
-                padding: px(4.).all(),
-                ..default()
-            },
-        ))
-        .id();
-    commands.entity(parent).add_child(entity);
+    text.max_characters = Some(if matches!(index, SEARCH | NEW_NAME) {
+        128
+    } else {
+        64
+    });
+    commands.spawn((
+        Field(index),
+        TextInput,
+        text,
+        source::font(skin.font.clone(), false),
+        TextColor(source::TEXT_COLOR),
+        TextLayout::no_wrap(),
+        TextCursorStyle::default(),
+        TabIndex(0),
+        source::frame(skin.inset.clone(), [1.; 4]),
+        Node {
+            flex_grow: 1.,
+            min_width: px(0.),
+            height: px(20.),
+            flex_shrink: 0.,
+            padding: px(2.).all(),
+            ..default()
+        },
+        ChildOf(parent),
+    ));
 }
 fn button(
     commands: &mut Commands,
@@ -549,19 +355,31 @@ fn button(
     kind: Kind,
     title: &str,
     enabled: bool,
-) {
+) -> Entity {
+    choice(commands, skin, parent, (key, kind), title, enabled, false)
+}
+/// A button that stays pressed while it is the chosen one.
+fn choice(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    (key, kind): (Key, Kind),
+    title: &str,
+    enabled: bool,
+    chosen: bool,
+) -> Entity {
+    let mut images = skin.buttons.clone();
+    if chosen {
+        images.up = images.down.clone();
+    }
     let entity = commands
-        .spawn((
-            source::button(skin.buttons.clone(), 160.),
-            Action { key, kind },
-        ))
+        .spawn((source::button(images, 60.), Action { key, kind }))
         .try_insert(Node {
-            min_width: px(80.),
+            min_width: px(45.),
             max_width: percent(100.),
-            min_height: px(24.),
-            height: Val::Auto,
+            height: px(20.),
             flex_shrink: 0.,
-            padding: px(3.).all(),
+            padding: UiRect::axes(px(8.), px(2.)),
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
             ..default()
@@ -571,16 +389,70 @@ fn button(
     if !enabled {
         commands.entity(entity).try_insert(InteractionDisabled);
     }
-    let caption = commands
-        .spawn(source::button_caption(title, skin.font.clone()))
-        .try_insert((
-            TextLayout::default(),
+    commands
+        .entity(entity)
+        .with_child(source::button_caption(title, skin.font.clone()));
+    commands.entity(parent).add_child(entity);
+    entity
+}
+/// A frame that is one button: a product of a list. Its content lets the pointer through.
+fn card(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    action: Action,
+    size: Vec2,
+    chosen: bool,
+    ready: bool,
+) -> Entity {
+    let entity = commands
+        .spawn((
+            bevy::ui_widgets::Button,
+            bevy::picking::hover::Hovered::default(),
+            TabIndex(0),
+            action,
             Node {
-                width: percent(100.),
+                width: px(size.x),
+                max_width: percent(100.),
+                min_height: px(size.y),
+                flex_shrink: 0.,
+                padding: px(4.).all(),
+                border: px(2.).all(),
+                column_gap: px(6.),
+                align_items: AlignItems::Center,
                 ..default()
             },
+            source::frame(skin.inset.clone(), [1.; 4]),
+            BorderColor::all(if chosen { Color::WHITE } else { Color::NONE }),
+            ChildOf(parent),
         ))
+        .observe(activate)
         .id();
-    commands.entity(entity).add_child(caption);
-    commands.entity(parent).add_child(entity);
+    if !ready {
+        commands.entity(entity).try_insert(InteractionDisabled);
+    }
+    entity
+}
+/// Lines beside a picture; the pointer reaches the button below them.
+fn lines(commands: &mut Commands, parent: Entity) -> Entity {
+    commands
+        .spawn((
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_width: px(0.),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(3.),
+                ..default()
+            },
+            Pickable::IGNORE,
+            ChildOf(parent),
+        ))
+        .id()
+}
+fn line(commands: &mut Commands, skin: &Skins, parent: Entity, value: &str, color: Color) {
+    let entity = label(commands, skin, parent, value);
+    commands
+        .entity(entity)
+        .try_insert((TextColor(color), Pickable::IGNORE));
 }

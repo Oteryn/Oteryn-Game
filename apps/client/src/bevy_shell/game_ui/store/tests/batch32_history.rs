@@ -18,8 +18,8 @@ const CAPABILITIES: [u32; 2] = [154, 285];
 const COMMAND: u32 = 501;
 /// The time and the number of the last purchase of a page, as `format_history_cursor` has it.
 const CURSOR: &str = "1700000000000.20202020202070208020202020202020";
-const POTION: &str = "store:health-potion-125 — 6 TIBIA_COIN";
-const SKULL: &str = "store:mount:corpsefire-skull — 750 TIBIA_COIN";
+const POTION: &str = "Health Potion 125";
+const SKULL: &str = "Mount Corpsefire Skull";
 
 fn purchase(number: u8, offer: &str, price: u64) -> StoreHistoryEntry {
     let mut order_id = [number; 16];
@@ -74,8 +74,8 @@ fn serve(kind: u32, payload: &[u8], refused: &mut bool) -> Result<Answer, String
 
 /// The purchases scroll in their own area inside the Store's page: the wheel turns over them.
 fn next_page(played: &mut Played) -> TestResult {
-    let find = |app: &mut App| button_captioned(app, "Next page");
-    played.client.click_scrolled("Next page", find)
+    let find = |app: &mut App| button_captioned(app, "Next Page");
+    played.client.click_scrolled("Next Page", find)
 }
 
 #[test]
@@ -92,9 +92,17 @@ fn the_next_page_of_the_history_follows_the_cursor_of_the_server() -> TestResult
             played.client.press_chord("Ctrl+Alt+H")?;
             assert_eq!(played.sent(COMMAND)?, request("")?);
             played.texts("the first page", |texts| {
-                texts
-                    .iter()
-                    .any(|text| text.contains(POTION) && text.contains("192 TIBIA_COIN"))
+                [
+                    "Date",
+                    "Balance",
+                    "Description",
+                    "2023-11-14, 22:13:20",
+                    "-6",
+                    "Page 1",
+                ]
+                .iter()
+                .all(|part| texts.iter().any(|text| text == part))
+                    && texts.iter().filter(|text| *text == POTION).count() == 32
             })?;
 
             next_page(&mut played)?;
@@ -102,17 +110,26 @@ fn the_next_page_of_the_history_follows_the_cursor_of_the_server() -> TestResult
             played.texts("the refusal above the same page", |texts| {
                 texts
                     .iter()
-                    .any(|text| text.contains("Purchase history refused") && text.contains(POTION))
+                    .any(|text| text.contains("Purchase history refused"))
+                    && texts.iter().any(|text| text == POTION)
             })?;
 
             next_page(&mut played)?;
             assert_eq!(played.sent(COMMAND)?, request(CURSOR)?);
             played.texts("only the second page", |texts| {
-                texts.iter().any(|text| {
-                    text.contains(SKULL)
-                        && text.contains("End of purchase history")
-                        && !text.contains(POTION)
-                })
+                ["-750", SKULL, "Page 2/2"]
+                    .iter()
+                    .all(|part| texts.iter().any(|text| text == part))
+                    && !texts.iter().any(|text| text == POTION)
+            })?;
+
+            // The way back needs no request: the page is still here.
+            played
+                .client
+                .click_scrolled("Prev Page", |app| button_captioned(app, "Prev Page"))?;
+            played.texts("the first page again", |texts| {
+                texts.iter().any(|text| text == "Page 1/2")
+                    && texts.iter().filter(|text| *text == POTION).count() == 32
             })?;
             assert!(played.unread(COMMAND).is_empty());
         }

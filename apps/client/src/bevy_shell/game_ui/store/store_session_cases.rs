@@ -24,9 +24,13 @@ fn store_history_page() -> ResultTest {
         .map_err(|e| format!("{e:?}"))?,
     });
     app.update();
-    assert!(text(&mut app).contains("store:test"));
-    assert!(text(&mut app).contains("1234 ms"));
-    assert!(text(&mut app).contains("End of purchase history"));
+    let shown = text(&mut app);
+    for part in ["1970-01-01, 00:00:01", "-100", "Test product", "Page 1/1"] {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
+    for part in ["store:test", "server-revision", "010101"] {
+        assert!(!shown.contains(part), "{part}: {shown}");
+    }
     click(&mut app, Kind::Ledger(false))?;
     assert_eq!(command(&mut rx)?.command_type, 184);
     Ok(())
@@ -35,6 +39,8 @@ fn store_history_page() -> ResultTest {
 #[test]
 fn store_coin_history_announces_success_and_refusal() -> ResultTest {
     let (mut app, mut rx, outbox) = fixture(250)?;
+    click(&mut app, Kind::History(false))?;
+    assert_eq!(command(&mut rx)?.command_type, 501);
     click(&mut app, Kind::Ledger(false))?;
     let sent = command(&mut rx)?;
     assert_eq!((sent.capability, sent.command_type), (154, 184));
@@ -258,7 +264,7 @@ fn purchase_history_shortcut_opens_visible_history_page() -> ResultTest {
         app.world().resource::<State>().page,
         Page::Products
     ));
-    assert_eq!(app.world().resource::<State>().fields[3], "Premium");
+    assert_eq!(app.world().resource::<State>().fields[SEARCH], "Premium");
     Ok(())
 }
 
@@ -311,13 +317,12 @@ fn team_finder_shortcut_presents_real_browse_controls() -> ResultTest {
 #[test]
 fn store_search_and_sort_controls_send_catalogue_queries() -> ResultTest {
     let (mut app, mut rx, outbox) = fixture(250)?;
-    assert!(text(&mut app).contains("Search products"));
     for (field, mut value) in app
         .world_mut()
         .query::<(&Field, &mut EditableText)>()
         .iter_mut(app.world_mut())
     {
-        if field.0 == 3 {
+        if field.0 == SEARCH {
             *value = EditableText::new("outfit");
         }
     }
@@ -351,21 +356,11 @@ fn store_search_and_sort_controls_send_catalogue_queries() -> ResultTest {
     app.update();
     let sort = app
         .world_mut()
-        .query::<(Entity, &Action)>()
+        .query::<&Combo>()
         .iter(app.world())
-        .find_map(|(e, a)| {
-            let children = app.world().get::<Children>(e)?;
-            children
-                .iter()
-                .any(|child| {
-                    app.world()
-                        .get::<Text>(child)
-                        .is_some_and(|t| t.0 == "Price low–high")
-                })
-                .then_some(*a)
-        })
-        .ok_or("sort button")?;
-    click(&mut app, sort.kind)?;
+        .find_map(|combo| combo.options.iter().position(|o| o == "Lowest Price First"))
+        .ok_or("the order by price")?;
+    click(&mut app, Kind::Sort(u8::try_from(sort)?))?;
     let query = browse::Query::decode(&command(&mut rx)?.payload).map_err(|e| format!("{e:?}"))?;
     assert_eq!((query.search.as_str(), query.sort), ("outfit", 3));
     Ok(())
@@ -379,7 +374,7 @@ fn store_filters_survive_paging_and_reset_cursors_when_changed() -> ResultTest {
         .query::<(&Field, &mut EditableText)>()
         .iter_mut(app.world_mut())
     {
-        if field.0 == 3 {
+        if field.0 == SEARCH {
             *value = EditableText::new("outfit");
         }
     }
@@ -431,7 +426,7 @@ fn store_filters_survive_paging_and_reset_cursors_when_changed() -> ResultTest {
             query.search.as_str(),
             query.cursor.as_str()
         ),
-        ("cosmetics.outfits", "outfit", "")
+        ("cosmetics.outfits", "", "")
     );
     reply(
         &outbox,
@@ -448,7 +443,7 @@ fn store_filters_survive_paging_and_reset_cursors_when_changed() -> ResultTest {
             query.sort,
             query.cursor.as_str()
         ),
-        ("cosmetics.outfits", "", 0, "")
+        ("featured", "", 0, "")
     );
     let mut empty = page(250);
     empty.products.clear();
@@ -471,7 +466,7 @@ fn store_filters_survive_paging_and_reset_cursors_when_changed() -> ResultTest {
         app.world_mut()
             .query::<(&Field, &EditableText)>()
             .iter(app.world())
-            .any(|(field, text)| field.0 == 3 && text.value().to_string().is_empty())
+            .any(|(field, text)| field.0 == SEARCH && text.value().to_string().is_empty())
     );
     Ok(())
 }

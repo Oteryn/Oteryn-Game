@@ -1,67 +1,277 @@
+//! Categories and search on the left; the home, or the products with their details, on the right.
+use super::super::{
+    super::parts::{HoverText, Tile, arrow, combo, tile},
+    extensions::{Banner, BannerStep, step_banner},
+    offers,
+};
 use super::*;
-use oteryn_client_runtime::cui3::store::cosmetic_tokens;
+use bevy::ui_widgets::ValueChange;
+use oteryn_client_runtime::cui3::store::{
+    StoreOffer,
+    browse::{Artwork, Banners, Product},
+};
 
-pub(super) fn controls(
+/// The server's five orders by their numbers.
+const SORTS: [&str; 5] = [
+    "Most Popular First",
+    "Alphabetically",
+    "Alphabetically, Z–A",
+    "Lowest Price First",
+    "Highest Price First",
+];
+
+fn free(panel: &StorePanel) -> bool {
+    idle(panel) && panel.confirmed_purchase.is_none()
+}
+/// The chosen category and its parents, whose children are unfolded.
+fn unfolded<'a>(categories: &'a [Category], chosen: &'a str) -> Vec<&'a str> {
+    let mut chain = vec![chosen];
+    while let Some(parent) = chain
+        .last()
+        .and_then(|key| categories.iter().find(|category| category.key == *key))
+        .map(|category| category.parent.as_str())
+        .filter(|parent| !parent.is_empty() && !chain.contains(parent))
+    {
+        chain.push(parent);
+    }
+    chain
+}
+pub(super) fn categories(
+    commands: &mut Commands,
+    skin: &Skins,
+    root: Entity,
+    key: Key,
+    state: &State,
+    panel: &StorePanel,
+) {
+    let ready = free(panel);
+    let left = commands
+        .spawn((
+            Node {
+                width: px(190.),
+                flex_shrink: 0.,
+                min_height: px(0.),
+                row_gap: px(5.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+            ChildOf(root),
+        ))
+        .id();
+    let list = scrolled(commands, left, 2);
+    let chosen = panel.browser.category.as_str();
+    let open = unfolded(&state.categories, chosen);
+    for (index, category) in state.categories.iter().enumerate() {
+        let child = state
+            .categories
+            .iter()
+            .any(|parent| parent.key == category.parent);
+        let selected = category.key == chosen && state.page == Page::Products;
+        let entity = choice(
+            commands,
+            skin,
+            list,
+            (key, Kind::Category(index)),
+            &category.title,
+            ready,
+            selected,
+        );
+        commands.entity(entity).try_insert(Node {
+            display: if !child || open.contains(&category.parent.as_str()) {
+                Display::Flex
+            } else {
+                Display::None
+            },
+            width: px(if child { 163. } else { 166. }),
+            height: px(if child { 20. } else { 22. }),
+            margin: UiRect::left(px(if child { 11. } else { 0. })),
+            flex_shrink: 0.,
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            ..default()
+        });
+        let folded = !open.contains(&category.key.as_str())
+            && state
+                .categories
+                .iter()
+                .any(|child| child.parent == category.key);
+        if selected || folded {
+            arrow(commands, entity, selected);
+        }
+    }
+    let search = row(commands, left);
+    field(commands, skin, search, SEARCH, &state.fields[SEARCH]);
+    let clear = button(commands, skin, search, key, Kind::ClearSearch, "X", ready);
+    commands
+        .entity(clear)
+        .try_insert(HoverText("Clear the search".into()));
+    let go = button(commands, skin, left, key, Kind::Search, "Search", ready);
+    commands
+        .entity(go)
+        .entry::<Node>()
+        .and_modify(|mut node| node.align_self = AlignSelf::End);
+}
+fn art(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    title: &str,
+    artwork: &Artwork,
+    size: f32,
+) {
+    let count = offers::stack(title).0;
+    tile(
+        commands,
+        skin,
+        parent,
+        Tile {
+            picture: offers::picture(artwork, count),
+            size,
+            ..default()
+        },
+    );
+}
+fn price(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    panel: &StorePanel,
+    offer: &StoreOffer,
+    before: &str,
+) {
+    let color = if offers::affordable(panel, offer) {
+        Color::WHITE
+    } else {
+        RED
+    };
+    let text = format!("{before}{}", offers::price(offer));
+    line(commands, skin, parent, &text, color);
+}
+pub(super) fn home(
     commands: &mut Commands,
     skin: &Skins,
     root: Entity,
     key: Key,
     panel: &StorePanel,
-    fields: &[String; 5],
 ) {
-    let ready = idle(panel) && panel.confirmed_purchase.is_none();
-    field(
-        commands,
-        skin,
-        root,
-        3,
-        "Search products (current category)",
-        &fields[3],
-    );
-    let controls = row(commands, root);
-    button(commands, skin, controls, key, Kind::Search, "Search", ready);
-    button(
-        commands,
-        skin,
-        controls,
-        key,
-        Kind::ClearSearch,
-        "Clear",
-        ready,
-    );
-    let sorts = [
-        "Popularity",
-        "Name A–Z",
-        "Name Z–A",
-        "Price low–high",
-        "Price high–low",
-    ];
-    label(
-        commands,
-        skin,
-        root,
-        &format!(
-            "Sort: {}",
-            sorts
-                .get(usize::from(panel.browser.sort))
-                .copied()
-                .unwrap_or("Popularity")
-        ),
-    );
-    let controls = row(commands, root);
-    for (sort, title) in sorts.iter().enumerate() {
-        button(
+    if let Some(banners) = &panel.home_banners {
+        banner(commands, skin, root, banners);
+    }
+    label(commands, skin, root, "Recently Added");
+    let list = scrolled(commands, root, 3);
+    let grid = row(commands, list);
+    let products = panel
+        .browser
+        .page
+        .as_ref()
+        .map_or(&[][..], |page| page.products.as_slice());
+    for (index, product) in products.iter().enumerate() {
+        let kind = Kind::Open(index);
+        let entity = card(
             commands,
             skin,
-            controls,
-            key,
-            Kind::Sort(sort as u8),
-            title,
-            ready,
+            grid,
+            Action { key, kind },
+            Vec2::new(254., 94.),
+            false,
+            free(panel),
         );
+        let title = &product.offer.title;
+        art(commands, skin, entity, title, &product.artwork, 64.);
+        let text = lines(commands, entity);
+        line(commands, skin, text, title, source::TEXT_COLOR);
+        price(commands, skin, text, panel, &product.offer, "");
+    }
+    if products.is_empty() && panel.browser.page.is_some() {
+        label(commands, skin, list, "No recent offers on this page");
+    }
+    pages(commands, skin, root, key, panel);
+}
+fn banner(commands: &mut Commands, skin: &Skins, parent: Entity, banners: &Banners) {
+    let area = commands
+        .spawn((
+            Node {
+                width: percent(100.),
+                min_height: px(40.),
+                flex_shrink: 0.,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            ChildOf(parent),
+        ))
+        .id();
+    let image = commands
+        .spawn((
+            ImageNode::default(),
+            Node {
+                display: Display::None,
+                width: px(500.),
+                aspect_ratio: Some(3.),
+                max_width: percent(100.),
+                flex_shrink: 0.,
+                ..default()
+            },
+            ChildOf(area),
+        ))
+        .id();
+    let caption = label(commands, skin, parent, "");
+    commands
+        .entity(caption)
+        .try_insert(Banner::new(banners.clone(), image));
+    for forward in [false, true] {
+        let entity = commands
+            .spawn((
+                source::button(skin.buttons.clone(), 16.),
+                BannerStep {
+                    banner: caption,
+                    forward,
+                },
+                ZIndex(1),
+                ChildOf(area),
+            ))
+            .try_insert(Node {
+                position_type: PositionType::Absolute,
+                left: if forward { Val::Auto } else { px(0.) },
+                right: if forward { px(0.) } else { Val::Auto },
+                top: percent(50.),
+                margin: UiRect::top(px(-14.5)),
+                width: px(16.),
+                height: px(29.),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            })
+            .observe(step_banner)
+            .id();
+        let sign = if forward { ">" } else { "<" };
+        commands
+            .entity(entity)
+            .with_child(source::button_caption(sign, skin.font.clone()));
     }
 }
-
+/// The combo box of the order, with the key of the shown page.
+#[derive(Component)]
+struct Sorter(Key);
+fn sort(
+    event: On<ValueChange<usize>>,
+    sorters: Query<(&Sorter, Has<InteractionDisabled>)>,
+    fields: Query<(Entity, &Field, &EditableText)>,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
+    guard: ModalGuard,
+) {
+    if guard.allows(event.source)
+        && let Ok((sorter, false)) = sorters.get(event.source)
+        && let Ok(order) = u8::try_from(event.value)
+    {
+        let action = Action {
+            key: sorter.0,
+            kind: Kind::Sort(order),
+        };
+        actions::submit(&owner, &mut state, action, event.source, &fields);
+    }
+}
 pub(super) fn products(
     commands: &mut Commands,
     skin: &Skins,
@@ -70,214 +280,297 @@ pub(super) fn products(
     panel: &StorePanel,
     fields: &[String; 5],
 ) {
-    if panel.browser.recent {
-        label(commands, skin, root, "Store Home");
-        if let Some(banners) = &panel.home_banners {
-            extensions::banner(commands, skin, root, banners);
-        }
+    let ready = free(panel);
+    let order = usize::from(panel.browser.sort).min(SORTS.len() - 1);
+    let options = SORTS.map(str::to_owned).to_vec();
+    let sorter = combo(commands, skin, root, options, order, 260.);
+    commands
+        .entity(sorter)
+        .try_insert(Sorter(key))
+        .observe(sort);
+    if !ready {
+        commands.entity(sorter).try_insert(InteractionDisabled);
     }
-    controls(commands, skin, root, key, panel, fields);
-    let ready = idle(panel) && panel.confirmed_purchase.is_none();
-    let content = row(commands, root);
-    commands.entity(content).try_insert(Node {
-        flex_grow: 1.,
-        min_height: px(0.),
-        column_gap: px(8.),
-        ..default()
-    });
-    let categories = column(commands, content, px(170.), 2);
-    label(commands, skin, categories, "Categories");
-    let list = column(commands, content, px(270.), 3);
-    label(
-        commands,
-        skin,
-        list,
-        if panel.browser.recent {
-            "Recent offers"
-        } else {
-            "Products"
-        },
-    );
-    let details = column(commands, content, Val::Auto, 4);
-    label(commands, skin, details, "Description / offer details");
+    let content = commands
+        .spawn((
+            Node {
+                flex_grow: 1.,
+                min_height: px(0.),
+                column_gap: px(6.),
+                ..default()
+            },
+            ChildOf(root),
+        ))
+        .id();
+    let left = commands
+        .spawn((
+            Node {
+                width: px(260.),
+                flex_shrink: 0.,
+                min_height: px(0.),
+                row_gap: px(4.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+            ChildOf(content),
+        ))
+        .id();
+    let list = scrolled(commands, left, 3);
+    let products = panel
+        .browser
+        .page
+        .as_ref()
+        .map_or(&[][..], |page| page.products.as_slice());
+    let groups = offers::groups(products);
+    for group in &groups {
+        product(commands, skin, list, key, panel, products, group);
+    }
     if let Some(page) = &panel.browser.page {
-        for (index, category) in page.categories.iter().enumerate() {
-            let indent = if category.parent.is_empty() { "" } else { "  " };
-            let selected = if category.key == panel.browser.category {
-                "› "
-            } else {
-                ""
-            };
-            let title = format!("{indent}{selected}{}", category.title);
-            button(
-                commands,
-                skin,
-                categories,
-                key,
-                Kind::Category(index),
-                &title,
-                ready,
-            );
+        if products.is_empty() {
+            label(commands, skin, list, "No products on this page");
         }
-        for (index, product) in page.products.iter().enumerate() {
-            let selected = index == panel.browser.selected;
-            button(
-                commands,
-                skin,
-                list,
-                key,
-                Kind::Product(index),
-                &format!(
-                    "{}{} — {} {}",
-                    if selected { "› " } else { "" },
-                    product.offer.title,
-                    product.offer.price,
-                    product.offer.currency
-                ),
-                ready,
-            );
-        }
-        if page.products.is_empty() {
-            label(
-                commands,
-                skin,
-                list,
-                if panel.browser.recent {
-                    "No recent offers on this page"
-                } else {
-                    "No products on this page"
-                },
-            );
-        }
-        let pages = row(commands, root);
-        button(
-            commands,
-            skin,
-            pages,
-            key,
-            Kind::Page(-1),
-            "Previous page",
-            ready && panel.browser.cursors.len() > 1,
-        );
-        button(
-            commands,
-            skin,
-            pages,
-            key,
-            Kind::Page(1),
-            "Next page",
-            ready && !page.next.is_empty(),
-        );
     }
-    if let Some(quote) = &panel.catalogue
-        && let Some(offer) = quote.offers.first()
-    {
-        label(
-            commands,
-            skin,
-            details,
-            &format!(
-                "{}\nOffer: {}\nPrice: {} {}\nCatalogue: {}",
-                offer.title, offer.offer_key, offer.price, offer.currency, quote.catalog_revision
-            ),
-        );
-        if matches!(
-            offer.offer_key.as_str(),
-            "store:hireling:25440" | "store:hireling:25438" | "store:hireling:25437"
-        ) {
-            field(commands, skin, details, 0, "Hireling name", &fields[0]);
-            // Only hiring sends a sex; renaming and the sex change keep or toggle the current one.
-            if hiring(quote) {
-                label(
-                    commands,
-                    skin,
-                    details,
-                    oteryn_client_ui::tr!("Hireling sex"),
-                );
-                let choices = row(commands, details);
-                for (sex, name) in hireling_sexes() {
-                    button(
-                        commands,
-                        skin,
-                        choices,
-                        key,
-                        Kind::HirelingSex(sex),
-                        &if hireling_sex(fields) == Some(name) {
-                            format!("› {name}")
-                        } else {
-                            name.to_owned()
-                        },
-                        ready,
-                    );
-                }
-            }
-            field(
-                commands,
-                skin,
-                details,
-                2,
-                "Owned hireling UUID (optional)",
-                &fields[2],
-            );
-        }
-        if store::is_name_change(panel) {
-            extensions::name_change(commands, skin, details, key, &fields[4], ready);
-        }
-        if panel.token_supported {
-            // Tokens pay for few products; coins can always be chosen again.
-            let switchable = panel.cosmetic_tokens.is_none()
-                || offer.currency == cosmetic_tokens::CURRENCY
-                || panel
-                    .browser
-                    .page
-                    .as_ref()
-                    .and_then(|page| page.products.get(panel.browser.selected))
-                    .is_some_and(|product| cosmetic_tokens::eligible(&product.category));
-            button(
-                commands,
-                skin,
-                details,
-                key,
-                Kind::TokenPayment,
-                if panel.cosmetic_tokens.is_none() {
-                    "Refresh token balance"
-                } else {
-                    "Switch coins / tokens"
-                },
-                ready && switchable,
-            );
-        }
-        buy(commands, skin, details, key, panel, fields);
+    pages(commands, skin, left, key, panel);
+    let right = scrolled(commands, content, 4);
+    details(commands, skin, right, key, panel, fields, &groups);
+}
+/// The way through a list the server cuts into pages.
+fn pages(commands: &mut Commands, skin: &Skins, parent: Entity, key: Key, panel: &StorePanel) {
+    let Some(page) = &panel.browser.page else {
+        return;
+    };
+    let (back, on) = (panel.browser.cursors.len() > 1, !page.next.is_empty());
+    if !back && !on {
+        return;
+    }
+    let ready = free(panel);
+    let line = row(commands, parent);
+    for (step, title, there) in [(-1, "Previous page", back), (1, "Next page", on)] {
+        let kind = Kind::Page(step);
+        button(commands, skin, line, key, kind, title, ready && there);
     }
 }
-
-/// The Buy button for the selected offer, with the reason when it cannot be used.
-pub(super) fn buy(
+fn product(
     commands: &mut Commands,
     skin: &Skins,
-    parent: Entity,
+    list: Entity,
+    key: Key,
+    panel: &StorePanel,
+    products: &[Product],
+    group: &offers::Group,
+) {
+    let selected = panel.browser.selected;
+    let chosen = group.members.contains(&selected);
+    let Some(first) = group.members.first().copied() else {
+        return;
+    };
+    let Some(shown) = products.get(first) else {
+        return;
+    };
+    let action = Action {
+        key,
+        kind: Kind::Product(if chosen { selected } else { first }),
+    };
+    let size = Vec2::new(246., 78.);
+    let entity = card(commands, skin, list, action, size, chosen, free(panel));
+    let title = &shown.offer.title;
+    art(commands, skin, entity, title, &shown.artwork, 64.);
+    let text = lines(commands, entity);
+    line(commands, skin, text, &group.title, source::TEXT_COLOR);
+    for member in &group.members {
+        if let Some(product) = products.get(*member) {
+            let count = offers::stack(&product.offer.title).0;
+            let before = if count > 1 {
+                format!("{count}x  ")
+            } else {
+                String::new()
+            };
+            price(commands, skin, text, panel, &product.offer, &before);
+        }
+    }
+}
+fn details(
+    commands: &mut Commands,
+    skin: &Skins,
+    root: Entity,
     key: Key,
     panel: &StorePanel,
     fields: &[String; 5],
+    groups: &[offers::Group],
 ) {
-    if panel.confirmed_purchase.is_some() {
+    let Some(offer) = panel
+        .catalogue
+        .as_ref()
+        .and_then(|quote| quote.offers.first())
+    else {
         return;
+    };
+    let products = panel
+        .browser
+        .page
+        .as_ref()
+        .map_or(&[][..], |page| page.products.as_slice());
+    let selected = panel.browser.selected;
+    let product = products
+        .get(selected)
+        .filter(|product| product.offer.offer_key == offer.offer_key);
+    let (_, name) = offers::stack(&offer.title);
+    line(commands, skin, root, name, Color::WHITE);
+    let artwork = product.map(|product| product.artwork).unwrap_or_default();
+    art(commands, skin, root, &offer.title, &artwork, 96.);
+    let grid = row(commands, root);
+    let group = groups
+        .iter()
+        .find(|group| product.is_some() && group.members.contains(&selected));
+    let several = group.is_some_and(|group| group.members.len() > 1);
+    let members = group.map_or(&[][..], |group| group.members.as_slice());
+    if members.is_empty() {
+        amount(
+            commands,
+            skin,
+            grid,
+            (key, Kind::Buy),
+            panel,
+            fields,
+            offer,
+            several,
+        );
     }
-    let enabled = buy_enabled(panel, fields);
-    button(commands, skin, parent, key, Kind::Buy, "Buy…", enabled);
-    if enabled || panel.pending {
-        return;
-    }
-    label(
-        commands,
-        skin,
-        parent,
-        if store::is_name_change(panel) {
-            "Purchase unavailable: check the new name and coin balance"
-        } else if panel.catalogue.as_ref().is_some_and(hiring) && hireling_sex(fields).is_none() {
-            oteryn_client_ui::tr!("Choose Male or Female before buying the hireling")
+    for member in members {
+        let (kind, offer) = if *member == selected {
+            (Kind::Buy, offer)
+        } else if let Some(other) = products.get(*member) {
+            (Kind::BuyOther(*member), &other.offer)
         } else {
-            "Purchase unavailable: check balance and payment currency"
-        },
-    );
+            continue;
+        };
+        amount(
+            commands,
+            skin,
+            grid,
+            (key, kind),
+            panel,
+            fields,
+            offer,
+            several,
+        );
+    }
+    extras(commands, skin, root, key, panel, fields, offer);
+}
+/// One amount of a product: its Buy button over its price.
+// The button, its offer and the typed details belong together.
+#[allow(clippy::too_many_arguments)]
+fn amount(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    (key, kind): (Key, Kind),
+    panel: &StorePanel,
+    fields: &[String; 5],
+    offer: &StoreOffer,
+    several: bool,
+) {
+    let refusal = offers::refusal(panel, offer, fields);
+    let ready = if kind == Kind::Buy {
+        offers::buy_enabled(panel, fields)
+    } else {
+        free(panel) && refusal.is_none()
+    };
+    let cell = commands
+        .spawn((
+            Node {
+                width: px(120.),
+                min_height: px(50.),
+                flex_shrink: 0.,
+                row_gap: px(3.),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Stretch,
+                ..default()
+            },
+            ChildOf(parent),
+        ))
+        .id();
+    let count = offers::stack(&offer.title).0;
+    let caption = if several || count > 1 {
+        format!("Buy {count}x")
+    } else {
+        "Buy".to_owned()
+    };
+    let buy = button(commands, skin, cell, key, kind, &caption, ready);
+    if let Some(reason) = refusal {
+        commands.entity(buy).try_insert(HoverText(reason.into()));
+    }
+    let cost = commands
+        .spawn((
+            source::frame(skin.inset.clone(), [1.; 4]),
+            Node {
+                padding: px(4.).all(),
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            ChildOf(cell),
+        ))
+        .id();
+    price(commands, skin, cost, panel, offer, "");
+}
+/// What some products need besides the price.
+fn extras(
+    commands: &mut Commands,
+    skin: &Skins,
+    root: Entity,
+    key: Key,
+    panel: &StorePanel,
+    fields: &[String; 5],
+    offer: &StoreOffer,
+) {
+    let ready = free(panel);
+    if matches!(
+        offer.offer_key.as_str(),
+        HIRE_OFFER | "store:hireling:25438" | "store:hireling:25437"
+    ) {
+        let name = row(commands, root);
+        label(commands, skin, name, "Hireling name");
+        field(commands, skin, name, HIRELING, &fields[HIRELING]);
+        // Only hiring sends a sex; renaming and the sex change keep or toggle the current one.
+        if offer.offer_key == HIRE_OFFER {
+            let choices = row(commands, root);
+            label(
+                commands,
+                skin,
+                choices,
+                oteryn_client_ui::tr!("Hireling sex"),
+            );
+            for (sex, name) in hireling_sexes() {
+                let chosen = hireling_sex(fields) == Some(name);
+                let kind = Kind::HirelingSex(sex);
+                choice(commands, skin, choices, (key, kind), name, ready, chosen);
+            }
+        }
+    }
+    if panel.token_supported {
+        // Tokens pay for few products; coins can always be chosen again.
+        let switchable = panel.cosmetic_tokens.is_none()
+            || offer.currency == cosmetic_tokens::CURRENCY
+            || panel
+                .browser
+                .page
+                .as_ref()
+                .and_then(|page| page.products.get(panel.browser.selected))
+                .is_some_and(|product| cosmetic_tokens::eligible(&product.category));
+        let title = if panel.cosmetic_tokens.is_none() {
+            "Refresh token balance"
+        } else {
+            "Switch coins / tokens"
+        };
+        let switch = Kind::TokenPayment;
+        button(
+            commands,
+            skin,
+            root,
+            key,
+            switch,
+            title,
+            ready && switchable,
+        );
+    }
 }

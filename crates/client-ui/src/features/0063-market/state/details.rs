@@ -47,6 +47,8 @@ pub struct Details {
     pub page: u32,
     pub has_next: bool,
     pub book_has_next: bool,
+    /// The first page of the shown book; later pages follow it in the rows.
+    book_first_page: u32,
     pub statistics: Option<Statistics>,
     pub pending: Option<Query>,
     pub feedback: Option<&'static str>,
@@ -87,6 +89,11 @@ enum CatalogueRead {
 }
 
 impl Details {
+    /// Where a repeated read of the shown book starts.
+    pub fn book_first_page(&self) -> u32 {
+        self.book_first_page
+    }
+
     pub(super) fn retained_book(&self) -> Option<u32> {
         (self.book_stock.definition != 0).then_some(self.book_stock.definition)
     }
@@ -244,6 +251,13 @@ pub fn request_automatic(panel: &mut super::MarketPanel, query: Query) -> Option
     request_read(panel, query, true)
 }
 
+fn continues_book(panel: &super::MarketPanel, definition: u32, page: u32) -> bool {
+    panel.view == super::MarketView::Browse
+        && panel.book_definition() == Some(definition)
+        && panel.details.statistics.is_some()
+        && panel.page.checked_add(1) == Some(page)
+}
+
 fn request_read(
     panel: &mut super::MarketPanel,
     mut query: Query,
@@ -258,7 +272,8 @@ fn request_read(
         let purchase_book = pending.0.action == 8
             && panel.sale_definition(pending.0).is_none()
             && matches!(query, Query::Book { definition, page }
-                if definition == panel.definition && page == panel.page);
+                if definition == panel.definition
+                    && (page == panel.page || page == panel.details.book_first_page));
         if !purchase_book && (panel.trade_pending() || matches!(query, Query::Book { .. })) {
             return None;
         }
@@ -279,6 +294,8 @@ fn request_read(
             panel.details.has_next = false;
         }
         Query::Catalogue { .. } => {}
+        // The shown rows stay while the next page of the same book is read.
+        Query::Book { definition, page } if continues_book(panel, *definition, *page) => {}
         Query::Book { .. } => {
             panel.selected_offer = None;
             panel.rows.clear();
@@ -432,7 +449,20 @@ fn apply_book(panel: &mut super::MarketPanel, book: Reply, source: BookSource) {
         has_next,
     } = book
     {
+        if continues_book(panel, definition, page) {
+            for row in rows {
+                // An offer that moved to this page since the last read is already shown.
+                if !panel.rows.iter().any(|shown| shown.offer == row.offer) {
+                    panel.rows.push(row);
+                }
+            }
+            panel.page = page;
+            panel.details.statistics = Some(statistics);
+            panel.details.book_has_next = has_next;
+            return;
+        }
         panel.details.refresh_book(definition);
+        panel.details.book_first_page = page;
         panel.details.accept_refresh = None;
         panel.selected_offer = None;
         panel.view = super::MarketView::Browse;

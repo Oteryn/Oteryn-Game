@@ -1,46 +1,70 @@
-use super::{offers, widgets};
-use bevy::prelude::*;
+//! Controls that stay while the window around them is drawn again: a slider keeps its drag, a
+//! field its cursor, a list its scroll position and a button its press.
+use super::{tables::Table, *};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum DraftRole {
-    Search,
-    Filter(widgets::FilterKind),
+    Search(u32),
+    Class,
+    Tier,
     Depot,
-    Offer(Option<u32>, offers::Field),
-    Quantity(Option<[u8; 16]>),
+    Anonymous,
+    /// The number tells lists of the same table apart that start at their top.
+    Table(Table, u32),
+    Quantity(usize, [u8; 16]),
+    CreateAmount(u32),
+    Price(u32),
+    Button(&'static str),
 }
 
 #[derive(Component)]
 pub(super) struct Draft {
     role: DraftRole,
-    initial: String,
+    stamp: u64,
 }
 
-// Keep the editor entity (including selection, focus and pending edits) when
-// the same field still represents the same retained value after a projection.
 #[derive(Default)]
 pub(super) struct Drafts<'a>(pub(super) Vec<(Entity, &'a Draft)>);
 
+/// Whether content differs from what a kept list last drew.
+pub(super) fn stamp(content: &impl std::fmt::Debug) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    format!("{content:?}").hash(&mut hasher);
+    hasher.finish()
+}
+
 impl Drafts<'_> {
-    pub(super) fn field(
+    /// The kept control of this role under `parent`, or a new one, which `spawn` puts there.
+    pub(super) fn keep(
         &mut self,
         commands: &mut Commands,
+        parent: Entity,
         role: DraftRole,
-        initial: &str,
         spawn: impl FnOnce(&mut Commands) -> Entity,
     ) -> Entity {
-        if let Some(index) = self
-            .0
-            .iter()
-            .position(|(_, d)| d.role == role && d.initial == initial)
-        {
-            return self.0.swap_remove(index).0;
+        self.keep_stamped(commands, parent, role, 0, spawn).0
+    }
+
+    /// Also tells whether a kept control last drew other content.
+    pub(super) fn keep_stamped(
+        &mut self,
+        commands: &mut Commands,
+        parent: Entity,
+        role: DraftRole,
+        stamp: u64,
+        spawn: impl FnOnce(&mut Commands) -> Entity,
+    ) -> (Entity, bool) {
+        if let Some(index) = self.0.iter().position(|(_, draft)| draft.role == role) {
+            let (entity, draft) = self.0.swap_remove(index);
+            let changed = draft.stamp != stamp;
+            commands
+                .entity(entity)
+                .try_insert((ChildOf(parent), Draft { role, stamp }));
+            return (entity, changed);
         }
-        let field = spawn(commands);
-        commands.entity(field).try_insert(Draft {
-            role,
-            initial: initial.into(),
-        });
-        field
+        let entity = spawn(commands);
+        commands.entity(entity).try_insert(Draft { role, stamp });
+        (entity, false)
     }
 }

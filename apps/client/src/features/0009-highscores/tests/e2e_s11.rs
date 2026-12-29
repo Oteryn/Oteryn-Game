@@ -1,8 +1,8 @@
 //! Live S11 request and reply envelopes replayed at the native session boundary.
-use super::{App, HostOwner, InputFocus, Kind, Skins, State, finish, project, setup, source};
+use super::{App, HostOwner, Kind, Skins, State, finish, project, setup, source};
 use crate::combat_input::{CombatCommand, CombatReport};
 use crate::play::{Stepper, play_channel, run_session};
-use bevy::prelude::*;
+use bevy::{input_focus::InputFocus, prelude::*};
 use oteryn_client_runtime::highscores::{
     catalogue,
     wire::{self, HighscoreRow},
@@ -378,12 +378,12 @@ fn assert_grid(
         assert_eq!(
             cells(entity)?,
             [
-                row.rank.to_string().as_str(),
+                format!("{}.", row.rank).as_str(),
                 row.name.as_str(),
-                row.vocation.as_str(),
+                super::widgets::term(&row.vocation),
                 expected_world,
                 row.level.to_string().as_str(),
-                row.value.to_string().as_str(),
+                super::super::hud::grouped(row.value).as_str(),
             ]
         );
     }
@@ -410,7 +410,8 @@ fn replay() -> Result<(), BoxError> {
     let session = value(expected, "game_session_id")?;
     let before_session = value(expected, "before_session")?;
     assert_ne!(before_session, session);
-    let world_name = value(expected, "world")?;
+    // The capture has no World list, and the window never shows an id.
+    let world_name = "Unknown world";
     verify_chain(
         root,
         before_session,
@@ -562,7 +563,7 @@ fn replay() -> Result<(), BoxError> {
     assert_eq!(refused.status, CommandStatus::Rejected);
     assert!(refused.payload.is_empty());
     for category in 2..=13 {
-        super::live_tests::click(&mut app, Kind::Category)?;
+        super::live_tests::submit(&mut app, Kind::PickCategory(category))?;
         wait_page(&mut app, category)?;
     }
     let panel = wait_page(&mut app, 13)?;
@@ -645,7 +646,7 @@ fn replay() -> Result<(), BoxError> {
     let relog_panel = wait_page(&mut relog_app, 1)?;
     assert_eq!(relog_panel.reply, Some(page));
     for category in 2..=13 {
-        super::live_tests::click(&mut relog_app, Kind::Category)?;
+        super::live_tests::submit(&mut relog_app, Kind::PickCategory(category))?;
         wait_page(&mut relog_app, category)?;
     }
     let relog_panel = wait_page(&mut relog_app, 13)?;

@@ -1,8 +1,12 @@
-use super::*;
+use super::{
+    super::parts::{Amount, Combo},
+    *,
+};
 use crate::{
     combat_input::PlayCommand,
     play::{Outbox, PlayView, play_channel},
 };
+use bevy::ui_widgets::ValueChange;
 use oteryn_client_runtime::{
     cui3::store::{self as wire, browse},
     server_mechanic::{CommandStatus, ServerMechanicCommand, ServerMechanicResponse},
@@ -16,6 +20,7 @@ mod batch32_history;
 mod batch7_purchase;
 #[path = "entry_tests.rs"]
 mod entry_tests;
+mod otclient_window;
 type ResultTest = Result<(), Box<dyn std::error::Error>>;
 type Receiver = tokio::sync::mpsc::UnboundedReceiver<PlayCommand>;
 fn command(rx: &mut Receiver) -> Result<ServerMechanicCommand, Box<dyn std::error::Error>> {
@@ -108,6 +113,22 @@ fn store_app(mut app: App, link: crate::play::PlayLink) -> Result<App, Box<dyn s
     Ok(app)
 }
 fn click(app: &mut App, kind: Kind) -> ResultTest {
+    if let Kind::Sort(order) = kind {
+        // The order is an option of a combo box.
+        let source = app
+            .world_mut()
+            .query_filtered::<Entity, With<Combo>>()
+            .iter(app.world())
+            .next()
+            .ok_or("sort box")?;
+        app.world_mut().trigger(ValueChange {
+            source,
+            value: usize::from(order),
+            is_final: true,
+        });
+        app.update();
+        return Ok(());
+    }
     let entity = app
         .world_mut()
         .query::<(Entity, &Action)>()
@@ -266,7 +287,7 @@ fn native_store_hireling_selection_refusal_offers_retry() -> ResultTest {
         .query::<(&Field, &mut EditableText)>()
         .iter_mut(app.world_mut())
     {
-        if field.0 == 0 {
+        if field.0 == HIRELING {
             *value = EditableText::new("Morgan");
         }
     }
@@ -310,7 +331,8 @@ fn store_category_selects_products() -> ResultTest {
     );
     app.update();
     assert!(text(&mut app).contains("Outfit from server"));
-    assert!(text(&mut app).contains("server-revision"));
+    assert!(!text(&mut app).contains("server-revision"));
+    assert!(!text(&mut app).contains("store:test"));
     assert!(!text(&mut app).contains("Test product"));
     Ok(())
 }
@@ -319,18 +341,16 @@ fn store_refused_category_and_sort_keep_both_paging_directions_bound() -> Result
     refused_query_keeps_paging(
         browse::COMMAND_TYPE,
         &[
-            (Kind::Category(2), CommandStatus::Rejected),
-            (Kind::Sort(1), CommandStatus::Accepted),
+            Some((Kind::Category(2), CommandStatus::Rejected)),
+            Some((Kind::Sort(1), CommandStatus::Accepted)),
         ],
     )
 }
 
 #[test]
-fn store_refused_recent_sort_keeps_both_paging_directions_bound() -> ResultTest {
-    refused_query_keeps_paging(
-        browse::COMMAND_TYPE_RECENT,
-        &[(Kind::Sort(1), CommandStatus::Rejected)],
-    )
+fn store_refused_home_page_keeps_both_paging_directions_bound() -> ResultTest {
+    // The home has no order of its own; only its pages can be refused.
+    refused_query_keeps_paging(browse::COMMAND_TYPE_RECENT, &[None])
 }
 
 #[test]
@@ -379,7 +399,10 @@ fn store_history_hotkey_with_home_selects_history() -> ResultTest {
     Ok(())
 }
 
-fn refused_query_keeps_paging(command_type: u32, changes: &[(Kind, CommandStatus)]) -> ResultTest {
+fn refused_query_keeps_paging(
+    command_type: u32,
+    changes: &[Option<(Kind, CommandStatus)>],
+) -> ResultTest {
     let (link, mut rx, outbox) = play_channel();
     let recent = command_type == browse::COMMAND_TYPE_RECENT;
     if recent {
@@ -417,14 +440,16 @@ fn refused_query_keeps_paging(command_type: u32, changes: &[(Kind, CommandStatus
     accept(&second)?;
     app.update();
 
-    for &(action, status) in changes {
-        click(&mut app, action)?;
-        let proposed = query(&command(&mut rx)?)?;
-        assert!(proposed.cursor.is_empty());
-        assert_ne!(proposed, initial);
-        // An accepted empty payload is a decode failure.
-        reply(&outbox, Vec::new(), status);
-        app.update();
+    for &change in changes {
+        if let Some((action, status)) = change {
+            click(&mut app, action)?;
+            let proposed = query(&command(&mut rx)?)?;
+            assert!(proposed.cursor.is_empty());
+            assert_ne!(proposed, initial);
+            // An accepted empty payload is a decode failure.
+            reply(&outbox, Vec::new(), status);
+            app.update();
+        }
         for (step, cursor) in [(1, second.next.as_str()), (-1, initial.cursor.as_str())] {
             click(&mut app, Kind::Page(step))?;
             assert_eq!(
@@ -461,7 +486,10 @@ fn store_purchase_confirm_sends_intent() -> ResultTest {
     let (mut app, mut rx, outbox) = fixture(250)?;
     click(&mut app, Kind::Buy)?;
     assert!(rx.try_recv().is_err());
-    assert!(text(&mut app).contains("Confirm purchase"));
+    assert!(
+        text(&mut app)
+            .contains("Do you want to buy the product \"Test product\" for 100 regular coins?")
+    );
     click(&mut app, Kind::Confirm)?;
     let c = command(&mut rx)?;
     assert_eq!((c.capability, c.command_type), (154, 185));
@@ -638,24 +666,43 @@ fn store_character_switch_attributes_self_gift_and_cosmetic_purchase_once() -> R
     Ok(())
 }
 
-#[test]
-fn store_gift_panel() -> ResultTest {
-    let (mut app, mut rx, outbox) = fixture(250)?;
-    let mut gift = outbox.gift_test_driver()?;
-    click(&mut app, Kind::Gift)?;
-    assert!(text(&mut app).contains("Recipient"));
-    assert!(text(&mut app).contains("Transfer coins"));
+fn write(app: &mut App, index: usize, words: &str) {
     for (field, mut value) in app
         .world_mut()
         .query::<(&Field, &mut EditableText)>()
         .iter_mut(app.world_mut())
     {
-        *value = EditableText::new(match field.0 {
-            0 => "Recipient Name",
-            _ => "100",
-        });
+        if field.0 == index {
+            *value = EditableText::new(words);
+        }
     }
-    click(&mut app, Kind::GiftControl(0))?;
+}
+/// Opens the transfer window, fills it and presses Gift.
+fn give(app: &mut App, recipient: &str, coins: u32) -> ResultTest {
+    click(app, Kind::Transfer)?;
+    let shown = text(app);
+    assert!(shown.contains("Gift Tibia Coins"), "{shown}");
+    assert!(shown.contains("Recipient:"), "{shown}");
+    write(app, RECIPIENT, recipient);
+    let source = app
+        .world_mut()
+        .query_filtered::<Entity, With<Amount>>()
+        .iter(app.world())
+        .next()
+        .ok_or("amount of coins")?;
+    app.world_mut().trigger(ValueChange {
+        source,
+        value: coins,
+        is_final: true,
+    });
+    click(app, Kind::GiftControl(0))
+}
+
+#[test]
+fn store_gift_panel() -> ResultTest {
+    let (mut app, mut rx, outbox) = fixture(250)?;
+    let mut gift = outbox.gift_test_driver()?;
+    give(&mut app, "Recipient Name", 100)?;
     let c = gift.command(&mut rx)?;
     assert_eq!(
         (c.capability, c.kind),
@@ -677,7 +724,8 @@ fn store_gift_panel() -> ResultTest {
     )?;
     app.update();
     assert!(text(&mut app).contains("The recipient was not found. Check the full character name."));
-    click(&mut app, Kind::GiftControl(0))?;
+    click(&mut app, Kind::Dismiss)?;
+    give(&mut app, "Recipient Name", 100)?;
     assert_eq!(gift.command(&mut rx)?, c);
     let quote = serde_json::json!({"result":"ok","quote":"019a65f0-0000-7000-8000-000000000001","recipient":"Recipient NAME","amount":"100","transferable":"250","non_transferable":"0"});
     gift.reply(
@@ -685,8 +733,7 @@ fn store_gift_panel() -> ResultTest {
         transfer::encode_reply(&quote.to_string()).map_err(|e| format!("{e:?}"))?,
     )?;
     app.update();
-    assert!(text(&mut app).contains("Reviewed recipient: Recipient NAME; coins: 100"));
-    click(&mut app, Kind::GiftControl(1))?;
+    // The quote repeats what the player asked for, so nothing is asked again.
     let confirmation = gift.command(&mut rx)?;
     let request = transfer::decode(&confirmation.payload).map_err(|e| format!("{e:?}"))?;
     assert_eq!(
@@ -782,15 +829,7 @@ fn lane03_coin_purchase_refreshes_authoritative_balance() -> ResultTest {
 }
 
 fn name_hireling(app: &mut App, name: &str) {
-    for (field, mut value) in app
-        .world_mut()
-        .query::<(&Field, &mut EditableText)>()
-        .iter_mut(app.world_mut())
-    {
-        if field.0 == 0 {
-            *value = EditableText::new(name);
-        }
-    }
+    write(app, HIRELING, name);
 }
 fn click_caption(app: &mut App, caption: &str) -> ResultTest {
     let entity = app
@@ -807,15 +846,14 @@ fn click_caption(app: &mut App, caption: &str) -> ResultTest {
 #[test]
 fn hireling_purchase_sends_the_chosen_sex() -> ResultTest {
     for (choices, words, sex) in [
-        (vec!["Male"], "sex: Male", 1),
-        (vec!["Female"], "sex: Female", 2),
-        (vec!["Male", "Female"], "sex: Female", 2),
+        (vec!["Male"], "Sex: Male", 1),
+        (vec!["Female"], "Sex: Female", 2),
+        (vec!["Male", "Female"], "Sex: Female", 2),
     ] {
         let (mut app, mut rx, _) = specialized_store(false, "store:hireling:25440", "featured")?;
         assert!(!text(&mut app).contains("Sex (0 or 1)"));
         name_hireling(&mut app, "Morgan");
         for choice in &choices {
-            // The chosen button carries the selection marker, so only the other one is clicked.
             click_caption(&mut app, choice)?;
         }
         click(&mut app, Kind::Buy)?;

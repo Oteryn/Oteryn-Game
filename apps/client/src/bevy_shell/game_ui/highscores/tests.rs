@@ -7,7 +7,7 @@ fn panel() -> HighscoresPanel {
         name: "Own Hero".into(),
         vocation: "knight".into(),
         level: 100,
-        value: 900,
+        value: 1_234_900,
     };
     let mut panel = HighscoresPanel::default();
     panel.selected = true;
@@ -35,15 +35,23 @@ fn query(
     panel: &mut HighscoresPanel,
     kind: Kind,
 ) -> Result<wire::HighscoresQuery, Box<dyn std::error::Error>> {
-    let action = request_action(panel, kind).ok_or("action")?;
+    // A filter is picked first and asked for by Submit.
+    let (shown, kind) = match kind {
+        Kind::PickCategory(_) | Kind::PickVocation(_) | Kind::World(_) | Kind::WorldType(_) => (
+            Draft::shown(Some(pick(panel, kind).ok_or("pick")?), panel),
+            Kind::Submit,
+        ),
+        _ => (panel.clone(), kind),
+    };
+    let action = request_action(&shown, kind).ok_or("action")?;
     let command = oteryn_client_ui::highscores::request(panel, action).ok_or("command")?;
     wire::decode_highscores_query(&command.payload).map_err(|e| format!("{e:?}").into())
 }
 #[test]
 fn highscores_filter_change_requests_page() -> TestResult {
     for kind in [
-        Kind::Category,
-        Kind::Vocation,
+        Kind::PickCategory(2),
+        Kind::PickVocation(1),
         Kind::World(Some(
             wire::WorldId::decode(&[1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 1])
                 .map_err(|e| format!("{e:?}"))?,
@@ -54,8 +62,8 @@ fn highscores_filter_change_requests_page() -> TestResult {
         assert_eq!(q.page, 1);
         assert_eq!(q.snapshot_id, 0);
         match kind {
-            Kind::Category => assert_eq!(q.category, 2),
-            Kind::Vocation => assert_eq!(q.vocation, 1),
+            Kind::PickCategory(_) => assert_eq!(q.category, 2),
+            Kind::PickVocation(_) => assert_eq!(q.vocation, 1),
             Kind::World(world) => assert_eq!(q.world, world),
             _ => return Err("filter".into()),
         }
@@ -69,7 +77,14 @@ fn highscores_rows_and_own_row_highlight() -> TestResult {
     assert_eq!(rows.len(), 2);
     assert_eq!(
         rows[0].cells,
-        ["51", "Own Hero", "knight", "Current world", "100", "900"]
+        [
+            "51.",
+            "Own Hero",
+            "Knight",
+            "Current world",
+            "100",
+            "1,234,900"
+        ]
     );
     assert_eq!(rows[0].color, Color::srgb_u8(0x60, 0xf8, 0x60));
     assert_ne!(rows[0].background, rows[1].background);
@@ -107,18 +122,18 @@ fn highscores_own_rank_labels_the_returned_category() -> TestResult {
                     Action {
                         generation: 1,
                         revision: 1,
-                        kind: Kind::Refresh,
+                        kind: Kind::Submit,
                     },
                     &panel,
+                    &panel,
                     &[],
-                    None,
                     None,
                     60000,
                     0.,
                 );
             })
             .map_err(|error| format!("{error:?}"))?;
-        let wanted = format!("Your rank: 51 — Own Hero | knight | level 100 | {label}: 900");
+        let wanted = format!("Your rank: 51 — Own Hero | Knight | level 100 | {label}: 1,234,900");
         assert!(
             world
                 .query::<&Text>()
@@ -157,7 +172,7 @@ fn highscores_paging_bounds() -> TestResult {
         assert!(request_action(&p, kind).is_none());
     }
     p.pending = true;
-    assert!(request_action(&p, Kind::Category).is_none());
+    assert!(request_action(&p, Kind::Submit).is_none());
     Ok(())
 }
 #[test]
@@ -244,12 +259,11 @@ fn highscores_first_and_last_follow_snapshot_until_boundary() -> TestResult {
 #[test]
 fn highscores_categories_respect_loyalty_capability() -> TestResult {
     let mut p = panel();
-    p.category = 12;
-    assert_eq!(query(&mut p, Kind::Category)?.category, 14);
+    assert!(pick(&p, Kind::PickCategory(13)).is_none());
+    assert_eq!(query(&mut p, Kind::PickCategory(14))?.category, 14);
     let mut p = panel();
-    p.category = 12;
     p.loyalty_selected = true;
-    assert_eq!(query(&mut p, Kind::Category)?.category, 13);
+    assert_eq!(query(&mut p, Kind::PickCategory(13))?.category, 13);
     Ok(())
 }
 #[test]
@@ -293,16 +307,13 @@ fn shortcut_dispatch(rebound: bool) -> TestResult {
 }
 
 #[test]
-fn highscores_unknown_world_keeps_its_identity() -> TestResult {
+fn highscores_unknown_world_shows_words_and_not_its_id() -> TestResult {
     let world =
         wire::WorldId::decode(&[1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 2])
             .map_err(|e| format!("{e:?}"))?;
     let mut p = panel();
     p.reply.as_mut().ok_or("reply")?.world = Some(world);
-    assert!(
-        table_rows(&p, &[])
-            .all(|row| row.cells[3] == oteryn_client_ui::highscores::world_text(world))
-    );
+    assert!(table_rows(&p, &[]).all(|row| row.cells[3] == "Unknown world"));
     let worlds = [(world, "Named World".into())];
     assert!(table_rows(&p, &worlds).all(|row| row.cells[3] == "Named World"));
     Ok(())
@@ -321,8 +332,8 @@ fn srvcat_highscores_world_type_control_emits_the_server_predicate() -> TestResu
         world,
         world_type: WorldType::Optional,
     }];
-    let action =
-        request_action(&p, Kind::WorldType(Some(WorldType::Optional))).ok_or("type selector")?;
+    let draft = pick(&p, Kind::WorldType(Some(WorldType::Optional))).ok_or("type selector")?;
+    let action = request_action(&Draft::shown(Some(draft), &p), Kind::Submit).ok_or("submit")?;
     let command = oteryn_client_ui::highscores::request(&mut p, action).ok_or("type query")?;
     assert_eq!((command.capability, command.command_type), (507, 6245));
     let (query, kind) = catalogue::decode_query(&command.payload).map_err(|e| format!("{e:?}"))?;
@@ -343,16 +354,16 @@ fn srvcat_highscores_world_type_control_emits_the_server_predicate() -> TestResu
 }
 
 #[test]
-fn reverse_filters_reset_paging_and_preserve_the_other_filter() -> TestResult {
+fn picked_filters_reset_paging_and_preserve_the_other_filter() -> TestResult {
     let mut p = panel();
     p.category = 2;
     p.vocation = 0;
-    let q = query(&mut p, Kind::PreviousVocation)?;
+    let q = query(&mut p, Kind::PickVocation(5))?;
     assert_eq!((q.category, q.vocation, q.page), (2, 5, 1));
     let mut p = panel();
     p.category = 2;
     p.vocation = 3;
-    let q = query(&mut p, Kind::PreviousCategory)?;
+    let q = query(&mut p, Kind::PickCategory(1))?;
     assert_eq!((q.category, q.vocation, q.page), (1, 3, 1));
     Ok(())
 }
@@ -376,14 +387,14 @@ fn ranking_localizes_wire_professions_and_age() {
 #[test]
 fn ranking_dropdown_respects_capabilities_and_pending_queries() -> TestResult {
     let mut p = panel();
-    assert!(request_action(&p, Kind::PickCategory(13)).is_none());
-    assert!(request_action(&p, Kind::PickCategory(15)).is_none());
-    assert!(request_action(&p, Kind::PickVocation(6)).is_none());
+    assert!(pick(&p, Kind::PickCategory(13)).is_none());
+    assert!(pick(&p, Kind::PickCategory(15)).is_none());
+    assert!(pick(&p, Kind::PickVocation(6)).is_none());
     p.loyalty_selected = true;
     p.vocation = 4;
     let q = query(&mut p, Kind::PickCategory(13))?;
     assert_eq!((q.category, q.vocation, q.page), (13, 4, 1));
-    assert!(request_action(&p, Kind::PickVocation(2)).is_none());
+    assert!(request_action(&p, Kind::Submit).is_none());
     Ok(())
 }
 
@@ -461,5 +472,21 @@ fn ranking_otui_columns_fit_frame_and_localize() -> TestResult {
             );
         }
     }
+    Ok(())
+}
+
+/// Submit reads a World list that never arrived first, and keeps the picked filters for the query
+/// that follows it.
+#[test]
+fn highscores_submit_before_the_world_list_keeps_the_picks() -> TestResult {
+    use oteryn_client_runtime::highscores::catalogue::COMMAND_CATALOGUE;
+    let mut p = panel();
+    p.catalogue_selected = true;
+    let draft = pick(&p, Kind::PickCategory(5)).ok_or("pick")?;
+    let action = request_action(&Draft::shown(Some(draft), &p), Kind::Submit).ok_or("submit")?;
+    let command = oteryn_client_ui::highscores::request(&mut p, action).ok_or("command")?;
+    assert_eq!(command.command_type, COMMAND_CATALOGUE);
+    assert_eq!((p.category, p.vocation, p.pending), (5, 0, true));
+    assert_eq!(Draft::of(&p), draft);
     Ok(())
 }

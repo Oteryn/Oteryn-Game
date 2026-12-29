@@ -10,11 +10,6 @@ pub(super) struct Backoff {
 }
 
 impl Backoff {
-    pub(super) fn cancel(&mut self) {
-        self.attempts = DELAYS_MS.len();
-        self.due = None;
-    }
-
     pub(super) fn poll(&mut self, panel: &HighscoresPanel, now: Instant) -> Option<Request> {
         if !panel.open || !panel.selected {
             *self = Self::default();

@@ -15,8 +15,8 @@ mod tests;
 mod widgets;
 use super::{GameModal, modal::ModalGuard};
 use crate::bevy_shell::{owner::HostOwner, ui::Skins};
-use bevy::{input_focus::InputFocus, prelude::*, text::EditableText, ui_widgets::Activate};
-use model::{request_action, table_rows, updated_text};
+use bevy::{prelude::*, ui_widgets::Activate};
+use model::{Draft, pick, request_action, table_rows, updated_text};
 use oteryn_client_ui::highscores::{Action as Request, HighscoresPanel};
 use oteryn_client_ui_bevy as source;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,19 +26,14 @@ enum Kind {
     PickCategory(u32),
     PickVocation(u32),
     Dismiss,
-    PreviousCategory,
-    PreviousVocation,
-    Category,
     Close,
     First,
     Last,
     Next,
     Own,
     Previous,
-    Refresh,
-    Vocation,
+    Submit,
     World(Option<oteryn_client_runtime::highscores::wire::WorldId>),
-    WorldInput,
     WorldType(Option<oteryn_client_runtime::highscores::catalogue::WorldType>),
 }
 #[derive(Component, Clone, Copy)]
@@ -49,8 +44,6 @@ struct Action {
 }
 #[derive(Component)]
 struct Overlay;
-#[derive(Component)]
-struct WorldField;
 #[derive(Component)]
 struct Updated;
 #[derive(Component)]
@@ -71,13 +64,15 @@ struct State {
     protection: Option<Protection>,
     menu: Option<(dropdown::Filter, Entity)>,
     pending: Option<(Action, Entity)>,
-    feedback: Option<String>,
+    /// The filters picked in the window. They are asked for only on Submit; `None` when the window
+    /// shows the filters of the list.
+    draft: Option<Draft>,
 }
 pub(super) fn install(app: &mut App) {
     app.init_resource::<State>()
         .add_systems(Startup, setup.after(super::setup))
         .add_systems(Update, (keyboard, project).chain())
-        .add_systems(PostUpdate, finish.after(bevy::text::EditableTextSystems));
+        .add_systems(PostUpdate, finish);
 }
 fn setup(mut commands: Commands) {
     commands.spawn((
@@ -96,15 +91,12 @@ fn setup(mut commands: Commands) {
         },
     ));
 }
-#[allow(clippy::too_many_arguments)] // Projection owns hierarchy, focus and retained session state together.
 fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
     skin: Res<Skins>,
     mut state: ResMut<State>,
     mut overlay: Query<(Entity, &mut Node), With<Overlay>>,
-    mut focus: ResMut<InputFocus>,
-    fields: Query<(), With<WorldField>>,
     mut updated: Query<&mut Text, With<Updated>>,
     table: Query<&ScrollPosition, With<ResultTable>>,
 ) {
@@ -120,9 +112,6 @@ fn project(
     if state.generation != Some(generation) || panel.is_none() {
         if let Some(frame) = state.frame.take() {
             commands.entity(frame).despawn();
-        }
-        if focus.get().is_some_and(|entity| fields.contains(entity)) {
-            focus.clear();
         }
         *state = State {
             generation: Some(generation),
@@ -191,9 +180,6 @@ fn project(
         }
         return;
     }
-    if focus.get().is_some_and(|entity| fields.contains(entity)) {
-        focus.clear();
-    }
     state.menu = None;
     state.revision = state.revision.wrapping_add(1);
     state.pending = None;
@@ -220,15 +206,16 @@ fn project(
         0.
     };
     state.table = Some(key);
+    let chosen = Draft::shown(state.draft, &panel);
     state.body = Some(widgets::body(
         &mut commands,
         &skin,
         frame,
         action,
         &panel,
+        &chosen,
         &state.worlds,
         state.protection,
-        state.feedback.as_deref(),
         now,
         offset,
     ));
@@ -250,8 +237,6 @@ fn keyboard(
     mut events: MessageReader<bevy::input::keyboard::KeyboardInput>,
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
-    focus: Res<InputFocus>,
-    fields: Query<(), With<WorldField>>,
     guard: ModalGuard,
 ) {
     for event in events.read() {
@@ -264,11 +249,6 @@ fn keyboard(
         let kind = match event.key_code {
             KeyCode::Escape if state.menu.is_some() => Kind::Dismiss,
             KeyCode::Escape => Kind::Close,
-            KeyCode::Enter | KeyCode::NumpadEnter
-                if focus.get().is_some_and(|entity| fields.contains(entity)) =>
-            {
-                Kind::WorldInput
-            }
             _ => continue,
         };
         state.pending = Some((
@@ -287,7 +267,6 @@ fn finish(
     parents: Query<&ChildOf>,
     mut owner: NonSendMut<HostOwner>,
     mut state: ResMut<State>,
-    fields: Query<&EditableText, With<WorldField>>,
     guard: ModalGuard,
 ) {
     let Some((action, entity)) = state.pending.take() else {
@@ -322,7 +301,6 @@ fn finish(
     match action.kind {
         Kind::Menu(filter) => {
             if previous != Some(filter)
-                && !panel.pending
                 && panel.selected
                 && let Ok(parent) = parents.get(entity)
             {
@@ -332,7 +310,7 @@ fn finish(
                     parent.parent(),
                     action,
                     filter,
-                    &panel,
+                    &Draft::shown(state.draft, &panel),
                     &state,
                 );
                 state.menu = Some((filter, popup));
@@ -347,55 +325,50 @@ fn finish(
             return;
         }
         Kind::Dismiss => return,
-        Kind::PickCategory(id)
-            if previous != Some(dropdown::Filter::Category) || id == panel.category =>
-        {
-            return;
-        }
-        Kind::PickVocation(id)
-            if previous != Some(dropdown::Filter::Vocation) || id == panel.vocation =>
-        {
+        Kind::PickCategory(_) if previous != Some(dropdown::Filter::Category) => return,
+        Kind::PickVocation(_) if previous != Some(dropdown::Filter::Vocation) => return,
+        kind @ (Kind::PickCategory(_)
+        | Kind::PickVocation(_)
+        | Kind::World(_)
+        | Kind::WorldType(_)) => {
+            // A pick changes only what the window shows; Submit asks for the list.
+            let shown = Draft::shown(state.draft, &panel);
+            if let Some(draft) = pick(&shown, kind)
+                && draft != Draft::of(&shown)
+            {
+                state.draft = Some(draft);
+                state.seen = None;
+            }
             return;
         }
         _ => {}
     }
     state.retry = default();
-    let kind = if action.kind == Kind::WorldInput {
-        let Ok(text) = fields.single() else { return };
-        if text.pending_paste.is_some()
-            || text
-                .pending_edits
-                .iter()
-                .any(bevy::text::TextEdit::is_destructive)
-        {
-            state.pending = Some((action, entity));
-            return;
-        }
-        let Some(world) = oteryn_client_ui::highscores::parse_world(&text.value().to_string())
-        else {
-            state.retry.cancel();
-            state.feedback =
-                Some("Enter a valid World ID, or leave blank for the current World".into());
-            state.seen = None;
-            return;
-        };
-        Kind::World(world)
+    let kind = action.kind;
+    let asked = if kind == Kind::Submit {
+        Draft::shown(state.draft, &panel)
     } else {
-        action.kind
+        panel.clone()
     };
-    if let Some(request) = request_action(&panel, kind) {
+    if let Some(request) = request_action(&asked, kind) {
         state.seek = panel
             .reply
             .as_ref()
             .filter(|_| matches!(kind, Kind::First | Kind::Last))
             .map(|reply| (kind, reply.snapshot_id));
-        state.feedback = None;
         state.reveal_own = kind == Kind::Own;
         if state.reveal_own {
             // A same-page response can arrive before projection observes pending.
             state.seen = None;
         }
         play.link.highscores_request(request);
+        if kind == Kind::Submit
+            && Draft::of(&play.link.highscores_panel()) == Draft::of(&asked)
+            && state.draft.take().is_some()
+        {
+            // The panel holds the picked filters now; a request that was not taken keeps them here.
+            state.seen = None;
+        }
     }
 }
 fn now_millis() -> i64 {

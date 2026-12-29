@@ -88,7 +88,10 @@ fn market_r58g_fresh_zero_on_my_offers_blocks_sale_and_create() -> TestResult {
     assert_eq!(command(&mut commands)?.action, 3);
     reply(&outbox, 3, vec![]);
     app.update();
-    click(&mut app, "market.filter.apply")?;
+    assert!(live_market(&app)?.0.market_query(MarketQuery::Catalogue {
+        filter: Filter::default(),
+        page: 0
+    }));
     let query = feature(&mut commands)?;
     outbox.bevy_market_reply(&query, &result(&catalogue_with_stock(0)?)?);
     app.update();
@@ -108,9 +111,9 @@ fn market_r58g_fresh_zero_row_cannot_create_sell_listing() -> TestResult {
 }
 
 fn assert_zero_stock_blocks_create(app: &mut App, commands: &mut CommandsReceiver) -> TestResult {
+    click(app, "market.create.sell")?;
     edit(app, "market.create.amount", "1")?;
     edit(app, "market.create.price", "100")?;
-    click(app, "market.create.sell")?;
     click(app, "market.create.confirm")?;
     assert!(
         commands.try_recv().is_err(),
@@ -126,16 +129,13 @@ fn assert_zero_stock_blocks_create(app: &mut App, commands: &mut CommandsReceive
 }
 
 fn assert_sale_controls_disabled(app: &mut App) -> TestResult {
-    for name in ["market.offer.select.0", "market.offer.accept"] {
-        let entity = find(app, name)?;
-        assert!(
-            app.world()
-                .get::<bevy::ui::InteractionDisabled>(entity)
-                .is_some(),
-            "{name}"
-        );
-        click(app, name)?;
-    }
+    let accept = accept_button(app)?;
+    assert!(
+        app.world()
+            .get::<bevy::ui::InteractionDisabled>(accept)
+            .is_some()
+    );
+    click(app, "market.offer.accept")?;
     Ok(())
 }
 
@@ -208,8 +208,15 @@ fn market_depot_count_r58e_r58g_depot_and_name_search_requires_stock() -> TestRe
         outbox.bevy_market_reply(&stock, &result(&wire::Reply::Refused { code: 15 })?);
         app.update();
     }
-    edit_search(&mut app, "Other blade")?;
-    apply_depot_filter(&mut app)?;
+    assert!(live_market(&app)?.0.market_query(MarketQuery::Catalogue {
+        filter: Filter {
+            search: "Other blade".into(),
+            depot_only: true,
+            ..default()
+        },
+        page: 0
+    }));
+    app.update();
     let query = feature(&mut commands)?;
     assert!(
         matches!(wire::decode_query(&query.payload).map_err(|err| format!("{err:?}"))?,
@@ -226,7 +233,6 @@ fn market_depot_count_r58e_r58g_depot_and_name_search_requires_stock() -> TestRe
     );
     app.update();
     assert_depot_count(&app, DepotCount::Unknown)?;
-    assert_market_text(&mut app, "In depot: Unknown");
     resolve_omitted_stock(&mut app, &mut commands, &outbox, 6)?;
     assert_buy_order_sale(&mut app, &mut commands, 10)?;
     reply(&outbox, 8, vec![]);
@@ -237,8 +243,7 @@ fn market_depot_count_r58e_r58g_depot_and_name_search_requires_stock() -> TestRe
 fn market_depot_count_r58e_r58g_search_close_deposit_task_board_requires_stock() -> TestResult {
     use oteryn_client_ui::market::details::DepotCount;
     let (mut app, mut commands, outbox, root) = buy_order_book(0)?;
-    edit_search(&mut app, "Other blade")?;
-    click(&mut app, "market.filter.apply")?;
+    search_for(&mut app, "Other blade")?;
     let search = feature(&mut commands)?;
     outbox.bevy_market_reply(&search, &result(&other_blade_catalogue())?);
     app.update();
@@ -264,12 +269,11 @@ fn market_depot_count_r58e_r58g_search_close_deposit_task_board_requires_stock()
     let query = feature(&mut commands)?;
     assert!(matches!(
         wire::decode_query(&query.payload).map_err(|err| format!("{err:?}"))?,
-        MarketQuery::Catalogue { filter, page: 0 } if filter.search == "Other blade"
+        MarketQuery::Catalogue { filter, page: 0 } if filter == Filter::default()
     ));
     outbox.bevy_market_reply(&query, &result(&other_blade_catalogue())?);
     app.update();
     assert_depot_count(&app, DepotCount::Unknown)?;
-    assert_market_text(&mut app, "In depot: Unknown");
     resolve_omitted_stock(&mut app, &mut commands, &outbox, 1)?;
     assert_buy_order_sale(&mut app, &mut commands, 1)
 }

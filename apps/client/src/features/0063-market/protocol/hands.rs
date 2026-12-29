@@ -1,7 +1,7 @@
 //! Project the authoritative catalogue inspection into the loaded market page.
 use crate::play::{Outbox, mailbox::lock};
 use oteryn_client_runtime::raw_feature::FeatureCommand;
-use oteryn_client_ui::inspection;
+use oteryn_client_ui::{inspection, market::Described};
 
 #[cfg(bevy_shell)]
 impl crate::play::PlayLink {
@@ -22,16 +22,11 @@ impl crate::play::PlayLink {
         if !panel.open
             || panel.hand_filter.is_none()
             || panel.hand_pending.is_some()
+            || panel.describe_pending.is_some()
             || panel.details.pending.is_some()
         {
             return;
         }
-        panel
-            .hand_positions
-            .retain(|id, _| panel.details.items.iter().any(|w| w.definition == *id));
-        panel
-            .hand_failed
-            .retain(|id| panel.details.items.iter().any(|w| w.definition == *id));
         let Some(ware) = panel.details.items.iter().find(|w| {
             !panel.hand_positions.contains_key(&w.definition)
                 && !panel.hand_failed.contains(&w.definition)
@@ -56,6 +51,38 @@ impl crate::play::PlayLink {
             panel.hand_pending = Some(ware.definition);
         }
     }
+
+    /// Asks for the name and the attributes of an item, once per item.
+    pub(crate) fn market_describe(&self, definition: u32) {
+        let mut mailbox = lock(&self.mailbox);
+        let ready = mailbox.discovery.inspection.selected;
+        let panel = &mut mailbox.market;
+        // The answer to one lookup can serve the hand filter as well, so they never overlap.
+        if !ready
+            || !panel.open
+            || panel.hand_pending.is_some()
+            || panel.describe_pending.is_some()
+            || panel.described.contains_key(&definition)
+        {
+            return;
+        }
+        let Ok(payload) = inspection::encode_request(inspection::Request::Catalogue(definition))
+        else {
+            return;
+        };
+        let query = FeatureCommand {
+            capability: 132,
+            kind: 153,
+            payload,
+        };
+        if self
+            .commands
+            .send(crate::combat_input::PlayCommand::Feature(query))
+            .is_ok()
+        {
+            panel.describe_pending = Some(definition);
+        }
+    }
 }
 
 impl Outbox {
@@ -73,10 +100,17 @@ impl Outbox {
         self.item_name_result(definition, result);
         let mut mailbox = lock(&self.0);
         let panel = &mut mailbox.market;
-        if panel.hand_pending != Some(definition) {
+        let described = panel.describe_pending == Some(definition);
+        let hand = panel.hand_pending == Some(definition);
+        if !described && !hand {
             return;
         }
-        panel.hand_pending = None;
+        if described {
+            panel.describe_pending = None;
+        }
+        if hand {
+            panel.hand_pending = None;
+        }
         let Some(item) = (result.status == oteryn_session::CommandStatus::Accepted)
             .then(|| inspection::decode_reply(&result.payload).ok())
             .flatten()
@@ -85,9 +119,26 @@ impl Outbox {
                 (reply.status == 1 && item.definition_ref == definition).then_some(item)
             })
         else {
-            panel.hand_failed.insert(definition);
+            if described {
+                panel.described.insert(definition, Default::default());
+            }
+            if hand {
+                panel.hand_failed.insert(definition);
+            }
             return;
         };
+        if described {
+            panel.described.insert(
+                definition,
+                Described {
+                    name: item.name.clone(),
+                    attributes: item.attributes.clone(),
+                },
+            );
+        }
+        if !hand {
+            return;
+        }
         let position = item
             .attributes
             .iter()

@@ -1,5 +1,6 @@
 //! Drive native Activate observers through the real retained session owner.
 use super::*;
+use bevy::input_focus::InputFocus;
 
 mod battleye;
 mod loyalty;
@@ -143,6 +144,18 @@ pub(super) fn click(app: &mut App, kind: Kind) -> Result {
     activate_kind(app, kind)?;
     settle(app)
 }
+/// Pick one filter from its list and ask for the ranking with Submit.
+pub(super) fn submit(app: &mut App, pick: Kind) -> Result {
+    let menu = match pick {
+        Kind::PickCategory(_) => dropdown::Filter::Category,
+        Kind::PickVocation(_) => dropdown::Filter::Vocation,
+        Kind::World(_) => dropdown::Filter::World,
+        _ => return Err(format!("{pick:?} is in no list")),
+    };
+    click(app, Kind::Menu(menu))?;
+    click(app, pick)?;
+    click(app, Kind::Submit)
+}
 #[test]
 fn highscores_bevy_buttons_request_filters_and_bounded_pages() -> Result {
     std::thread::Builder::new()
@@ -264,9 +277,12 @@ fn scenario() -> Result {
     click(&mut app, Kind::PickVocation(0))?;
     assert!(app.world().resource::<State>().menu.is_none());
     assert_eq!(queries.lock().map_err(|e| e.to_string())?.len(), 1);
-    for kind in [Kind::Category, Kind::Vocation] {
-        click(&mut app, kind)?;
-    }
+    // A picked filter waits for Submit.
+    click(&mut app, Kind::Menu(dropdown::Filter::Category))?;
+    click(&mut app, Kind::PickCategory(2))?;
+    assert_eq!(queries.lock().map_err(|e| e.to_string())?.len(), 1);
+    click(&mut app, Kind::Submit)?;
+    submit(&mut app, Kind::PickVocation(1))?;
     let world =
         wire::WorldId::decode(&[1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 2])
             .map_err(|e| format!("{e:?}"))?;
@@ -281,26 +297,18 @@ fn scenario() -> Result {
         app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .any(|text| text.0 == "World: Named World")
+            .any(|text| text.0 == "Named World")
     );
     app.world_mut().trigger(Activate { entity: named });
     app.update();
     settle(&mut app)?;
+    click(&mut app, Kind::Submit)?;
     assert!(
         app.world_mut()
             .query::<&Text>()
             .iter(app.world())
             .any(|text| text.0 == "Named World")
     );
-    let field = app
-        .world_mut()
-        .query_filtered::<Entity, With<WorldField>>()
-        .single(app.world())
-        .map_err(|e| e.to_string())?;
-    app.world_mut().entity_mut(field).insert(EditableText::new(
-        oteryn_client_ui::highscores::world_text(world),
-    ));
-    click(&mut app, Kind::WorldInput)?;
     for kind in [
         Kind::Next,
         Kind::Previous,
@@ -313,30 +321,21 @@ fn scenario() -> Result {
     let queries = queries.lock().map_err(|e| e.to_string())?;
     assert_eq!(
         queries.iter().map(|q| q.page).collect::<Vec<_>>(),
-        [1, 1, 1, 1, 1, 2, 1, 2, 3, 2, 1, 2]
+        [1, 1, 1, 1, 2, 1, 2, 3, 2, 1, 2]
     );
     assert_eq!(queries[1].category, 2);
     assert_eq!(queries[2].vocation, 1);
     assert_eq!(queries[3].world, Some(world));
-    assert_eq!(queries[4].world, Some(world));
-    assert!(
-        queries[3..5]
-            .iter()
-            .all(|q| q.page == 1 && q.snapshot_id == 0)
-    );
+    assert!(queries[..4].iter().all(|q| q.snapshot_id == 0));
     assert!(
         queries
             .iter()
-            .skip(5)
+            .skip(4)
             .all(|q| q.snapshot_id == 7 && q.world == Some(world))
     );
     drop(queries);
-    for (filter, pick) in [
-        (dropdown::Filter::Category, Kind::PickCategory(7)),
-        (dropdown::Filter::Vocation, Kind::PickVocation(4)),
-    ] {
-        click(&mut app, Kind::Menu(filter))?;
-        click(&mut app, pick)?;
+    for pick in [Kind::PickCategory(7), Kind::PickVocation(4)] {
+        submit(&mut app, pick)?;
         assert!(app.world().resource::<State>().menu.is_none());
     }
     let panel = app
@@ -402,7 +401,7 @@ fn highscores_refresh_keeps_the_place_and_a_new_page_starts_at_the_top() -> Resu
             let mut app = open_highscores(link)?;
             settle(&mut app)?;
             let sent = || queries.lock().map(|q| q.len()).map_err(|e| e.to_string());
-            for (kind, expected) in [(Kind::Refresh, 120.), (Kind::Next, 0.)] {
+            for (kind, expected) in [(Kind::Submit, 120.), (Kind::Next, 0.)] {
                 let table = table(&mut app)?;
                 app.world_mut()
                     .entity_mut(table)

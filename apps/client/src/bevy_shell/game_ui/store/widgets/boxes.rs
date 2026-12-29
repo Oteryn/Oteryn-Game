@@ -1,0 +1,301 @@
+//! The windows that OTClient opens over the Store: the purchase question, the new name, the gift
+//! and the messages.
+use super::super::{
+    super::parts::{AmountSpec, amount, picture},
+    extensions::NameFeedback,
+    notices::Notice,
+    offers,
+};
+use super::*;
+use bevy::ui_widgets::ValueChange;
+use std::sync::Arc;
+
+pub(super) fn render(
+    commands: &mut Commands,
+    skin: &Skins,
+    root: Entity,
+    key: Key,
+    state: &State,
+    panel: &StorePanel,
+    notice: Option<Notice>,
+) {
+    if let Some(confirmation) = &state.confirmation {
+        question(commands, skin, root, key, panel, confirmation);
+    } else if state.dialog == Dialog::Rename {
+        rename(commands, skin, root, key, state, panel);
+    } else if state.dialog == Dialog::Transfer {
+        transfer(commands, skin, root, key, state, panel);
+    } else if let Some(notice) = notice {
+        message(commands, skin, root, key, panel, notice);
+    }
+}
+/// A window over the shaded Store. Returns its content and its row of buttons.
+fn window(
+    commands: &mut Commands,
+    skin: &Skins,
+    root: Entity,
+    title: &str,
+    width: f32,
+) -> (Entity, Entity) {
+    // The shade covers the frame of the Store too, whose padding holds `root`.
+    let shade = commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(-10.),
+                right: px(-10.),
+                top: px(-24.),
+                bottom: px(-10.),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0., 0., 0., 0.4)),
+            ZIndex(20),
+            ChildOf(root),
+        ))
+        .id();
+    let frame = commands
+        .spawn((
+            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
+            Node {
+                width: px(width),
+                max_width: percent(96.),
+                max_height: percent(96.),
+                padding: UiRect {
+                    top: px(24.),
+                    bottom: px(10.),
+                    left: px(10.),
+                    right: px(10.),
+                },
+                flex_direction: FlexDirection::Column,
+                row_gap: px(8.),
+                ..default()
+            },
+            ChildOf(shade),
+        ))
+        .id();
+    source::dialog_caption(commands, frame, title, skin.font.clone());
+    let body = commands
+        .spawn((
+            Node {
+                flex_direction: FlexDirection::Column,
+                row_gap: px(6.),
+                ..default()
+            },
+            ChildOf(frame),
+        ))
+        .id();
+    let buttons = row(commands, frame);
+    commands
+        .entity(buttons)
+        .entry::<Node>()
+        .and_modify(|mut node| node.justify_content = JustifyContent::End);
+    (body, buttons)
+}
+fn question(
+    commands: &mut Commands,
+    skin: &Skins,
+    root: Entity,
+    key: Key,
+    panel: &StorePanel,
+    confirmation: &Confirmation,
+) {
+    let Some(offer) = confirmation.quote.offers.first() else {
+        return;
+    };
+    let (body, buttons) = window(commands, skin, root, "Confirmation of Purchase", 380.);
+    let (count, name) = offers::stack(&offer.title);
+    let cost = format!(
+        "{} {}",
+        grouped(offer.price),
+        offers::money(&offer.currency)
+    );
+    label(
+        commands,
+        skin,
+        body,
+        &format!("Do you want to buy the product \"{name}\" for {cost}?"),
+    );
+    let product = row(commands, body);
+    let artwork = panel
+        .browser
+        .page
+        .as_ref()
+        .and_then(|page| {
+            page.products
+                .iter()
+                .find(|product| product.offer.offer_key == offer.offer_key)
+        })
+        .map(|product| product.artwork)
+        .unwrap_or_default();
+    let art = offers::picture(&artwork, count);
+    picture(commands, skin, product, &art, 64.);
+    label(
+        commands,
+        skin,
+        product,
+        &format!("{count}x {name}\nPrice: {cost}"),
+    );
+    if hiring(&confirmation.quote)
+        && let Some(sex) = hireling_sex(&confirmation.fields)
+    {
+        let name = confirmation.fields[HIRELING].trim();
+        let text = if name.is_empty() {
+            format!("Sex: {sex}")
+        } else {
+            format!("Name: {name}\nSex: {sex}")
+        };
+        label(commands, skin, body, &text);
+    }
+    button(commands, skin, buttons, key, Kind::Confirm, "Buy", true);
+    button(commands, skin, buttons, key, Kind::Cancel, "Cancel", true);
+}
+fn rename(
+    commands: &mut Commands,
+    skin: &Skins,
+    root: Entity,
+    key: Key,
+    state: &State,
+    panel: &StorePanel,
+) {
+    let (body, buttons) = window(commands, skin, root, "Enter New Character Name", 359.);
+    label(
+        commands,
+        skin,
+        body,
+        "Please enter the new name for your character:",
+    );
+    field(commands, skin, body, NEW_NAME, &state.fields[NEW_NAME]);
+    let feedback = label(commands, skin, body, "");
+    commands.entity(feedback).try_insert(NameFeedback);
+    let ready = idle(panel);
+    button(
+        commands,
+        skin,
+        buttons,
+        key,
+        Kind::ValidateName,
+        "Ok",
+        ready,
+    );
+    button(commands, skin, buttons, key, Kind::Cancel, "Cancel", true);
+}
+fn transfer(
+    commands: &mut Commands,
+    skin: &Skins,
+    root: Entity,
+    key: Key,
+    state: &State,
+    panel: &StorePanel,
+) {
+    let (body, buttons) = window(commands, skin, root, "Gift Tibia Coins", 278.);
+    label(
+        commands,
+        skin,
+        body,
+        "Please select the amount of Tibia Coins you like to gift and enter the name of the \
+         character that should receive the Tibia Coins.",
+    );
+    let recipient = row(commands, body);
+    label(commands, skin, recipient, "Recipient:");
+    field(
+        commands,
+        skin,
+        recipient,
+        RECIPIENT,
+        &state.fields[RECIPIENT],
+    );
+    let giftable = actions::giftable(panel);
+    label(
+        commands,
+        skin,
+        body,
+        &format!("Transferable Tibia Coins: {}", grouped(giftable)),
+    );
+    if giftable >= 25 {
+        let slider = amount(
+            commands,
+            skin,
+            body,
+            AmountSpec {
+                min: 25,
+                max: u32::try_from(giftable / 25 * 25).unwrap_or(u32::MAX / 25 * 25),
+                value: state.coins,
+                step: 25,
+                total: Arc::new(|coins: u32| {
+                    // The server takes whole packs of 25.
+                    let coins = (coins + 12) / 25 * 25;
+                    format!("Amount to gift: {}", grouped(u64::from(coins)))
+                }),
+            },
+        );
+        commands.entity(slider).observe(change_coins);
+    } else {
+        label(commands, skin, body, "Amount to gift: 0");
+    }
+    let ready = idle(panel) && giftable >= 25;
+    let gift = Kind::GiftControl(0);
+    button(commands, skin, buttons, key, gift, "Gift", ready);
+    button(commands, skin, buttons, key, Kind::Cancel, "Cancel", true);
+}
+fn change_coins(event: On<ValueChange<u32>>, mut state: ResMut<State>, guard: ModalGuard) {
+    if guard.allows(event.source) {
+        state.coins = event.value;
+    }
+}
+fn message(
+    commands: &mut Commands,
+    skin: &Skins,
+    root: Entity,
+    key: Key,
+    panel: &StorePanel,
+    notice: Notice,
+) {
+    let ready = idle(panel);
+    let (title, text) = match &notice {
+        Notice::Processing => (
+            "Processing purchase.",
+            "Your purchase is being processed".to_owned(),
+        ),
+        Notice::Unresolved(text) => ("Store", text.clone()),
+        Notice::Purchase(text) => {
+            let accepted = panel.purchase.as_ref().is_some_and(|result| {
+                result.code == oteryn_client_runtime::cui3::store::StorePurchaseCode::Accepted
+            });
+            let title = if accepted {
+                "Transaction successful"
+            } else {
+                "Transaction failed"
+            };
+            (title, text.clone())
+        }
+        Notice::Gift(text, _) => ("Gift Tibia Coins", text.clone()),
+    };
+    let (body, buttons) = window(commands, skin, root, title, 340.);
+    label(commands, skin, body, &text);
+    match notice {
+        Notice::Unresolved(_) => {
+            let retry = Kind::RetryPurchase;
+            button(commands, skin, buttons, key, retry, "Retry purchase", ready);
+            button(
+                commands,
+                skin,
+                buttons,
+                key,
+                Kind::Close,
+                oteryn_client_ui::tr!("Close"),
+                true,
+            );
+            return;
+        }
+        Notice::Gift(_, true) => {
+            let retry = Kind::GiftControl(3);
+            button(commands, skin, buttons, key, retry, "Retry", ready);
+            let check = Kind::GiftControl(4);
+            button(commands, skin, buttons, key, check, "Check receipt", ready);
+        }
+        _ => {}
+    }
+    button(commands, skin, buttons, key, Kind::Dismiss, "Ok", true);
+}

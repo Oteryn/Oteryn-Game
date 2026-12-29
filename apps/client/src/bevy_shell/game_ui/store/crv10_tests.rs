@@ -8,7 +8,19 @@ fn enabled(app: &mut App, kind: Kind) -> Option<bool> {
         .find_map(|(action, disabled)| (action.kind == kind).then_some(!disabled))
 }
 
-/// Every button with this action; History and Coin history show both a tab and a refresh.
+/// The products drawn as the chosen one.
+fn chosen(app: &mut App) -> Vec<Kind> {
+    app.world_mut()
+        .query::<(&Action, &BorderColor)>()
+        .iter(app.world())
+        .filter(|(action, border)| {
+            matches!(action.kind, Kind::Product(_)) && border.top == Color::WHITE
+        })
+        .map(|(action, _)| action.kind)
+        .collect()
+}
+
+/// Every button with this action.
 fn all_enabled(app: &mut App, kind: Kind) -> Vec<bool> {
     app.world_mut()
         .query::<(&Action, Has<InteractionDisabled>)>()
@@ -138,13 +150,10 @@ fn crv10_store_purchase_keeps_the_bought_product_selected() -> ResultTest {
         if still_sold {
             let quote = panel.catalogue.ok_or("the bought product")?;
             assert_eq!(quote.offers[0].offer_key, "store:second");
-            assert!(text(&mut app).contains("› Second product"));
+            assert_eq!(chosen(&mut app), [Kind::Product(2)]);
         } else {
             assert!(panel.catalogue.is_none(), "another product took its place");
-            // Only the open category is marked; no product is.
-            let shown = text(&mut app);
-            let marked: Vec<_> = shown.lines().filter(|line| line.contains("› ")).collect();
-            assert_eq!(marked, ["› Cosmetics"]);
+            assert!(chosen(&mut app).is_empty());
             assert_ne!(enabled(&mut app, Kind::Buy), Some(true));
         }
         assert!(rx.try_recv().is_err(), "one purchase reads the page once");
@@ -199,41 +208,38 @@ fn name_page() -> browse::Page {
     )
 }
 
-fn check_name(app: &mut App, rx: &mut Receiver, outbox: &Outbox, name: &str) -> ResultTest {
-    edit(app, 4, name);
+/// Presses Buy, types the name into the window that opens and presses Ok.
+fn check_name(
+    app: &mut App,
+    rx: &mut Receiver,
+    outbox: &Outbox,
+    name: &str,
+    valid: bool,
+) -> ResultTest {
+    click(app, Kind::Buy)?;
+    edit(app, NEW_NAME, name);
     click(app, Kind::ValidateName)?;
     let check = command(rx)?;
     assert_eq!(check.command_type, wire::COMMAND_TYPE_NAME_INPUT);
     assert_eq!(check.payload, name.as_bytes());
-    reply(outbox, vec![1], CommandStatus::Accepted);
+    reply(outbox, vec![u8::from(valid)], CommandStatus::Accepted);
     app.update();
     Ok(())
 }
 
 #[test]
-fn crv10_store_name_change_tab_buys_the_checked_name() -> ResultTest {
-    let (play, mut rx, outbox) = play_channel();
-    outbox.bevy_store_name_initialize();
-    play.store_set_open(true);
-    query(&mut rx)?;
-    accept(&outbox, &page(250))?;
-    let mut app = store_app(App::new(), play)?;
-    search(&mut app, "Sword")?;
-    query(&mut rx)?;
-    accept(&outbox, &page(250))?;
-    app.update();
+fn crv10_store_name_window_buys_only_the_accepted_name() -> ResultTest {
+    let (mut app, mut rx, outbox) = name_store(&name_page())?;
+    click(&mut app, Kind::Product(1))?;
+    check_name(&mut app, &mut rx, &outbox, "aldric", false)?;
+    assert!(rx.try_recv().is_err(), "a refused name was bought");
+    assert!(text(&mut app).contains("Name has invalid syntax"));
+    click(&mut app, Kind::Cancel)?;
 
-    click(&mut app, Kind::NameChange)?;
-    // The offer is not on the shown page, so the tab asks for it by its stable key.
-    assert_eq!(query(&mut rx)?.search, wire::CHARACTER_NAME_CHANGE_OFFER);
-    assert_ne!(enabled(&mut app, Kind::Buy), Some(true));
-    accept(&outbox, &name_page())?;
-    app.update();
-    assert!(app.world().resource::<State>().page == Page::NameChange);
-    assert_ne!(enabled(&mut app, Kind::Buy), Some(true), "unchecked name");
-    check_name(&mut app, &mut rx, &outbox, "Aldric Vale")?;
-    assert_eq!(enabled(&mut app, Kind::Buy), Some(true));
-    let bought = buy(&mut app, &mut rx)?;
+    check_name(&mut app, &mut rx, &outbox, "Aldric Vale", true)?;
+    let sent = command(&mut rx)?;
+    let (bought, _) = wire::decode_purchase_request_with_hireling(&sent.payload)
+        .map_err(|error| format!("{error:?}"))?;
     assert_eq!(bought.offer_key, wire::CHARACTER_NAME_CHANGE_OFFER);
     assert_eq!(bought.requested_name.as_deref(), Some("Aldric Vale"));
     settle(
@@ -245,29 +251,40 @@ fn crv10_store_name_change_tab_buys_the_checked_name() -> ResultTest {
     query(&mut rx)?;
     accept(&outbox, &name_page())?;
     app.update();
+    assert!(text(&mut app).contains("Purchase completed."));
+    assert!(rx.try_recv().is_err(), "the name was bought twice");
+    Ok(())
+}
 
-    // Products shows the player's own search again, not the offer key.
-    click(&mut app, Kind::Products)?;
-    assert_eq!(query(&mut rx)?.search, "Sword");
-    assert_eq!(fields(&app)[3], "Sword");
+/// The name in the field at the server's answer is the one the player still wants.
+#[test]
+fn crv10_store_name_edited_during_the_check_is_not_bought() -> ResultTest {
+    let (mut app, mut rx, outbox) = name_store(&name_page())?;
+    click(&mut app, Kind::Product(1))?;
+    click(&mut app, Kind::Buy)?;
+    edit(&mut app, NEW_NAME, "Aldric Vale");
+    click(&mut app, Kind::ValidateName)?;
+    command(&mut rx)?;
+    edit(&mut app, NEW_NAME, "Aldric Hill");
+    reply(&outbox, vec![1], CommandStatus::Accepted);
+    app.update();
+    assert!(rx.try_recv().is_err());
+    assert!(app.world().resource::<State>().dialog == Dialog::Rename);
     Ok(())
 }
 
 #[test]
 fn crv10_store_search_from_home_looks_through_every_product() -> ResultTest {
-    for action in [Kind::Search, Kind::Sort(1)] {
-        let (mut app, mut rx, outbox) = recent_fixture()?;
-        edit(&mut app, 3, "Sword");
-        click(&mut app, action)?;
-        let sent = query(&mut rx)?;
-        assert_eq!(
-            (sent.category.as_str(), sent.search.as_str()),
-            ("featured", "Sword")
-        );
-        accept(&outbox, &page(250))?;
-        app.update();
-        assert!(!text(&mut app).contains("Recent offers"));
-    }
+    let (mut app, mut rx, outbox) = recent_fixture()?;
+    search(&mut app, "Sword")?;
+    let sent = query(&mut rx)?;
+    assert_eq!(
+        (sent.category.as_str(), sent.search.as_str()),
+        ("featured", "Sword")
+    );
+    accept(&outbox, &page(250))?;
+    app.update();
+    assert!(!text(&mut app).contains("Recently Added"));
     Ok(())
 }
 
@@ -343,10 +360,7 @@ fn crv10_store_reads_the_balance_after_a_completed_gift() -> ResultTest {
     for pending in [false, true] {
         let (mut app, mut rx, outbox) = fixture(250)?;
         let mut gift = outbox.gift_test_driver()?;
-        click(&mut app, Kind::Gift)?;
-        edit(&mut app, 0, "Recipient Name");
-        edit(&mut app, 1, "100");
-        click(&mut app, Kind::GiftControl(0))?;
+        give(&mut app, "Recipient Name", 100)?;
         gift.command(&mut rx)?;
         let quote = serde_json::json!({"result":"ok","quote":"019a65f0-0000-7000-8000-000000000001","recipient":"Recipient Name","amount":"100","transferable":"250","non_transferable":"0"});
         gift.reply(
@@ -354,7 +368,6 @@ fn crv10_store_reads_the_balance_after_a_completed_gift() -> ResultTest {
             transfer::encode_reply(&quote.to_string()).map_err(|error| format!("{error:?}"))?,
         )?;
         app.update();
-        click(&mut app, Kind::GiftControl(1))?;
         let sent = gift.command(&mut rx)?;
         let request = transfer::decode(&sent.payload).map_err(|error| format!("{error:?}"))?;
         let hex = request.operation.map(|byte| format!("{byte:02x}")).concat();
@@ -408,8 +421,7 @@ fn crv10_store_entries_do_not_move_to_another_product() -> ResultTest {
         ),
     )?;
     let mut app = store_app(App::new(), play)?;
-    edit(&mut app, 0, "Morgan");
-    edit(&mut app, 2, "019a65f0-0000-7000-8000-000000000001");
+    edit(&mut app, HIRELING, "Morgan");
     click(&mut app, Kind::HirelingSex(1))?;
     assert_eq!(fields(&app)[0], "Morgan");
     // Choosing the same product again keeps what was typed.
@@ -417,7 +429,7 @@ fn crv10_store_entries_do_not_move_to_another_product() -> ResultTest {
     assert_eq!(fields(&app)[0], "Morgan");
     click(&mut app, Kind::Product(1))?;
     let kept = fields(&app);
-    assert_eq!([&kept[0], &kept[1], &kept[2]], ["", "", ""]);
+    assert_eq!([&kept[HIRELING], &kept[SEX]], ["", ""]);
     Ok(())
 }
 
@@ -451,32 +463,36 @@ fn crv10_store_token_switch_is_offered_only_where_tokens_pay() -> ResultTest {
 fn crv10_store_controls_wait_for_the_running_request() -> ResultTest {
     let (mut app, mut rx, outbox) = fixture(250)?;
     let mut gift = outbox.gift_test_driver()?;
-    click(&mut app, Kind::Gift)?;
-    edit(&mut app, 0, "Recipient Name");
-    edit(&mut app, 1, "100");
-    click(&mut app, Kind::GiftControl(0))?;
+    give(&mut app, "Recipient Name", 100)?;
     gift.command(&mut rx)?;
-    show_tab(&mut app, Page::Products);
     for kind in [
         Kind::Search,
         Kind::ClearSearch,
-        Kind::Sort(1),
         Kind::Category(2),
         Kind::Product(0),
         Kind::Buy,
     ] {
         assert_eq!(enabled(&mut app, kind), Some(false), "gift, {kind:?}");
     }
+    let mut orders = app
+        .world_mut()
+        .query_filtered::<Has<InteractionDisabled>, With<Combo>>();
+    assert!(orders.iter(app.world()).all(|disabled| disabled));
     show_tab(&mut app, Page::History);
-    assert_eq!(all_enabled(&mut app, Kind::History(false)), [false, false]);
+    assert_eq!(all_enabled(&mut app, Kind::History(false)), [false]);
 
     let (mut app, mut rx, _) = fixture(250)?;
     link(&app)?.store_refresh_products();
     query(&mut rx)?;
-    show_tab(&mut app, Page::Gift);
+    {
+        let mut state = app.world_mut().resource_mut::<State>();
+        state.dialog = Dialog::Transfer;
+        state.dirty = true;
+    }
+    app.update();
     assert_eq!(enabled(&mut app, Kind::GiftControl(0)), Some(false));
     show_tab(&mut app, Page::History);
-    assert_eq!(all_enabled(&mut app, Kind::History(false)), [false, false]);
+    assert_eq!(all_enabled(&mut app, Kind::History(false)), [false]);
     Ok(())
 }
 
@@ -486,8 +502,8 @@ fn crv10_store_completed_notice_ends_with_the_next_choice() -> ResultTest {
         Kind::Product(0),
         Kind::Category(2),
         Kind::Search,
-        Kind::Products,
-        Kind::Ledger(false),
+        Kind::Dismiss,
+        Kind::History(false),
     ] {
         let (mut app, mut rx, outbox, _) = second_page()?;
         click(&mut app, Kind::Product(1))?;
@@ -580,7 +596,7 @@ fn crv10_store_checkout_keeps_store_home() -> ResultTest {
     accept(&outbox, &page(500))?;
     app.update();
     let shown = text(&mut app);
-    assert!(shown.contains("Recent offers"));
+    assert!(shown.contains("Recently Added"));
     assert!(shown.contains("Coin balance: 500"));
     Ok(())
 }
@@ -701,19 +717,21 @@ fn crv10_store_name_change_does_not_take_over_the_gift_recipient() -> ResultTest
     let mut shown = name_page();
     shown.products.remove(0);
     let (mut app, _rx, _outbox) = name_store(&shown)?;
-    click(&mut app, Kind::Gift)?;
-    edit(&mut app, 0, "Recipient Name");
-    edit(&mut app, 1, "1");
-    click(&mut app, Kind::NameChange)?;
+    click(&mut app, Kind::Transfer)?;
+    edit(&mut app, RECIPIENT, "Recipient Name");
+    click(&mut app, Kind::Cancel)?;
+    click(&mut app, Kind::Buy)?;
+    assert!(app.world().resource::<State>().dialog == Dialog::Rename);
     let kept = fields(&app);
-    assert_eq!([&kept[0], &kept[1], &kept[2]], ["", "", ""]);
+    assert_eq!([&kept[HIRELING], &kept[SEX], &kept[NEW_NAME]], ["", "", ""]);
     Ok(())
 }
 
 #[test]
 fn crv10_store_closed_during_the_name_lookup_reopens_with_products() -> ResultTest {
     let (mut app, mut rx, outbox) = name_store(&page(250))?;
-    click(&mut app, Kind::NameChange)?;
+    let offer = wire::CHARACTER_NAME_CHANGE_OFFER;
+    assert!(link(&app)?.store_open_offer("featured", offer));
     assert_eq!(query(&mut rx)?.search, wire::CHARACTER_NAME_CHANGE_OFFER);
     link(&app)?.store_set_open(false);
     app.update();

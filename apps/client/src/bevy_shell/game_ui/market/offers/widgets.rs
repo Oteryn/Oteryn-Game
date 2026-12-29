@@ -1,30 +1,110 @@
-use super::super::widgets::{button as navigation, label, row};
+use super::super::{
+    super::{hud::grouped, parts},
+    tables::{self, Table},
+    widgets::{button as navigation, column, gap, label, line, term},
+};
 use super::*;
-use bevy::{input_focus::tab_navigation::TabIndex, text::TextCursorStyle, ui_widgets::TextInput};
-pub(in super::super) fn select_button(
+use bevy::{
+    input_focus::tab_navigation::TabIndex,
+    text::{EditableTextFilter, TextCursorStyle},
+    ui_widgets::TextInput,
+};
+
+const NAMES: [[&str; 2]; 3] = [
+    ["market.offer.accept.sell", "market.offer.accept.buy"],
+    ["market.offer.cancel.sell", "market.offer.cancel.buy"],
+    ["market.offer.quantity.sell", "market.offer.quantity.buy"],
+];
+
+/// The offers of the open item: both tables with their amounts, and the form below.
+pub(in super::super) fn browse(
     commands: &mut Commands,
     skin: &Skins,
     parent: Entity,
-    key: Key,
-    index: usize,
-) {
-    button(
-        commands,
-        skin,
-        parent,
-        key,
-        Operation::Select(index),
-        "Select offer",
-        &format!("market.offer.select.{index}"),
-    );
-}
-pub(in super::super) fn list(
-    commands: &mut Commands,
-    skin: &Skins,
-    parent: Entity,
-    key: Key,
     panel: &MarketPanel,
+    state: &State,
+    drafts: &mut Drafts,
 ) {
+    let Some(key) = state.key else {
+        return;
+    };
+    for (side, title) in ["Sell Offers:", "Buy Offers:"].into_iter().enumerate() {
+        let head = line(commands, parent);
+        label(commands, skin, head, title);
+        gap(commands, head);
+        let chosen = state.chosen(panel, side);
+        if let Some((_, row)) = &chosen {
+            let maximum = limit(panel, row);
+            let value = state.amounts.get(side).copied().unwrap_or(1);
+            let price = row.price;
+            let sum: Arc<dyn Fn(u32) -> String + Send + Sync> = Arc::new(move |amount| {
+                format!(
+                    "{}: {}",
+                    term("Total"),
+                    grouped(price.saturating_mul(u64::from(amount)))
+                )
+            });
+            let holder = holder(commands, head, 300.);
+            let entity = drafts.keep(
+                commands,
+                holder,
+                DraftRole::Quantity(side, row.offer),
+                |commands| {
+                    let entity = parts::amount(
+                        commands,
+                        skin,
+                        holder,
+                        parts::AmountSpec {
+                            min: maximum.min(1),
+                            max: maximum,
+                            value,
+                            step: 1,
+                            total: sum.clone(),
+                        },
+                    );
+                    commands
+                        .entity(entity)
+                        .try_insert((Name::new(NAMES[2][side]), Quantity::Accept(side)))
+                        .observe(change_amount);
+                    entity
+                },
+            );
+            commands
+                .entity(entity)
+                .entry::<Amount>()
+                .and_modify(move |mut amount| {
+                    amount.limit(maximum.min(1), maximum, value, sum);
+                });
+        }
+        control(
+            commands,
+            skin,
+            head,
+            drafts,
+            Control {
+                key,
+                operation: Operation::Accept(side),
+            },
+            "Accept",
+            NAMES[0][side],
+        );
+        table(commands, skin, parent, panel, state, drafts, side);
+    }
+    form(commands, skin, parent, key, state, drafts);
+}
+
+/// The own offers or the history: a sell and a buy table over the whole window.
+pub(in super::super) fn personal(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    panel: &MarketPanel,
+    state: &State,
+    drafts: &mut Drafts,
+) {
+    let Some(key) = state.key else {
+        return;
+    };
     label(
         commands,
         skin,
@@ -35,248 +115,322 @@ pub(in super::super) fn list(
             "Offer History"
         },
     );
-    let list = super::super::widgets::scroll(
-        commands,
-        parent,
-        Val::Auto,
-        if panel.view == MarketView::Own { 6 } else { 7 },
-    );
-    for index in oteryn_client_ui::market::visible_rows(panel) {
-        let offer = &panel.rows[index];
-        label(
-            commands,
-            skin,
-            list,
-            &format!(
-                "{} · state {}",
-                oteryn_client_ui::market::row_text(offer),
-                offer.state
-            ),
-        );
-        if panel.view == MarketView::Own && offer.state == 1 {
-            select_button(commands, skin, list, key, index);
+    for (side, title) in ["Sell Offers", "Buy Offers"].into_iter().enumerate() {
+        let head = line(commands, parent);
+        let count = state.rows(panel, side).len();
+        label(commands, skin, head, &format!("{} ({count}):", term(title)));
+        gap(commands, head);
+        if panel.view == MarketView::Own {
+            control(
+                commands,
+                skin,
+                head,
+                drafts,
+                Control {
+                    key,
+                    operation: Operation::Cancel(side),
+                },
+                "Cancel Offer",
+                NAMES[1][side],
+            );
         }
-    }
-    if panel.rows.is_empty() {
-        label(commands, skin, list, "No offers on this page");
-    }
-    label(commands, skin, parent, &format!("Page {}", panel.page + 1));
-    let paging = row(commands, parent);
-    for (intent, caption) in [
-        (Intent::PreviousPage, "Previous"),
-        (Intent::NextPage, "Next"),
-        (Intent::Refresh, "Refresh"),
-    ] {
-        navigation(
-            commands,
-            skin,
-            paging,
-            key,
-            Kind::Intent(intent),
-            caption,
-            90.,
-        );
+        table(commands, skin, parent, panel, state, drafts, side);
     }
 }
-// The form projects the same server panel, local item and selection as the enclosing window.
-#[allow(clippy::too_many_arguments)]
-pub(in super::super) fn editor(
+
+fn table(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    panel: &MarketPanel,
+    state: &State,
+    drafts: &mut Drafts,
+    side: usize,
+) {
+    let Some(key) = state.key else {
+        return;
+    };
+    let frame = column(commands, parent, percent(100.));
+    let headings = line(commands, frame);
+    let names: [&[&'static str; 5]; 2] = [
+        &["sell.0", "sell.1", "sell.2", "sell.3", "sell.4"],
+        &["buy.0", "buy.1", "buy.2", "buy.3", "buy.4"],
+    ];
+    for (index, (column, title, width)) in tables::columns(panel.view).iter().enumerate() {
+        let heading = navigation(
+            commands,
+            skin,
+            headings,
+            drafts,
+            key,
+            (Kind::Sort(side, *column), names[side][*column]),
+            title,
+            *width,
+        );
+        commands.entity(heading).try_insert(Node {
+            height: px(17.),
+            border: px(1.).all(),
+            align_items: AlignItems::Center,
+            ..tables::column(*width, index == 0)
+        });
+    }
+    let rows = state.rows(panel, side);
+    let selected = state.chosen(panel, side).map(|(index, _)| index);
+    let number = match panel.view {
+        MarketView::Browse => panel.definition,
+        MarketView::Own => u32::MAX,
+        MarketView::History => u32::MAX - 1,
+    };
+    let names: Vec<_> = rows
+        .iter()
+        .filter(|_| panel.view != MarketView::Browse)
+        .map(|row| state.name(row.definition))
+        .collect();
+    let known = (
+        &rows,
+        names,
+        panel.funds,
+        panel.details.depot_count(panel.definition),
+    );
+    tables::list(
+        commands,
+        drafts,
+        frame,
+        (Table::Offers(side), number),
+        rows.len(),
+        selected,
+        &known,
+    );
+}
+
+fn form(
     commands: &mut Commands,
     skin: &Skins,
     parent: Entity,
     key: Key,
-    panel: &MarketPanel,
-    item: Option<(u32, &str)>,
-    offer: Option<usize>,
-    sell: bool,
+    state: &State,
     drafts: &mut Drafts,
 ) {
-    if panel.view == MarketView::Own {
-        label(
-            commands,
-            skin,
-            parent,
-            &offer.and_then(|index| panel.rows.get(index)).map_or_else(
-                || "Select an own offer to cancel".into(),
-                oteryn_client_ui::market::row_text,
-            ),
-        );
-        button(
-            commands,
-            skin,
-            parent,
-            key,
-            Operation::Cancel,
-            "Cancel selected offer",
-            "market.offer.cancel",
-        );
-        return;
-    }
-    let accept = row(commands, parent);
-    let selected = offer.and_then(|index| panel.rows.get(index));
-    label(
-        commands,
-        skin,
-        accept,
-        &selected.map_or_else(
-            || "Select a buy or sell offer to accept".into(),
-            |offer| {
-                if limit(panel, offer) == 0 {
-                    return "No items available to accept this buy offer".into();
-                }
-                format!(
-                    "{} · Accept quantity: 1–{}",
-                    oteryn_client_ui::market::row_text(offer),
-                    limit(panel, offer)
-                )
+    let sell = selling(state);
+    let area = commands
+        .spawn((
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                column_gap: px(16.),
+                ..default()
             },
-        ),
-    );
-    let quantity = drafts.field(
+            ChildOf(parent),
+        ))
+        .id();
+    let left = column(commands, area, px(360.));
+    let types = line(commands, left);
+    label(commands, skin, types, "Create Offer:");
+    for (side, caption, name) in [
+        (true, "Sell", "market.create.sell"),
+        (false, "Buy", "market.create.buy"),
+    ] {
+        let radio = commands
+            .spawn((
+                bevy::ui_widgets::Button,
+                bevy::picking::hover::Hovered::default(),
+                TabIndex(0),
+                source::checkbox_row(false),
+                Control {
+                    key,
+                    operation: Operation::Sell(side),
+                },
+                Name::new(name),
+                ChildOf(types),
+            ))
+            .observe(activate)
+            .id();
+        if side == sell {
+            commands.entity(radio).try_insert(bevy::ui::Checked);
+        }
+        commands.spawn((
+            source::checkbox_indicator(if side == sell {
+                skin.checked.clone()
+            } else {
+                skin.unchecked.clone()
+            }),
+            ChildOf(radio),
+        ));
+        tables::text(commands, skin, radio, term(caption), None);
+    }
+    let amounts = line(commands, left);
+    let caption = label(commands, skin, amounts, "Amount:");
+    commands.entity(caption).try_insert(fixed(80.));
+    let holder = holder(commands, amounts, 270.);
+    drafts.keep(
         commands,
-        DraftRole::Quantity(selected.map(|offer| offer.offer)),
-        "1",
+        holder,
+        DraftRole::CreateAmount(state.form_epoch),
         |commands| {
-            field(
+            let entity = parts::amount(
                 commands,
                 skin,
-                Field::Quantity,
-                "1",
-                "market.offer.quantity",
-            )
+                holder,
+                parts::AmountSpec {
+                    min: 1,
+                    max: 64_000,
+                    value: 1,
+                    step: 1,
+                    total: no_total(),
+                },
+            );
+            commands
+                .entity(entity)
+                .try_insert((Name::new("market.create.amount"), Quantity::Create))
+                .observe(change_amount);
+            entity
         },
     );
-    commands.entity(accept).add_child(quantity);
-    button(
+    let prices = line(commands, left);
+    let caption = label(
         commands,
         skin,
-        accept,
-        key,
-        Operation::Accept,
-        "Accept selected offer",
-        "market.offer.accept",
+        prices,
+        if sell { "Piece Price:" } else { "Price:" },
     );
-    label(
+    commands.entity(caption).try_insert(fixed(80.));
+    drafts.keep(
         commands,
-        skin,
-        parent,
-        &format!(
-            "Create offer: {}",
-            item.map_or("select an item", |(_, name)| name)
-        ),
+        prices,
+        DraftRole::Price(state.form_epoch),
+        |commands| price(commands, skin, prices),
     );
-    let types = row(commands, parent);
-    button(
-        commands,
-        skin,
-        types,
-        key,
-        Operation::Sell(false),
-        oteryn_client_ui::tr!("Buy"),
-        "market.create.buy",
-    );
-    button(
-        commands,
-        skin,
-        types,
-        key,
-        Operation::Sell(true),
-        oteryn_client_ui::tr!("Sell"),
-        "market.create.sell",
-    );
-    let form = row(commands, parent);
-    for (kind, caption, name) in [
-        (Field::Amount, "Amount", "market.create.amount"),
+    drafts.keep(commands, left, DraftRole::Anonymous, |commands| {
+        let entity = parts::check_box(commands, skin, left, term("Anonymous"), state.anonymous);
+        commands
+            .entity(entity)
+            .try_insert(Name::new("market.create.anonymous"))
+            .observe(change_anonymity);
+        entity
+    });
+
+    let right = column(commands, area, Val::Auto);
+    for (title, preview, name) in [
         (
-            Field::Price,
-            "Price per piece (gold)",
-            "market.create.price",
+            if sell { "Gross Profit:" } else { "Price:" },
+            Preview::Gross,
+            "market.create.gross",
+        ),
+        ("Fee:", Preview::Fee, "market.create.fee"),
+        (
+            if sell {
+                "Total Profit:"
+            } else {
+                "Total Price:"
+            },
+            Preview::Total,
+            "market.create.total",
         ),
     ] {
-        let initial = "1";
-        label(commands, skin, form, caption);
-        let editor = drafts.field(
-            commands,
-            DraftRole::Offer(item.map(|(definition, _)| definition), kind),
-            initial,
-            |commands| field(commands, skin, kind, initial, name),
-        );
-        commands.entity(form).add_child(editor);
+        let sums = line(commands, right);
+        let caption = label(commands, skin, sums, title);
+        commands.entity(caption).try_insert(fixed(90.));
+        let value = tables::text(commands, skin, sums, "0", None);
+        commands
+            .entity(value)
+            .try_insert((preview, Name::new(name)));
     }
-    let warning = commands
-        .spawn((
-            Preview::PriceWarning,
-            source::text("", source::font(skin.font.clone(), false)),
-        ))
-        .try_insert(TextColor(Color::srgb(1., 0.3, 0.3)))
-        .id();
-    commands.entity(parent).add_child(warning);
-    let summary = commands
-        .spawn((
-            Preview::Summary,
-            source::text(
-                if sell { "Sell offer" } else { "Buy offer" },
-                source::font(skin.font.clone(), false),
-            ),
-        ))
-        .id();
-    commands.entity(parent).add_child(summary);
-    button(
+    for (preview, ink) in [
+        (Preview::Hint, None),
+        (Preview::Warning, Some(Color::srgb(1., 0.3, 0.3))),
+    ] {
+        let value = tables::text(commands, skin, right, "", ink);
+        commands
+            .entity(value)
+            .try_insert((preview, TextLayout::default()));
+    }
+    let end = line(commands, right);
+    gap(commands, end);
+    control(
         commands,
         skin,
-        parent,
-        key,
-        Operation::Create,
-        "Confirm create offer",
+        end,
+        drafts,
+        Control {
+            key,
+            operation: Operation::Create,
+        },
+        "Create",
         "market.create.confirm",
     );
 }
-fn field(commands: &mut Commands, skin: &Skins, kind: Field, value: &str, name: &str) -> Entity {
-    let mut text = EditableText::new(value);
-    text.max_characters = Some(20);
+
+fn fixed(width: f32) -> Node {
+    Node {
+        width: px(width),
+        flex_shrink: 0.,
+        ..default()
+    }
+}
+
+/// The amount control takes the width of its parent.
+fn holder(commands: &mut Commands, parent: Entity, width: f32) -> Entity {
     commands
         .spawn((
-            kind,
-            Name::new(name.to_owned()),
+            Node {
+                flex_direction: FlexDirection::Column,
+                ..fixed(width)
+            },
+            ChildOf(parent),
+        ))
+        .id()
+}
+
+fn price(commands: &mut Commands, skin: &Skins, parent: Entity) -> Entity {
+    let mut text = EditableText::new("");
+    text.max_characters = Some(12);
+    commands
+        .spawn((
+            Price,
+            Name::new("market.create.price"),
             TextInput,
             text,
+            EditableTextFilter::new(|letter| letter.is_ascii_digit()),
             source::font(skin.font.clone(), false),
             TextColor(source::TEXT_COLOR),
             TextLayout::no_wrap(),
             TextCursorStyle::default(),
             TabIndex(0),
             Node {
-                width: px(125.),
-                height: px(25.),
-                padding: px(4.).all(),
-                flex_shrink: 0.,
-                ..default()
+                height: px(20.),
+                padding: UiRect::axes(px(4.), px(3.)),
+                ..fixed(150.)
             },
             source::frame(skin.inset.clone(), [1.; 4]),
+            ChildOf(parent),
         ))
         .id()
 }
-fn button(
+
+fn control(
     commands: &mut Commands,
     skin: &Skins,
     parent: Entity,
-    key: Key,
-    operation: Operation,
+    drafts: &mut Drafts,
+    control: Control,
     caption: &str,
-    name: &str,
+    name: &'static str,
 ) {
-    let entity = commands
-        .spawn((
-            source::button(skin.buttons.clone(), 160.),
-            Control { key, operation },
-            Name::new(name.to_owned()),
-            InteractionDisabled,
-        ))
-        .observe(activate)
-        .id();
-    let text = commands
-        .spawn(source::button_caption(caption, skin.font.clone()))
-        .id();
-    commands.entity(entity).add_child(text);
-    commands.entity(parent).add_child(entity);
+    let entity = drafts.keep(commands, parent, DraftRole::Button(name), |commands| {
+        let entity = commands
+            .spawn((
+                source::button(skin.buttons.clone(), 80.),
+                Name::new(name),
+                InteractionDisabled,
+                ChildOf(parent),
+            ))
+            .observe(activate)
+            .id();
+        commands.spawn((
+            source::button_caption(term(caption), skin.font.clone()),
+            ChildOf(entity),
+        ));
+        entity
+    });
+    commands.entity(entity).try_insert(control);
 }

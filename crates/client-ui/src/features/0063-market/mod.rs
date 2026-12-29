@@ -11,7 +11,7 @@ mod state;
 mod view;
 pub use input::{coin_open_key, edit_details, open_key};
 pub use protocol::{Intent, apply_result, request};
-pub use state::{MarketPanel, MarketView};
+pub use state::{Described, MarketPanel, MarketView};
 pub use view::{coin_panel_text, panel_text, row_text, table_selection, visible_rows};
 
 #[cfg(test)]

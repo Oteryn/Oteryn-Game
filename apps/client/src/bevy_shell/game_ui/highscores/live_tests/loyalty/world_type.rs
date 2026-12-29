@@ -119,6 +119,7 @@ fn typed_scenario(
             assert!(highlighted(app, "Account Hero"));
             assert!(has_action(app, Kind::Own));
             click(app, Kind::WorldType(Some(filter)))?;
+            click(app, Kind::Submit)?;
             check(app)
         },
     )

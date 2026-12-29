@@ -1,4 +1,6 @@
-use super::*;
+use super::{state::busy, *};
+use crate::bevy_shell::pending_text::editing;
+use oteryn_client_ui::market::details::Filter;
 #[derive(Clone, Copy)]
 pub(super) enum Kind {
     Close,
@@ -10,7 +12,16 @@ pub(super) enum Kind {
     Potions,
     Search,
     Category(usize),
+    Depot(bool),
+    /// The option of the class or tier box; the first one sets no limit.
+    Class(usize),
+    Tier(usize),
+    /// A row of the loaded catalogue.
     Item(usize),
+    /// A row of the table of a side.
+    Offer(usize, usize),
+    Sort(usize, usize),
+    ClearSearch,
     Catalogue(i32),
     Book(i32),
     Statistics,
@@ -18,13 +29,6 @@ pub(super) enum Kind {
     Browse,
 }
 
-fn editing(text: &EditableText) -> bool {
-    text.pending_paste.is_some()
-        || text
-            .pending_edits
-            .iter()
-            .any(bevy::text::TextEdit::is_destructive)
-}
 pub(super) fn submit(
     owner: &HostOwner,
     state: &mut State,
@@ -86,13 +90,244 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
         play.link.market_set_open(false);
         return true;
     }
-    if !panel.selected || panel.details.pending.is_some() || panel.pending.is_some() {
+    if !panel.selected {
         return false;
     }
+    let mut filter = state
+        .want
+        .clone()
+        .unwrap_or_else(|| panel.details.filter.clone());
+    match action.kind {
+        Kind::Sort(side, column) => {
+            state.sort_by(side, column);
+            return true;
+        }
+        Kind::Offer(side, index) => {
+            let rows = state.rows(&panel, side);
+            let (Some(row), true) = (rows.get(index), side < state.offers.len()) else {
+                return false;
+            };
+            (state.offers[side], state.prices[side]) = (Some(row.offer), row.price);
+            state.amounts[side] = 1;
+            state.dirty = true;
+            return true;
+        }
+        Kind::Item(index) => return choose_item(play, state, &panel, index),
+        Kind::Hands(hand) => {
+            let changed = play.link.market_toggle_hands(hand);
+            // The weapon positions are looked up page by page, from the first one on.
+            if changed && panel.details.page > 0 {
+                state.asked_items = None;
+                state.want = Some(filter);
+            }
+            return changed;
+        }
+        Kind::Search => {
+            // The search covers every category.
+            filter.search = search.into();
+            filter.category = None;
+        }
+        Kind::ClearSearch => {
+            filter.search.clear();
+            state.search_epoch += 1;
+        }
+        Kind::Category(index) => {
+            filter.category = match index.checked_sub(1) {
+                None => None,
+                Some(index) => {
+                    let Some(category) = state.categories.get(index) else {
+                        return false;
+                    };
+                    Some(category.clone())
+                }
+            };
+            filter.search.clear();
+            filter.forge_class = None;
+            filter.forge_tier = None;
+            state.search_epoch += 1;
+            if let Some(hand) = panel
+                .hand_filter
+                .filter(|_| !weapons(filter.category.as_deref()))
+            {
+                play.link.market_toggle_hands(hand);
+            }
+            state.dirty = true;
+        }
+        Kind::Depot(only) => filter.depot_only = only,
+        Kind::Class(option) => filter.forge_class = option_value(option),
+        Kind::Tier(option) => filter.forge_tier = option_value(option),
+        Kind::MyLevel | Kind::MyVocation => {
+            if !character_filter(play, state, action, &mut filter) {
+                return false;
+            }
+        }
+        _ => return command(owner, play, state, &panel, action),
+    }
     state.character_filter = None;
+    look_up(play, state, &panel, filter)
+}
+
+fn option_value(option: usize) -> Option<u8> {
+    option
+        .checked_sub(1)
+        .and_then(|value| u8::try_from(value).ok())
+}
+
+/// OTClient offers the one-handed and two-handed filters only in these categories.
+pub(super) fn weapons(category: Option<&str>) -> bool {
+    const WEAPONS: [&str; 6] = [
+        "axes",
+        "clubs",
+        "distance weapons",
+        "fist weapons",
+        "swords",
+        "wands and rods",
+    ];
+    category.is_some_and(|name| WEAPONS.contains(&name.to_lowercase().as_str()))
+}
+
+/// Reads the catalogue with this filter now, or right after the answer that is on its way.
+fn look_up(play: &ActivePlay, state: &mut State, panel: &MarketPanel, filter: Filter) -> bool {
+    if !filter.valid() {
+        return false;
+    }
+    state.asked_items = None;
+    state.dirty = true;
+    if busy(panel) {
+        state.want = Some(filter);
+        return true;
+    }
+    state.want = None;
+    play.link
+        .market_query(MarketQuery::Catalogue { filter, page: 0 })
+}
+
+fn choose_item(play: &ActivePlay, state: &mut State, panel: &MarketPanel, index: usize) -> bool {
+    let Some(ware) = state
+        .wares
+        .get(index)
+        .filter(|ware| panel.matches_hand_filter(ware.definition))
+        .cloned()
+    else {
+        return false;
+    };
+    if busy(panel) {
+        state.next = Some(ware.definition);
+    } else if !play.link.market_open_catalogue_book(ware.definition) {
+        return false;
+    }
+    state.select(ware);
+    true
+}
+
+/// Sets the character's level or vocation, or drops that filter when it is set.
+fn character_filter(
+    play: &ActivePlay,
+    state: &mut State,
+    action: Action,
+    filter: &mut Filter,
+) -> bool {
+    if matches!(action.kind, Kind::MyLevel) {
+        filter.minimum_level = None;
+        if filter.maximum_level.take().is_some() {
+            return true;
+        }
+        let Some(level) = play.link.spellbook_actor_level() else {
+            let skills = play.link.skill_progress_panel();
+            if skills.complete_selected {
+                if !skills.pending {
+                    play.link.skill_progress_request();
+                }
+                state.character_filter = Some(action);
+            }
+            return false;
+        };
+        filter.maximum_level = Some(u16::try_from(level).unwrap_or(u16::MAX));
+        return true;
+    }
+    if filter.vocation.take().is_some() {
+        return true;
+    }
+    // General Stats includes promotions. Market filters use the base vocation.
+    let character = play.link.cyclopedia_character_panel();
+    let (hud_vocation, hud_pending) = play.link.own_hud_vocation();
+    let vocation = character
+        .vocation_id
+        .filter(|_| character.target.is_none())
+        .or(hud_vocation);
+    let family = match vocation {
+        Some(1) => 6,
+        Some(2 | 3) => 1,
+        Some(4 | 5) => 5,
+        Some(6 | 7) => 2,
+        Some(8 | 9) => 4,
+        Some(10 | 11) => 3,
+        None if character.selected && character.extensions.vocation => {
+            use oteryn_client_runtime::cyclopedia_character::CharacterTab;
+            use oteryn_client_ui::cyclopedia_character::Intent;
+            let independent = character.request_pending()
+                || character.target.is_some()
+                || character.tab != CharacterTab::GeneralStats
+                || hud_pending;
+            let requested = if independent {
+                hud_pending || play.link.request_hud_stamina()
+            } else {
+                play.link
+                    .market_character_request(Intent::SelectTab(CharacterTab::GeneralStats))
+            };
+            if requested {
+                state.character_filter = Some(action);
+            }
+            return false;
+        }
+        _ => return false,
+    };
+    filter.vocation = Some(family);
+    true
+}
+
+/// The buttons that leave the filters alone.
+fn command(
+    owner: &HostOwner,
+    play: &ActivePlay,
+    state: &mut State,
+    panel: &MarketPanel,
+    action: Action,
+) -> bool {
+    match action.kind {
+        Kind::Funds => return play.link.market_request_funds(),
+        Kind::Potions => return play.link.market_open_potions(),
+        Kind::Coins => {
+            return owner.phase == crate::bevy_shell::owner::Phase::Playing
+                && !play.view.gameplay_input_blocked(&play.link)
+                && play.link.coin_market_open_bound();
+        }
+        Kind::Statistics if panel.view == MarketView::Browse => {
+            if panel.book_definition().is_none() {
+                return false;
+            }
+            // The page opens at once with what the book brought.
+            state.details_tab = true;
+            state.dirty = true;
+        }
+        _ => {}
+    }
+    if busy(panel) {
+        // A read the window started itself must not swallow the click.
+        if matches!(action.kind, Kind::Browse | Kind::Intent(_)) && !panel.trade_pending() {
+            state.queued = Some(action.kind);
+        }
+        return false;
+    }
     let query = match action.kind {
         Kind::Intent(intent) => {
+            state.details_tab = false;
             play.link.market_request(intent);
+            return true;
+        }
+        Kind::Browse if panel.view == MarketView::Browse => {
+            state.details_tab = false;
+            state.dirty = true;
             return true;
         }
         Kind::Browse => {
@@ -101,119 +336,18 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
                     definition,
                     page: 0,
                 }
-            } else if panel.view != MarketView::Browse {
+            } else {
                 play.link.market_request(Intent::Wares);
                 return true;
-            } else {
-                MarketQuery::Catalogue {
-                    filter: panel.details.filter.clone(),
-                    page: 0,
-                }
             }
-        }
-        Kind::Hands(hand) => return play.link.market_toggle_hands(hand),
-        Kind::Funds => return play.link.market_request_funds(),
-        Kind::Potions => {
-            return play.link.market_open_potions();
-        }
-        Kind::MyLevel | Kind::MyVocation => {
-            let mut filter = panel.details.filter.clone();
-            if matches!(action.kind, Kind::MyLevel) {
-                let Some(level) = play.link.spellbook_actor_level() else {
-                    let skills = play.link.skill_progress_panel();
-                    if skills.complete_selected {
-                        if !skills.pending {
-                            play.link.skill_progress_request();
-                        }
-                        state.character_filter = Some(action);
-                    }
-                    return false;
-                };
-                let maximum = u16::try_from(level).unwrap_or(u16::MAX);
-                filter.maximum_level = (filter.maximum_level != Some(maximum)).then_some(maximum);
-                filter.minimum_level = None;
-            } else {
-                // General Stats includes promotions. Market filters use the base vocation.
-                let character = play.link.cyclopedia_character_panel();
-                let (hud_vocation, hud_pending) = play.link.own_hud_vocation();
-                let vocation = character
-                    .vocation_id
-                    .filter(|_| character.target.is_none())
-                    .or(hud_vocation);
-                let family = match vocation {
-                    Some(1) => 6,
-                    Some(2 | 3) => 1,
-                    Some(4 | 5) => 5,
-                    Some(6 | 7) => 2,
-                    Some(8 | 9) => 4,
-                    Some(10 | 11) => 3,
-                    None if character.selected && character.extensions.vocation => {
-                        use oteryn_client_runtime::cyclopedia_character::CharacterTab;
-                        use oteryn_client_ui::cyclopedia_character::Intent;
-                        let independent = character.request_pending()
-                            || character.target.is_some()
-                            || character.tab != CharacterTab::GeneralStats
-                            || hud_pending;
-                        let requested = if independent {
-                            hud_pending || play.link.request_hud_stamina()
-                        } else {
-                            play.link.market_character_request(Intent::SelectTab(
-                                CharacterTab::GeneralStats,
-                            ))
-                        };
-                        if requested {
-                            state.character_filter = Some(action);
-                        }
-                        return false;
-                    }
-                    _ => return false,
-                };
-                filter.vocation = (filter.vocation != Some(family)).then_some(family);
-            }
-            MarketQuery::Catalogue { filter, page: 0 }
-        }
-        Kind::Search => {
-            let mut filter = panel.details.filter.clone();
-            filter.search = search.into();
-            MarketQuery::Catalogue { filter, page: 0 }
-        }
-        Kind::Category(index) => {
-            let mut filter = panel.details.filter.clone();
-            filter.category = if index == 0 {
-                None
-            } else {
-                let Some(category) = panel.details.categories.get(index - 1) else {
-                    return false;
-                };
-                Some(category.clone())
-            };
-            MarketQuery::Catalogue { filter, page: 0 }
-        }
-        Kind::Item(index) => {
-            let Some(ware) = panel
-                .details
-                .items
-                .get(index)
-                .filter(|w| panel.matches_hand_filter(w.definition))
-            else {
-                return false;
-            };
-            if !play.link.market_open_catalogue_book(ware.definition) {
-                return false;
-            }
-            state.details_tab = false;
-            state.selected = Some(ware.clone());
-            state.dirty = true;
-            return true;
         }
         Kind::Catalogue(delta) => {
             if delta > 0 && !panel.details.has_next {
                 return false;
             }
-            let page = panel.details.page.saturating_add_signed(delta);
             MarketQuery::Catalogue {
                 filter: panel.details.filter.clone(),
-                page,
+                page: panel.details.page.saturating_add_signed(delta),
             }
         }
         Kind::Book(delta) => {
@@ -231,33 +365,15 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
             };
             MarketQuery::Book { definition, page }
         }
-        Kind::Statistics => {
+        Kind::Statistics if panel.view == MarketView::Browse => {
             let Some(definition) = panel.book_definition() else {
                 return false;
             };
-            // Personal listings must reopen the retained book first.
-            if panel.view == MarketView::Browse {
-                MarketQuery::Statistics { definition }
-            } else {
-                MarketQuery::Book {
-                    definition,
-                    page: 0,
-                }
-            }
+            MarketQuery::Statistics { definition }
         }
-        Kind::Close => return false,
-        Kind::Coins => {
-            return owner.phase == crate::bevy_shell::owner::Phase::Playing
-                && !play.view.gameplay_input_blocked(&play.link)
-                && play.link.coin_market_open_bound();
-        }
+        _ => return false,
     };
-    let accepted = play.link.market_query(query);
-    if accepted && matches!(action.kind, Kind::Statistics | Kind::Browse | Kind::Book(_)) {
-        state.details_tab = matches!(action.kind, Kind::Statistics);
-        state.dirty = true;
-    }
-    accepted
+    play.link.market_query(query)
 }
 
 pub(super) fn finish_character_filter(owner: &HostOwner, state: &mut State) {

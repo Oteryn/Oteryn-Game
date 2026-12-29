@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn production_market_charts_server_prices_and_clears_stale_statistics() -> TestResult {
+fn the_details_page_lists_server_prices_and_clears_stale_statistics() -> TestResult {
     let (mut app, mut commands, outbox, root) = app()?;
     app.init_resource::<InputFocus>()
         .insert_resource(Skins {
@@ -48,44 +48,27 @@ fn production_market_charts_server_prices_and_clears_stale_statistics() -> TestR
         })?,
     );
     app.update();
-    assert_eq!(
-        section_display(&mut app, "market.book"),
-        Some(Display::Flex)
+    assert!(find_named(&mut app, "market.offers.sell").is_ok());
+    assert!(find_named(&mut app, "market.details").is_err());
+    click_control(&mut app, "market.tab.details")?;
+    assert!(find_named(&mut app, "market.offers.sell").is_err());
+    let expected = [
+        ("Required level", "30"),
+        ("Number of Transactions", "2"),
+        ("Highest Price", "300"),
+        ("Average Price", "200"),
+        ("Lowest Price", "100"),
+        ("Number of Transactions", "2"),
+        ("Highest Price", "300"),
+        ("Average Price", "200"),
+        ("Lowest Price", "100"),
+    ];
+    assert_eq!(lines(&mut app)?, expected.map(owned));
+    outbox.bevy_market_reply(
+        &feature(&mut commands)?,
+        &result(&wire::Reply::Refused { code: 15 })?,
     );
-    assert_eq!(
-        section_display(&mut app, "market.details"),
-        Some(Display::None)
-    );
-    let ranges: Vec<Node> = app
-        .world_mut()
-        .query::<(&Name, &Node)>()
-        .iter(app.world())
-        .filter(|(name, _)| name.as_str() == "market.price.range")
-        .map(|(_, node)| node.clone())
-        .collect();
-    assert_eq!(
-        ranges.len(),
-        2,
-        "both server sides must have a graphical range"
-    );
-    assert_eq!(ranges[0].left, percent(100. / 3.));
-    assert_eq!(ranges[0].width, percent(200. / 3.));
-    let averages: Vec<Val> = app
-        .world_mut()
-        .query::<(&Name, &Node)>()
-        .iter(app.world())
-        .filter(|(name, _)| name.as_str() == "market.price.average")
-        .map(|(_, node)| node.left)
-        .collect();
-    assert_eq!(averages, vec![percent(200. / 3.); 2]);
-    let texts: Vec<String> = app
-        .world_mut()
-        .query::<&Text>()
-        .iter(app.world())
-        .map(|text| text.0.clone())
-        .collect();
-    assert!(texts.iter().any(|text| text.contains("Required level: 30")));
-    assert!(texts.iter().any(|text| text.contains("0–300 gold")));
+    app.update();
 
     let host = app.world().non_send::<HostOwner>();
     assert!(
@@ -99,19 +82,18 @@ fn production_market_charts_server_prices_and_clears_stale_statistics() -> TestR
             })
     );
     app.update();
-    assert_eq!(
-        app.world_mut()
-            .query::<&Name>()
-            .iter(app.world())
-            .filter(|name| name.as_str() == "market.price.range")
-            .count(),
-        0
+    assert!(
+        find_named(&mut app, "market.details").is_err()
+            || lines(&mut app)?
+                .iter()
+                .all(|(name, _)| name != "Highest Price"),
+        "the prices of the other item stay"
     );
     Ok(())
 }
 
 #[test]
-fn production_market_charts_flat_prices_and_preserves_empty_sides() -> TestResult {
+fn the_details_page_lists_one_price_and_an_empty_side() -> TestResult {
     let (mut app, mut commands, outbox, root) = app()?;
     app.init_resource::<InputFocus>()
         .insert_resource(Skins {
@@ -158,36 +140,19 @@ fn production_market_charts_flat_prices_and_preserves_empty_sides() -> TestResul
         })?,
     );
     app.update();
-    let markers: Vec<Val> = app
-        .world_mut()
-        .query::<(&Name, &Node)>()
-        .iter(app.world())
-        .filter(|(name, _)| name.as_str() == "market.price.average")
-        .map(|(_, node)| node.left)
-        .collect();
-    assert_eq!(markers, vec![percent(100.)]);
-    // A single-price range at the ceiling must be pulled back inside the clipped track.
-    let ranges: Vec<(Val, Val)> = app
-        .world_mut()
-        .query::<(&Name, &Node)>()
-        .iter(app.world())
-        .filter(|(name, _)| name.as_str() == "market.price.range")
-        .map(|(_, node)| (node.left, node.margin.left))
-        .collect();
-    assert_eq!(ranges, vec![(percent(100.), px(-2.))]);
-    assert!(
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|text| text.0 == "Sell offers: no completed trades")
-    );
-    let refresh = app
-        .world_mut()
-        .query::<(Entity, &Action)>()
-        .iter(app.world())
-        .find_map(|(entity, action)| matches!(action.kind, Kind::Statistics).then_some(entity))
-        .ok_or("refresh statistics button")?;
-    app.world_mut().trigger(Activate { entity: refresh });
+    click_control(&mut app, "market.tab.details")?;
+    let expected = [
+        ("Required level", "30"),
+        ("Number of Transactions", "1"),
+        ("Highest Price", "999,999,999,999"),
+        ("Average Price", "999,999,999,999"),
+        ("Lowest Price", "999,999,999,999"),
+        ("Number of Transactions", "0"),
+        ("Highest Price", "-"),
+        ("Average Price", "-"),
+        ("Lowest Price", "-"),
+    ];
+    assert_eq!(lines(&mut app)?, expected.map(owned));
     let command = feature(&mut commands)?;
     outbox.bevy_market_reply(
         &command,
@@ -198,38 +163,35 @@ fn production_market_charts_flat_prices_and_preserves_empty_sides() -> TestResul
         }))?,
     );
     app.update();
-    assert_eq!(
-        section_display(&mut app, "market.book"),
-        Some(Display::None)
-    );
-    assert_eq!(
-        section_display(&mut app, "market.details"),
-        Some(Display::Flex)
-    );
-    assert_eq!(
-        section_display(&mut app, "market.editor"),
-        Some(Display::None)
-    );
-    assert_eq!(
-        app.world_mut()
-            .query::<&Name>()
-            .iter(app.world())
-            .filter(|name| name.as_str() == "market.price.average")
-            .count(),
-        0
-    );
     assert!(
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|text| text.0 == "No completed prices to chart")
+        lines(&mut app)?
+            .iter()
+            .skip(1)
+            .all(|(_, value)| value == "0" || value == "-"),
+        "the newer answer has no completed trade"
     );
     Ok(())
 }
 
-fn section_display(app: &mut App, target: &str) -> Option<Display> {
-    app.world_mut()
-        .query::<(&Name, &Node)>()
-        .iter(app.world())
-        .find_map(|(name, node)| (name.as_str() == target).then_some(node.display))
+fn owned((name, value): (&str, &str)) -> (String, String) {
+    (name.to_owned(), value.to_owned())
+}
+
+/// The lines of the Details page that have a name and a value.
+fn lines(app: &mut App) -> Result<Vec<(String, String)>, Box<dyn std::error::Error>> {
+    let page = find_named(app, "market.details")?;
+    let world = app.world();
+    let children = |entity| {
+        world
+            .get::<Children>(entity)
+            .into_iter()
+            .flat_map(|children| children.iter())
+    };
+    let text = |entity| world.get::<Text>(entity).map(|text| text.0.clone());
+    Ok(children(page)
+        .filter_map(|line| {
+            let mut parts = children(line).filter_map(text);
+            Some((parts.next()?, parts.next()?))
+        })
+        .collect())
 }

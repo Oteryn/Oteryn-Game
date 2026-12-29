@@ -5,16 +5,6 @@ use crate::play::{
 };
 use oteryn_client_ui::market::{Intent, request};
 impl PlayLink {
-    #[cfg(bevy_shell)]
-    pub(crate) fn market_buy_bound(
-        &self,
-        expected: &oteryn_client_ui::market::MarketPanel,
-        offer: &oteryn_client_runtime::market::market::MarketRow,
-        amount: u32,
-    ) -> bool {
-        offer.side == 2 && self.market_accept_bound(expected, offer, amount)
-    }
-
     /// Accepts an offer from the same panel snapshot used to display the control.
     #[cfg(bevy_shell)]
     pub(crate) fn market_accept_bound(
@@ -176,6 +166,31 @@ impl PlayLink {
         {
             enqueue_refresh(&mut mailbox, &self.commands);
         }
+    }
+
+    /// Reads the next page of the shown own offers or history.
+    #[cfg(bevy_shell)]
+    pub(crate) fn market_next_personal_page(&self) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        if !mailbox.market.open
+            || mailbox.market_shutdown
+            || mailbox.market_shortcut.is_busy()
+            || mailbox.market.details.pending.is_some()
+        {
+            return false;
+        }
+        let Some(command) = mailbox.market.request_next_page() else {
+            return false;
+        };
+        send_market(&mut mailbox.market, &self.commands, command)
+    }
+
+    /// Cancels this own offer, which can be on an earlier page than the last one read.
+    #[cfg(bevy_shell)]
+    pub(crate) fn market_cancel_offer(&self, offer: [u8; 16]) {
+        let mut mailbox = lock(&self.mailbox);
+        mailbox.market.selected_offer = Some(offer);
+        enqueue(&mut mailbox, &self.commands, Intent::CancelOffer);
     }
 
     pub fn market_stashback(&self) -> bool {

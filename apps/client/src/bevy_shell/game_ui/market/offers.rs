@@ -1,67 +1,53 @@
-//! Offer editing uses the retained market intents and the currently displayed server rows.
+//! Taking, creating and cancelling offers. Every step uses the panel the player sees; the depot,
+//! the gold and the settlement stay with the server.
 mod widgets;
-use super::widgets::{FilterApply, FilterDepot, FilterEditor, FilterKind};
-use super::*;
+use super::{super::parts::Amount, state::limit, *};
 use crate::bevy_shell::pending_text::editing;
-use bevy::ui::InteractionDisabled;
-use oteryn_client_ui::market::{
-    details::DepotCount,
-    market::{self, MarketRow},
-};
-pub(super) use widgets::{editor, list, select_button};
+use bevy::{ui::InteractionDisabled, ui_widgets::ValueChange};
+use oteryn_client_ui::market::{details::DepotCount, market};
+use std::sync::Arc;
+pub(super) use widgets::{browse, personal};
+
 #[derive(Clone, Copy, Component)]
 struct Control {
     key: Key,
     operation: Operation,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Operation {
-    Select(usize),
-    Cancel,
-    Accept,
+    Accept(usize),
+    Cancel(usize),
     Create,
     Sell(bool),
 }
+/// The field of the piece price.
+#[derive(Component)]
+pub(super) struct Price;
+/// Which amount an amount control sets.
 #[derive(Clone, Copy, Component, PartialEq, Eq)]
-pub(super) enum Field {
-    Amount,
-    Price,
-    Quantity,
+enum Quantity {
+    Accept(usize),
+    Create,
 }
-#[derive(Component)]
+/// A line of the form that follows the typed price and the amount.
+#[derive(Clone, Copy, Component)]
 enum Preview {
-    Summary,
-    PriceWarning,
+    Gross,
+    Fee,
+    Total,
+    Hint,
+    Warning,
 }
 #[derive(Resource, Default)]
-struct Pending(Option<(Entity, Control, Vec<Entity>)>);
-#[derive(Resource, Default)]
-struct Anonymity {
-    generation: Option<u64>,
-    enabled: bool,
-}
-impl Anonymity {
-    fn value(&self, generation: u64) -> bool {
-        self.generation == Some(generation) && self.enabled
-    }
-}
-#[derive(Component)]
-struct Anonymous(Key);
-#[derive(Component)]
-struct AnonymousIndicator;
+struct Pending(Option<(Entity, Control)>);
 
-#[derive(Resource, Default)]
-pub(super) struct PendingFilter(pub Option<(Key, Entity)>);
 pub(super) fn install(app: &mut App) {
-    app.init_resource::<Pending>()
-        .init_resource::<Anonymity>()
-        .init_resource::<PendingFilter>()
-        .add_systems(
-            PostUpdate,
-            (finish, validate, sync_anonymity, finish_filter)
-                .chain()
-                .after(bevy::text::EditableTextSystems),
-        );
+    app.init_resource::<Pending>().add_systems(
+        PostUpdate,
+        (finish, validate)
+            .chain()
+            .after(bevy::text::EditableTextSystems),
+    );
 }
 pub(super) fn current(owner: &HostOwner, state: &State, key: Key) -> Option<MarketPanel> {
     let play = owner.play.as_ref()?;
@@ -79,56 +65,30 @@ pub(super) fn current(owner: &HostOwner, state: &State, key: Key) -> Option<Mark
         && state.seen.as_ref() == Some(&panel))
     .then_some(panel)
 }
-fn selected<'a>(state: &State, panel: &'a MarketPanel) -> Option<&'a MarketRow> {
-    panel.rows.get(state.offer?).filter(|row| {
-        panel.offer_selectable(row) && row.amount > 0 && row.price > 0 && matches!(row.side, 1 | 2)
-    })
-}
-fn limit(panel: &MarketPanel, row: &MarketRow) -> u32 {
-    let maximum = row.amount.min(64_000);
-    if row.side == 1 {
-        panel.sale_limit(row.definition, maximum)
-    } else {
-        maximum
-    }
-}
-fn amount(panel: &MarketPanel, row: &MarketRow, value: &str) -> Option<u32> {
-    let maximum = limit(panel, row);
-    if maximum == 0 {
-        return None;
-    }
-    Some(value.trim().parse::<u32>().ok()?.clamp(1, maximum))
-}
 /// The open item owns the form; the listed page can hold other wares. A chosen ware
 /// whose book is still opening owns the title already, so nothing can be offered yet.
 fn open_item(state: &State, panel: &MarketPanel) -> Option<u32> {
     panel.book_definition().filter(|definition| {
         panel.view == MarketView::Browse
+            && state.next.is_none()
             && state
                 .selected
                 .as_ref()
                 .is_none_or(|ware| ware.definition == *definition)
     })
 }
+fn selling(state: &State) -> bool {
+    state.sell.unwrap_or(true)
+}
 /// A complete offer for the open item, before its depot stock is checked.
-fn draft(
-    state: &State,
-    panel: &MarketPanel,
-    quantity: &str,
-    price: &str,
-    anonymous: bool,
-) -> Option<market::MarketRequest> {
+fn draft(state: &State, panel: &MarketPanel, price: u64) -> Option<market::MarketRequest> {
     let request = market::MarketRequest {
-        action: if state.sell.unwrap_or(panel.sell) {
-            6
-        } else {
-            5
-        },
+        action: if selling(state) { 6 } else { 5 },
         definition: open_item(state, panel)?,
         offer: [0; 16],
-        amount: quantity.trim().parse().ok()?,
-        price: price.trim().parse().ok()?,
-        anonymous,
+        amount: state.create_amount,
+        price,
+        anonymous: state.anonymous,
         page: 0,
     };
     market::encode_request(request).ok()?;
@@ -141,24 +101,53 @@ fn stock_unknown(state: &State, panel: &MarketPanel) -> bool {
     open_item(state, panel)
         .is_some_and(|definition| panel.details.depot_count(definition) == DepotCount::Unknown)
 }
-fn side_enabled(state: &State, panel: &MarketPanel, sell: bool) -> bool {
-    panel.view == MarketView::Browse
-        && (!sell
-            || stock_unknown(state, panel)
-            || open_item(state, panel)
-                .is_some_and(|definition| panel.sale_limit(definition, 1) > 0))
+/// How many pieces the form can offer: the depot bounds a sale, the gold a purchase.
+fn creatable(state: &State, panel: &MarketPanel, price: u64) -> u32 {
+    const MOST: u32 = 64_000;
+    let Some(definition) = open_item(state, panel) else {
+        return 0;
+    };
+    if selling(state) {
+        return match panel.details.depot_count(definition) {
+            DepotCount::Known(units) => units.min(MOST),
+            DepotCount::Unknown => MOST,
+        };
+    }
+    state::gold(panel)
+        .and_then(|gold| gold.checked_div(price))
+        .map_or(MOST, |units| {
+            u32::try_from(units).map_or(MOST, |units| units.min(MOST))
+        })
 }
-fn required(operation: Operation) -> &'static [Field] {
+/// The amount for the chosen offer of a table, from the slider beside it.
+fn accepted(state: &State, panel: &MarketPanel, side: usize) -> Option<(market::MarketRow, u32)> {
+    open_item(state, panel)?;
+    let (_, row) = state.chosen(panel, side)?;
+    let maximum = limit(panel, &row);
+    (maximum > 0).then(|| {
+        let amount = state.amounts.get(side).copied().unwrap_or(1);
+        (row, amount.clamp(1, maximum))
+    })
+}
+fn enabled(state: &State, panel: &MarketPanel, operation: Operation, price: Option<u64>) -> bool {
     match operation {
-        Operation::Create => &[Field::Amount, Field::Price],
-        Operation::Accept => &[Field::Quantity],
-        Operation::Cancel | Operation::Select(_) | Operation::Sell(_) => &[],
+        Operation::Accept(side) => accepted(state, panel, side).is_some(),
+        Operation::Cancel(side) => {
+            panel.view == MarketView::Own
+                && state
+                    .chosen(panel, side)
+                    .is_some_and(|(_, row)| row.state == 1)
+        }
+        Operation::Create => price
+            .and_then(|price| draft(state, panel, price))
+            .is_some_and(|request| stocked(panel, &request)),
+        Operation::Sell(_) => open_item(state, panel).is_some(),
     }
 }
+
 fn activate(
     event: On<Activate>,
     controls: Query<&Control>,
-    fields: Query<(Entity, &Field, &EditableText)>,
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
     mut pending: ResMut<Pending>,
@@ -171,247 +160,228 @@ fn activate(
     else {
         return;
     };
+    let Some(play) = &owner.play else {
+        return;
+    };
     pending.0 = None;
     match control.operation {
-        Operation::Select(index) => {
-            if state.offer != Some(index)
-                && panel.view != MarketView::History
-                && panel
-                    .rows
-                    .get(index)
-                    .is_some_and(|row| panel.offer_selectable(row))
+        // The price field can still hold keys on their way.
+        Operation::Create => pending.0 = Some((event.entity, *control)),
+        Operation::Accept(side) => {
+            if let Some((row, amount)) = accepted(&state, &panel, side) {
+                play.link.market_accept_bound(&panel, &row, amount);
+            }
+        }
+        Operation::Cancel(side) => {
+            if enabled(&state, &panel, control.operation, None)
+                && let Some((_, row)) = state.chosen(&panel, side)
             {
-                state.offer = Some(index);
-                state.dirty = true;
+                play.link.market_cancel_offer(row.offer);
             }
         }
         Operation::Sell(sell) => {
-            if side_enabled(&state, &panel, sell) {
+            if enabled(&state, &panel, control.operation, None) && selling(&state) != sell {
                 state.sell = Some(sell);
-                if sell && let Some(play) = &owner.play {
-                    play.link.market_request_sale_stock(&panel);
-                }
+                state.clear_form();
             }
-        }
-        operation => {
-            let mut editors = Vec::new();
-            for needed in required(operation) {
-                let Some((entity, _, _)) = fields.iter().find(|(_, field, _)| *field == needed)
-                else {
-                    return;
-                };
-                editors.push(entity);
+            if sell {
+                play.link.market_request_sale_stock(&panel);
             }
-            pending.0 = Some((event.entity, *control, editors));
         }
     }
 }
 fn finish(
     owner: NonSend<HostOwner>,
-    state: Res<State>,
+    mut state: ResMut<State>,
     mut pending: ResMut<Pending>,
-    anonymity: Res<Anonymity>,
-    fields: Query<(Entity, &Field, &EditableText)>,
+    fields: Query<(Entity, &EditableText), With<Price>>,
     controls: Query<&Control>,
     guard: ModalGuard,
 ) {
-    let Some((source, control, editors)) = pending.0.take() else {
+    let Some((source, control)) = pending.0.take() else {
         return;
     };
     let Some(panel) = current(&owner, &state, control.key) else {
         return;
     };
-    if !guard.allows(source) || !controls.get(source).is_ok_and(|c| c.key == control.key) {
-        return;
-    }
-    let mut values = Vec::new();
-    for (entity, expected) in editors.iter().zip(required(control.operation)) {
-        let Ok((_, field, text)) = fields.get(*entity) else {
-            return;
-        };
-        if field != expected || !guard.allows(*entity) {
-            return;
-        }
-        if editing(text) {
-            pending.0 = Some((source, control, editors));
-            return;
-        }
-        values.push(text.value().to_string());
-    }
-    let Some(play) = &owner.play else {
+    let (Ok((field, text)), Some(play)) = (fields.single(), &owner.play) else {
         return;
     };
-    match control.operation {
-        Operation::Create => {
-            let [quantity, price] = values.as_slice() else {
-                return;
-            };
-            let Some(request) = draft(
-                &state,
-                &panel,
-                quantity,
-                price,
-                anonymity.value(owner.generation()),
-            )
-            .filter(|request| stocked(&panel, request)) else {
-                return;
-            };
-            play.link.market_create_bound(&panel, request);
-        }
-        Operation::Accept => {
-            let Some(row) = selected(&state, &panel) else {
-                return;
-            };
-            let [quantity] = values.as_slice() else {
-                return;
-            };
-            if let Some(amount) = amount(&panel, row, quantity) {
-                play.link.market_accept_bound(&panel, row, amount);
-            }
-        }
-        Operation::Cancel => {
-            let Some(row) = selected(&state, &panel).filter(|_| panel.view == MarketView::Own)
-            else {
-                return;
-            };
-            let Some(index) = oteryn_client_ui::market::visible_rows(&panel)
-                .iter()
-                .position(|index| Some(*index) == state.offer)
-            else {
-                return;
-            };
-            play.link.market_select_offer(index);
-            if play.link.market_panel().selected_offer == Some(row.offer) {
-                play.link.market_request(Intent::CancelOffer);
-            }
-        }
-        Operation::Select(_) | Operation::Sell(_) => {}
+    if !guard.allows(source)
+        || !guard.allows(field)
+        || !controls.get(source).is_ok_and(|c| c.key == control.key)
+    {
+        return;
+    }
+    if editing(text) {
+        pending.0 = Some((source, control));
+        return;
+    }
+    let request = text
+        .value()
+        .to_string()
+        .parse()
+        .ok()
+        .and_then(|price| draft(&state, &panel, price))
+        .filter(|request| stocked(&panel, request));
+    if let Some(request) = request
+        && play.link.market_create_bound(&panel, request)
+    {
+        state.clear_form();
     }
 }
 
+fn change_amount(
+    event: On<ValueChange<u32>>,
+    controls: Query<&Quantity>,
+    mut state: ResMut<State>,
+    guard: ModalGuard,
+) {
+    if !guard.allows(event.source) {
+        return;
+    }
+    match controls.get(event.source) {
+        Ok(Quantity::Create) => state.create_amount = event.value,
+        Ok(Quantity::Accept(side)) => {
+            if let Some(amount) = state.amounts.get_mut(*side) {
+                *amount = event.value;
+            }
+        }
+        Err(_) => {}
+    }
+}
+fn change_anonymity(event: On<ValueChange<bool>>, mut state: ResMut<State>, guard: ModalGuard) {
+    if guard.allows(event.source) {
+        state.anonymous = event.value;
+    }
+}
+
+/// The accepted placement rule of gameplay/economy::market::placement_fee.
+fn fee(gross: u64) -> u64 {
+    u64::try_from(u128::from(gross) * 25 / 1000)
+        .unwrap_or(u64::MAX)
+        .clamp(20, 2_500_000)
+}
+
+fn warning(state: &State, panel: &MarketPanel, price: u64) -> Option<&'static str> {
+    let stats = panel.details.statistics.as_ref()?;
+    if Some(stats.definition) != open_item(state, panel) {
+        return None;
+    }
+    let average = u128::from(stats.average?);
+    let scaled = u128::from(price) * 100;
+    // soc-008 applies the Tibia trading manual's 25% deviation to draft prices with strict bounds.
+    (price > 0 && (scaled < average * 75 || scaled > average * 125))
+        .then(|| super::widgets::term("Piece price is far from the market average."))
+}
+
+// The form reads its field and writes the labels, the slider and the buttons together.
+#[allow(clippy::too_many_arguments)]
 fn validate(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
-    state: Res<State>,
+    mut state: ResMut<State>,
     controls: Query<(Entity, &Control, Has<InteractionDisabled>)>,
-    mut fields: Query<(&Field, &mut EditableText)>,
+    fields: Query<&EditableText, With<Price>>,
+    mut amounts: Query<(Entity, &Quantity, &mut Amount)>,
     mut preview: Query<(&Preview, &mut Text)>,
-    anonymity: Res<Anonymity>,
+    mut bounds: Local<Option<(Entity, u32)>>,
 ) {
     let Some(key) = state.key else {
         return;
     };
     let panel = current(&owner, &state, key);
-    if let Some(panel) = &panel
-        && let Some(row) = selected(&state, panel)
+    let price = fields
+        .single()
+        .ok()
+        .filter(|text| !editing(text))
+        .and_then(|text| text.value().to_string().parse::<u64>().ok());
+    if let (Some(panel), Some(play)) = (&panel, &owner.play)
+        && price.is_some()
+        && selling(&state)
+        && stock_unknown(&state, panel)
+        && state.asked_stock != panel.book_definition()
     {
-        for (field, mut text) in &mut fields {
-            if *field == Field::Quantity
-                && !editing(&text)
-                && let Some(amount) = amount(panel, row, &text.value().to_string())
-                && text.value().to_string() != amount.to_string()
-            {
-                text.editor_mut().set_text(&amount.to_string());
-            }
+        state.asked_stock = panel.book_definition();
+        play.link.market_request_sale_stock(panel);
+        return;
+    }
+    if let Some(panel) = &panel {
+        let maximum = creatable(&state, panel, price.unwrap_or(0));
+        if let Some((entity, _, mut amount)) = amounts
+            .iter_mut()
+            .find(|(_, quantity, _)| **quantity == Quantity::Create)
+            && *bounds != Some((entity, maximum))
+        {
+            *bounds = Some((entity, maximum));
+            let value = amount.value();
+            amount.limit(maximum.min(1), maximum, value, no_total());
+            state.create_amount = amount.value();
         }
     }
-    let value = |wanted| {
-        fields
-            .iter()
-            .find(|(field, _)| **field == wanted)
-            .filter(|(_, text)| !editing(text))
-            .map(|(_, text)| text.value().to_string())
-    };
-    let piece_price = value(Field::Price);
-    let drafted = panel.as_ref().and_then(|panel| {
-        draft(
-            &state,
-            panel,
-            &value(Field::Amount)?,
-            piece_price.as_deref()?,
-            anonymity.value(owner.generation()),
-        )
-    });
-    let request =
-        drafted.filter(|request| panel.as_ref().is_some_and(|panel| stocked(panel, request)));
-    let warning = panel.as_ref().and_then(|panel| {
-        let definition = open_item(&state, panel)?;
-        let stats = panel.details.statistics.as_ref()?;
-        if stats.definition != definition {
-            return None;
-        }
-        let average = u128::from(stats.average?);
-        let price = piece_price.as_deref()?.trim().parse::<u64>().ok()?;
-        let scaled_price = u128::from(price) * 100;
-        // soc-008 applies the Tibia trading manual's 25% deviation to draft prices with strict bounds.
-        (price > 0 && (scaled_price < average * 75 || scaled_price > average * 125))
-            .then_some("Piece price is far from the market average.")
-    });
-    for (kind, mut text) in &mut preview {
-        if matches!(kind, Preview::PriceWarning) {
-            let message = warning.unwrap_or_default();
-            if text.0 != message {
-                text.0 = message.into();
-            }
-            continue;
-        }
-        text.0 = if let Some(request) = request {
-            let gross = u128::from(request.amount) * u128::from(request.price);
-            // Same accepted placement rule as gameplay/economy::market::placement_fee.
-            let fee = (gross * 25 / 1000).clamp(20, 2_500_000);
-            if request.action == 6 {
-                format!(
-                    "Sell offer · Item value: {gross} gold · Fee: {fee} gold · Debit now: {fee} gold · Net if filled: {} gold",
-                    gross as i128 - fee as i128
-                )
-            } else {
-                format!(
-                    "Buy offer · Item value: {gross} gold · Fee: {fee} gold · Debit now: {} gold",
-                    gross + fee
-                )
-            }
-        } else if drafted.is_some() {
-            if panel
-                .as_ref()
-                .is_some_and(|panel| stock_unknown(&state, panel))
-            {
-                oteryn_client_ui::tr!(
-                    "Depot stock for this item is not loaded. Choose Sell to check it."
-                )
-            } else {
-                oteryn_client_ui::tr!("You do not have that many of this item in your depot.")
-            }
-            .into()
+    let drafted = panel
+        .as_ref()
+        .zip(price)
+        .and_then(|(panel, price)| draft(&state, panel, price).map(|request| (panel, request)));
+    let gross = drafted.map(|(_, request)| request.price * u64::from(request.amount));
+    let charge = gross.map(fee);
+    let sum = gross.zip(charge).map(|(gross, fee)| {
+        if selling(&state) {
+            i128::from(gross) - i128::from(fee)
         } else {
-            "Enter an item, amount (1–64000) and price ≥ 1; total ≤ 999999999999 gold.".into()
+            i128::from(gross) + i128::from(fee)
+        }
+    });
+    // With none in the depot the amount stays at zero, so there is no complete offer to check.
+    let none_owned = panel.as_ref().is_some_and(|panel| {
+        price.is_some()
+            && selling(&state)
+            && open_item(&state, panel)
+                .is_some_and(|item| panel.details.depot_count(item) == DepotCount::Known(0))
+    });
+    let lacking = || oteryn_client_ui::tr!("You do not have that many of this item in your depot.");
+    let hint = drafted.and_then(|(panel, request)| {
+        if stocked(panel, &request) {
+            None
+        } else if stock_unknown(&state, panel) {
+            Some(super::widgets::term("Counting the items in your depot…"))
+        } else {
+            Some(lacking())
+        }
+    });
+    let hint = hint.or_else(|| none_owned.then(lacking));
+    for (kind, mut text) in &mut preview {
+        let number = |value: Option<u64>| super::super::hud::grouped(value.unwrap_or(0));
+        let next = match kind {
+            Preview::Gross => number(gross),
+            Preview::Fee => number(charge),
+            Preview::Total => {
+                let sum = sum.unwrap_or(0);
+                let digits =
+                    super::super::hud::grouped(u64::try_from(sum.unsigned_abs()).unwrap_or(0));
+                if sum < 0 {
+                    format!("-{digits}")
+                } else {
+                    digits
+                }
+            }
+            Preview::Hint => hint.unwrap_or_default().into(),
+            Preview::Warning => panel
+                .as_ref()
+                .zip(price)
+                .and_then(|(panel, price)| warning(&state, panel, price))
+                .unwrap_or_default()
+                .into(),
         };
+        if text.0 != next {
+            text.0 = next;
+        }
     }
     for (entity, control, disabled) in &controls {
-        let enabled = panel.as_ref().is_some_and(|panel| {
-            control.key == key
-                && match control.operation {
-                    Operation::Create => request.is_some(),
-                    Operation::Accept => {
-                        panel.view == MarketView::Browse
-                            && selected(&state, panel).is_some_and(|row| {
-                                value(Field::Quantity)
-                                    .and_then(|value| amount(panel, row, &value))
-                                    .is_some()
-                            })
-                    }
-                    Operation::Cancel => {
-                        panel.view == MarketView::Own && selected(&state, panel).is_some()
-                    }
-                    Operation::Select(index) => {
-                        panel.view != MarketView::History
-                            && panel
-                                .rows
-                                .get(index)
-                                .is_some_and(|row| panel.offer_selectable(row))
-                    }
-                    Operation::Sell(sell) => side_enabled(&state, panel, sell),
-                }
-        });
+        let enabled = control.key == key
+            && panel
+                .as_ref()
+                .is_some_and(|panel| enabled(&state, panel, control.operation, price));
         if enabled && disabled {
             commands.entity(entity).remove::<InteractionDisabled>();
         } else if !enabled && !disabled {
@@ -420,167 +390,7 @@ fn validate(
     }
 }
 
-pub(super) fn anonymity(commands: &mut Commands, skin: &Skins, parent: Entity, key: Key) {
-    let checkbox = commands
-        .spawn((
-            source::checkbox(source::checkbox_row(false)),
-            Anonymous(key),
-            Name::new("market.create.anonymous"),
-        ))
-        .observe(change_anonymity)
-        .id();
-    commands.entity(parent).add_child(checkbox);
-    let indicator = commands
-        .spawn((
-            source::checkbox_indicator(skin.unchecked.clone()),
-            AnonymousIndicator,
-        ))
-        .id();
-    commands.entity(checkbox).add_child(indicator);
-    let caption = commands
-        .spawn(source::button_caption("Anonymous offer", skin.font.clone()))
-        .id();
-    commands.entity(checkbox).add_child(caption);
-}
-fn change_anonymity(
-    event: On<bevy::ui_widgets::ValueChange<bool>>,
-    controls: Query<&Anonymous>,
-    owner: NonSend<HostOwner>,
-    state: Res<State>,
-    mut anonymity: ResMut<Anonymity>,
-    guard: ModalGuard,
-) {
-    if guard.allows(event.source)
-        && let Ok(control) = controls.get(event.source)
-        && current(&owner, &state, control.0).is_some()
-    {
-        anonymity.generation = Some(owner.generation());
-        anonymity.enabled = event.value;
-    }
-}
-fn sync_anonymity(
-    mut commands: Commands,
-    owner: NonSend<HostOwner>,
-    anonymity: Res<Anonymity>,
-    skin: Res<Skins>,
-    controls: Query<(Entity, &Anonymous)>,
-    mut indicators: Query<&mut ImageNode, With<AnonymousIndicator>>,
-) {
-    let enabled = anonymity.value(owner.generation());
-    for (entity, control) in &controls {
-        if enabled && control.0.generation == owner.generation() {
-            commands.entity(entity).try_insert(bevy::ui::Checked);
-        } else {
-            commands.entity(entity).remove::<bevy::ui::Checked>();
-        }
-    }
-    for mut indicator in &mut indicators {
-        indicator.image = if enabled {
-            skin.checked.clone()
-        } else {
-            skin.unchecked.clone()
-        };
-    }
-}
-
-fn optional_number<T: std::str::FromStr>(value: &str) -> Option<Option<T>> {
-    if value.trim().is_empty() {
-        Some(None)
-    } else {
-        value.trim().parse().ok().map(Some)
-    }
-}
-// Bevy injects the independent editor, checkbox, action and modal queries together.
-#[allow(clippy::too_many_arguments)]
-fn finish_filter(
-    owner: NonSend<HostOwner>,
-    state: Res<State>,
-    mut pending: ResMut<PendingFilter>,
-    guard: ModalGuard,
-    fields: Query<(Entity, &FilterEditor, &EditableText)>,
-    search: Query<(Entity, &EditableText), With<Search>>,
-    depot: Query<(Entity, &FilterDepot, Has<bevy::ui::Checked>)>,
-    controls: Query<&FilterApply>,
-) {
-    let Some((key, source)) = pending.0.take() else {
-        return;
-    };
-    if !guard.allows(source) || !controls.get(source).is_ok_and(|c| c.0 == key) {
-        return;
-    }
-    let Some(panel) = current(&owner, &state, key) else {
-        return;
-    };
-    let (Ok((search_id, search)), Ok((depot_id, depot, checked))) =
-        (search.single(), depot.single())
-    else {
-        return;
-    };
-    if fields.iter().count() != 4 + usize::from(panel.details.presentation_selected)
-        || depot.0 != key
-        || !guard.allows(depot_id)
-        || !guard.allows(search_id)
-        || fields
-            .iter()
-            .any(|(id, field, _)| field.key != key || !guard.allows(id))
-    {
-        return;
-    }
-    if editing(search) || fields.iter().any(|(_, _, text)| editing(text)) {
-        pending.0 = Some((key, source));
-        return;
-    }
-    let Some(play) = &owner.play else {
-        return;
-    };
-    let mut filter = panel.details.filter;
-    filter.search = search.value().to_string();
-    filter.depot_only = checked;
-    let invalid = || {
-        play.link
-            .market_filter_error(oteryn_client_ui::tr!("Enter valid catalogue filter values"));
-    };
-    for (_, field, text) in &fields {
-        let value = text.value().to_string();
-        match field.kind {
-            FilterKind::Vocation => {
-                let Some(value) = optional_number(&value) else {
-                    return invalid();
-                };
-                filter.vocation = value;
-            }
-            FilterKind::Minimum => {
-                let Some(value) = optional_number(&value) else {
-                    return invalid();
-                };
-                filter.minimum_level = value;
-            }
-            FilterKind::Maximum => {
-                let Some(value) = optional_number(&value) else {
-                    return invalid();
-                };
-                filter.maximum_level = value;
-            }
-            FilterKind::Forge => {
-                let Some(value) = optional_number(&value) else {
-                    return invalid();
-                };
-                filter.forge_class = value;
-            }
-            FilterKind::Tier => {
-                let Some(value) = optional_number(&value) else {
-                    play.link
-                        .market_filter_error("Enter a forge tier from 0 to 255 or leave it blank.");
-                    return;
-                };
-                filter.forge_tier = value;
-            }
-        }
-    }
-    if filter.valid() {
-        play.link
-            .market_query(MarketQuery::Catalogue { filter, page: 0 });
-    } else {
-        invalid();
-    }
+/// The form has its own lines for the sums.
+fn no_total() -> Arc<dyn Fn(u32) -> String + Send + Sync> {
+    Arc::new(|_| String::new())
 }
