@@ -252,18 +252,12 @@ async fn remote_case(
         crate::foundation::CommandId::new(admitted.continuity.next_command_id + 1)
             .map_err(debug)?,
     );
-    let (output, lost) = crate::durability::with_store_commit_ack_loss(
-        crate::durability::observe_store_command_commit(
-            command,
-            |_| {},
-            serve(
-                owner,
-                admitted,
-                &[(6322, &[]), (6321, &[]), (6321, &[]), (6322, &[])],
-            ),
-        ),
+    let (output, lost) = super::holder_wait_fixtures::lose_commit_reply(
+        owner.root,
+        command,
+        serve(owner, admitted, &[(6322, &[]), (6321, &[]), (6321, &[]), (6322, &[])]),
     )
-    .await;
+    .await?;
     let (_, output) = output?;
     assert!(lost, "the daily claim committed before losing its reply");
     let values = results(&output)?;

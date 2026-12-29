@@ -130,18 +130,12 @@ pub(super) async fn case(
         admitted.game_session_id,
         crate::foundation::CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
     );
-    let (bytes, lost) = crate::durability::with_store_commit_ack_loss(
-        crate::durability::observe_store_command_commit(
-            command,
-            |_| {},
-            serve(
-                owner,
-                admitted,
-                &[(CLAIM, &offer), (CLAIM, &offer), (QUERY, &[])],
-            ),
-        ),
+    let (bytes, lost) = super::super::holder_wait_fixtures::lose_commit_reply(
+        owner.root,
+        command,
+        serve(owner, admitted, &[(CLAIM, &offer), (CLAIM, &offer), (QUERY, &[])]),
     )
-    .await;
+    .await?;
     let (_, bytes) = bytes?;
     assert!(lost, "the returner claim committed before losing its reply");
     let values = results(&bytes)?;

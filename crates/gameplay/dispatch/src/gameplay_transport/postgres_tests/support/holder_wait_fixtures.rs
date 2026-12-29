@@ -16,3 +16,26 @@ pub(super) async fn parks_behind_a_busy_holder<T: std::fmt::Debug>(
         Err(_) => Ok(()),
     }
 }
+
+/// Lose an acknowledged commit while providing the holder recovery normally driven by the node.
+pub(super) async fn lose_commit_reply<T>(
+    root: &crate::durability::DurabilityRoot,
+    command: crate::foundation::CommandRef,
+    work: impl Future<Output = T>,
+) -> TestResult<(T, bool)> {
+    let work = crate::durability::with_store_commit_ack_loss(
+        crate::durability::observe_store_command_commit(command, |_| {}, work),
+    );
+    tokio::pin!(work);
+    loop {
+        tokio::select! {
+            answer = &mut work => return Ok(answer),
+            ready = async {
+                while !root.has_ready_demand() {
+                    tokio::task::yield_now().await;
+                }
+                root.maintain_ready_once().await
+            } => { ready?; }
+        }
+    }
+}

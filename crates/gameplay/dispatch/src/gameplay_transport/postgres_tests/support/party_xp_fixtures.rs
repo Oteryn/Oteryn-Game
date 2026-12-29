@@ -857,10 +857,9 @@ async fn scenario(
                 session,
                 crate::foundation::CommandId::new(command_id).map_err(debug)?,
             );
-            let (result, lost) = crate::durability::with_store_commit_ack_loss(
-                crate::durability::observe_store_command_commit(reference, |_| {}, toggle),
-            )
-            .await;
+            let (result, lost) =
+                super::holder_wait_fixtures::lose_commit_reply(owner.root, reference, toggle)
+                    .await?;
             assert!(
                 lost,
                 "the shared-XP command committed before losing its reply"
