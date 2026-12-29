@@ -12,48 +12,6 @@ const PARTS: usize = 4;
 /// The frames in which a second window could still follow the first one.
 const AFTER: usize = 5;
 
-/// These entries only ever open their window; it closes by its own button or Escape.
-const OPENS_ONLY: &[&str] = &[
-    "bestiary",
-    "bug",
-    "cyclopedia",
-    "forge",
-    "highscores",
-    "houses",
-    "imbuing",
-    "map",
-    "memorial",
-    "outfit",
-    "premium",
-    "prey",
-    "private",
-    "proficiency",
-    "report",
-    "returner",
-    "rewards",
-    "sanctions",
-    "shell.change_channel",
-    "shell.cyclopedia_map",
-    "shell.depot",
-    "shell.inspection",
-    "shell.loot",
-    "shell.market",
-    "shell.notices",
-    "shell.party",
-    "shell.quests",
-    "shell.social",
-    "shell.store_inbox",
-    "shell.unjustified_points",
-    "stash",
-    "tasks",
-    "tibia.boss_slots",
-    "tibia.friends",
-    "tibia.kill_tracker",
-    "tibia.manage_shortcuts",
-    "tibia.player_guide",
-    "wheel",
-];
-
 /// The window an entry opens, where another entry shares it; `None` opens nothing by itself.
 fn window_of(id: &'static str) -> Option<&'static str> {
     match id {
@@ -268,11 +226,11 @@ fn click_twice(id: &'static str) -> TestResult {
     {
         return Err(format!("{shown:?} on the screen, not {layer}").into());
     }
-    if wanted.is_none() || OPENS_ONLY.contains(&id) {
+    if wanted.is_none() {
         return Ok(());
     }
-    if id == "tibia.lens_help" {
-        // The help lies over the whole screen, so the click on the button lands on it.
+    if id == "tibia.lens_help" || super::super::closing::DIMMED.contains(&id) {
+        // The help or the dimmed background lies over the button and takes the click.
         client.player_click_at(place)?;
     } else {
         client.click(id, |app| find(app, id))?;
@@ -324,4 +282,24 @@ fn every_button_opens_and_closes_its_own_window_part_3_of_4() -> TestResult {
 #[test]
 fn every_button_opens_and_closes_its_own_window_part_4_of_4() -> TestResult {
     part(3)
+}
+
+#[test]
+fn a_dimmed_dialog_fences_the_buttons_of_the_other_windows() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[1], |owner, _| {
+            owner.settings.preferences.toolbar_order = Some(vec!["bug".into(), "premium".into()]);
+            Ok(())
+        })?;
+        let before = windows(&mut client.app);
+        let other = client.reach("premium", |app| find(app, "premium"))?;
+        client.click("bug", |app| find(app, "bug"))?;
+        client.wait("the report window", |app| changed(app, &before) == ["bug"])?;
+        client.player_click_at(other)?;
+        for _ in 0..AFTER {
+            client.app.update();
+        }
+        assert_eq!(changed(&mut client.app, &before), ["bug"]);
+        Ok(())
+    })
 }

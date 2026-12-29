@@ -48,6 +48,8 @@ pub(super) struct Controls {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum WindowRequest {
     ToggleExpertPvp,
+    /// Close the window of this toolbar entry, as its Escape key does.
+    Close(&'static str),
 }
 /// The keys of the panels the control buttons open, by the button.
 fn panel_key(events: &[NormalizedInputEvent]) -> Option<Control> {

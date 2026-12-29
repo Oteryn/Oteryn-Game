@@ -159,6 +159,20 @@ impl HostOwner {
             self.dialogs.open(self.generation(), Content::ChannelSwitch);
         }
     }
+    /// Cancels the open channel dialog; `false` when another dialog or none is open.
+    pub(super) fn cancel_channel_switch(&mut self) -> bool {
+        let Some(id) = self
+            .dialogs
+            .pending
+            .as_ref()
+            .filter(|request| matches!(request.content, Content::ChannelSwitch))
+            .map(|request| request.id)
+        else {
+            return false;
+        };
+        self.choose_dialog(id, Choice::Cancel);
+        true
+    }
     /// Gate the house furniture actions offered for the clicked object or item.
     fn furniture(&self, menu: Option<&Menu>) -> (bool, bool) {
         let Some(play) = self.play.as_ref().filter(|_| {
@@ -596,15 +610,7 @@ fn escape(
             && key.state == bevy::input::ButtonState::Pressed
             && !key.repeat
     }) {
-        if let Some(id) = owner
-            .dialogs
-            .pending
-            .as_ref()
-            .filter(|request| matches!(request.content, Content::ChannelSwitch))
-            .map(|request| request.id)
-        {
-            owner.choose_dialog(id, Choice::Cancel);
-        } else {
+        if !owner.cancel_channel_switch() {
             owner.dialogs.clear();
             owner.pointer_context_closed();
         }

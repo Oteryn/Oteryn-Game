@@ -4,6 +4,7 @@ mod entrance;
 #[path = "houses_labels.rs"]
 mod labels;
 use super::*;
+use crate::bevy_shell::controls::WindowRequest;
 use labels::{label_for, polish};
 
 use bevy::{
@@ -79,7 +80,8 @@ fn keyboard(
                 && event.state == bevy::input::ButtonState::Pressed
                 && !event.repeat
     });
-    if close && state.root.is_some_and(|root| guard.allows(root)) {
+    let asked = owner.take_window_request(WindowRequest::Close("houses"));
+    if asked || close && state.root.is_some_and(|root| guard.allows(root)) {
         if let Some(play) = &owner.play {
             play.link.cancel_house_ownership_open_read();
         }

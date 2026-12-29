@@ -252,6 +252,8 @@ Outfit, Prey, reports, Stash, Store, Tasks, Proficiency and Wheel) have toolbar 
 NPC Trade uses the selected NPC, exactly like Ctrl+Shift+X.
 Also on the toolbar: Bestiary, Bosstiary, Compendium, Cyclopedia Map, Depot, Social, Store Inbox and
 Unjustified Points.
+A second click on a button closes its window, as the reference `toggle()` does; behind a dimmed
+dialog only the dialog's own button answers (`src/bevy_shell/ui/toolbar/closing.rs`).
 The label/action registry is `TOOLBAR` in `src/bevy_shell/ui/toolbar.rs`.
 
 Achievement notices appear in arrival order, one banner at a time. Each fades in
