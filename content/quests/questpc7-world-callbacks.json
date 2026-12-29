@@ -4068,6 +4068,20 @@
           "maximum": 3,
           "set": 3,
           "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/hero_rathleton/access_door",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "read_only": true
         }
       ],
       "reversible": false,
@@ -4076,7 +4090,10 @@
       "return_on_failure": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/movements_deep_terror.lua:1",
-        "content/world/placements/region-z14-x131-y124.b3:1#retained-rathleton:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a"
+        "content/world/placements/region-z14-x131-y124.b3:1#retained-rathleton:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a",
+        "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler#Requirements",
+        "content/quests/npc-callbacks/rathleton-civic.json:5654",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/strange_pipe.lua:62"
       ],
       "success_message": "Activate eight machines to open the Deep Terror chamber.",
       "teleport": {
@@ -4119,7 +4136,8 @@
       "return_on_failure": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/movements_deep_terror.lua:1",
-        "content/world/placements/region-z14-x131-y124.b3:1#retained-rathleton:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a"
+        "content/world/placements/region-z14-x131-y124.b3:1#retained-rathleton:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a",
+        "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler"
       ],
       "effects": {
         "shared_trial": {
@@ -4128,7 +4146,7 @@
           "trial": {
             "quorum": 8,
             "join_ms": 180000,
-            "timeout_ms": 1200000,
+            "timeout_ms": 600000,
             "victory_ms": 120000,
             "arrival": {
               "x": 33738,
@@ -5082,6 +5100,13 @@
           "maximum": 3,
           "set": 3,
           "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/hero_rathleton/access_teleport1",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
         }
       ],
       "reversible": false,
@@ -5090,7 +5115,8 @@
       "return_on_failure": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/movements_glooth_horror.lua:1",
-        "content/world/placements/region-z15-x131-y124.b3:1#retained-rathleton:sha256:692bc84358e34b6eb4bd295d10e88c7b4aa3eed500064cd66d0fa05838af13c3"
+        "content/world/placements/region-z15-x131-y124.b3:1#retained-rathleton:sha256:692bc84358e34b6eb4bd295d10e88c7b4aa3eed500064cd66d0fa05838af13c3",
+        "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler"
       ],
       "effects": {
         "shared_trial": {
@@ -5099,7 +5125,7 @@
           "trial": {
             "quorum": 8,
             "join_ms": 180000,
-            "timeout_ms": 1200000,
+            "timeout_ms": 600000,
             "victory_ms": 120000,
             "arrival": {
               "x": 33555,
@@ -5135,15 +5161,23 @@
                     }
                   },
                   {
-                    "creature": "oteryn:creature.rot_elemental",
+                    "creature": "oteryn:creature.glooth_blob",
                     "position": {
                       "x": 33557,
                       "y": 31954,
                       "floor": -15
                     }
-                  },
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
                   {
-                    "creature": "oteryn:creature.devourer",
+                    "creature": "oteryn:creature.rot_elemental",
                     "position": {
                       "x": 33555,
                       "y": 31953,
@@ -5151,7 +5185,7 @@
                     }
                   },
                   {
-                    "creature": "oteryn:creature.rot_elemental",
+                    "creature": "oteryn:creature.devourer",
                     "position": {
                       "x": 33554,
                       "y": 31953,
@@ -5159,13 +5193,21 @@
                     }
                   },
                   {
-                    "creature": "oteryn:creature.devourer",
+                    "creature": "oteryn:creature.glooth_blob",
                     "position": {
                       "x": 33556,
                       "y": 31953,
                       "floor": -15
                     }
-                  },
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
                   {
                     "creature": "oteryn:creature.rot_elemental",
                     "position": {
@@ -5183,15 +5225,23 @@
                     }
                   },
                   {
-                    "creature": "oteryn:creature.rot_elemental",
+                    "creature": "oteryn:creature.glooth_blob",
                     "position": {
                       "x": 33558,
                       "y": 31954,
                       "floor": -15
                     }
-                  },
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
                   {
-                    "creature": "oteryn:creature.devourer",
+                    "creature": "oteryn:creature.rot_elemental",
                     "position": {
                       "x": 33558,
                       "y": 31953,
@@ -5199,7 +5249,7 @@
                     }
                   },
                   {
-                    "creature": "oteryn:creature.rot_elemental",
+                    "creature": "oteryn:creature.devourer",
                     "position": {
                       "x": 33555,
                       "y": 31952,
@@ -5207,7 +5257,7 @@
                     }
                   },
                   {
-                    "creature": "oteryn:creature.devourer",
+                    "creature": "oteryn:creature.glooth_blob",
                     "position": {
                       "x": 33553,
                       "y": 31952,
@@ -5239,15 +5289,23 @@
                     }
                   },
                   {
-                    "creature": "oteryn:creature.rot_elemental",
+                    "creature": "oteryn:creature.glooth_blob",
                     "position": {
                       "x": 33555,
                       "y": 31951,
                       "floor": -15
                     }
-                  },
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
                   {
-                    "creature": "oteryn:creature.devourer",
+                    "creature": "oteryn:creature.rot_elemental",
                     "position": {
                       "x": 33554,
                       "y": 31951,
@@ -5255,7 +5313,7 @@
                     }
                   },
                   {
-                    "creature": "oteryn:creature.rot_elemental",
+                    "creature": "oteryn:creature.devourer",
                     "position": {
                       "x": 33553,
                       "y": 31951,
@@ -5263,13 +5321,21 @@
                     }
                   },
                   {
-                    "creature": "oteryn:creature.devourer",
+                    "creature": "oteryn:creature.glooth_blob",
                     "position": {
                       "x": 33552,
                       "y": 31951,
                       "floor": -15
                     }
-                  },
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
                   {
                     "creature": "oteryn:creature.rot_elemental",
                     "position": {
@@ -5287,15 +5353,23 @@
                     }
                   },
                   {
-                    "creature": "oteryn:creature.rot_elemental",
+                    "creature": "oteryn:creature.glooth_blob",
                     "position": {
                       "x": 33554,
                       "y": 31950,
                       "floor": -15
                     }
-                  },
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
                   {
-                    "creature": "oteryn:creature.devourer",
+                    "creature": "oteryn:creature.rot_elemental",
                     "position": {
                       "x": 33552,
                       "y": 31950,
@@ -5303,7 +5377,7 @@
                     }
                   },
                   {
-                    "creature": "oteryn:creature.rot_elemental",
+                    "creature": "oteryn:creature.devourer",
                     "position": {
                       "x": 33550,
                       "y": 31950,
@@ -5311,7 +5385,7 @@
                     }
                   },
                   {
-                    "creature": "oteryn:creature.devourer",
+                    "creature": "oteryn:creature.glooth_blob",
                     "position": {
                       "x": 33554,
                       "y": 31949,
@@ -5343,706 +5417,10 @@
                     }
                   },
                   {
-                    "creature": "oteryn:creature.rot_elemental",
+                    "creature": "oteryn:creature.glooth_blob",
                     "position": {
                       "x": 33556,
                       "y": 31948,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33553,
-                      "y": 31948,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33554,
-                      "y": 31954,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33553,
-                      "y": 31954,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33557,
-                      "y": 31954,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33555,
-                      "y": 31953,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33554,
-                      "y": 31953,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33556,
-                      "y": 31953,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33553,
-                      "y": 31953,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33557,
-                      "y": 31953,
-                      "floor": -15
-                    }
-                  }
-                ]
-              },
-              {
-                "delay_ms": 40000,
-                "required": 0,
-                "clear_within_ms": null,
-                "arrival": null,
-                "monsters": [
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33558,
-                      "y": 31954,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33558,
-                      "y": 31953,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33555,
-                      "y": 31952,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33553,
-                      "y": 31952,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33559,
-                      "y": 31954,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33552,
-                      "y": 31952,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33555,
-                      "y": 31951,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33554,
-                      "y": 31951,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33553,
-                      "y": 31951,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33552,
-                      "y": 31951,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33551,
-                      "y": 31951,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33550,
-                      "y": 31951,
-                      "floor": -15
-                    }
-                  }
-                ]
-              },
-              {
-                "delay_ms": 40000,
-                "required": 0,
-                "clear_within_ms": null,
-                "arrival": null,
-                "monsters": [
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33554,
-                      "y": 31950,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33552,
-                      "y": 31950,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33550,
-                      "y": 31950,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33554,
-                      "y": 31949,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33553,
-                      "y": 31949,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33554,
-                      "y": 31948,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33556,
-                      "y": 31948,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33553,
-                      "y": 31948,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33554,
-                      "y": 31954,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33553,
-                      "y": 31954,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33557,
-                      "y": 31954,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33555,
-                      "y": 31953,
-                      "floor": -15
-                    }
-                  }
-                ]
-              },
-              {
-                "delay_ms": 40000,
-                "required": 0,
-                "clear_within_ms": null,
-                "arrival": null,
-                "monsters": [
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33554,
-                      "y": 31953,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33556,
-                      "y": 31953,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33553,
-                      "y": 31953,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33557,
-                      "y": 31953,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33558,
-                      "y": 31954,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33558,
-                      "y": 31953,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33555,
-                      "y": 31952,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33553,
-                      "y": 31952,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33559,
-                      "y": 31954,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33552,
-                      "y": 31952,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33555,
-                      "y": 31951,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33554,
-                      "y": 31951,
-                      "floor": -15
-                    }
-                  }
-                ]
-              },
-              {
-                "delay_ms": 40000,
-                "required": 0,
-                "clear_within_ms": null,
-                "arrival": null,
-                "monsters": [
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33553,
-                      "y": 31951,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33552,
-                      "y": 31951,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33551,
-                      "y": 31951,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33550,
-                      "y": 31951,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33554,
-                      "y": 31950,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33552,
-                      "y": 31950,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33550,
-                      "y": 31950,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33554,
-                      "y": 31949,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33553,
-                      "y": 31949,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33554,
-                      "y": 31948,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33556,
-                      "y": 31948,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33553,
-                      "y": 31948,
-                      "floor": -15
-                    }
-                  }
-                ]
-              },
-              {
-                "delay_ms": 40000,
-                "required": 0,
-                "clear_within_ms": null,
-                "arrival": null,
-                "monsters": [
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33554,
-                      "y": 31954,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33553,
-                      "y": 31954,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33557,
-                      "y": 31954,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33555,
-                      "y": 31953,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33554,
-                      "y": 31953,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33556,
-                      "y": 31953,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33553,
-                      "y": 31953,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33557,
-                      "y": 31953,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33558,
-                      "y": 31954,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33558,
-                      "y": 31953,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33555,
-                      "y": 31952,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33553,
-                      "y": 31952,
-                      "floor": -15
-                    }
-                  }
-                ]
-              },
-              {
-                "delay_ms": 40000,
-                "required": 0,
-                "clear_within_ms": null,
-                "arrival": null,
-                "monsters": [
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33559,
-                      "y": 31954,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33552,
-                      "y": 31952,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33555,
-                      "y": 31951,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33554,
-                      "y": 31951,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33553,
-                      "y": 31951,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33552,
-                      "y": 31951,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33551,
-                      "y": 31951,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33550,
-                      "y": 31951,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33554,
-                      "y": 31950,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33552,
-                      "y": 31950,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.rot_elemental",
-                    "position": {
-                      "x": 33550,
-                      "y": 31950,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.devourer",
-                    "position": {
-                      "x": 33554,
-                      "y": 31949,
                       "floor": -15
                     }
                   }
@@ -6645,6 +6023,13 @@
           "maximum": 3,
           "set": 3,
           "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/hero_rathleton/access_teleport2",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
         }
       ],
       "reversible": false,
@@ -6653,7 +6038,8 @@
       "return_on_failure": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/movements_lava.lua:1",
-        "content/world/placements/region-z15-x130-y124.b3:1#retained-rathleton:sha256:061167a4088f8b250984600792f00f801cfa6200eaa8d38f17c57a7fa61f78ec"
+        "content/world/placements/region-z15-x130-y124.b3:1#retained-rathleton:sha256:061167a4088f8b250984600792f00f801cfa6200eaa8d38f17c57a7fa61f78ec",
+        "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler"
       ],
       "effects": {
         "shared_trial": {
@@ -7313,6 +6699,13 @@
           "maximum": 3,
           "set": 3,
           "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/hero_rathleton/access_teleport3",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
         }
       ],
       "reversible": false,
@@ -7321,7 +6714,8 @@
       "return_on_failure": true,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/movements_professor_maxxen.lua:1",
-        "content/world/placements/region-z15-x131-y125.b3:1#retained-rathleton:sha256:8a61ba9533fa6b5786204c4e439cf500698997d9a0b8dbaf234f3bc274e18952"
+        "content/world/placements/region-z15-x131-y125.b3:1#retained-rathleton:sha256:8a61ba9533fa6b5786204c4e439cf500698997d9a0b8dbaf234f3bc274e18952",
+        "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler"
       ],
       "effects": {
         "shared_trial": {
@@ -7678,7 +7072,7 @@
                     }
                   },
                   {
-                    "creature": "oteryn:creature.glooth_trasher",
+                    "creature": "oteryn:creature.glooth_masher",
                     "position": {
                       "x": 33711,
                       "y": 32045,
@@ -7694,18 +7088,10 @@
                     }
                   },
                   {
-                    "creature": "oteryn:creature.glooth_golem",
+                    "creature": "oteryn:creature.glooth_trasher",
                     "position": {
                       "x": 33712,
                       "y": 32046,
-                      "floor": -15
-                    }
-                  },
-                  {
-                    "creature": "oteryn:creature.glooth_slasher",
-                    "position": {
-                      "x": 33710,
-                      "y": 32045,
                       "floor": -15
                     }
                   }

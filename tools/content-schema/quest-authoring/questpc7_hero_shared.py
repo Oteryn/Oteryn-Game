@@ -6,8 +6,10 @@ from functools import lru_cache
 
 from questpc7_hero_programme import QUEST, TRACK
 
+SPOILER = "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler"
 PROGRESS = "oteryn:quest-progress/questpc7/hero/shared-trials"
-DONOR = "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/"
+CRYSTAL = "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/"
+DONOR = CRYSTAL + "scripts/quests/hero_of_rathleton/"
 # The last two donor islands (33616 and 33648) lack six traversable bare
 # cells. Use the eastern edge of the last retained island in the same region.
 LAVA_ROOMS = [(33552, 32049, 15), (33552, 32082, 15), (33552, 32115, 15),
@@ -91,7 +93,7 @@ def build(root, load_module):
         return dict(track=track, minimum=current, maximum=current,
                     **({"set": current, "read_only": True} if new is None else {"set": new}))
 
-    def row(key, trigger, at, appearance, scripts, *, storage=(), to=None, effect=None, **rest):
+    def row(key, trigger, at, appearance, scripts, *, storage=(), to=None, effect=None, references=(), **rest):
         items, witness = stack(at)
         if appearance is not None and items.count(appearance) != 1:
             raise ValueError(f"Hero selector {at} lacks unique appearance {appearance}")
@@ -103,7 +105,7 @@ def build(root, load_module):
         result = dict(key=f"oteryn:quest-callback/hero-shared-{key}", quest=QUEST,
                       trigger=trigger, selector=selector, storage=list(storage),
                       reversible=False, passages=[], offerings=[], return_on_failure=False,
-                      sources=[*(source(script) for script in scripts), witness])
+                      sources=[*(source(script) for script in scripts), witness, *references])
         result.update(rest)
         if to is not None:
             result["teleport"] = position(to)
@@ -131,9 +133,13 @@ def build(root, load_module):
     arrivals = [deep, horror, *LAVA_ROOMS, maxxen, chest]
     excluded.update(arrivals)
     excluded.update({(33564, 31951, 14), (33567, 31950, 14), (33568, 31951, 14), (33571, 31952, 14)})
+    pipe = "oteryn:quest-progress/hero_rathleton/"
     row("access", "step_in", (33568, 31950, 14), None,
-        ["movements_deep_terror"], storage=[gate(TRACK, 3)], to=deep_prep,
+        ["movements_deep_terror"], storage=[gate(TRACK, 3), gate(pipe + "access_door", 1),
+            gate("oteryn:quest-progress/rathleton/rank", 4)], to=deep_prep,
         return_on_failure=True,
+        references=(SPOILER + "#Requirements", "content/quests/npc-callbacks/rathleton-civic.json:5654",
+                    CRYSTAL + "npc/strange_pipe.lua:62"),
         success_message="Activate eight machines to open the Deep Terror chamber.")
 
     def encounter(name, stage, prep, entrance, arrival, out, destination, quorum, join, waves, script, extra=()):
@@ -141,10 +147,14 @@ def build(root, load_module):
         machine_script = "actions_machines_" + script
         move_script = "movements_" + script
         entrance, appearance = pad(entrance, prep)
+        gates = [gate(PROGRESS, stage), gate(TRACK, 3)]
+        if stage >= 0:
+            gates.append(gate(pipe + f"access_teleport{stage+1}", 1))
+        timeout = {"deep": 600_000, "horror": 600_000, "lava": 420_000, "maxxen": 1_200_000}
         row(f"{name}-entry", "step_in", entrance, appearance, [move_script],
-            storage=[gate(PROGRESS, stage), gate(TRACK, 3)], return_on_failure=True,
+            storage=gates, return_on_failure=True, references=(SPOILER,),
             effect=dict(kind="entry", group=group, trial=dict(
-                quorum=quorum, join_ms=join, timeout_ms=420_000 if name == "lava" else 1_200_000,
+                quorum=quorum, join_ms=join, timeout_ms=timeout[name],
                 victory_ms=120_000, arrival=position(arrival), failure=position(prep), waves=waves)))
         # The action IDs are absent. Select nearby retained devices and furnishings
         # with an adjacent ground cell. Exact untagged 21743 wins if available.
@@ -176,8 +186,8 @@ def build(root, load_module):
               (33749, 31952, 14), horror_prep, 8, 180_000, deep_waves,
               "deep_terror", ["creaturescripts_tentacle", "creaturescripts_bosses_kill"])
 
-    horror_waves = [wave((33555, 31956, 15), ["rot_elemental", "devourer"]*6,
-                         40_000 if i else 0, offset=i*12, origin=horror) for i in range(9)]
+    horror_waves = [wave((33555, 31956, 15), ["rot_elemental", "devourer", "glooth_blob"],
+                         40_000 if i else 0, offset=i*3, origin=horror) for i in range(9)]
     for i, (kind, count) in enumerate(zip(
         ["feeble_glooth_horror", "weakened_glooth_horror", "glooth_horror",
          "strong_glooth_horror", "empowered_glooth_horror"], [1, 2, 4, 8, 16]
@@ -195,7 +205,7 @@ def build(root, load_module):
     maxxen_waves = [wave((33711, 32046, 15), ["glooth_masher", "glooth_golem"]*2,
                          40_000 if i else 0, offset=i*4, origin=maxxen) for i in range(8)]
     maxxen_waves.append(wave((33711, 32046, 15),
-                            ["professor_maxxen", "glooth_trasher", "glooth_slasher", "glooth_golem", "glooth_slasher"],
+                            ["professor_maxxen", "glooth_masher", "glooth_slasher", "glooth_trasher"],
                             40_000, 1, origin=maxxen))
     encounter("maxxen", 2, maxxen_prep, (33662, 32060, 15), maxxen,
               (33718, 32047, 15), chest, 8, 180_000, maxxen_waves,
