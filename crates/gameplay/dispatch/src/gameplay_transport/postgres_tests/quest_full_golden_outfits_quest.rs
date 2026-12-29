@@ -125,6 +125,25 @@ async fn play(
     assert_eq!(result, NpcIntentDisposition::Rejected, "unfunded armor");
     assert_eq!(counts(h).await?, initial);
     assert!(display_targets(h).await?.is_empty());
+    let fence = owner
+        .current_quest_fence(a.game_session_id)
+        .await
+        .map_err(|_| "fence")?
+        .ok_or("reader")?
+        .item_fence();
+    let name: String = sqlx::query_scalar(
+        "SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert!(
+        owner
+            .root
+            .quest_memorial_names(owner.holder, fence, base.quest.clone())
+            .await?
+            .is_empty()
+    );
     seed_bank(h).await?;
     for (part, word, price, stage, mask) in [
         ("base", "armor", 500_000_000, 1, 0),
@@ -158,6 +177,11 @@ async fn play(
                 .fetch_one(&h.pool)
                 .await?;
         assert_eq!(value, stage);
+        let listed = owner
+            .root
+            .quest_memorial_names(owner.holder, fence, base.quest.clone())
+            .await?;
+        assert_eq!(listed.as_slice(), std::slice::from_ref(&name));
         assert_eq!(display_targets(h).await?, ["oteryn:item.tibia.i31510"]);
         let completed: bool = sqlx::query_scalar(
             "SELECT completed_character_revision IS NOT NULL
@@ -189,18 +213,6 @@ async fn play(
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(receipts, 1);
-    let fence = owner
-        .current_quest_fence(a.game_session_id)
-        .await
-        .map_err(|_| "fence")?
-        .ok_or("reader")?
-        .item_fence();
-    let name: String = sqlx::query_scalar(
-        "SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
-    )
-    .bind(fence.character_id.as_bytes().as_slice())
-    .fetch_one(&h.pool)
-    .await?;
     assert_eq!(
         owner
             .root
