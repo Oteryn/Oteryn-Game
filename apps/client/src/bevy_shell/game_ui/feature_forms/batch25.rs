@@ -11,6 +11,7 @@ mod batch30_communication;
 mod batch30_guild_guests;
 mod batch30_guild_pages;
 mod batch30_party_chat;
+mod batch30_sanctions;
 mod boss_rewards;
 mod every_form;
 mod guild;
