@@ -1,6 +1,6 @@
 //! Two independent slices. The settlement fixture prepares level 300, Premium,
 //! starter gear, distant travel and two polishers. The prison fixture starts a
-//! fresh Premium character at the mat because the Curos trial is unavailable.
+//! fresh Premium character at the first tome because the Curos trial is unavailable.
 use super::fixture::{Harness, debug, id, run};
 use super::questpc8_authored_programmes_fixtures::object_target;
 use super::questpc8_mystery_geometry_fixtures::arrive;
@@ -92,6 +92,8 @@ async fn exercise(h: &Harness) -> TestResult {
             .ok_or_else(|| format!("missing {name}"))?;
         Ok(at(pos.x, pos.y, pos.floor))
     };
+    let first_tome = site("l2-tome-frontier-1")?;
+    let second_tome = site("l2-tome-frontier-2")?;
     let note = site("new-frontier-prison-hidden-note")?;
     let door = site("new-frontier-prison-secret-door")?;
 
@@ -116,10 +118,19 @@ async fn exercise(h: &Harness) -> TestResult {
     let arena = npc(&permission.npc)?;
     let prisoner = at(prison.x, prison.y - 1, prison.floor);
     let competitor = at(arena.x, arena.y + 1, arena.floor);
-    let start = south(note);
+    let start = at(first_tome.x - 1, first_tome.y, first_tome.floor);
     let landing = at(destination.x, destination.y, destination.floor);
-    let patches = [start, prisoner, competitor, door, exit, landing]
-        .map(|p| (p.x - 1, p.y - 1, p.x + 1, p.y + 1, p.floor));
+    let patches = [
+        first_tome,
+        note,
+        prisoner,
+        competitor,
+        door,
+        exit,
+        landing,
+        second_tome,
+    ]
+    .map(|p| (p.x - 1, p.y - 1, p.x + 1, p.y + 1, p.floor));
     let world = super::questpc8_native_slice::world_with_production_items(
         active.native_gameplay().ok_or("native content")?,
         &patches,
@@ -222,6 +233,10 @@ async fn exercise(h: &Harness) -> TestResult {
     deps.bind_current_lease(&owner).await?;
 
     assert_eq!(progress(h, prefix, "questline").await?, 0);
+    assert_eq!(quantity(h, 10217).await?, 0);
+    use_object(&mut owner, &mut admitted, first_tome, 1).await?;
+    assert_eq!(quantity(h, 10217).await?, 1);
+    arrive(&owner, &admitted, south(note)).await?;
     let target = object_target(&owner, note, 1)?;
     use_object(&mut owner, &mut admitted, note, 1).await?;
     let command = admitted.continuity.next_command_id;
@@ -273,6 +288,9 @@ async fn exercise(h: &Harness) -> TestResult {
         super::quest_world_callbacks_fixtures::local(destination)
     );
     assert_eq!(progress(h, prefix, "questline").await?, 24);
+    arrive(&owner, &admitted, south(second_tome)).await?;
+    use_object(&mut owner, &mut admitted, second_tome, 2).await?;
+    assert_eq!(quantity(h, 10217).await?, 2);
     arrive(&owner, &admitted, competitor).await?;
     let (disposition, _, _) = super::qengine_rewards_fixtures::wire_conversation(
         &mut owner,

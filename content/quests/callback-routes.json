@@ -70,6 +70,10 @@
     "oteryn:quest-callback/mages-tower-exit": 2
   },
   "elevators": [
+    "carpet-lift",
+    "carpet-lift-reset",
+    "carpet-return",
+    "carpet-return-reset",
     "mine-lift",
     "mine-lift-reset",
     "mine-return",
@@ -77,7 +81,15 @@
     "route-to-zao",
     "route-to-zao-reset",
     "route-to-farmine",
-    "route-to-farmine-reset"
+    "route-to-farmine-reset",
+    "scout-lift",
+    "scout-lift-reset",
+    "scout-return",
+    "scout-return-reset",
+    "upper-lift",
+    "upper-lift-reset",
+    "upper-return",
+    "upper-return-reset"
   ],
   "elevator_appearances": [
     2772,
