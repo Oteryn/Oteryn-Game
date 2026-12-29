@@ -178,8 +178,9 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<GameRegions>) {
     };
     let areas = Area::ALL.map(|area| {
         let top = match area {
-            Area::Loot => percent(50.),
-            Area::Top => percent(15.),
+            // The reference shows both in its middle centre line, between the look text and a warning.
+            Area::Top => percent(50.),
+            Area::Loot => percent(55.),
             Area::WorldInfo => percent(6.),
             Area::Private => percent(27.),
             Area::Look => percent(40.),
