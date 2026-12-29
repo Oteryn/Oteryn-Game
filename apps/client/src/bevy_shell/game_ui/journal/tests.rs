@@ -582,6 +582,8 @@ fn journal_builds_both_source_shaped_windows_with_real_text_controls() -> Result
 
 mod audit_filters;
 mod batch20_filters;
+mod batch24_runes;
+mod batch24_tracker;
 mod text_input;
 
 #[test]
