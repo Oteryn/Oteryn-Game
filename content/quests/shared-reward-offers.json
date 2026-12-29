@@ -5940,7 +5940,6 @@
           "preserve": true
         }
       ],
-      "requires_premium": true,
       "reply": [
         "Currently we are offering accessories for the nobleman - and, of course, noblewoman - outfit. Would you like to hear more about our offer?"
       ]
@@ -5969,7 +5968,6 @@
           "preserve": true
         }
       ],
-      "requires_premium": true,
       "reply": [
         "Currently we are offering accessories for the nobleman - and, of course, noblewoman - outfit. Would you like to hear more about our offer?"
       ]
@@ -5998,7 +5996,6 @@
           "preserve": true
         }
       ],
-      "requires_premium": true,
       "reply": [
         "Currently we are offering accessories for the nobleman - and, of course, noblewoman - outfit. Would you like to hear more about our offer?"
       ]
@@ -6021,7 +6018,6 @@
           "preserve": true
         }
       ],
-      "requires_premium": true,
       "reply": [
         "Ah, are you here to pickup your accessory for 150000 gold pieces?"
       ]
@@ -6044,7 +6040,6 @@
           "preserve": true
         }
       ],
-      "requires_premium": true,
       "reply": [
         "Ah, are you here to pickup your accessory for 150000 gold pieces?"
       ]
@@ -6057,7 +6052,6 @@
       "topic": 19,
       "next_topic": 20,
       "storage": [],
-      "requires_premium": true,
       "reply": [
         "We are offering a fashionable top hat and a fancy coat for the nobleman, or a pretty hat and a beautiful dress for the noblewoman. Which one are you interested in?"
       ]
@@ -6079,7 +6073,6 @@
           "preserve": true
         }
       ],
-      "requires_premium": true,
       "reply": [
         "Great! Since our accessories are hand-tailored designer pieces, of course they are not made for citizens with an empty wallet. Should I inform you about our payment policy?"
       ]
@@ -6101,7 +6094,6 @@
           "preserve": true
         }
       ],
-      "requires_premium": true,
       "reply": [
         "Great! Since our accessories are hand-tailored designer pieces, of course they are not made for citizens with an empty wallet. Should I inform you about our payment policy?"
       ]
@@ -6122,7 +6114,6 @@
           "preserve": true
         }
       ],
-      "requires_premium": true,
       "reply": [
         "This accessory requires a small fee of 150000 gold pieces. You have to finish payment for one accessory before ordering the other. Are you interested in purchasing this accessory?"
       ]
@@ -6143,7 +6134,6 @@
           "preserve": true
         }
       ],
-      "requires_premium": true,
       "reply": [
         "I'm very pleased to hear that! Say {150000} to pay the full price at once."
       ]
@@ -6164,7 +6154,6 @@
           "preserve": true
         }
       ],
-      "requires_premium": true,
       "reply": [
         "This accessory requires a small fee of 150000 gold pieces. You have to finish payment for one accessory before ordering the other. Are you interested in purchasing this accessory?"
       ]
@@ -6185,7 +6174,6 @@
           "preserve": true
         }
       ],
-      "requires_premium": true,
       "reply": [
         "I'm very pleased to hear that! Say {150000} to pay the full price at once."
       ]

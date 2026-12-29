@@ -2457,7 +2457,6 @@ def build():
                 "topic": before,
                 "next_topic": after,
                 "storage": guard,
-                "requires_premium": True,
                 "reply": [reply],
             }
         )
@@ -2520,12 +2519,25 @@ def build():
         for final in (False, True):
             # Keep the original receipt keys for dress/coat followed by hat.
             suffix = "" if final == (bit == 2) else "-hat-first-complete"
+            # A preserve effect materializes a missing track. Record which
+            # accessory was paid for first without writing the unstarted addon.
+            # Older orders always bought the coat/dress first, so an existing
+            # completed first addon still suffices to finish with the hat.
+            states = [storage(track, 1, 2)]
+            requires = []
+            if final:
+                states.insert(0, owned(other))
+            else:
+                states.append(storage(noble + "first_purchase", -1, bit))
+                if bit == 2:
+                    requires.append(requirement(other, -1, 0))
             add(
                 "l4-nobleman-" + name + suffix,
                 "nobleman_outfits_quest",
                 "irmana",
                 ["yes"],
-                [owned(other) if final else unowned(other), storage(track, 1, 2)],
+                states,
+                requires=requires,
                 outfit=("nobleman", bit),
                 topic=topic + 1,
                 fee={"gold": 150000, "include_bank": False},
