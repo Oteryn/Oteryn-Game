@@ -43,7 +43,7 @@
   "openings": [
     {
       "npc": "oteryn:npc.hairycles",
-      "keyword": "mission",
+      "keyword": "banana",
       "authored": "oteryn:quest-reward/ape-city/start",
       "source": null
     },

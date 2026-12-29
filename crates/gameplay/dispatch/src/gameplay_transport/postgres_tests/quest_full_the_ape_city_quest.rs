@@ -653,15 +653,18 @@ impl Journey<'_, '_, '_, '_> {
         for word in ["hi", "a mission", "yes", "yes", "bye"] {
             self.command += 1;
             super::qengine_rewards_fixtures::talk_outcome(
-                self.owner, self.admitted, self.npc, self.command, word,
+                self.owner,
+                self.admitted,
+                self.npc,
+                self.command,
+                word,
             )
             .await?;
         }
         assert_eq!(self.track("questline").await?, 0);
         assert_eq!(self.track("dworc_door").await?, 0);
         self.owner.premium_coordinator = premium;
-        self.mission(s, 1, &["hi", "mission", "yes", "yes"])
-            .await?;
+        self.mission(s, 1, &["hi", "mission", "yes", "yes"]).await?;
         self.conversation(self.npc, report).await?;
         self.command += 1;
         let refusal = super::classic_quests_fixtures::talk_expecting(
