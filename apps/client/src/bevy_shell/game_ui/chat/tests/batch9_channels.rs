@@ -5,14 +5,16 @@ use crate::bevy_shell::{
     game_ui::live_client_tests::Live,
 };
 use commands::Tab;
-use oteryn_client_ui::chat::ChannelTab;
+use oteryn_client_ui::chat::{ChannelEntry, ChannelTab};
 use oteryn_session::test_support::wire::{
     DomainSnapshot,
     chat::{
         self, ChatLine, ChatRoom, ChatRoomSet, ChatSpeaker, ChatSpeechMode, guild_room,
         line_extended, private_channel, public_channels,
     },
+    npc_service::{self, NpcConversation, NpcConversationState, NpcTradeWindow},
     world_spatial::ActorPosition,
+    world_spatial_entities::EntityRef,
 };
 use std::num::NonZeroU64;
 
@@ -23,6 +25,7 @@ const ORANGE: Color = Color::srgb_u8(246, 167, 49);
 const RED: Color = Color::srgb_u8(245, 94, 94);
 const PRIVATE_RECEIVED: Color = Color::srgb_u8(95, 247, 247);
 const PRIVATE_SENT: Color = Color::srgb_u8(159, 157, 253);
+const MONSTER: Color = Color::srgb_u8(255, 154, 87);
 
 pub(super) fn tab(app: &mut App, wanted: &Tab) -> Option<Entity> {
     let world = app.world_mut();
@@ -230,23 +233,20 @@ fn a_guild_line_and_a_room_line_each_reach_their_own_channel_tab() -> TestResult
     })
 }
 
-/// OTClient's `onTalk` adds a channel line to the tab of that channel only.
+/// This client's Local Chat shows every received line; see `FIXED_TABS` in the console state.
 #[test]
-fn channel_lines_stay_out_of_local_chat() -> TestResult {
+fn local_chat_also_shows_the_channel_lines() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let mut live = member(size, 3)?;
             line(&mut live, 1, &guild_line(3, "hunt at eight"))?;
             line(&mut live, 2, &room_line(ChatRoom::World, "good morning"))?;
             line(&mut live, 3, &speech(ChatSpeechMode::Say, "hello")?)?;
-            live.client
-                .wait("the spoken line", |app| shows(app, "hello"))?;
-            for text in ["hunt at eight", "good morning"] {
-                assert!(
-                    !shows(&live.client.app, text),
-                    "Local Chat shows the channel line {text:?}"
-                );
-            }
+            live.client.wait("the three lines", |app| {
+                ["hunt at eight", "good morning", "hello"]
+                    .into_iter()
+                    .all(|text| shows(app, text))
+            })?;
         }
         Ok(())
     })
@@ -272,6 +272,89 @@ fn speech_and_channel_lines_are_yellow() -> TestResult {
             drawn(&mut live, "good morning", YELLOW)?;
             open(&mut live, &guild())?;
             drawn(&mut live, "hunt at eight", YELLOW)?;
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn a_monster_speaks_in_the_monster_orange() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut live = member(size, 3)?;
+            line(&mut live, 1, &speech(ChatSpeechMode::MonsterSay, "Meep!")?)?;
+            drawn(&mut live, "Meep!", MONSTER)?;
+        }
+        Ok(())
+    })
+}
+
+/// OTClient's `privateNpcToPlayer` has the colour of a received private message.
+#[test]
+fn an_npc_answers_in_the_npc_colour() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let error = |error| format!("{error:?}");
+            let rooms = chat::encode_chat_rooms(ChatRoomSet::default());
+            let closed =
+                npc_service::encode_npc_conversation(&NpcConversation::default()).map_err(error)?;
+            let window =
+                npc_service::encode_npc_trade_window(&NpcTradeWindow::default()).map_err(error)?;
+            let mut live = Live::new(
+                size,
+                &[
+                    npc_service::CAPABILITY_NPC_SERVICE_V1,
+                    6,
+                    chat::CAPABILITY_CHAT_V1,
+                ],
+                &[
+                    DomainSnapshot {
+                        domain_id: npc_service::STATE_DOMAIN_NPC_CONVERSATION,
+                        revision: 0,
+                        snapshot_type: npc_service::SNAPSHOT_TYPE_NPC_CONVERSATION_V1,
+                        payload: &closed,
+                    },
+                    DomainSnapshot {
+                        domain_id: npc_service::STATE_DOMAIN_NPC_TRADE_WINDOW,
+                        revision: 0,
+                        snapshot_type: npc_service::SNAPSHOT_TYPE_NPC_TRADE_WINDOW_V1,
+                        payload: &window,
+                    },
+                    DomainSnapshot {
+                        domain_id: chat::STATE_DOMAIN_CHAT,
+                        revision: 0,
+                        snapshot_type: chat::SNAPSHOT_TYPE_CHAT_V1,
+                        payload: &rooms,
+                    },
+                ],
+            )?;
+            ready(&mut live)?;
+            let answer = npc_service::encode_npc_conversation(&NpcConversation {
+                open: Some((
+                    EntityRef {
+                        identity: GUILD_ID,
+                        generation: 7,
+                    },
+                    NpcConversationState::Open,
+                )),
+                lines: vec!["Welcome, traveller.".into()],
+            })
+            .map_err(error)?;
+            live.server.push(
+                npc_service::STATE_DOMAIN_NPC_CONVERSATION,
+                0,
+                npc_service::DELTA_TYPE_NPC_CONVERSATION_V1,
+                &answer,
+            )?;
+            live.client.wait("the answer", |app| {
+                Live::play(app)
+                    .is_some_and(|play| !play.link.chat_panel().console.npc_lines.is_empty())
+            })?;
+            // The player closes the conversation window and reads the NPC tab.
+            let link = live.client.link()?;
+            link.npc_dialogue_close();
+            link.chat_open_entry(&ChannelEntry::Local(ChannelTab::Npc));
+            drawn(&mut live, "Welcome, traveller.", PRIVATE_RECEIVED)?;
         }
         Ok(())
     })
