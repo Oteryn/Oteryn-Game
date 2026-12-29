@@ -333,10 +333,14 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "All right - listen - I know Fa'hradin would not approve of this, but I can't help it. I need some cheese! I need it now! ..."
+        "You have come for the report? Great! I have been working hard on it during the last months. And nobody came to pick it up. I thought everybody had forgotten about me! ...",
+        "Do you have any idea how difficult it is to hold a pen when you have claws instead of hands? ...",
+        "But - you know - now I have worked so hard on this report I somehow don't want to part with it. At least not without some decent payment. ...",
+        "All right - listen - I know Fa'hradin would not approve of this, but I can't help it. I need some cheese! I need it now! ...",
+        "And I will not give the report to you until you get me some! Meep!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rata_mari.lua:71:sha256:52b9519ffbe155def52c4dda3b239f6b1ea3c60ff8dce3263c566a41abf9a7d5"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rata_mari.lua:68-72:sha256:52b9519ffbe155def52c4dda3b239f6b1ea3c60ff8dce3263c566a41abf9a7d5"
       ],
       "requires": [
         {
@@ -377,10 +381,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "The book! You have it! Let me see! <browses the book> ..."
+        "The book! You have it! Let me see! <browses the book> ...",
+        "Dragon Egg Omelette, Dwarven beer sauce... it's all there. This is great! Here is your well-deserved reward. ...",
+        "Incidentally, I have talked to Fa'hradin about you during dinner. I think he might have some work for you. Why don't you talk to him about it?"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/bo_ques.lua:151:sha256:f7411cdf67e737205972effae878a6234a534b53b88143fa4e3b2d34e1a8f94e"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/bo_ques.lua:151-153:sha256:f7411cdf67e737205972effae878a6234a534b53b88143fa4e3b2d34e1a8f94e"
       ]
     },
     {
@@ -411,10 +417,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Fine! Even though I know so many recipes, I'm looking for the description of some dwarven meals. ..."
+        "Fine! Even though I know so many recipes, I'm looking for the description of some dwarven meals. ...",
+        "So, if you could bring me a cookbook of the dwarven kitchen, I'll reward you well."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/bo_ques.lua:134:sha256:f7411cdf67e737205972effae878a6234a534b53b88143fa4e3b2d34e1a8f94e"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/bo_ques.lua:134-135:sha256:f7411cdf67e737205972effae878a6234a534b53b88143fa4e3b2d34e1a8f94e"
       ],
       "requires": [
         {
@@ -463,10 +470,12 @@
       "outfit": null,
       "achievement": "oteryn:achievement/marid_ally",
       "reply": [
-        "Know, that from now on you are considered one of us and are welcome to trade with Haroun and Nah'bob whenever you want to!"
+        "Daraman shall bless you and all humans! You have done us all a huge service! Soon, this awful war will be over! ...",
+        "Know, that from now on you are considered one of us and are welcome to trade with Haroun and Nah'bob whenever you want to!",
+        "Farewell, stranger. May Uman open your minds and your hearts to Daraman's wisdom!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gabel.lua:131:sha256:4691a0a07d65bc9972acc3641e8c89fc0476c7a3033c128a51801e19fdbedeaa",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gabel.lua:130-132:sha256:4691a0a07d65bc9972acc3641e8c89fc0476c7a3033c128a51801e19fdbedeaa",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gabel.lua:136:sha256:4691a0a07d65bc9972acc3641e8c89fc0476c7a3033c128a51801e19fdbedeaa"
       ],
       "requires": [
@@ -542,10 +551,15 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Once you have acquired the lamp you must enter Mal'ouquah again. Sneak into Malor's personal chambersand exchange his sleeping lamp with Fa'hradin's lamp! ..."
+        "All right. Listen! Thanks to Rata'mari's report we now know what Malor is up to: he wants to do to me what I have done to him - he wants to imprison me in Fa'hradin's lamp! ...",
+        "Of course, that won't happen. Now, we know his plans. ...",
+        "But I am aiming at something different. We have learnt one important thing: At this point of time, Malor does not have the lamp yet, which means it is still where he left it. We need that lamp! If we get it back we can imprison him again! ...",
+        "From all we know the lamp is still in the Orc King's possession! Therefore I want to ask you to enter thewell guarded halls over at Ulderek's Rock and find the lamp. ...",
+        "Once you have acquired the lamp you must enter Mal'ouquah again. Sneak into Malor's personal chambersand exchange his sleeping lamp with Fa'hradin's lamp! ...",
+        "If you succeed, the war could be over one night later! I and all djinn will be in your debt forever! May Daraman watch over you!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gabel.lua:119:sha256:4691a0a07d65bc9972acc3641e8c89fc0476c7a3033c128a51801e19fdbedeaa"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gabel.lua:115-120:sha256:4691a0a07d65bc9972acc3641e8c89fc0476c7a3033c128a51801e19fdbedeaa"
       ],
       "requires": [
         {
@@ -588,10 +602,17 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "I need you to infiltrate Mal'ouqhah, contact our man there and get his latest spyreport. The password is {PIEDPIPER}. Remember it well! ..."
+        "I have heard some good things about you from Bo'ques. But I don't know. ...",
+        "Well, all right. I do have a job for you. ...",
+        "In order to stay informed about our enemy's doings, we have managed to plant a spy in Mal'ouquah. ...",
+        "He has kept the Efreet and Malor under surveillance for quite some time. ...",
+        "But unfortunately, I have lost contact with him months ago. ...",
+        "I do not fear for his safety because his cover is foolproof, but I cannot contact him either. This is where you come in. ...",
+        "I need you to infiltrate Mal'ouqhah, contact our man there and get his latest spyreport. The password is {PIEDPIPER}. Remember it well! ...",
+        "I do not have to add that this is a dangerous mission, do I? If you are discovered expect to be attacked! So goodluck, human!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/fa_hradin.lua:99:sha256:dc5aac1a85ed07799591dfce7f31d8c0cf1f16494903a1756e3a480ee269aa47"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/fa_hradin.lua:93-100:sha256:dc5aac1a85ed07799591dfce7f31d8c0cf1f16494903a1756e3a480ee269aa47"
       ],
       "requires": [
         {
@@ -628,10 +649,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "You really have made it? You have the report? How come you did not get slaughtered? I must say I'm impressed. Your race will never cease to surprise me. ..."
+        "You really have made it? You have the report? How come you did not get slaughtered? I must say I'm impressed. Your race will never cease to surprise me. ...",
+        "Well, let's see. ...",
+        "I think I need to talk to Gabel about this. I am sure he will know what to do. Perhaps you should have a word with him, too."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/fa_hradin.lua:119:sha256:dc5aac1a85ed07799591dfce7f31d8c0cf1f16494903a1756e3a480ee269aa47"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/fa_hradin.lua:119-121:sha256:dc5aac1a85ed07799591dfce7f31d8c0cf1f16494903a1756e3a480ee269aa47"
       ],
       "requires": [
         {
