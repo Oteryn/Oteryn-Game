@@ -1,0 +1,219 @@
+//! The map as one picture. Like the frame buffer of OTClient it is composed at the size of the
+//! sprites, one texel to a pixel, and then scaled to the view with smoothing.
+use super::*;
+use crate::scene::{SCENE_COLUMNS, SCENE_ROWS};
+use bevy::camera::{RenderTarget, ScalingMode};
+use bevy::image::ImageSampler;
+
+/// The side of a tile in its sprite.
+const SPRITE_PX: u32 = 32;
+/// Only the camera of the picture sees this layer.
+pub(in crate::bevy_shell) const LAYER: usize = 3;
+
+/// Present while the client composes the map as a picture.
+#[derive(Resource)]
+pub(in crate::bevy_shell) struct MapPicture;
+
+#[derive(Component)]
+pub(super) struct PictureCamera;
+
+#[derive(Component)]
+pub(super) struct Picture;
+
+pub(in crate::bevy_shell) fn install(app: &mut App) {
+    app.insert_resource(MapPicture)
+        .add_systems(Startup, setup)
+        .add_systems(Update, place.after(super::project));
+}
+
+fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+    let mut image = Image::new_target_texture(
+        SCENE_COLUMNS * SPRITE_PX,
+        SCENE_ROWS * SPRITE_PX,
+        TextureFormat::Rgba8UnormSrgb,
+        None,
+    );
+    image.sampler = ImageSampler::linear();
+    let image = images.add(image);
+    commands.spawn((
+        Camera2d,
+        Camera {
+            // Before the minimap (-1) and the window.
+            order: -2,
+            is_active: false,
+            ..default()
+        },
+        RenderTarget::Image(image.clone().into()),
+        RenderLayers::layer(LAYER),
+        PictureCamera,
+    ));
+    commands.spawn((
+        Sprite::from_image(image),
+        // Over the client background, under names, bars and texts.
+        Transform::from_xyz(0., 0., -1.),
+        Visibility::Hidden,
+        RenderLayers::layer(1),
+        Picture,
+    ));
+}
+
+/// The camera takes in exactly the view of the map, and the picture covers the same place.
+fn place(
+    owner: NonSend<HostOwner>,
+    window: Query<&Window, With<PrimaryWindow>>,
+    viewport: Res<WorldViewport>,
+    mut camera: Query<(&mut Camera, &mut Projection, &mut Transform), With<PictureCamera>>,
+    mut picture: Query<(&mut Sprite, &mut Visibility, &mut Transform), PictureOnly>,
+) {
+    let (Ok((mut camera, mut projection, mut eye)), Ok((mut sprite, mut visibility, mut at))) =
+        (camera.single_mut(), picture.single_mut())
+    else {
+        return;
+    };
+    let shown = match (&owner.play, window.single()) {
+        (Some(play), Ok(window)) if viewport.size.min_element() > 0 => {
+            let (width, height) = play.view.scene().view().viewport_px();
+            let scene = UVec2::new(width, height);
+            let size = viewport.size.as_vec2();
+            let centre = viewport.scene_offset(scene) + (scene.as_vec2() - size) * 0.5;
+            Some((scene.as_vec2(), centre, window.scale_factor()))
+        }
+        _ => None,
+    };
+    if camera.is_active != shown.is_some() {
+        camera.is_active = shown.is_some();
+    }
+    visibility.set_if_neq(if shown.is_some() {
+        Visibility::Visible
+    } else {
+        Visibility::Hidden
+    });
+    let Some((scene, centre, scale)) = shown else {
+        return;
+    };
+    let extent = scene / scale;
+    let centre = Vec2::new(centre.x, -centre.y) / scale;
+    if sprite.custom_size != Some(extent) {
+        sprite.custom_size = Some(extent);
+        *projection = Projection::Orthographic(OrthographicProjection {
+            scaling_mode: ScalingMode::Fixed {
+                width: extent.x,
+                height: extent.y,
+            },
+            ..OrthographicProjection::default_2d()
+        });
+    }
+    for transform in [&mut eye, &mut at] {
+        let next = centre.extend(transform.translation.z);
+        if transform.translation != next {
+            transform.translation = next;
+        }
+    }
+}
+
+/// The picture, and never the camera, whose place is changed in the same system.
+type PictureOnly = (With<Picture>, Without<PictureCamera>);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::play::{PlayView, play_channel};
+    use bevy::image::ImageFilterMode;
+    use oteryn_renderer::TileCoord;
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    #[test]
+    fn the_map_is_composed_at_sprite_size_and_scaled_with_smoothing() -> TestResult {
+        let (link, _commands, _events) = play_channel();
+        link.use_shared_frontend();
+        let mut view = PlayView::new(TileCoord::new(100, 100), 7, &[])?;
+        view.use_shared_frontend();
+        let (width, height) = view.scene().view().viewport_px();
+        let mut host = HostOwner::new(None)?;
+        host.play = Some(super::super::super::owner::ActivePlay { view, link });
+        let mut app = App::new();
+        app.insert_non_send(host)
+            .init_resource::<SceneCache>()
+            .init_resource::<Time>()
+            .init_resource::<Assets<Image>>()
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<ColorMaterial>>()
+            // The map is not in the middle of its panel to the pixel.
+            .insert_resource(WorldViewport {
+                origin: UVec2::new(30, 20),
+                size: UVec2::new(width + 25, height + 10),
+            })
+            .add_systems(Update, super::super::project);
+        install(&mut app);
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        app.update();
+
+        let world = app.world_mut();
+        let (camera, projection, eye) = world
+            .query_filtered::<(&Camera, &Projection, &Transform), With<PictureCamera>>()
+            .single(world)?;
+        assert!(camera.is_active);
+        let Projection::Orthographic(projection) = projection else {
+            return Err("the picture has no flat projection".into());
+        };
+        let eye = eye.translation.truncate();
+        let ScalingMode::Fixed {
+            width: seen_width,
+            height: seen_height,
+        } = projection.scaling_mode
+        else {
+            return Err("the camera follows the size of its target".into());
+        };
+        let extent = Vec2::new(width as f32, height as f32);
+        assert_eq!(Vec2::new(seen_width, seen_height), extent);
+
+        // The picture lies where the camera looks, which is where the map is.
+        let (sprite, visibility, at) = world
+            .query_filtered::<(&Sprite, &Visibility, &Transform), With<Picture>>()
+            .single(world)?;
+        assert_eq!(*visibility, Visibility::Visible);
+        assert_eq!(sprite.custom_size, Some(extent));
+        assert_eq!(at.translation.truncate(), eye);
+        assert_eq!(eye, Vec2::new(-0.5, 0.));
+        let picture = sprite.image.clone();
+        let image = world
+            .resource::<Assets<Image>>()
+            .get(&picture)
+            .ok_or("the picture")?;
+        assert_eq!(image.size(), UVec2::new(15 * 32, 11 * 32));
+        assert!(matches!(
+            &image.sampler,
+            ImageSampler::Descriptor(sampler)
+                if matches!(sampler.mag_filter, ImageFilterMode::Linear)
+        ));
+
+        // The map is on the picture; what is drawn after it is not.
+        let (tiles, map) = {
+            let host = world.non_send::<HostOwner>();
+            let scene = host.play.as_ref().ok_or("play")?.view.scene();
+            (scene.tiles().instances().len(), scene.map_quads())
+        };
+        assert!(map > 0);
+        let limit = (tiles + map) as f32 * 0.001 - 0.0005;
+        let mut on_picture = 0;
+        let mut quads = world.query_filtered::<(&Transform, &RenderLayers), With<WorldQuad>>();
+        for (transform, layers) in quads.iter(world) {
+            let expected = transform.translation.z < limit;
+            if !layers.intersects(&RenderLayers::layer(2)) {
+                assert_eq!(*layers == RenderLayers::layer(LAYER), expected);
+            }
+            on_picture += usize::from(expected);
+        }
+        assert!(on_picture > 1, "the background and the player");
+
+        world.non_send_mut::<HostOwner>().play = None;
+        app.update();
+        let world = app.world_mut();
+        let camera = world
+            .query_filtered::<&Camera, With<PictureCamera>>()
+            .single(world)?;
+        assert!(!camera.is_active);
+        Ok(())
+    }
+}

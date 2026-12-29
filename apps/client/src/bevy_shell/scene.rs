@@ -11,6 +11,7 @@ use oteryn_renderer::{AtlasImage, QuadInstance, lighting::QuadLayer};
 
 #[cfg(test)]
 mod palette_tests;
+pub(super) mod picture;
 pub(super) mod smooth;
 #[cfg(test)]
 mod tests;
@@ -50,7 +51,11 @@ pub(super) fn project(
     owner: NonSend<HostOwner>,
     window: Query<&Window, With<PrimaryWindow>>,
     mut cache: ResMut<SceneCache>,
-    (viewport, time): (Res<WorldViewport>, Res<Time>),
+    (viewport, time, picture): (
+        Res<WorldViewport>,
+        Res<Time>,
+        Option<Res<picture::MapPicture>>,
+    ),
     (mut images, mut mesh_assets): (ResMut<Assets<Image>>, smooth::MeshAssets),
     mut quads: Query<(&mut Sprite, &mut Transform, &mut RenderLayers), With<WorldQuad>>,
 ) {
@@ -138,6 +143,12 @@ pub(super) fn project(
     // floors and effects are separate overlays with their own source indices.
     let smooth_enabled = !lighting.sources.is_empty();
     let solid_map = shared_frontend;
+    // These are drawn on the picture of the map, everything after them on the window.
+    let picture_end = if shared_frontend && picture.is_some() {
+        tile_count + scene.map_quads()
+    } else {
+        0
+    };
     let ordered = scene
         .tiles()
         .instances()
@@ -206,9 +217,16 @@ pub(super) fn project(
             },
         };
         let solid = solid_map && index < tile_count;
+        let layer = if minimap {
+            2
+        } else if index < picture_end {
+            picture::LAYER
+        } else {
+            1
+        };
         if smooth_enabled && !solid {
             smooth.queue(
-                minimap,
+                layer,
                 smooth::Input {
                     quad: *quad,
                     fade,
@@ -243,7 +261,7 @@ pub(super) fn project(
             };
             projected
         };
-        let layer = RenderLayers::layer(if minimap { 2 } else { 1 });
+        let layer = RenderLayers::layer(layer);
         if let Some(entity) = entities.get(count) {
             if let Ok((mut old_sprite, mut old_transform, mut old_layer)) = quads.get_mut(*entity) {
                 if *old_layer != layer {

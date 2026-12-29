@@ -57,6 +57,9 @@ pub struct Scene {
     #[cfg(bevy_shell)]
     pub(crate) native_hud_quads: std::ops::Range<usize>,
     floor_separator: u8,
+    /// How many of the sprites are the map itself; names, marks and texts follow them.
+    #[cfg(bevy_shell)]
+    map_quads: usize,
     #[cfg(bevy_shell)]
     floor_quads: Vec<(std::ops::Range<usize>, i16)>,
     minimap_state: Option<crate::play::feature_local_minimap::state::SharedMinimap>,
@@ -157,6 +160,8 @@ impl Scene {
             #[cfg(bevy_shell)]
             native_hud_quads: 0..0,
             floor_separator: 0,
+            #[cfg(bevy_shell)]
+            map_quads: 0,
             #[cfg(bevy_shell)]
             floor_quads: Vec::new(),
             minimap_state: None,
@@ -279,6 +284,10 @@ impl Scene {
         let _ = floor_quads;
         let atlas = self.atlas();
         self.draw_drome_hazards(&mut sprites, atlas)?;
+        #[cfg(bevy_shell)]
+        {
+            self.map_quads = sprites.len();
+        }
         let mut player_quads: Vec<_> = player_quads.into_iter().collect();
         let scale = f32::from(self.label_scale) / 100.0;
         if !self.names.is_empty() && !(1..=200).contains(&self.label_scale) {
@@ -351,6 +360,11 @@ impl Scene {
     #[cfg(bevy_shell)]
     pub(crate) fn minimap_quad_range(&self) -> std::ops::Range<usize> {
         self.minimap_quads.clone()
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) const fn map_quads(&self) -> usize {
+        self.map_quads
     }
 
     #[cfg(bevy_shell)]

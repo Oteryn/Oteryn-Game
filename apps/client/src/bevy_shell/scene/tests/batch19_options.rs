@@ -83,7 +83,7 @@ fn drawn(app: &mut App, tile: IVec2, side: f32) -> Option<f32> {
         .query_filtered::<(&Sprite, &Transform, &RenderLayers), With<WorldQuad>>()
         .iter(world)
         .find(|(sprite, transform, layers)| {
-            **layers == RenderLayers::layer(1)
+            **layers == RenderLayers::layer(picture::LAYER)
                 && sprite
                     .custom_size
                     .is_some_and(|size| (size - side).abs().max_element() < 0.5)

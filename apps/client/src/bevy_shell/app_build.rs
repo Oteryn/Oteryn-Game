@@ -117,6 +117,7 @@ pub(super) fn build_app(
     health_circle::install(&mut app);
     hints::install(&mut app);
     login::install(&mut app);
+    scene::picture::install(&mut app);
     scene::smooth::install(&mut app);
     preview_selection::install(&mut app);
     text_messages::install(&mut app);
