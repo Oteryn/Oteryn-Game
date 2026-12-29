@@ -941,7 +941,7 @@ mod tests {
     // Hero of Rathleton after the quest repair batch, measured with
     // load_embedded_quest_state.
     const HERO_OF_RATHLETON_AFTER_QUEST_REPAIR: DefinitionHash =
-        hash(b"dfcd9e77942cfed3552ccfee46adf29bd433935828eedf833884496a8d26820e");
+        hash(b"c3cb2301c79d853059618e316afca5d72baf7ead76090cd1fb0c1e25b4c70c61");
     const OUTFITS_BEFORE_SHAMAN_ADDONS: DefinitionHash =
         hash(b"a9f70bb9fb2d498c4b82ff905d5b51dc774eb99e51d4701d651971dc15fb5831");
     // q115 Druid Griffinclaw (16fbd31e55) adds one world transition to the Dream Warden
