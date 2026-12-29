@@ -258,6 +258,9 @@ fn start_launcher_login(mut owner: NonSendMut<HostOwner>) {
 }
 
 #[cfg(test)]
+mod clean_start_tests;
+
+#[cfg(test)]
 mod launcher_login_tests;
 
 #[cfg(test)]
