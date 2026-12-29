@@ -73,8 +73,8 @@ fn journey() -> TestResult {
     );
     let (x, y, floor) = chest.position;
     let target = cell(x, y, floor);
-    // Prepare only the surface approach west of the northern mine stairs.
-    let start = cell(32543, 31908, -7);
+    // Prepare only the surface approach east of the northern mine stairs.
+    let start = cell(32546, 31908, -7);
     let route = Route {
         name: "iron_ore_quest",
         quest: quest["identity"]["key"].as_str().ok_or("quest key")?,
@@ -92,9 +92,16 @@ fn journey() -> TestResult {
     run_journey(route, async move |j| {
         let tile = j.world.base().tile(x, y, floor).ok_or("ore tile")?;
         let ordinal = super::qc_pinned_world::ordinal(tile, chest.appearance, Some(chest.unique))?;
-        j.walk(&[StepDirection::East]).await?;
+        j.walk(&[StepDirection::West; 2]).await?;
         let landing = at(&j.owner, &j.admitted).await?;
-        assert_eq!(landing.floor, floor);
+        assert_eq!(
+            landing,
+            Position {
+                x: start.x - 3,
+                y: start.y,
+                floor
+            }
+        );
         let distant = j.target(target, ordinal)?;
         refuse_distant_use(&mut j.owner, &j.admitted, &distant).await?;
         j.checkpoint(false).await?;
