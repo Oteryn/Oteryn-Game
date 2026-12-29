@@ -41,7 +41,7 @@ const QUEST: &str = "oteryn:quest.dreamer_s_challenge_quest";
 const TRACK: &str = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/";
 const REPORT: &str = "oteryn:quest-reward/dreamers-challenge/report";
 const NPC: &str = "oteryn:npc.the_dream_master";
-const START: Position = pos(32861, 32240, 9);
+const START: Position = pos(32837, 32252, 7);
 const NAME: &str = "dreamers_challenge_full_journey";
 
 // Crystal actions_walls.lua and actions_tic_tac_teleport.lua on the committed cells.
@@ -259,7 +259,7 @@ async fn exercise_journey(h: &Harness, fail_exit_fence: bool) -> TestResult {
     ));
 
     // Equipment from outside the quest. The essence supply stays on the floor until MOVE.
-    for (serial, item) in [(60, 3595), (61, 5467), (62, 6299)] {
+    for (serial, item) in [(60, 3595), (61, 5467), (62, 6299), (63, 3457), (64, 3456)] {
         input_item(
             &owner,
             fence.item_fence(),
@@ -336,7 +336,37 @@ impl Journey<'_, '_, '_> {
         }
     }
 
+    async fn tool(&mut self, tool: u16, hole: Position) -> TestResult<UseDisposition> {
+        super::classic_quest_native_fixtures::use_tool(
+            &mut self.owner,
+            &mut self.admitted,
+            tool,
+            hole,
+            0,
+            0,
+        )
+        .await
+    }
+
     async fn entrance(&mut self, fail_exit_fence: bool) -> TestResult {
+        for (tool, hole, below) in [
+            (3457, pos(32837, 32253, 7), pos(32837, 32253, 8)),
+            (3456, pos(32856, 32252, 8), pos(32856, 32252, 9)),
+        ] {
+            self.walk(hole, 1).await?;
+            if tool == 3456 {
+                assert_ne!(self.tool(3457, hole).await?, UseDisposition::Committed);
+                self.check("wrong tool").await?;
+            }
+            assert_eq!(
+                self.tool(tool, hole).await?,
+                UseDisposition::Committed,
+                "open {hole:?}"
+            );
+            self.walk(hole, 0).await?;
+            self.arrived(below).await?;
+            self.check("surface approach").await?;
+        }
         self.use_item(pos(32860, 32249, 9), 4240, Some(6195))
             .await?;
         self.update(2854, 1);
@@ -459,6 +489,17 @@ impl Journey<'_, '_, '_> {
         self.check("tic-tac-toe exit").await
     }
 
+    async fn lucid_dreamer(&self, expected: i64) -> TestResult {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_account_achievements WHERE account_id=encode($1,'hex')::uuid AND achievement_key='oteryn:achievement/lucid_dreamer'",
+        )
+        .bind(id(40).as_slice())
+        .fetch_one(&self.h.pool)
+        .await?;
+        assert_eq!(count, expected, "Lucid Dreamer on Guardian arrival");
+        Ok(())
+    }
+
     async fn maze(&mut self) -> TestResult {
         for (source, destination) in [
             (pos(32920, 32297, 13), pos(32916, 32278, 14)),
@@ -468,10 +509,12 @@ impl Journey<'_, '_, '_> {
             (pos(32976, 32271, 14), pos(32933, 32282, 13)),
             (pos(32933, 32269, 13), pos(32753, 32344, 14)),
         ] {
+            self.lucid_dreamer(0).await?;
             self.walk(source, 0).await?;
             self.arrived(destination).await?;
             self.check("dream maze STEP").await?;
         }
+        self.lucid_dreamer(1).await?;
         self.use_item(pos(32753, 32341, 14), 2469, Some(6199))
             .await?;
         self.update(2853, 1);
@@ -549,6 +592,7 @@ impl Journey<'_, '_, '_> {
         self.talk(npc, &hand_in).await?;
         self.check("hand-in prompt").await?;
         self.reconnect(npc, id(110)).await?;
+        self.lucid_dreamer(1).await?;
         self.talk(npc, &hand_in).await?;
         self.check("hand-in prompt reopened after reconnect")
             .await?;
@@ -948,13 +992,12 @@ impl Journey<'_, '_, '_> {
         );
         let next = super::full_world_support::relogin_as(self.h, id(41), id(40), successor).await?;
         assert_ne!(next, previous);
-        let transport = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
-            self.h.root.clone(),
-        )
-        .current_session(next)
-        .await?
-        .current_transport()
-        .ok_or("successor transport")?;
+        let transport =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.h.root.clone())
+                .current_session(next)
+                .await?
+                .current_transport()
+                .ok_or("successor transport")?;
         let fence = self
             .owner
             .current_quest_fence(next)
