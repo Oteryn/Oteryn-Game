@@ -202,6 +202,7 @@ async fn confirm_withdrawal(client: &mut DevClientSession, actor: EntityRef) -> 
     })
     .map_err(|error| format!("encode confirmation: {error:?}"))?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    let mut repeats = 0;
     loop {
         // The typed reply can hide a refusal detail.
         let (reply, frame) = client
@@ -218,10 +219,19 @@ async fn confirm_withdrawal(client: &mut DevClientSession, actor: EntityRef) -> 
             || (raw.status == oteryn_protocol_oteryn::CommandStatus::Rejected
                 && raw.payload.is_empty())
         {
-            client.service_liveness(Duration::from_millis(250)).await?;
+            let pause = Duration::from_millis(250);
+            if tokio::time::Instant::now() + pause >= deadline {
+                return Err("bank confirmation still busy".into());
+            }
+            client.service_liveness(pause).await?;
             if tokio::time::Instant::now() >= deadline {
                 return Err("bank confirmation still busy".into());
             }
+            repeats += 1;
+            evidence(&format!(
+                "A05_BANK command={} busy resend={repeats}",
+                reply.command_id
+            ));
             continue;
         }
         let observed = npc::decode_npc_intent_result(&reply.payload);
@@ -278,13 +288,26 @@ pub(super) async fn window_after(
     client: &mut DevClientSession,
     sequence: u64,
 ) -> TestResult<npc::NpcTradeWindow> {
+    window_and_tail(client, sequence, &mut Vec::new()).await
+}
+
+async fn window_and_tail(
+    client: &mut DevClientSession,
+    sequence: u64,
+    tail: &mut Vec<SessionEvent>,
+) -> TestResult<npc::NpcTradeWindow> {
     character_prep::await_state(client, "NPC shop window", |_, events| {
-        events.into_iter().find_map(|event| match event {
-            SessionEvent::NpcTradeWindow(delta) if delta.server_sequence > sequence => {
-                Some(delta.value)
+        let mut events = events.into_iter();
+        while let Some(event) = events.next() {
+            if let SessionEvent::NpcTradeWindow(delta) = event
+                && delta.server_sequence > sequence
+            {
+                // A follow tick can close the shop in the same batch.
+                tail.extend(events);
+                return Some(delta.value);
             }
-            _ => None,
-        })
+        }
+        None
     })
     .await
 }
@@ -293,9 +316,17 @@ pub(super) async fn open_shop(
     client: &mut DevClientSession,
     actor: EntityRef,
 ) -> TestResult<npc::NpcTradeWindow> {
+    open_shop_recording(client, actor, &mut Vec::new()).await
+}
+
+async fn open_shop_recording(
+    client: &mut DevClientSession,
+    actor: EntityRef,
+    tail: &mut Vec<SessionEvent>,
+) -> TestResult<npc::NpcTradeWindow> {
     greet(client, actor).await?;
     let sequence = send_talk(client, actor, "trade", Disposition::Ok).await?;
-    let window = window_after(client, sequence).await?;
+    let window = window_and_tail(client, sequence, tail).await?;
     if window.open.is_none_or(|(owner, _)| owner != actor) || window.offers.is_empty() {
         return Err("trade did not open the NPC's offers".into());
     }
@@ -476,9 +507,8 @@ async fn check(
             assert_silent(client, sequence).await?;
         }
         Step::WalkAway => {
-            open_shop(client, actor).await?;
-            client.take_events();
             let mut during_walk = Vec::new();
+            open_shop_recording(client, actor, &mut during_walk).await?;
             walk_out(client, world, actor, |event| {
                 if matches!(
                     event,
