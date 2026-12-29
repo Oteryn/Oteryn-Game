@@ -1,6 +1,5 @@
 //! N--Q source chests through the production USE dispatcher and durable item owner.
-//! These cases qualify reward execution from committed map selectors; they do not
-//! certify the entire source quest journey.
+//! They qualify reward execution from committed map selectors, not whole quest journeys.
 use super::classic_quest_source_fixtures::committed_attrs;
 use super::fixture::{Harness, debug, id, run};
 use super::quest_callbacks_fixtures::{source_world, wire_use_targets, wire_use_targets_retained};
@@ -11,9 +10,6 @@ use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
 use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use crate::gameplay_transport::map_door::WORLD_USE_WITH_COOLDOWN;
-use crate::gameplay_transport::spell_premium_coordinator::{
-    SpellPremiumCoordinator, purchase_fixture,
-};
 use crate::map::view::MapFacts;
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
@@ -223,6 +219,7 @@ const PHASE_A_CONTAINERS: &[Chest] = &[
         quantity: 1,
         contents: &[
             ("oteryn:item.tibia.i3448", 30, 0),
+            ("oteryn:item.tibia.i3299", 1, 0),
             ("oteryn:item.tibia.i3299", 1, 0),
         ],
         text_digest: None,
@@ -2056,7 +2053,8 @@ fn scenario(
             "oteryn:reward-claim.quest.u7_2.parchment_room.bag",
         ]
         .contains(&chest.claim);
-        let (consumer, premium_clock, activation, _) = purchase_fixture::current(id(40));
+        let (consumer, premium_clock, activation, _) =
+            crate::gameplay_transport::spell_premium_coordinator::purchase_fixture::current(id(40));
         if premium_claim {
             harness
                 .root
@@ -2068,12 +2066,13 @@ fn scenario(
                 .await
                 .map_err(debug)?;
         }
-        let premium = SpellPremiumCoordinator::new(
-            consumer,
-            Some(premium_clock),
-            Some(activation),
-            Some(harness.root.clone()),
-        );
+        let premium =
+            crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator::new(
+                consumer,
+                Some(premium_clock),
+                Some(activation),
+                Some(harness.root.clone()),
+            );
         // A stale current-character fence must refuse before reserving the claim.
         {
             let mut owner = deps.owner(&harness, &authority);

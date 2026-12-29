@@ -142,18 +142,20 @@ pub(super) async fn supplied_knight(clients: &SeamClients<'_>) -> TestResult<Dev
     character_prep::grant_items(&seed, &armour).await?;
     harness_support::seed_logout(&mut seed).await?;
     drop(seed);
+    let index = provisioning::item_index()?;
     for tag in [0xb3, 0xb4] {
         let mut seed = connect_world(clients, tag).await?;
+        // The worn pieces leave the backpack before the potions need its slots.
+        if tag == 0xb3 {
+            for (id, slot) in ARMOUR {
+                let key = provisioning::item_reference(&index, id)?;
+                full_row_c02::equip(&mut seed, key, slot).await?;
+            }
+        }
         character_prep::grant_items(&seed, &POTIONS.map(|potion| (potion, 100))).await?;
         harness_support::seed_logout(&mut seed).await?;
     }
-    let mut client = connect_world(clients, 0xb2).await?;
-    let index = provisioning::item_index()?;
-    for (id, slot) in ARMOUR {
-        let key = provisioning::item_reference(&index, id)?;
-        full_row_c02::equip(&mut client, key, slot).await?;
-    }
-    Ok(client)
+    connect_world(clients, 0xb2).await
 }
 
 async fn journey(

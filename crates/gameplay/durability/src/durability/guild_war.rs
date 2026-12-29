@@ -110,20 +110,33 @@ impl DurabilityRoot {
                 Ok(Ok(None))
             })).await?;
         }
-        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
-            if observe_session_fence(tx, &fence, &node).await?.is_err() {
-                return Ok(Err(GuildError::NotCurrent));
-            }
-            let row: Option<(i64, String, String, bool)> = sqlx::query_as(concat!(notice_recipients!(), " SELECT notice_id,guild_id::text,message,guild_room_visible FROM eligible"))
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                if observe_session_fence(tx, &fence, &node).await?.is_err() {
+                    return Ok(Err(GuildError::NotCurrent));
+                }
+                let row: Option<(i64, String, String, bool)> = sqlx::query_as(concat!(
+                    notice_recipients!(),
+                    " SELECT notice_id,guild_id::text,message,guild_room_visible FROM eligible"
+                ))
                 .bind(fence.character_id.as_bytes().as_slice())
                 .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
-                .fetch_optional(&mut **tx).await?;
-            Ok(Ok(row.map(|(id, guild, message, guild_room_visible)| {
-                Ok::<_, DurabilityError>(GuildWarNotice { id, guild: uuid_text(&guild)?, message, guild_room_visible })
-            }).transpose()?))
-        })).await?
+                .fetch_optional(&mut **tx)
+                .await?;
+                Ok(Ok(row
+                    .map(|(id, guild, message, guild_room_visible)| {
+                        Ok::<_, DurabilityError>(GuildWarNotice {
+                            id,
+                            guild: uuid_text(&guild)?,
+                            message,
+                            guild_room_visible,
+                        })
+                    })
+                    .transpose()?))
+            })
+        })
+        .await?
     }
-
 
     #[allow(
         clippy::too_many_arguments,
@@ -239,19 +252,26 @@ impl DurabilityRoot {
         if command.game_session_id() != fence.game_session_id {
             return Err(GuildError::NotCurrent);
         }
-        let recovery = authority.record_for(self).map_err(|_| GuildError::NotCurrent)?;
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| GuildError::NotCurrent)?;
         let node = node.clone();
-        self.issue_ready_semantic_pass().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            if assert_session_fence(&mut tx, &fence, &node).await?.is_err() {
-                return Ok(Err(GuildError::NotCurrent));
-            }
-            let result = war_receipt(&mut tx, command, digest, two_stakes).await;
-            commit_semantic_read(tx, deadline).await?;
-            Ok(result)
-        })).await?
+        self.issue_ready_semantic_pass()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    if assert_session_fence(&mut tx, &fence, &node).await?.is_err() {
+                        return Ok(Err(GuildError::NotCurrent));
+                    }
+                    let result = war_receipt(&mut tx, command, digest, two_stakes).await;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(result)
+                })
+            })
+            .await?
     }
 
     /// Process bounded pages of pending and due wars, each war in its own transaction under
@@ -267,7 +287,10 @@ impl DurabilityRoot {
         let mut ended = 0usize;
         let mut failure = None;
         for war in self.unfinished_guild_wars(authority, node, world).await? {
-            match self.finish_due_guild_war(authority, node, world, war.clone()).await {
+            match self
+                .finish_due_guild_war(authority, node, world, war.clone())
+                .await
+            {
                 Ok(settled) => ended += usize::from(settled),
                 Err(error) => {
                     emit(
@@ -374,6 +397,10 @@ fn job_world_error(error: GuildError) -> DurabilityError {
     }
 }
 
+/// Only so many kills of one Character count in 24 hours
+/// (`docs/reference/tibia-manual/guilds.md`).
+const MOST_FRAGS_PER_VICTIM_AND_DAY: i64 = 5;
+
 /// Attribute the last damaging player from the fenced PvP ledger to the one active war between
 /// the killer's and victim's current guilds. The death occurrence makes replay exactly-once.
 pub(crate) async fn attribute_guild_war_frag_in_transaction(
@@ -398,6 +425,12 @@ pub(crate) async fn attribute_guild_war_frag_in_transaction(
     let killer_guild: String = row.try_get("killer_guild")?;
     let victim_guild: String = row.try_get("victim_guild")?;
     let killer: String = row.try_get("killer")?;
+    // The war row is locked, so no other death of this war counts meanwhile.
+    let scored: i64 = sqlx::query_scalar("SELECT count(*) FROM game_guild_war_frags WHERE war_id=$1::uuid AND victim_character_id=encode($2,'hex')::uuid AND death_occurrence_id<>encode($3,'hex')::uuid AND occurred_at>floor(extract(epoch FROM transaction_timestamp()-interval '24 hours')*1000)::bigint")
+        .bind(&war).bind(victim.as_bytes().as_slice()).bind(occurrence.as_slice()).fetch_one(&mut **tx).await?;
+    if scored >= MOST_FRAGS_PER_VICTIM_AND_DAY {
+        return Ok(());
+    }
     let inserted = sqlx::query("INSERT INTO game_guild_war_frags(death_occurrence_id,war_id,killer_character_id,victim_character_id,killer_guild,victim_guild,occurred_at) VALUES(encode($1,'hex')::uuid,$2::uuid,$3::uuid,encode($4,'hex')::uuid,$5::uuid,$6::uuid,floor(extract(epoch FROM transaction_timestamp())*1000)::bigint) ON CONFLICT(death_occurrence_id) DO NOTHING")
         .bind(occurrence.as_slice()).bind(&war).bind(killer).bind(victim.as_bytes().as_slice()).bind(&killer_guild).bind(victim_guild).execute(&mut **tx).await?.rows_affected();
     if inserted == 1 {
@@ -416,7 +449,8 @@ async fn war_receipt(
     digest: [u8; 32],
     two_stakes: bool,
 ) -> Result<Option<GuildWarResult>, GuildError> {
-    let command_id = i64::try_from(command.command_id().get()).map_err(|_| GuildError::InvalidInput)?;
+    let command_id =
+        i64::try_from(command.command_id().get()).map_err(|_| GuildError::InvalidInput)?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:guild-war-command:' || encode($1,'hex') || ':' || $2,0))")
         .bind(command.game_session_id().as_bytes().as_slice())
         .bind(command_id.to_string())
@@ -436,7 +470,8 @@ async fn war_receipt(
         return Err(GuildError::ConflictingOccurrence);
     }
     let war = uuid_text(row.try_get::<&str, _>("war")?).map_err(|_| GuildError::InvalidInput)?;
-    let code = u8::try_from(row.try_get::<i16, _>("result")?).map_err(|_| GuildError::InvalidInput)?;
+    let code =
+        u8::try_from(row.try_get::<i16, _>("result")?).map_err(|_| GuildError::InvalidInput)?;
     war_result(tx, code, war, two_stakes).await.map(Some)
 }
 
@@ -454,10 +489,13 @@ async fn war_result(
         .bind(war.as_slice())
         .fetch_optional(&mut **tx)
         .await?;
-        row.map(|(declaring, opposing)| Ok::<_, GuildError>(GuildWarStakes {
-            declaring: u32::try_from(declaring).map_err(|_| GuildError::InvalidInput)?,
-            opposing: u32::try_from(opposing).map_err(|_| GuildError::InvalidInput)?,
-        })).transpose()?
+        row.map(|(declaring, opposing)| {
+            Ok::<_, GuildError>(GuildWarStakes {
+                declaring: u32::try_from(declaring).map_err(|_| GuildError::InvalidInput)?,
+                opposing: u32::try_from(opposing).map_err(|_| GuildError::InvalidInput)?,
+            })
+        })
+        .transpose()?
     } else {
         None
     };

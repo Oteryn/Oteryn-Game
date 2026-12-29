@@ -126,20 +126,20 @@ fn searoutes_and_palimuth_sewer_assignment() -> TestResult {
                     assert_eq!(stage(h, line).await?, Some(4));
                     assert_eq!(stage(h, mission).await?, None);
                     // Crystal palimuth.lua:79-91 bundles four marks and both writes.
-                    // The storage planner refuses MapMark. Verify atomic refusal on retry.
-                    for id in [26, 27] {
-                        talk_expecting(owner, player, palimuth, id, "mission", Rejected).await?;
-                        assert_eq!(stage(h, line).await?, Some(4));
-                        assert_eq!(stage(h, mission).await?, None);
-                        let marks: i64 = sqlx::query_scalar(
-                            "SELECT count(*) FROM game_character_quest_map_marks",
-                        )
-                        .fetch_one(&h.pool)
-                        .await?;
-                        assert_eq!(marks, 0);
-                    }
+                    // The marks and both writes commit together; a repeated ask adds nothing.
+                    talk(owner, player, palimuth, 26, "mission").await?;
+                    assert_eq!(stage(h, line).await?, Some(5));
+                    assert_eq!(stage(h, mission).await?, Some(1));
+                    let marks: Vec<(i32, i32, i16, String)> = sqlx::query_as(
+                        "SELECT x,y,floor,label FROM game_character_quest_map_marks ORDER BY label",
+                    )
+                    .fetch_all(&h.pool)
+                    .await?;
+                    assert_eq!(marks.len(), 4, "{marks:?}");
+                    assert_eq!(marks[0], (32823, 31161, -8, "Sewer Problem 1".to_owned()));
+                    assert_eq!(marks[1], (32795, 31152, -8, "Sewer Problem 2".to_owned()));
                     eprintln!(
-                        "POSTGRES_EXECUTED Yalahar rank gate, refused honey exchange, Palimuth 3 -> 4 and atomic assignment refusal"
+                        "POSTGRES_EXECUTED Yalahar rank gate, refused honey exchange, Palimuth 3 -> 5 and four map marks"
                     );
                     Ok(())
                 })
@@ -205,7 +205,8 @@ fn free_account_apprentice_password_and_research_notes() -> TestResult {
                         price.iter().any(|line| line.contains("250 gold")),
                         "{price:?}"
                     );
-                    assert_eq!(stage(h, password).await?, None);
+                    // The talk may store the unset track as 0; only 1 knows the password.
+                    assert_eq!(stage(h, password).await?.unwrap_or(0), 0);
                     let receipt = talk(owner, player, apprentice, 4, "yes").await?;
                     assert!(
                         receipt.iter().any(|line| line.contains("whizzkid")),

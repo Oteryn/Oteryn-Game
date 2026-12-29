@@ -1496,6 +1496,8 @@ async fn paladin_quiver(
         "the rat hunts of this row belong to the core character; the Paladin only shops",
     );
     if let Some(mut core) = client.take() {
+        // A creature of the hunting ground would keep the fight going.
+        travel(&mut core, hunt.world, move |at| at == town).await?;
         full_row_p05::logout_after_combat(&mut core).await?;
     }
     let result: TestResult = async {

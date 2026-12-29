@@ -13,6 +13,7 @@ use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
+use oteryn_gameplay_dispatch_core::gameplay_transport::operator_event;
 use oteryn_gameplay_dispatch_core::gameplay_transport::{
     observe_parking, with_fresh_command_window,
 };
@@ -35,6 +36,13 @@ pub enum PushTiming {
     Due(MovementLocalPosition),
     /// Another owner took the lane or a lock during the tile read; attempts left.
     Retry(MovementLocalPosition, u8),
+}
+
+/// A push that ends before its rules are asked. The reason is logged, because the player only sees
+/// that nothing happened.
+fn refused(stage: &str) -> CreaturePushDisposition {
+    operator_event(&format!("event=push_refused stage={stage}"));
+    CreaturePushDisposition::Rejected
 }
 
 impl PushTiming {
@@ -88,19 +96,19 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
         timing: PushTiming,
     ) -> CreaturePushDisposition {
         use CreaturePushDisposition::{
-            DestinationOutOfReach, Moved, NotEnoughRoom, NotMovable, NotPossible, Rejected,
+            DestinationOutOfReach, Moved, NotEnoughRoom, NotMovable, NotPossible,
         };
         if !self.host.ensure_source_map_initialized().await
             || self.host.newhaven_travel_held(session)
         {
-            return Rejected;
+            return refused("source_map");
         }
         let Some(permit) = self.host.queued_spell_lane_permit().await else {
-            return Rejected;
+            return refused("spell_lane");
         };
         let mut runtime = self.runtime.lock().await;
         let Some(frame) = self.host.wire_position_frame(&runtime) else {
-            return Rejected;
+            return refused("wire_frame");
         };
         let explicit_destination = if let Some(floor) = wire_floor {
             let Some(position) = frame.unproject(ActorPosition {
@@ -108,7 +116,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
                 y: to_y,
                 floor,
             }) else {
-                return Rejected;
+                return refused("wire_floor");
             };
             Some(position)
         } else {
@@ -126,7 +134,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             {
                 snapshot
             }
-            _ => return Rejected,
+            _ => return refused("pusher"),
         };
         let entities = runtime.visible_entities_naming(actor, target_ref.identity);
         let matches = |entry: ExactActorRef, generation: u64| {

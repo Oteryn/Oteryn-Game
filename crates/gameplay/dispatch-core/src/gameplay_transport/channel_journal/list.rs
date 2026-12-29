@@ -81,6 +81,9 @@ pub(super) const MAX_WAITING: usize = 20_000;
 /// So many sends of one save without a result, and its item actions are sent in smaller groups.
 const SLOW_SENDS: u8 = 3;
 
+/// How long an item action waits for the values of its command, which come right behind it.
+const VALUES_WITHIN: Duration = Duration::from_secs(1);
+
 /// The most stored or unsaved corpses whose content is known: as many as the store may hold in one
 /// Channel. The oldest one goes first and is read again when somebody opens it.
 const MAX_CORPSES: usize = 8_192;
@@ -179,6 +182,11 @@ impl Entry {
         Some(ground.spatial_position.as_slice())
     }
 
+    /// Whether this is an item action whose values follow, see [`QueuedItem::with_values`].
+    fn has_values(&self) -> bool {
+        matches!(&self.change, Change::Item(item) if item.values)
+    }
+
     /// Whether this entry may not go past what `left` holds. A drop also keeps its place behind
     /// the other drops on its cell. A refused drop does not take them with it.
     fn waits_behind(&self, left: &Touched) -> bool {
@@ -232,9 +240,19 @@ impl Picked {
             return false;
         }
         if let Change::Item(item) = &entry.change {
-            if self.items >= most_items || !self.keys.add(item) {
+            if self.items >= most_items {
                 return false;
             }
+            // The place of its values is kept.
+            let own = item.values.then_some(item.session.character);
+            let new = own.filter(|own| !self.characters.contains(own));
+            if new.is_some() && self.characters.len() >= MAX_BATCH_CHARACTERS {
+                return false;
+            }
+            if !self.keys.add(item) {
+                return false;
+            }
+            self.characters.extend(new);
             self.items += 1;
         } else {
             let characters = entry.sessions.iter().map(|session| session.character);
@@ -515,6 +533,10 @@ pub struct List {
     writes: u64,
     /// The sessions whose command may write stored items now.
     commanded: BTreeSet<GameSessionId>,
+    /// The first item action of a session whose values did not come yet.
+    owed: BTreeMap<GameSessionId, u64>,
+    /// Whose unsaved play was dropped and whose release is not committed yet.
+    went_back: BTreeSet<GameSessionId>,
     /// The corpses with an entry or a row that players loot from memory.
     corpses: BTreeMap<[u8; 16], KnownCorpse>,
     /// The corpses that lie in memory alone.
@@ -585,6 +607,8 @@ impl List {
             writing: Vec::new(),
             writes: 0,
             commanded: BTreeSet::new(),
+            owed: BTreeMap::new(),
+            went_back: BTreeSet::new(),
             corpses: BTreeMap::new(),
             held: HeldCorpses::default(),
             stored_corpses: 0,
@@ -649,11 +673,17 @@ impl List {
         // A newer value of the same kind takes the place of the one that still waits. It goes
         // to the end, so that no save holds a value from after its last entry.
         let (mut born, mut replaced) = (now, false);
+        // One that belongs to an item action stays beside it.
         if change.is_state()
             && let [session] = sessions.as_slice()
             && let Some(index) = self.waiting.iter().rposition(|entry| {
-                entry.change.same_kind(&change) && entry.sessions.first() == Some(session)
+                entry.sessions.first() == Some(session)
+                    && (entry.change.same_kind(&change) || entry.has_values())
             })
+            && self
+                .waiting
+                .get(index)
+                .is_some_and(|entry| !entry.has_values())
             && let Some(older) = self.waiting.remove(index)
         {
             (born, replaced) = (older.born, true);
@@ -664,6 +694,11 @@ impl List {
         self.oldest = Some(self.oldest.map_or(born, |oldest| oldest.min(born)));
         let number = self.next;
         self.next += 1;
+        if matches!(change, Change::Position(_)) {
+            for session in &sessions {
+                self.owed.remove(&session.game_session);
+            }
+        }
         for session in &sessions {
             self.newest.insert(
                 session.character,
@@ -836,6 +871,7 @@ impl List {
     /// memory lie on until their time is over.
     fn end(&mut self, session: SaveSession) {
         self.forget_carried(session.character);
+        self.owed.remove(&session.game_session);
         if !self.is_ended(session) {
             self.newest.insert(
                 session.character,
@@ -1339,7 +1375,11 @@ impl List {
         {
             return Err(NotRecorded::Differs);
         }
+        let (number, values) = (self.next, item.values);
         self.push(vec![session], Change::Item(Arc::new(item)), now)?;
+        if values {
+            self.owed.entry(session.game_session).or_insert(number);
+        }
         // A read that began before this action may have found the rows as they were.
         self.reading.remove(&session.character);
         // No action adds a weight that the inventory does not show, so the limit still holds.
@@ -1365,6 +1405,33 @@ impl List {
 
     pub(super) fn in_command(&self, game_session: GameSessionId) -> bool {
         self.commanded.contains(&game_session)
+    }
+
+    /// Whether unsaved play of `game_session` was dropped, so its memory shows what is not stored.
+    pub(super) fn went_back(&self, game_session: GameSessionId) -> bool {
+        self.went_back.contains(&game_session)
+    }
+
+    /// Whether the values that belong to an item action of `game_session` did not come yet.
+    pub(super) fn owes_values(&self, game_session: GameSessionId) -> bool {
+        self.owed.contains_key(&game_session)
+    }
+
+    /// No values come any more for the item actions of `game_session`.
+    pub(super) fn values_came(&mut self, game_session: GameSessionId) -> bool {
+        self.owed.remove(&game_session).is_some()
+    }
+
+    /// Whether this item action still waits for its values. After [`VALUES_WITHIN`] it goes
+    /// without them: the command that owed them was cancelled.
+    fn waits_for_values(&self, entry: &Entry, now: Instant) -> bool {
+        entry.has_values()
+            && entry.sessions.first().is_some_and(|session| {
+                self.owed
+                    .get(&session.game_session)
+                    .is_some_and(|first| entry.number >= *first)
+            })
+            && now.saturating_duration_since(entry.born) < VALUES_WITHIN
     }
 
     /// Whether a command had begun.
@@ -1857,6 +1924,7 @@ impl List {
     /// The session is released. A late value of it finds the door closed.
     pub fn released(&mut self, session: SaveSession) {
         self.end_command(session.game_session);
+        self.went_back.remove(&session.game_session);
         self.end(session);
     }
 
@@ -2002,25 +2070,62 @@ impl List {
                 picked.under_lane = Some(false);
             }
         }
+        // Whose item action goes and whose values must go with it.
+        let (mut follow, mut seen, now) = (BTreeSet::new(), 0, Instant::now());
         let waiting = self
             .waiting
             .iter()
             .take_while(|entry| entry.number <= up_to);
         for (place, entry) in waiting.take(look.min(MAX_LOOK)).enumerate() {
+            seen = place + 1;
             if items_alone && matches!(entry.change, Change::Item(_)) {
                 if places.is_empty() {
                     places.push(place);
                 }
                 break;
             }
-            if !entry.waits_behind(&left) && picked.add(entry, self.group_items) {
+            if !entry.waits_behind(&left)
+                && !self.waits_for_values(entry, now)
+                && picked.add(entry, self.group_items)
+            {
                 places.push(place);
+                let sessions = entry.sessions.iter().map(|session| session.character);
+                if entry.has_values() {
+                    follow.extend(sessions);
+                } else if matches!(entry.change, Change::Position(_)) {
+                    sessions.for_each(|character| {
+                        follow.remove(&character);
+                    });
+                }
                 if places.len() == MAX_RUN {
                     break;
                 }
             } else {
                 left.add(entry);
             }
+        }
+        if items_alone {
+            return places;
+        }
+        for (place, entry) in self.waiting.iter().enumerate().skip(seen) {
+            if follow.is_empty() {
+                break;
+            }
+            let own = entry
+                .sessions
+                .iter()
+                .find(|session| follow.contains(&session.character));
+            if let Some(session) = own {
+                if entry.change.is_state() && !entry.waits_behind(&left) {
+                    places.push(place);
+                    if matches!(entry.change, Change::Position(_)) {
+                        follow.remove(&session.character);
+                    }
+                    continue;
+                }
+                follow.remove(&session.character);
+            }
+            left.add(entry);
         }
         places
     }
@@ -2144,6 +2249,19 @@ impl List {
                 // not written, so its entries may go out in another way.
                 if items > 1 && flight.failed >= SLOW_SENDS && !flight.unknown {
                     self.group_items = items / 2;
+                    self.put_back(flight.entries);
+                    return Settled::Again;
+                }
+                // The same for a group of values alone. Its halves follow.
+                if items == 0
+                    && flight.entries.len() > 1
+                    && flight.failed >= SLOW_SENDS
+                    && !flight.unknown
+                {
+                    self.suspect = flight
+                        .entries
+                        .last()
+                        .map(|entry| Suspect::UpTo(entry.number));
                     self.put_back(flight.entries);
                     return Settled::Again;
                 }
@@ -2271,6 +2389,7 @@ impl List {
             for corpse in self.held.of(session) {
                 self.held.remove(corpse);
             }
+            self.went_back.insert(session.game_session);
             self.end(session);
         }
         self.drops.push_back(now);

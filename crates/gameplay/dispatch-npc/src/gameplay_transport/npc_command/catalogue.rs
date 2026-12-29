@@ -12,6 +12,9 @@ use std::sync::Arc;
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::catalogue::Context;
 use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::catalogue::DIALOGUE_ROUTES;
+
+/// The number of the question "which mission do you want to report" in both dialogue sources.
+const REPORT_TOPIC: u16 = 1;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::catalogue::{
     Conversation, DelayedEnd, DialogueDamage, Pending,
 };
@@ -413,6 +416,14 @@ pub(super) fn prepare<H: NpcHost>(
             && tracks.get(crate::durability::quest_state::carlos_trade::GREETING) == Some(&7)
         {
             7
+        } else if state.quest_dialogue.topic(&context).number == REPORT_TOPIC
+            && source.answers_spike_report(&context.2, &intent.text)
+        {
+            // The shared reward menu asked which mission; its question ends with this answer.
+            state
+                .quest_dialogue
+                .apply_topic(context.clone(), Some(Default::default()));
+            i32::from(REPORT_TOPIC)
         } else {
             previous.as_ref().map_or(0, |p| p.topic)
         },

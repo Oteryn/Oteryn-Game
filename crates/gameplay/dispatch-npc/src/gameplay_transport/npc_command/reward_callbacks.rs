@@ -1482,6 +1482,10 @@ pub(super) fn unhandled_confirmation<H: NpcHost>(
         callbacks.iter().any(|callback| {
             callback.npc == context.2
                 && (callback.quest != DIALOGUE.twenty_miles || placement)
+                // A row that completes at topic 0 asks for no confirmation. Once it is done, or
+                // before it is due, the ordinary answer to its keyword is the right one.
+                && (requested
+                    || !(callback.topic == 0 && callback.completes && callback.give.is_some()))
                 && (callback.topic == topic
                     || requested
                     || (callback.npc == DIALOGUE.gnommander && crystal_keyword(&text, "yes"))

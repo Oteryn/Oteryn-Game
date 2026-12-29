@@ -718,7 +718,7 @@ async fn claim_demona_ring(
             expected_revision: object_revision,
         })
         .map_err(|error| format!("Demona ring chest USE encoding: {error:?}"))?;
-        let reply = client.session_mut().world_context_use(&payload).await?;
+        let reply = character_prep::use_payload_unless_busy(client, &payload).await?;
         // A granted chest reply also carries the reward occurrence.
         if reply.status != CommandStatus::Accepted
             || !matches!(
