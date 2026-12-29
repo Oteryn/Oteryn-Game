@@ -107,8 +107,8 @@ async fn play(
     assert_eq!(declared.len(), items.len() - 1);
     // The callback mints its own claim before either chest counts toward completion.
     let mut keys = vec![book["key"].as_str().ok_or("letter claim")?];
-    claims(h, &player, &keys, 1).await?;
-    for claim in declared {
+    claims(h, &player, &keys, 0).await?;
+    for (index, claim) in declared.iter().enumerate() {
         let key = claim["key"].as_str().ok_or("claim key")?;
         let placement = &definition(&shard, key)?["placements"][0];
         let pos = &placement["source_binding"]["project_position"];
@@ -120,13 +120,13 @@ async fn play(
         walk_to(owner, &mut player, chest, 1).await?;
         reward(owner, &mut player, chest, 1).await?;
         keys.push(key);
-        claims(h, &player, &keys, keys.len().try_into()?).await?;
+        claims(h, &player, &keys, (index + 1).try_into()?).await?;
         assert_progress(
             owner,
             h,
             &player,
             quest,
-            keys.len() == items.len(),
+            index + 1 == declared.len(),
             &[(track, Some(1))],
         )
         .await?;
