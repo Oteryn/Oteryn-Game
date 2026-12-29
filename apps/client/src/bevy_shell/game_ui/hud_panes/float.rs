@@ -288,7 +288,8 @@ pub(super) fn escape(
         let Ok(root) = roots.get(front) else {
             continue;
         };
-        if !guard.allows(front) {
+        // An ordinary window closes before a floating pane.
+        if guard.window_open() || !guard.allows(front) {
             continue;
         }
         match Widget::ALL

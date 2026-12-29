@@ -2,7 +2,7 @@
 use super::{Client, TestResult};
 use crate::bevy_shell::{
     game_ui::{modal::ModalGuard, viewport::WorldViewport},
-    input::{ChatComposer, route_other},
+    input::{ChatComposer, belongs_to_window, route_other},
     owner::HostOwner,
     primary_button::TakesEnter,
 };
@@ -39,12 +39,14 @@ impl PlayerKey {
     pub const KEYPAD_ENTER: Self = Self::new(KeyCode::NumpadEnter, 88, None);
     pub const O: Self = Self::new(KeyCode::KeyO, 18, Some("o"));
     pub const W: Self = Self::new(KeyCode::KeyW, 26, Some("w"));
+    pub const ESCAPE: Self = Self::new(KeyCode::Escape, 41, None);
     pub const F5: Self = Self::new(KeyCode::F5, 62, None);
 
     fn logical(self) -> Key {
         match (self.code, self.text) {
             (_, Some(text)) => Key::Character(text.into()),
             (KeyCode::F5, None) => Key::F5,
+            (KeyCode::Escape, None) => Key::Escape,
             _ => Key::Enter,
         }
     }
@@ -114,7 +116,10 @@ fn route_key(
         .get()
         .and_then(|entity| editors.get(entity).ok())
         .map(|composer| composer.is_some());
-    let blocked = !guard.allows_focus(None);
+    if belongs_to_window(&guard, &event, editor) {
+        return;
+    }
+    let blocked = guard.locks_input();
     route_other(&mut owner, &focus, &takes_enter, event, blocked, editor);
 }
 

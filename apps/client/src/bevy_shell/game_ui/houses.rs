@@ -98,7 +98,7 @@ fn keyboard(
     if requested
         && !state.open
         && !owner.modal_active()
-        && guard.allows_focus(focus.get())
+        && !guard.locks_input()
         && focus.get().is_none_or(|entity| !editors.contains(entity))
         && owner
             .play

@@ -20,20 +20,7 @@ use bevy::{
 use oteryn_client_ui::analyser::Tool;
 
 /// The entries whose window dims the whole screen and takes every click beside itself.
-pub(super) const DIMMED: &[&str] = &[
-    "bug",
-    "memorial",
-    "premium",
-    "private",
-    "report",
-    "returner",
-    "sanctions",
-    "shell.change_channel",
-    "shell.notices",
-    "tibia.friends",
-    "tibia.manage_shortcuts",
-    "tibia.player_guide",
-];
+pub(super) const DIMMED: &[&str] = &["shell.change_channel"];
 
 fn id(button: ControlButton) -> Option<&'static str> {
     match button {
@@ -235,9 +222,7 @@ pub(in crate::bevy_shell) fn close_behind_dimmed(
     else {
         return;
     };
-    if id(button).is_some_and(|id| {
-        DIMMED.contains(&id) && (id == "shell.change_channel" || !owner.modal_active())
-    }) {
+    if id(button).is_some_and(|id| DIMMED.contains(&id)) {
         close(&mut owner, &mut manager, &windows, button);
     }
 }

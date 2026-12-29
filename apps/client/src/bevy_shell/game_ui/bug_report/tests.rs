@@ -304,7 +304,10 @@ fn bug_report_ctrl_z_respects_input_fences() -> Result {
             .bug
             .open
     );
-    owner.open_graphics();
+    let dialog = {
+        let play = owner.play.as_ref().ok_or("play")?;
+        play.link.bevy_server_modal_fixture()
+    };
     owner.route_input(std::slice::from_ref(&key), false);
     assert!(
         !owner
@@ -316,7 +319,9 @@ fn bug_report_ctrl_z_respects_input_fences() -> Result {
             .bug
             .open
     );
-    owner.cancel();
+    drop(dialog);
+    // The options are an ordinary window: the shortcut works beside them.
+    owner.open_graphics();
     owner.route_input(&[key], false);
     assert!(
         owner

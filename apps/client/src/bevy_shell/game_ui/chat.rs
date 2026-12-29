@@ -262,6 +262,8 @@ fn keyboard(
         }
         let focused = focus.get();
         match key.key_code {
+            // Escape closes the front window first; the typed text stays.
+            KeyCode::Escape if guard.window_open() => {}
             KeyCode::Escape => {
                 state.pending = None;
                 if focused.is_some_and(|entity| fields.get(entity).is_ok()) {

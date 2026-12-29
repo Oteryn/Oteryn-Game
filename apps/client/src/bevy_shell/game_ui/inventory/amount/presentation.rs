@@ -83,7 +83,7 @@ fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryU
         .spawn((
             Root,
             GameModal,
-            GlobalZIndex(90),
+            GlobalZIndex(150),
             Node {
                 position_type: PositionType::Absolute,
                 width: percent(100.),

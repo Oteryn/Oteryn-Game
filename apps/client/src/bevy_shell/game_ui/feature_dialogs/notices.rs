@@ -71,6 +71,9 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
         ))
         .try_insert(TextLayout::default());
     let notices = overlay(&mut commands, 170, NoticeOverlay);
+    commands
+        .entity(notices)
+        .try_insert(crate::bevy_shell::ui::window_layout::WindowLayer("notices"));
     let panel = notice_panel(&mut commands, &skins, notices, tr!("Compendium"));
     let scroll = commands
         .spawn((

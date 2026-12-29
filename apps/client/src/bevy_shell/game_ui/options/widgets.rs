@@ -25,6 +25,7 @@ pub(super) fn setup(
         .spawn((
             OptionsDialog,
             GameModal,
+            crate::bevy_shell::ui::window_layout::WindowLayer("options_dialog"),
             Name::new("options.dialog"),
             GlobalZIndex(100),
             Node {

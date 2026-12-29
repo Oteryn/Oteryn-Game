@@ -124,6 +124,7 @@ fn project(
     let root = commands
         .spawn((
             super::super::GameModal,
+            crate::bevy_shell::ui::window_layout::WindowLayer("minimap_marker"),
             GlobalZIndex(180),
             Node {
                 position_type: PositionType::Absolute,

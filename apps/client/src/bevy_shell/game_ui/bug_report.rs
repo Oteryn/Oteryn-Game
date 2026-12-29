@@ -225,6 +225,7 @@ fn build(commands: &mut Commands, skins: &Skins, generation: u64, model: &Panel)
     let root = commands
         .spawn((
             GameModal,
+            crate::bevy_shell::ui::window_layout::WindowLayer("bug_report"),
             GlobalZIndex(160),
             Node {
                 position_type: PositionType::Absolute,

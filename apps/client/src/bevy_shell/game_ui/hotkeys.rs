@@ -11,7 +11,7 @@ use oteryn_client_ui_bevy as source;
 mod capture;
 mod map_picker;
 mod object_picker;
-use capture::capture;
+use capture::{capture, lock_input};
 use object_picker::project as objects;
 
 fn save(
@@ -121,7 +121,7 @@ pub(super) fn install(app: &mut App) {
     app.add_message::<bevy::input::keyboard::KeyboardInput>()
         .add_systems(
             Update,
-            (capture, project, objects, map_picker::project).chain(),
+            (capture, lock_input, project, objects, map_picker::project).chain(),
         );
 }
 pub(super) fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {

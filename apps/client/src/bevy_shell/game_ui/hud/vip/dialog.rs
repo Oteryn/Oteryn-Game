@@ -4,6 +4,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, draft: &Draft) -> (E
         .spawn((
             Dialog(draft.serial),
             super::super::super::GameModal,
+            crate::bevy_shell::ui::window_layout::WindowLayer("vip_dialog"),
             GlobalZIndex(100),
             Name::new("vip.dialog"),
             Node {

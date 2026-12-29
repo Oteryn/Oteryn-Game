@@ -75,13 +75,18 @@ fn satellite_chord_reaches_only_unblocked_play_and_f10_stays_audio()
         !owner.take_satellite_request(),
         "blocked input must not open it"
     );
-    owner.open_graphics();
+    let dialog = {
+        let play = owner.play.as_ref().ok_or("play")?;
+        play.link.bevy_server_modal_fixture()
+    };
     owner.route_input(std::slice::from_ref(&chord), false);
     assert!(
         !owner.take_satellite_request(),
         "a modal fences the shortcut"
     );
-    owner.cancel();
+    drop(dialog);
+    // The options are an ordinary window: the player's keys work beside them.
+    owner.open_graphics();
     owner.route_input(&[key(67, Modifiers::NONE)?], false);
     assert!(
         !owner.take_satellite_request(),

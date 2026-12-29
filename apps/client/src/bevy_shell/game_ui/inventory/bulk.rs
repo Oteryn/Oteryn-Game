@@ -441,7 +441,7 @@ fn project(
         .spawn((
             Root,
             super::super::GameModal,
-            GlobalZIndex(90),
+            GlobalZIndex(150),
             Node {
                 width: percent(100.),
                 height: percent(100.),

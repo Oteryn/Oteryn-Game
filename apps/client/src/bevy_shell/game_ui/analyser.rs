@@ -384,8 +384,10 @@ fn keyboard(
         }
         return;
     }
+    // Escape closes the front window before an analyser of the sidebar.
     if escape
         && !owner.modal_active()
+        && guard.allows_focus(None)
         && overlays.iter().any(|(overlay, tool)| {
             let mut entity = focus.get();
             while let Some(current) = entity {

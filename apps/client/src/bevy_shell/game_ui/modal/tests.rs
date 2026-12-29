@@ -306,3 +306,84 @@ fn upstream_computed_paint_order_wins_over_headless_root_indices() -> TestResult
     assert!(!permits(&mut app, first)?);
     Ok(())
 }
+
+#[test]
+fn only_a_locking_dialog_takes_the_input_beside_the_windows() -> TestResult {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    install(&mut app);
+    let ask = |app: &mut App| {
+        app.world_mut()
+            .run_system_once(|guard: ModalGuard| {
+                (
+                    guard.locks_input(),
+                    guard.window_open(),
+                    guard.steps_list(),
+                    guard.allows_focus(None),
+                )
+            })
+            .map_err(|error| format!("modal fixture: {error:?}"))
+    };
+    let window = |app: &mut App, id, z| {
+        app.world_mut()
+            .spawn((GameModal, WindowLayer(id), Node::default(), GlobalZIndex(z)))
+            .id()
+    };
+    let hud = app.world_mut().spawn(Node::default()).id();
+    assert_eq!(ask(&mut app)?, (false, false, false, true));
+
+    let back = window(&mut app, "forge", 110);
+    let front = window(&mut app, "channels", 111);
+    assert_eq!(ask(&mut app)?, (false, true, true, false));
+    assert!(permits(&mut app, hud)?, "the HUD works beside the windows");
+    assert!(permits(&mut app, front)?);
+    assert!(!permits(&mut app, back)?, "a window behind stays fenced");
+
+    // OTClient locks the input for these windows, wherever they stand.
+    app.update();
+    let market = window(&mut app, "market", 100);
+    assert_eq!(ask(&mut app)?, (true, true, true, false));
+    assert!(!permits(&mut app, hud)?);
+    app.world_mut().entity_mut(market).despawn();
+    app.update();
+    assert!(permits(&mut app, hud)?);
+
+    // A question box over the windows, and a window that takes the next key.
+    let question = app
+        .world_mut()
+        .spawn((GameModal, Node::default(), GlobalZIndex(180)))
+        .id();
+    assert_eq!(ask(&mut app)?, (true, true, false, false));
+    assert!(!permits(&mut app, hud)? && !permits(&mut app, front)?);
+    app.world_mut().entity_mut(question).despawn();
+    app.update();
+    app.world_mut().entity_mut(front).insert(LocksInput);
+    app.update();
+    assert!(ask(&mut app)?.0);
+    app.world_mut().entity_mut(front).remove::<LocksInput>();
+    app.update();
+    assert!(!ask(&mut app)?.0);
+    Ok(())
+}
+
+#[test]
+fn the_chat_keeps_its_focus_beside_a_window_but_not_under_a_dialog() -> TestResult {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    install(&mut app);
+    let chat = app
+        .world_mut()
+        .spawn((Node::default(), EditableText::new("")))
+        .id();
+    app.world_mut()
+        .spawn((GameModal, WindowLayer("forge"), Node::default()));
+    app.world_mut()
+        .resource_mut::<InputFocus>()
+        .set(chat, FocusCause::Pressed);
+    app.update();
+    assert_eq!(app.world().resource::<InputFocus>().get(), Some(chat));
+    app.world_mut().spawn((GameModal, Node::default()));
+    app.update();
+    assert_eq!(app.world().resource::<InputFocus>().get(), None);
+    Ok(())
+}

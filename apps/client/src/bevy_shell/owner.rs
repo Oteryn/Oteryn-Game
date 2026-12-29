@@ -267,8 +267,12 @@ impl HostOwner {
     }
 
     pub fn modal_active(&self) -> bool {
-        self.draft.is_some()
-            || self.forget_intent.is_some()
+        self.draft.is_some() || self.input_locked()
+    }
+    /// What takes the whole input. The open options are an ordinary window: the player walks
+    /// and uses hotkeys beside them, but no other owner dialog opens over the draft.
+    pub fn input_locked(&self) -> bool {
+        self.forget_intent.is_some()
             || self.login_dialog_visible()
             || self.login.bulletin.visible
             || self.selection.pending().is_some()

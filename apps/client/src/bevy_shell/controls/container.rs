@@ -11,7 +11,7 @@ impl HostOwner {
         position: Option<(i32, i32, i16)>,
         view: Option<(u8, oteryn_session::ItemHandle)>,
     ) -> bool {
-        if self.modal_active() {
+        if self.input_locked() {
             return false;
         }
         let Some(play) = &self.play else {
@@ -74,7 +74,7 @@ impl HostOwner {
         page: oteryn_session::container_tree::ContainerPage,
         action: oteryn_client_ui::container_tree::pages::PageAction,
     ) -> bool {
-        if generation != self.generation() || self.modal_active() {
+        if generation != self.generation() || self.input_locked() {
             return false;
         }
         self.play.as_ref().is_some_and(|play| {

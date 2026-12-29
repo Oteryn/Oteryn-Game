@@ -54,6 +54,7 @@ pub(super) fn setup(commands: &mut Commands, _root: Entity, skins: &Skins) {
         .spawn((
             Channels,
             super::super::GameModal,
+            crate::bevy_shell::ui::window_layout::WindowLayer("channels"),
             GlobalZIndex(164),
             TabGroup {
                 order: 3,

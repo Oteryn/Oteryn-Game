@@ -99,6 +99,9 @@ pub(super) struct GameRegions {
 pub(super) struct StatusBar(pub Entity);
 #[derive(Component)]
 pub(super) struct GameModal;
+/// An ordinary window that takes the whole input for now, such as during a key capture.
+#[derive(Component)]
+pub(in crate::bevy_shell) struct LocksInput;
 #[derive(Component, Clone, Copy)]
 pub(super) struct ItemDragSource {
     pub generation: u64,

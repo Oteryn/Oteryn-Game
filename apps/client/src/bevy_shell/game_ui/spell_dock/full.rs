@@ -434,6 +434,7 @@ fn spawn_frame(c: &mut Commands, s: &Skins) -> Entity {
     let layer = c
         .spawn((
             super::super::GameModal,
+            crate::bevy_shell::ui::window_layout::WindowLayer("spell_list"),
             GlobalZIndex(159),
             Node {
                 position_type: PositionType::Absolute,

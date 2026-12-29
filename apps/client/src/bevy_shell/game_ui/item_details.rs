@@ -348,6 +348,7 @@ fn keyboard(
     guard: ModalGuard,
     focus: Res<InputFocus>,
     controls: Query<(&Control, Has<bevy::ui::InteractionDisabled>)>,
+    editors: Query<(), With<bevy::text::EditableText>>,
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
     mut clipboard: ResMut<Clipboard>,
@@ -370,6 +371,9 @@ fn keyboard(
             (KeyCode::NumpadEnter, Some((control, false))) => {
                 perform(&owner, &mut state, &mut clipboard, *control);
             }
+            // Enter in the chat sends the text and leaves the window open.
+            (KeyCode::Enter | KeyCode::NumpadEnter, None)
+                if focus.get().is_some_and(|entity| editors.contains(entity)) => {}
             (KeyCode::Escape, _) | (KeyCode::Enter | KeyCode::NumpadEnter, None) => {
                 if let Some((key, _, _)) = &state.snapshot {
                     let control = Control {

@@ -130,6 +130,7 @@ fn launch(
     let layer = commands
         .spawn((
             GameModal,
+            crate::bevy_shell::ui::window_layout::WindowLayer("analyser_target"),
             GlobalZIndex(220),
             TabGroup {
                 order: 0,
