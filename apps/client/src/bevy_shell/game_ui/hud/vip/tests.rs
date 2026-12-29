@@ -35,21 +35,22 @@ pub(super) fn control(
         .find_map(|(entity, control)| predicate(control.command).then_some(entity))
         .ok_or_else(|| "control".into())
 }
+/// Opens the menu of the list the way a player does.
+pub(super) fn open_list_menu(app: &mut App) -> TestResult {
+    let list = app
+        .world_mut()
+        .query_filtered::<Entity, With<List>>()
+        .single(app.world())?;
+    app.world_mut().trigger(secondary_click(list));
+    app.update();
+    Ok(())
+}
 pub(super) fn click(app: &mut App, predicate: impl Fn(Action) -> bool) -> TestResult {
-    let entity = control(app, predicate)?;
-    // List actions sit in the list's right-click menu: open it the way a player does.
-    let in_menu = app
-        .world()
-        .get::<ChildOf>(entity)
-        .is_some_and(|parent| app.world().get::<view::ListMenu>(parent.parent()).is_some());
-    if in_menu {
-        let list = app
-            .world_mut()
-            .query_filtered::<Entity, With<List>>()
-            .single(app.world())?;
-        app.world_mut().trigger(secondary_click(list));
-        app.update();
+    // List actions sit in the list's right-click menu.
+    if control(app, &predicate).is_err() {
+        open_list_menu(app)?;
     }
+    let entity = control(app, predicate)?;
     app.world_mut().trigger(Activate { entity });
     app.update();
     Ok(())
@@ -197,6 +198,7 @@ fn vip_stale_generation_changed_revision_pending_and_foreground_modal_fence_acti
     let (mut app, mut commands, outbox) = super::super::tests::app()?;
     publish(&outbox, CONTACTS, 4, VipPresenceStatus::Online);
     app.update();
+    open_list_menu(&mut app)?;
     let add = control(&mut app, |action| matches!(action, Action::Add))?;
     app.world_mut()
         .get_mut::<Control>(add)
@@ -425,6 +427,7 @@ fn headless_game_ui_handles_interleaved_snapshots_and_events() -> TestResult {
             let handle = 99.try_into()?;
             publish(&outbox, CONTACTS, 1, VipPresenceStatus::Online);
             app.update();
+            open_list_menu(&mut app)?;
             assert!(control(&mut app, |action| matches!(action, Action::Add)).is_ok());
             for (frame, (action, coordinate, flag)) in frames.into_iter().enumerate() {
                 match action % 6 {

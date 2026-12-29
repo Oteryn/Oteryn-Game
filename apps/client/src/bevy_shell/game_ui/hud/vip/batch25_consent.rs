@@ -170,7 +170,23 @@ fn a_closed_list_answers_no_request() -> TestResult {
             answer(&mut live.server, 2, 2, &view(&[(CAROL, "Carol", false)]))?;
             let client = &mut live.client;
             reads(client, "Incoming request — Carol")?;
-            client.click_scrolled("Close", |app| named(app, "vip.close"))?;
+            client.key(
+                KeyCode::Escape,
+                bevy::input::keyboard::Key::Escape,
+                bevy::input::ButtonState::Pressed,
+            )?;
+            client.key(
+                KeyCode::Escape,
+                bevy::input::keyboard::Key::Escape,
+                bevy::input::ButtonState::Released,
+            )?;
+            client.wait("the menu closed", |app| {
+                named(app, "vip.list_menu").is_none()
+            })?;
+            crate::bevy_shell::ui::toolbar::open_toolbar(
+                &mut client.app.world_mut().non_send_mut::<HostOwner>(),
+                crate::bevy_shell::ui::Control::Panel("vip"),
+            );
             client.wait("the VIP list closed", |app| {
                 !app.world()
                     .non_send::<HostOwner>()
