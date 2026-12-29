@@ -33,6 +33,7 @@ impl ConsoleFilters {
             NoticeClass::Status => self.status,
             NoticeClass::Store => self.store,
             NoticeClass::Loot => self.information,
+            NoticeClass::Warning => true,
         }
     }
     pub fn shows_participant_notice(
@@ -53,6 +54,8 @@ impl ConsoleFilters {
 pub enum NoticeClass {
     Event,
     Status,
+    /// A server warning; no option hides it.
+    Warning,
     Store,
     /// Loot results; they have their own tab and fold into the others while it is closed.
     Loot,
@@ -140,7 +143,7 @@ impl ConsoleNotices {
             };
             let label = match notice.class {
                 NoticeClass::Event => "Event",
-                NoticeClass::Status => "Status",
+                NoticeClass::Status | NoticeClass::Warning => "Status",
                 NoticeClass::Store => "Store",
                 NoticeClass::Loot => "Loot",
             };

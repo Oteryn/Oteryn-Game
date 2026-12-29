@@ -587,7 +587,7 @@ impl Mailbox {
                             (class, text)
                         }
                         oteryn_session::ServerMessage::Warning(text) => {
-                            (NoticeClass::Status, format!("Warning: {text}"))
+                            (NoticeClass::Warning, format!("Warning: {text}"))
                         }
                         oteryn_session::ServerMessage::BossDefeated(creature) => (
                             NoticeClass::Event,
