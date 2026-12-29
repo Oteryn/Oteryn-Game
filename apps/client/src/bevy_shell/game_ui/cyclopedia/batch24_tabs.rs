@@ -1,5 +1,5 @@
 //! Every tab of the character window shows its own answer, in the whole client.
-use super::*;
+use super::{cyclopedia::Group, *};
 use crate::bevy_shell::click_harness::{Client, SIZES, TestResult, scenario};
 use oteryn_client_runtime::{
     account_achievements::{AccountAchievementRow, AccountAchievementsResult},
@@ -23,21 +23,21 @@ fn tabs() -> impl Iterator<Item = Tab> {
 /// A line that only this tab's answer gives.
 fn line(tab: Tab) -> &'static str {
     match tab {
-        Tab::General => "Experience: 987654",
+        Tab::General => "Experience: 987,654",
         Tab::Character(CharacterTab::Offence) => "Critical Chance: 12.3000%",
         Tab::Character(CharacterTab::Defence) => "Armor: 37 ",
         Tab::Character(CharacterTab::Misc) => "Momentum: 4.5600%",
         Tab::Character(CharacterTab::RecentDeaths) => "Died at Level 41 by Dragon",
-        Tab::Character(CharacterTab::RecentPvpKills) => "Unjustified | Fallen Rival",
+        Tab::Character(CharacterTab::RecentPvpKills) => "Fallen Rival",
         Tab::Character(CharacterTab::Achievements) => "First Discovery | Grade 1",
-        Tab::Items => "oteryn:item/sword | Inventory: 2",
+        Tab::Items => "sword: 2",
         Tab::Character(CharacterTab::Appearances) => "Mount: Armoured War Horse",
         Tab::Familiars => "Familiar: Skullfrost",
         Tab::Character(CharacterTab::StoreSummary) => "Prey wildcards: 3",
-        Tab::Character(CharacterTab::Inspection) => "Slot 5 | oteryn:item/shield",
+        Tab::Character(CharacterTab::Inspection) => "You are inspecting: Explorer",
         Tab::Badges => "Fledgeling Hero — Earned",
         Tab::Titles => ". Admirer of the Crown — Earned",
-        Tab::KillCredits => "Victim 51515151515151515151515151515151",
+        Tab::KillCredits => "Victim 51515151",
         Tab::Character(CharacterTab::GeneralStats) => "Level: 42",
     }
 }
@@ -314,8 +314,18 @@ fn shown(app: &mut App) -> (Vec<Tab>, Vec<String>) {
         })
         .collect();
     let mut lines = Vec::new();
-    let mut texts = world.query::<(Entity, &Text)>();
-    for (entity, text) in texts.iter(world) {
+    let mut texts = world.query::<(Entity, Option<&Text>, Option<&Children>)>();
+    for (entity, text, children) in texts.iter(world) {
+        // A label and its value stand in one line.
+        let mut cells = children
+            .into_iter()
+            .flatten()
+            .filter_map(|child| world.get::<Text>(*child));
+        let line = match (text, cells.next(), cells.next()) {
+            (Some(text), ..) => text.0.clone(),
+            (None, Some(label), Some(value)) => format!("{}: {}", label.0, value.0),
+            _ => continue,
+        };
         let mut parents = std::iter::successors(Some(entity), |entity| {
             world.get::<ChildOf>(*entity).map(ChildOf::parent)
         });
@@ -324,10 +334,22 @@ fn shown(app: &mut App) -> (Vec<Tab>, Vec<String>) {
                 .get::<Name>(entity)
                 .is_some_and(|name| name.as_str() == "cyclopedia.page")
         }) {
-            lines.push(text.0.clone());
+            lines.push(line);
         }
     }
     (marked, lines)
+}
+
+/// Whether the line of the tab can be seen, so its group is open.
+fn group_open(app: &mut App, tab: Tab) -> bool {
+    control(app, Kind::Tab(tab)).is_some_and(|line| {
+        std::iter::successors(Some(line), |entity| {
+            app.world().get::<ChildOf>(*entity).map(ChildOf::parent)
+        })
+        .all(|entity| {
+            (app.world().get::<Node>(entity)).is_none_or(|node| node.display != Display::None)
+        })
+    })
 }
 
 fn has(lines: &[String], line: &str) -> bool {
@@ -369,6 +391,12 @@ fn every_tab_shows_its_own_rows_and_none_of_the_tab_before() -> TestResult {
                     serve(&mut client, tab)?;
                 }
                 if tab != Tab::General {
+                    // A tab in a closed group takes a click on the group first.
+                    let group = Group::of(tab);
+                    if group != Group::Closed && !group_open(&mut client.app, tab) {
+                        client.click_scrolled("group", |app| control(app, Kind::Group(group)))?;
+                        client.wait("the opened group", |app| group_open(app, tab))?;
+                    }
                     client.click_scrolled("tab", |app| control(app, Kind::Tab(tab)))?;
                     client.wait("the clicked tab marked", |app| shown(app).0 == [tab])?;
                     only_own_lines(&mut client.app, tab);

@@ -11,6 +11,9 @@ The Bevy Character window opens with Ctrl+U or its toolbar button.
 - Character profile uses selector 132, showing the same confirmed identity,
   equipment and earned badges together. The separate Badges tab retains the
   complete badge requirements view. Profile refusal does not imply empty data.
+- Layout, categories, statistics bars, check boxes, live search and the list or
+  grid of the item summary follow `modules/game_cyclopedia/tab/character` of
+  OTClient. The header opens the profile page with the equipment and the outfit.
 
 Reference implementation inspected: `edubart/otclient` commit
 `dab86e610991092fe8b2471f7de55a7c986b3cd2`,

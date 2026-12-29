@@ -5,8 +5,8 @@ use bevy::{
     ui_widgets::Button,
 };
 
-/// What a picture shows. There is no variant for a bare item definition: the client has no list
-/// from definition to appearance, so the server's message must carry the appearance.
+/// What a picture shows. The client has no list from a numeric item definition to an appearance,
+/// so the server's message must carry the appearance or the item's key.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub(in crate::bevy_shell::game_ui) enum Picture {
     /// Nothing, for a tab without an icon or an empty slot.
@@ -26,6 +26,16 @@ pub(in crate::bevy_shell::game_ui) enum Picture {
     Image(Handle<Image>),
     /// Optional interface art by its key, with the text shown while the file is absent.
     Art(&'static str, &'static str),
+}
+impl Picture {
+    /// The item of a content key: the number of `oteryn:item.tibia.i3447` is its appearance.
+    /// Other keys name items that have no picture yet.
+    pub(in crate::bevy_shell::game_ui) fn item_key(key: &str, count: u32) -> Self {
+        key.strip_prefix("oteryn:item.tibia.i")
+            .and_then(|number| number.parse::<u16>().ok())
+            .filter(|appearance| *appearance > 0)
+            .map_or(Self::Unknown, |appearance| Self::Item { appearance, count })
+    }
 }
 
 /// Draws the picture `size` pixels wide and high under `parent`; the pointer passes through it.

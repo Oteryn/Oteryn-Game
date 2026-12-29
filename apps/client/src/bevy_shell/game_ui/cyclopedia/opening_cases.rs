@@ -428,36 +428,44 @@ fn reopened_holdings_search_uses_current_opening_filters() -> TestResult {
             .encode()
             .map_err(|_| "encode empty holdings page")?;
             let all = next_exchange(received).await?;
-            assert_eq!(query(&all)?.location, None);
+            assert_eq!(query(&all)?.location, Some(Location::Inventory));
             all.reply(CommandStatus::Accepted, empty.clone())?;
             while pending(app)? {
                 tokio::task::yield_now().await;
             }
             app.update();
-            click(app, Kind::HoldingsLocation(Some(Location::Stash)))?;
+            click(app, Kind::HoldingsLocation(Location::Stash))?;
             let retired = next_exchange(received).await?;
-            assert_eq!(query(&retired)?.location, Some(Location::Stash));
+            assert_eq!(query(&retired)?.location, None);
             if queue_filter {
-                click(app, Kind::HoldingsLocation(Some(Location::Depot)))?;
+                click(app, Kind::HoldingsLocation(Location::Inventory))?;
             }
             click(app, Kind::Close)?;
             open_cyclopedia(app)?;
             click(app, Kind::Tab(Tab::Items))?;
             set_holdings_search(app, "shield")?;
-            click(app, Kind::HoldingsFilter)?;
+            app.update();
 
             retired.reply(CommandStatus::Accepted, empty.clone())?;
             let general = next_exchange(received).await?;
             assert_eq!(general.command.payload, [1, 0, 0, 20]);
             general.reply(CommandStatus::Rejected, vec![])?;
-            let all = next_exchange(received).await?;
-            assert_eq!(query(&all)?.location, None);
-            all.reply(CommandStatus::Accepted, empty.clone())?;
-            let search = next_exchange(received).await?;
+            let mut search = next_exchange(received).await?;
+            if query(&search)?.search.is_empty() {
+                // The summary was asked for before the text; the text follows its answer.
+                assert_eq!(query(&search)?.location, Some(Location::Inventory));
+                search.reply(CommandStatus::Accepted, empty.clone())?;
+                while pending(app)? {
+                    tokio::task::yield_now().await;
+                }
+                app.update();
+                search = next_exchange(received).await?;
+            }
             let input = query(&search)?;
             assert_eq!(input.search, "shield");
             assert_eq!(
-                input.location, None,
+                input.location,
+                Some(Location::Inventory),
                 "a search in the new opening borrowed a retired filter"
             );
             search.reply(CommandStatus::Accepted, empty)?;

@@ -1,28 +1,37 @@
 use super::{CharacterTab, CyclopediaCharacterPanel, Tab};
 use oteryn_client_ui::cyclopedia_character as model;
 
-fn overview_line((name, value): (&'static str, String)) -> String {
+/// The title of a vocation in the language of the client.
+pub(super) fn vocation(title: &str) -> &str {
+    use oteryn_client_ui::localization::{Language, current};
+    if current() != Language::Pl {
+        return title;
+    }
+    match title {
+        "None" => "Brak",
+        "Druid" => "Druid",
+        "Elder Druid" => "Starszy druid",
+        "Sorcerer" => "Czarodziej",
+        "Master Sorcerer" => "Mistrz magii",
+        "Knight" => "Rycerz",
+        "Elite Knight" => "Elitarny rycerz",
+        "Paladin" => "Paladyn",
+        "Royal Paladin" => "Królewski paladyn",
+        "Monk" => "Mnich",
+        "Exalted Monk" => "Wzniosły mnich",
+        other => other,
+    }
+}
+
+/// The label and the value of a card in the language of the client.
+pub(super) fn card((name, value): (&'static str, String)) -> (String, String) {
     use oteryn_client_ui::localization::{Language, current, tr};
     if current() != Language::Pl {
-        return format!("{name}: {value}");
+        return (name.into(), value);
     }
     // The model supplies translated card labels, except for the raw vocation title.
     if name == "Vocation" {
-        let title = match value.as_str() {
-            "None" => "Brak",
-            "Druid" => "Druid",
-            "Elder Druid" => "Starszy druid",
-            "Sorcerer" => "Czarodziej",
-            "Master Sorcerer" => "Mistrz magii",
-            "Knight" => "Rycerz",
-            "Elite Knight" => "Elitarny rycerz",
-            "Paladin" => "Paladyn",
-            "Royal Paladin" => "Królewski paladyn",
-            "Monk" => "Mnich",
-            "Exalted Monk" => "Wzniosły mnich",
-            other => other,
-        };
-        return format!("Profesja: {title}");
+        return ("Profesja".into(), vocation(&value).into());
     }
     let label = match name {
         key if key == tr("Health (last saved)") => "Zdrowie (ostatni zapis)",
@@ -36,7 +45,44 @@ fn overview_line((name, value): (&'static str, String)) -> String {
         key if key == tr("Offline training") => "Trening offline",
         other => other,
     };
+    (label.into(), value)
+}
+
+fn overview_line(row: (&'static str, String)) -> String {
+    let (label, value) = card(row);
     format!("{label}: {value}")
+}
+
+/// The rows of a statistics page as label and value, and whether the value is a gained bonus.
+pub(super) fn pairs(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<(String, String, bool)> {
+    let bonuses: Vec<_> = if matches!(tab, Tab::Character(CharacterTab::Offence)) {
+        model::combat_rows(panel).iter().map(bonus).collect()
+    } else {
+        Vec::new()
+    };
+    project(tab, panel)
+        .into_iter()
+        .enumerate()
+        .map(|(index, row)| match row.split_once(": ") {
+            Some((label, value)) => (
+                label.to_owned(),
+                value.to_owned(),
+                bonuses.get(index).copied().unwrap_or(false),
+            ),
+            None => (row, String::new(), false),
+        })
+        .collect()
+}
+
+/// Critical hits and leeches are green when the character has them.
+fn bonus(row: &model::CombatRow) -> bool {
+    use oteryn_client_runtime::cyclopedia_character::combat::CombatStat::*;
+    matches!(
+        row.key,
+        CriticalChance | CriticalDamage | LifeLeech | ManaLeech
+    ) && row
+        .value
+        .contains(|digit: char| ('1'..='9').contains(&digit))
 }
 
 fn combat_line(row: model::CombatRow) -> String {
@@ -140,8 +186,13 @@ fn combat_line(row: model::CombatRow) -> String {
 
 pub(super) fn project(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<String> {
     match tab {
-        // The shared character titles form projects its own rows.
-        Tab::Titles => Vec::new(),
+        // The titles form, the item summary, the profile and the fights draw their own rows.
+        Tab::Titles
+        | Tab::Items
+        | Tab::KillCredits
+        | Tab::Character(
+            CharacterTab::Inspection | CharacterTab::RecentDeaths | CharacterTab::RecentPvpKills,
+        ) => Vec::new(),
         Tab::General | Tab::Character(CharacterTab::GeneralStats) => model::overview_cards(panel)
             .into_iter()
             .map(overview_line)
@@ -158,22 +209,6 @@ pub(super) fn project(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<String>
             }
             rows
         }
-        Tab::Character(CharacterTab::RecentDeaths | CharacterTab::RecentPvpKills) => {
-            model::history_rows(panel)
-                .into_iter()
-                .map(|row| {
-                    oteryn_client_ui::cyclopedia_death_details::history_label(row)
-                        .replace('\t', " | ")
-                })
-                .collect()
-        }
-        Tab::KillCredits => panel
-            .kill_credits
-            .rows()
-            .into_iter()
-            .flatten()
-            .map(oteryn_client_ui::cyclopedia_death_details::kill_credit_label)
-            .collect(),
         Tab::Character(CharacterTab::Achievements) => {
             let Some(page) = &panel.achievements.page else {
                 return Vec::new();
@@ -218,21 +253,6 @@ pub(super) fn project(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<String>
             }));
             rows
         }
-        Tab::Items => panel
-            .items
-            .rows()
-            .into_iter()
-            .map(|r| {
-                format!(
-                    "{} | Inventory: {} | Depot: {} | Stash: {} | Inbox: {}",
-                    oteryn_client_ui::holdings_search::display_name(&panel.items, r),
-                    r.quantities[0],
-                    r.quantities[1],
-                    r.quantities[2],
-                    r.quantities[3]
-                )
-            })
-            .collect(),
         Tab::Character(CharacterTab::Appearances) | Tab::Familiars => gallery_entries(tab, panel)
             .into_iter()
             .map(|entry| {
@@ -276,31 +296,6 @@ pub(super) fn project(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<String>
                 )
             })
             .collect(),
-        Tab::Character(CharacterTab::Inspection) => {
-            let mut rows = vec![model::profile_heading(panel)];
-            rows.extend(
-                model::profile_rows(panel)
-                    .into_iter()
-                    .map(|r| format!("{}\n{}", r.label, r.detail)),
-            );
-            if let Some(profile) = &panel.profile {
-                if profile.equipment.is_empty() {
-                    rows.push("No equipment shared in this profile".into());
-                }
-                let mut visible = profile
-                    .badges
-                    .iter()
-                    .filter(|badge| !panel.hidden_badges.contains(&badge.id()))
-                    .peekable();
-                if visible.peek().is_none() {
-                    rows.push("No visible earned badges in this profile".into());
-                }
-                for badge in visible {
-                    rows.push(format!("Earned badge: {}", badge.name()));
-                }
-            }
-            rows
-        }
     }
 }
 pub(super) fn gallery_entries(

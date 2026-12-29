@@ -50,6 +50,7 @@ Rules:
   is No; no answer comes when the owner is gone. Combo and question results arrive in `Last`, when
   `ModalGuard` allows the window again.
 - `ValueChange<u32>` with `is_final: false` comes while the slider moves; ask the server on the final one.
-- There is no picture for a bare item definition id: the client has no such list. Use `Picture::Item`
-  with the appearance the server sent, else `Picture::Unknown`.
+- `Picture::item_key(key, count)` gives the picture for an item key: the number of
+  `oteryn:item.tibia.i3447` is its appearance. There is none for a bare numeric definition id or an
+  Oteryn-only item; use the appearance the server sent, else `Picture::Unknown`.
 - Layers: window at most 300, question 320, combo menu 330, hover text 340.
