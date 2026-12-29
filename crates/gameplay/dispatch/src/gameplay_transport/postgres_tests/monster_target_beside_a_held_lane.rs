@@ -64,6 +64,26 @@ async fn exercise(
         )
     };
 
+    {
+        // Each fact the choice of a monster needs, so a missing one names itself.
+        let runtime = owner.runtime.lock().await;
+        let now = owner.owner_now().get();
+        runtime
+            .current_player_reentry_protection(actor, session, now)
+            .map_err(|error| format!("reentry: {error:?}"))?;
+        let room = owner.rooms.gate_attack_target().ok_or("combat room")?;
+        for creature in runtime.visible_entities().creatures {
+            let at = runtime
+                .read_actor_position(creature.actor)
+                .map_err(debug)?
+                .position();
+            oteryn_gameplay_dispatch_core::gameplay_transport::attack::in_protection_zone(room, at)
+                .ok_or_else(|| format!("no tile facts at {at:?}"))?;
+            runtime
+                .companion_snapshot(creature.actor)
+                .map_err(|error| format!("creature: {error:?}"))?;
+        }
+    }
     let held = owner.optional_spell_lane_permit().await.ok_or("the lane")?;
     let attack = async |command_id, target| {
         observe_passes(tokio::time::timeout(

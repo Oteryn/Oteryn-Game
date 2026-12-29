@@ -1735,6 +1735,8 @@ pub(super) async fn exercise(
     }
     if key.starts_with("l1-warmaster-")
         || key.starts_with("l1-wayfarer-")
+        // The bound rewards own the Yalahar tracks; a generic write is refused.
+        || key.starts_with("l1-yalaharian-")
         || key == "elane-gloves-sale"
     {
         // Keep the production catalogue so either addon and its completion branch
@@ -1742,6 +1744,8 @@ pub(super) async fn exercise(
         let mut prerequisites = setup
             .storage
             .iter()
+            // An unset donor storage (-1) is a track nobody has written yet.
+            .filter(|state| state.minimum >= 0)
             .map(|state| (state.track.clone(), state.minimum))
             .collect::<Vec<_>>();
         if setup
