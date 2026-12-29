@@ -7382,10 +7382,11 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90",
+        "https://tibia.fandom.com/wiki/Wrinkled_Parchment"
       ],
       "item_reward": {
-        "item": "oteryn:item.tibia.i173",
+        "item": "oteryn:item.tibia.i4846",
         "count": 1,
         "contents": []
       }
@@ -8339,10 +8340,11 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90",
+        "https://tibia.fandom.com/wiki/Strange_Powder"
       ],
       "item_reward": {
-        "item": "oteryn:item.tibia.i13974",
+        "item": "oteryn:item.tibia.i4838",
         "count": 1,
         "contents": []
       }
@@ -8687,6 +8689,13 @@
           "maximum": 48,
           "set": 48,
           "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/banshee_door",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
         }
       ],
       "offerings": [],
@@ -8694,7 +8703,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Spectral_Dress"
       ],
       "item_reward": {
         "item": "oteryn:item.tibia.i4836",
