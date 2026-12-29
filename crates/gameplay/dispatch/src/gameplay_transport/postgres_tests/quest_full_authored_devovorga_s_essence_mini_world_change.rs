@@ -27,7 +27,10 @@ fn devovorga_guardian_offer_slice() -> TestResult {
                 floor: -15,
             };
             quest_npc_scenario(at, None, true, 16, |owner, a, h| {
-                Box::pin(play(owner, a, h))
+                Box::pin(play(owner, a, h, true))
+            })?;
+            quest_npc_scenario(at, None, false, 16, |owner, a, h| {
+                Box::pin(play(owner, a, h, false))
             })
         },
     );
@@ -43,6 +46,7 @@ async fn play(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
     h: &Harness,
+    premium: bool,
 ) -> TestResult {
     owner.quest_catalogue = Some(super::quest_container_chests_fixtures::embedded_catalogue()?);
     owner.refresh_quest_session(a.game_session_id, false).await;
@@ -54,6 +58,13 @@ async fn play(
         .find(|p| p.document.rules.iter().any(|r| r.npc == guardian))
         .ok_or("Dread Guardian dialogue")?;
     let [npc] = install(owner, a, [guardian]).await?;
+    assert_eq!(
+        owner
+            .session_premium_gate(a.game_session_id)
+            .await
+            .premium_current(),
+        premium
+    );
     let mut ordinal = 1;
     mint(owner, a, 11666, 2, &mut ordinal).await?;
     let unchanged = async || -> TestResult {
@@ -93,6 +104,11 @@ async fn play(
         offer("anmothra")?
     );
     unchanged().await?;
+    if !premium {
+        assert_ne!(&talk(owner, a, npc, 4, "essence").await?, offer("essence")?);
+        assert_ne!(&talk(owner, a, npc, 5, "yes").await?, offer("yes")?);
+        return unchanged().await;
+    }
     for (command, word) in [
         (4, "realm"),
         (5, "devovorga"),

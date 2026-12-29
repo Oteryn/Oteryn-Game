@@ -28,7 +28,12 @@
       "topics": [
         2
       ],
-      "guards": [],
+      "guards": [
+        {
+          "kind": "premium",
+          "value": true
+        }
+      ],
       "reply": [
         "The offering for Anmothra is 2 tentacle pieces."
       ],
@@ -40,6 +45,7 @@
       ],
       "sources": [
         "oteryn-authored:chosen-recipe:devovorga-s-essence-mini-world-change:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=76216&oldid=845419",
         "https://tibia.fandom.com/index.php?curid=76217&oldid=944253",
         "https://tibia.fandom.com/wiki/Dread_Guardian"
       ]
@@ -79,7 +85,12 @@
       "topics": [
         0
       ],
-      "guards": [],
+      "guards": [
+        {
+          "kind": "premium",
+          "value": true
+        }
+      ],
       "reply": [
         "The essence of Devovorga is trapped in this realm. Are you here to help me fight them?"
       ],
@@ -91,6 +102,7 @@
       ],
       "sources": [
         "oteryn-authored:chosen-recipe:devovorga-s-essence-mini-world-change:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=76216&oldid=845419",
         "https://tibia.fandom.com/index.php?curid=76217&oldid=944253",
         "https://tibia.fandom.com/wiki/Dread_Guardian/Transcripts"
       ]
@@ -130,7 +142,12 @@
       "topics": [
         1
       ],
-      "guards": [],
+      "guards": [
+        {
+          "kind": "premium",
+          "value": true
+        }
+      ],
       "reply": [
         "Name the incarnation you want to fight: Anmothra."
       ],
@@ -142,6 +159,7 @@
       ],
       "sources": [
         "oteryn-authored:chosen-recipe:devovorga-s-essence-mini-world-change:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=76216&oldid=845419",
         "https://tibia.fandom.com/index.php?curid=76217&oldid=944253",
         "https://tibia.fandom.com/wiki/Dread_Guardian"
       ]
