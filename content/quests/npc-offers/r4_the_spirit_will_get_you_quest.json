@@ -7,6 +7,7 @@
         "mission"
       ],
       "topic": 0,
+      "reward_order": "before",
       "next_topic": 3,
       "storage": [],
       "requires": [
@@ -16,7 +17,6 @@
           "maximum": 0
         }
       ],
-      "requires_premium": true,
       "reply": [
         "Yez, yez, I could need your azziztanze indeed. I am all alone, all on my own. But ZEY will not leave me in peaze. Zeir {zpiritz}, zey haunt me. Zeir {ghoztz} long for me. ...",
         "I need... you to bring me what zey are zearching. Zomezing I can give to zem zat ztopz zem from haunting me. In ziz beautiful {village} I have... lozt zomezing, yez. My {memory}, you know. ...",
@@ -39,7 +39,6 @@
           "maximum": 0
         }
       ],
-      "requires_premium": true,
       "reply": [
         "Good, good, pleaze hurry. Don't take zo long, will you child."
       ],
@@ -51,6 +50,7 @@
         "mission"
       ],
       "topic": 0,
+      "reward_order": "before",
       "next_topic": 4,
       "storage": [],
       "requires": [
@@ -60,7 +60,6 @@
           "maximum": 1
         }
       ],
-      "requires_premium": true,
       "reply": [
         "You have returned, I azzume you found ze lazt of ze lazt willz, yez my child? Have you?"
       ]
@@ -71,6 +70,7 @@
         "yes"
       ],
       "topic": 4,
+      "failure_topic": 0,
       "next_topic": 0,
       "storage": [],
       "requires": [
@@ -80,7 +80,6 @@
           "maximum": 1
         }
       ],
-      "requires_premium": true,
       "reply": [
         "Hahahahahahahaaaaaa. You did it. You brought it back. You did what I could not. What I waz forbidden to do. Bound to ziz plaze. Ze very ground I ztood on when dizazter ztruck. ...",
         "When everyzing waz ztill bright, ze houzez tidy, ze blozzomz blazing, ze waterz pure - I killed zem. ...",
