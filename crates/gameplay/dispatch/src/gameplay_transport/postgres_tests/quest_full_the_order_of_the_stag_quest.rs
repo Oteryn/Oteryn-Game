@@ -124,6 +124,28 @@ async fn exercise(h: &Harness) -> TestResult {
     owner.states.level_refresh.mark([fence.character_id]);
     Box::pin(owner.refresh_level_up_vitals(deps.actor, session)).await;
     assert!(!owner.states.level_refresh.is_marked(fence.character_id));
+    // The fixture starts a level-8 monk. A level refresh cannot rebase a
+    // different vocation, so publish the earned level as character entry does.
+    let earned = owner
+        .root
+        .read_character_progression(&authority, fence.character_id)
+        .await
+        .map_err(debug)?
+        .ok_or("Stag progression")?
+        .level;
+    assert_eq!(earned, u32::try_from(level)?);
+    {
+        let runtime = owner.runtime.lock().await;
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .get_mut(&runtime, deps.actor, session)
+            .ok_or("Stag live state")?
+            .facts
+            .level = earned;
+    }
     let [kesar] = install(&owner, &admitted, [&offer.npc]).await?;
     talk(&mut owner, &admitted, kesar, 1000, "hi").await?;
     let refused = talk(&mut owner, &admitted, kesar, 1001, "help").await?;
