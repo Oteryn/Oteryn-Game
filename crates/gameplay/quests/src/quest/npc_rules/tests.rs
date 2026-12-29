@@ -396,6 +396,29 @@ fn continuation_reads_staged_tracks_topics_and_items() -> Result<(), NpcRuleErro
 }
 
 #[test]
+fn a_missing_item_answers_with_the_refusal_line_and_changes_nothing() -> Result<(), NpcRuleError> {
+    let mut rule = fixture_rule(
+        "refusal",
+        serde_json::json!([
+            {"kind":"set","track":"oteryn:quest-progress/test/value","value":1},
+            {"kind":"take_item","item":"oteryn:item.tibia.i140","count":2},
+            {"kind":"set_topic","value":4}
+        ]),
+    );
+    rule["inventory_failure_reply"] = serde_json::json!(["Come back with it."]);
+    let catalog = fixture_catalog(&fixture_document(vec![rule]))?;
+    let facts = Facts::empty();
+    let plan = catalog
+        .plan(&facts.input("oteryn:npc.test", "mission", 3))?
+        .ok_or_else(|| NpcRuleError::Invalid("no refusal".into()))?;
+    assert_eq!(plan.reply, ["Come back with it."]);
+    assert_eq!(plan.next_topic, 0);
+    assert!(plan.effects.is_empty() && plan.track_changes.is_empty() && !plan.completes);
+    assert_eq!(plan.inventory_before, plan.inventory_after);
+    Ok(())
+}
+
+#[test]
 fn failed_later_consumption_produces_no_partial_plan() -> Result<(), NpcRuleError> {
     let rule = fixture_rule(
         "failure",

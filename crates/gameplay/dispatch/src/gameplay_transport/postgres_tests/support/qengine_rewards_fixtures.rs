@@ -1742,6 +1742,8 @@ pub(super) async fn exercise(
         if key.starts_with("l1-yalaharian-")
             && let Some(minimum) = callback.minimum_level
         {
+            // Palimuth offers the addons to a current Premium account only.
+            owner.admit_premium(super::fixture::id(40), admitted.game_session_id);
             let mut tx = h.pool.begin().await?;
             sqlx::query("SET LOCAL session_replication_role = replica")
                 .execute(&mut *tx)
@@ -1959,12 +1961,7 @@ pub(super) async fn exercise(
     if !callback.take.is_empty() || !callback.present.is_empty() {
         assert_eq!(
             talk(owner, admitted, npc, command, &callback.keywords[0]).await?,
-            if key.starts_with("l1-yalaharian-") {
-                // Palimuth answers without the item and changes nothing.
-                NpcIntentDisposition::Ok
-            } else {
-                NpcIntentDisposition::Rejected
-            }
+            NpcIntentDisposition::Rejected
         );
         command += 1;
         assert_eq!(counts(h).await?, before);
@@ -1974,16 +1971,6 @@ pub(super) async fn exercise(
                     .await?,
                 if key == "outfox-helmet" { 1 } else { s.minimum }
             );
-        }
-        if key.starts_with("l1-yalaharian-") {
-            // The answer without the item ended the topic; ask for it again.
-            for offer in offers {
-                assert_eq!(
-                    talk(owner, admitted, npc, command, offer).await?,
-                    NpcIntentDisposition::Ok
-                );
-                command += 1;
-            }
         }
     }
     for (i, input) in callback.take.iter().chain(&callback.present).enumerate() {

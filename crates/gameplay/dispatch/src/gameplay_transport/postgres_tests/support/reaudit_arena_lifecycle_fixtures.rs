@@ -1609,8 +1609,19 @@ async fn assert_busy_install(
     held?;
     assert!(answer.is_none(), "Enter cannot confirm an unfinished entry");
     assert!(!drome.test_is_live(session));
+    // The Enter had no connection, so no ingress owns its continuity: ask the owner itself.
     admitted.continuity.next_command_id += 1;
-    let status = drome_exchange(owner, admitted, wire::DromeAction::Status).await?;
+    let command = *admitted;
+    let status = owner
+        .arena_match_command(
+            command,
+            command.continuity.next_command_id,
+            &wire::encode_match_request(wire::ArenaAction::Drome(wire::DromeAction::Status))
+                .map_err(debug)?,
+        )
+        .await
+        .ok_or("the next command finishes the entry")?;
+    let status = wire::DromeResult::decode(&status).map_err(debug)?;
     assert_eq!((status.disposition, status.phase), (1, 1));
     assert!(drome.test_is_live(session));
     assert!(owner.runtime.lock().await.is_tibiadrome(actor));

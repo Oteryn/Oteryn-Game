@@ -911,7 +911,7 @@ fn typed_refusals_write_only_their_operation_row_and_replay() -> TestResult {
         )
         .fetch_all(&harness.pool)
         .await?;
-        assert_eq!(outcomes, vec![2, 2, 3, 4, 6, 6, 6, 8, 8, 8]);
+        assert_eq!(outcomes, vec![2, 2, 3, 4, 4, 6, 6, 6, 8, 8]);
 
         // A stale fence is rejected and writes nothing.
         let before = snapshot(&harness.pool).await?;

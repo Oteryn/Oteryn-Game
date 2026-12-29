@@ -24,7 +24,7 @@ grizzly return units	crates/gameplay/dispatch-quests/src/gameplay_transport/griz
 market projection by	crates/gameplay/durability/src/durability/market/projection.rs:35	Reads a request-scoped market projection. Needs a composed pagination case.
 monster turn facts	crates/gameplay/dispatch-monsters/src/gameplay_transport/monster_profile_cycle/memory_turn.rs:63	Refreshes one copy for one room and takes no queued rows. Needs a failed refresh followed by a successful one.
 Platform stream transport	crates/gameplay/social/src/platform_streams.rs:949	Needs a scripted signed Platform stream spanning a refusal and a later page.
-produce	crates/gameplay/durability/src/durability/item_forge_live/inventory.rs:552	Builds a single Forge output plan. No separate queued consumer drives this function.
+produce	crates/gameplay/durability/src/durability/item_forge_live/inventory.rs:559	Builds a single Forge output plan. No separate queued consumer drives this function.
 publish activity raid presence	crates/gameplay/dispatch/src/gameplay_transport/gameplay_idle_presence.rs:17	Needs two activity owners and a durable publication observer.
 read bazaar audit	crates/gameplay/durability/src/durability/bazaar/audit.rs:49	Needs two retained audit envelopes and a production acknowledgement consumer.
 read extra sources	crates/gameplay/durability/src/durability/highscore_snapshot.rs:619	Needs eligible and refused supplementary source records in one snapshot cut.
@@ -39,13 +39,13 @@ release retired holder sessions	crates/gameplay/durability/src/durability/fresh_
 remaining	crates/gameplay/durability/src/durability/reward_claim_mint/boss_reward/store.rs:263	Reads the remaining entries of one private reward. Needs a reward claim caller fixture.
 retained activity returns	crates/gameplay/dispatch-activities/src/gameplay_transport/native_activity_return.rs:240	Needs two retained transfer attempts with independent commit receipts.
 retire registered activity units	crates/gameplay/dispatch-activities/src/gameplay_transport/activity_lifecycle.rs:180	Needs one permanently ineligible room and an independently retireable room.
-return shared soulpit	crates/gameplay/dispatch-activities/src/gameplay_transport/soulpit/handoff_owner.rs:511	Needs two participants in one Instance with separate Channel return outcomes.
+return shared soulpit	crates/gameplay/dispatch-activities/src/gameplay_transport/soulpit/handoff_owner.rs:516	Needs two participants in one Instance with separate Channel return outcomes.
 run	apps/game-server/src/node/recovery_locator.rs:119	Needs two independently recoverable Characters under the node recovery locator.
 run raid effects with clock	crates/gameplay/dispatch-quests/src/gameplay_transport/raid_live.rs:950	Needs scripted clock ticks over two separately acknowledged raid firings.
-Store purchase answer recovery	crates/gameplay/dispatch-store/src/gameplay_transport/store/receipt_outbox.rs:404	Needs retained purchase and Platform answer fixtures crossing a page boundary.
+Store purchase answer recovery	crates/gameplay/dispatch-store/src/gameplay_transport/store/receipt_outbox.rs:421	Needs retained purchase and Platform answer fixtures crossing a page boundary.
 Store receipts	crates/gameplay/dispatch-store/src/gameplay_transport/store/receipt_outbox.rs:35	Needs a peer that returns distinct terminal answers for two retained receipt publications.
 Store reopened services	crates/gameplay/dispatch-store/src/gameplay_transport/store/service_worker.rs:785	Reads the reopened services for the operator restore tool and decides nothing. No scheduled worker calls it.
-Store restore reconciliation	crates/gameplay/dispatch-store/src/gameplay_transport/store/receipt_outbox.rs:123	Needs a restored generation with two independently retained decisions.
+Store restore reconciliation	crates/gameplay/dispatch-store/src/gameplay_transport/store/receipt_outbox.rs:127	Needs a restored generation with two independently retained decisions.
 training login clock locked	crates/gameplay/durability/src/durability/fresh_admission/training_lineage.rs:34	Resolves one Character training lineage. Needs a caller-level recovery case.
 transferred loss history locked	crates/gameplay/durability/src/durability/fresh_admission/house_lifecycle.rs:208	Reads one transferred session history under its fence. Needs a caller-level recovery case.
 try lock job book	crates/gameplay/durability/src/durability/market/book.rs:22	Acquires a single market book lock. Its locked-book behavior needs a separate settlement fixture.

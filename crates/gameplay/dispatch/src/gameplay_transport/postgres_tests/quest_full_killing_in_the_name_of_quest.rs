@@ -628,6 +628,10 @@ async fn hunt(
                 .await?;
                 assert_eq!(earned, i64::from(EDGE), "the first deaths are credited");
                 super::grizzly_npc_fixtures::seed(h, &[(counter, i64::from(index))]).await?;
+                // The seed wrote past the owner, so its copy is read again.
+                owner
+                    .refresh_quest_session(admitted.game_session_id, false)
+                    .await;
             }
         }
         let target = {

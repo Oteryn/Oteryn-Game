@@ -27,15 +27,20 @@ fn an_ordinary_step_and_a_view_refresh_ask_the_database_nothing_postgres() -> Te
 }
 
 /// What the store holds for the owner, as the one-second proof of a Channel reads it.
-async fn prove(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-) -> Result<bool, crate::durability::DurabilityError> {
+async fn prove(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult {
     let (scope, generation) = {
         let runtime = owner.runtime.lock().await;
         let binding = runtime.binding();
         (binding.runtime_scope(), binding.scope_generation())
     };
-    owner.prove_owner(scope, generation).await
+    if owner.prove_owner(scope, generation).await.map_err(debug)? {
+        return Err("the scope has another owner".into());
+    }
+    owner
+        .refresh_timer_facts(scope.world_id())
+        .await
+        .map_err(debug)?;
+    Ok(())
 }
 
 async fn exercise(
@@ -59,9 +64,9 @@ async fn exercise(
     let world = owner.runtime.lock().await.binding().runtime_scope();
     super::full_world_support::publish_pvp_field_policy(harness, world).await?;
     // A Channel proves its owner before it plays; the copies fill at the next read.
-    prove(owner).await.map_err(debug)?;
+    prove(owner).await?;
     let _ = owner.states.owner_copies.note(session);
-    prove(owner).await.map_err(debug)?;
+    prove(owner).await?;
 
     // The first step of a Channel reads the casks retired before its start, once. The steps
     // measured below come after it.
@@ -83,7 +88,7 @@ async fn exercise(
         .refresh_step_ground()
         .await
         .ok_or("the list of the cells to ask")?;
-    assert!(prove(owner).await.map_err(debug)?, "the owner is proven");
+    prove(owner).await?;
     let held =
         crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()).map_err(debug)?;
     for direction in [StepDirection::East, StepDirection::West] {
