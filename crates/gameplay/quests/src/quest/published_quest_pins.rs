@@ -1833,11 +1833,13 @@ mod tests {
                     .into()
                 } else if pin == SCATTERBRAINED_BEFORE_JOURNEY {
                     // The journey extends the definition, so a saved blend keeps its initial.
-                    [(
-                        "oteryn:quest-progress/qready1-craft/qready1-scatter-blend".into(),
-                        0,
-                    )]
-                    .into()
+                    catalogue
+                        .declared_tracks()
+                        .filter(|track| {
+                            track.quest == quest && track.key.ends_with("/qready1-scatter-blend")
+                        })
+                        .map(|track| (track.key.clone(), track.initial))
+                        .collect()
                 } else if quest == ASURA_PALACE && pin == ASURA_THREE_CHAMBER_PIN {
                     // q115 train 5 registers the three-chamber save with the track
                     // initials of its snapshot (authored_bindings.rs).

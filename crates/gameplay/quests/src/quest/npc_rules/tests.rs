@@ -1251,6 +1251,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         .map_err(|e| format!("{e:?}"))?;
     for quest in [
         "oteryn:quest.forgotten_knowledge_quest",
+        "oteryn:quest.shadows_of_yalahar_quest",
         "oteryn:quest.the_hidden_city_of_beregar_quest",
     ] {
         assert!(expected_loaded_legacy.remove(quest));
@@ -1515,7 +1516,6 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
             "oteryn:quest.bigfoot_s_burden_quest",
             Some("oteryn:quest-npc-program.gnomally-renown"),
         ),
-        ("oteryn:quest.shadows_of_yalahar_quest", None),
         (
             "oteryn:quest.the_pits_of_inferno_quest",
             Some("oteryn:quest-npc-program.pits-of-inferno"),
@@ -1885,6 +1885,7 @@ fn native_yalahar_addon_branch_takes_the_crest_and_grants_the_side_achievement()
         let mut facts = Facts::empty();
         facts.tracks.insert(format!("{TRACKS}/questline"), 54);
         facts.tracks.insert(format!("{TRACKS}/side_decision"), side);
+        facts.tracks.insert(BLOOD_BROTHERS.into(), 1);
         facts.inventory.items.insert(
             NpcItemKey {
                 item: CREST.into(),
