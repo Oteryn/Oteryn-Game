@@ -52,7 +52,7 @@ fn qn3_m53_julius_requires_worn_necklace_not_carried_evidence() -> Result<(), St
             outfits: &outfits,
         };
         let plan = source
-            .plan_equipped_storage(&input)
+            .plan_item_exchange(&input)
             .map_err(|e| e.to_string())?
             .ok_or("no source branch")?;
         assert_eq!(!plan.track_changes.is_empty(), accepted);

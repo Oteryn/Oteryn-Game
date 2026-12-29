@@ -137,12 +137,22 @@ fn m20_stateful_recipes_are_repeatable_paid_exchanges() -> Result<(), String> {
     assert_eq!(horn.take.len(), 2);
     assert!(horn.per_occurrence_mint);
     assert!(horn.is_paid_exchange());
+    let mut destroyed = 0;
     for callback in stateful {
-        assert!(callback.is_paid_exchange());
+        if callback.key == "oteryn:quest-reward/cursed-crystal/destroy" {
+            // This final use consumes the scream and crystal without minting an item.
+            assert_eq!(callback.take.len(), 2);
+            assert!(callback.give.is_none());
+            assert!(!callback.is_paid_exchange());
+            destroyed += 1;
+        } else {
+            assert!(callback.is_paid_exchange());
+        }
         let mut legacy = callback;
         legacy.carried_target = None;
         assert!(!legacy.is_paid_exchange());
     }
+    assert_eq!(destroyed, 1);
     Ok(())
 }
 

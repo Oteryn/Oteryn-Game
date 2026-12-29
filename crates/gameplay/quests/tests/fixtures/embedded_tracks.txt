@@ -15,6 +15,7 @@ oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s2
 oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s3
 oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s3/visited/entry
 oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s4
+oteryn:quest-progress/authored/devovorga_s_essence_mini_world_change/victory
 oteryn:quest-progress/authored/elvenbane_quest/s1
 oteryn:quest-progress/authored/elvenbane_quest/s1/visited/entry
 oteryn:quest-progress/authored/elvenbane_quest/s2
@@ -248,6 +249,8 @@ oteryn:quest-progress/chosen/magic_sword/stage
 oteryn:quest-progress/chosen/magic_sword/upper
 oteryn:quest-progress/chosen/mastermind/stage
 oteryn:quest-progress/chosen/mystery-of-the-valley/stage
+oteryn:quest-progress/chosen/repenters/magic/last-report
+oteryn:quest-progress/chosen/repenters/magic/stage
 oteryn:quest-progress/chosen/repenters/mushrooms/last-report
 oteryn:quest-progress/chosen/repenters/mushrooms/site-01
 oteryn:quest-progress/chosen/repenters/mushrooms/site-02
@@ -1400,6 +1403,7 @@ oteryn:quest-progress/quest/u7_6/explorer_society/calassa_quest
 oteryn:quest-progress/quest/u7_6/explorer_society/chorurn_door
 oteryn:quest-progress/quest/u7_6/explorer_society/dwacatra_door
 oteryn:quest-progress/quest/u7_6/explorer_society/elven_door
+oteryn:quest-progress/quest/u7_6/explorer_society/explorer_brooch
 oteryn:quest-progress/quest/u7_6/explorer_society/field_course
 oteryn:quest-progress/quest/u7_6/explorer_society/giant_smith_hammer/hammer
 oteryn:quest-progress/quest/u7_6/explorer_society/ice_music_door
@@ -1466,6 +1470,7 @@ oteryn:quest-progress/quest/u7_8/druid_outfits/druid_amulet_door
 oteryn:quest-progress/quest/u7_8/druid_outfits/druid_body_addon
 oteryn:quest-progress/quest/u7_8/druid_outfits/druid_hat_addon
 oteryn:quest-progress/quest/u7_8/druid_outfits/griffinclaw_flower
+oteryn:quest-progress/quest/u7_8/druid_outfits/griffinclaw_harvest_time
 oteryn:quest-progress/quest/u7_8/druid_outfits/wolf_tooth_chain
 oteryn:quest-progress/quest/u7_8/druid_outfits_rook/druid_body_addon_rook
 oteryn:quest-progress/quest/u7_8/friends_and_traders/default_start
@@ -1491,6 +1496,7 @@ oteryn:quest-progress/quest/u7_8/mage_and_summoner_outfits/addon_wand
 oteryn:quest-progress/quest/u7_8/mage_and_summoner_outfits/addon_wand_timer
 oteryn:quest-progress/quest/u7_8/mage_and_summoner_outfits/mission_hat_cloak
 oteryn:quest-progress/quest/u7_8/marlin_trophy
+oteryn:quest-progress/quest/u7_8/nobleman_outfits/first_purchase
 oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_first_addon
 oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_second_addon
 oteryn:quest-progress/quest/u7_8/obsidian_knife

@@ -2200,6 +2200,10 @@
           "url": "https://tibia.fandom.com/index.php?curid=76270&oldid=944151"
         }
       ],
+      "binding": {
+        "kind": "reset_variant",
+        "active": "warpath/east_femor_hills"
+      },
       "reason": "W15 gives the camp east of Femor Hills a 373 permille chance at reset. Defeating all six distinct guards unlocks Bibby Bloodbath. A credited kill awards Bibby's Bloodbath. Early re-entry attempts restart the 24-hour personal cooldown. The exit remains open.",
       "trigger": {
         "kind": "at_reset",

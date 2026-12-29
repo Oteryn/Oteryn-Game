@@ -1994,6 +1994,15 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
                         return Err(refusal());
                     }
                     physical.weight = F::Known(weight);
+                    // The Global appearance audit also names the conditional boss reward.
+                    // Preserve the earlier weight-only profile and compare both in full.
+                    if record != &corrected && binding.external_id == "43860" {
+                        corrected.semantics.presentation =
+                            F::Known(super::ReferenceItemPresentation {
+                                name: F::Known("bag you covet".into()),
+                                description: F::Unknown,
+                            });
+                    }
                     if record != &corrected {
                         return Err(refusal());
                     }
@@ -4270,6 +4279,7 @@ mod tests {
                 + 5
                 + 3
                 + 6 // Four searing fires and two traps from campfire_item_profiles.MAP_IDS.
+                + 2 // Client admissions add i908 and i8903.
         );
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();
@@ -5211,6 +5221,15 @@ mod tests {
                     return Err(format!("Item {id} missing physical facts").into());
                 };
                 assert_eq!(physical.weight, F::Known(expected), "Item {id}");
+                if id == 43860 {
+                    assert_eq!(
+                        policy.record().semantics.presentation,
+                        F::Known(crate::content::ReferenceItemPresentation {
+                            name: F::Known("bag you covet".into()),
+                            description: F::Unknown,
+                        })
+                    );
+                }
             }
             Ok(())
         })

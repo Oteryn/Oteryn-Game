@@ -603,8 +603,8 @@ impl<'c, 'a> Witnesses<'c, 'a> {
         }
         let mut starts: Vec<_> = starts.into_values().collect();
         starts.sort_unstable();
-        for (_, id) in starts.into_iter().take(COMBINE_LIMIT) {
-            if self.combine_from(id, goal, enabled) {
+        for &(_, id) in starts.iter().take(COMBINE_LIMIT) {
+            if self.combine_from(id, goal, &starts, enabled) {
                 return;
             }
         }
@@ -614,6 +614,7 @@ impl<'c, 'a> Witnesses<'c, 'a> {
         &mut self,
         mut id: usize,
         goal: &'a QuestTransition,
+        starts: &[(i64, usize)],
         enabled: &mut BTreeSet<&'a String>,
     ) -> bool {
         let catalogue = self.catalogue;
@@ -621,9 +622,14 @@ impl<'c, 'a> Witnesses<'c, 'a> {
             let meets = |state: &BTreeMap<String, i64>| {
                 distance(effect.from, stored(catalogue, state, &effect.track)) == 0
             };
+            // Prefer a run that also meets the other guards. For Candra, taking
+            // the pearl before delivering the water closes the water-first route.
             if !meets(&self.reached[id].0)
-                && let Some(donor) =
-                    (0..self.reached.len()).find(|&donor| meets(&self.reached[donor].0))
+                && let Some(donor) = starts
+                    .iter()
+                    .map(|&(_, donor)| donor)
+                    .chain(0..self.reached.len())
+                    .find(|&donor| meets(&self.reached[donor].0))
             {
                 id = self.replay(id, donor, enabled);
             }

@@ -103,7 +103,7 @@ fn nomads_source_entrance_and_exit_have_exact_runtime_selectors() -> Result<(), 
             2188,
             Some(pos(33185, 32844, -9)),
             "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task",
-            2,
+            3,
         ),
         (
             "oteryn:quest-callback/nomads-land-bamboo-exit",
@@ -122,6 +122,10 @@ fn nomads_source_entrance_and_exit_have_exact_runtime_selectors() -> Result<(), 
         assert_eq!(callback.teleport, teleport);
         assert!(callback.requires_world_admission);
         let transition = catalogue.transition(key).ok_or("route transition")?;
+        if trigger == Trigger::Use {
+            let started = BTreeMap::from([(track.to_owned(), 1)]);
+            assert!(catalogue.evaluate(transition, &started, 0).is_err());
+        }
         let tracks = BTreeMap::from([(track.to_owned(), minimum - 1)]);
         assert_eq!(
             catalogue.evaluate(transition, &tracks, 0).is_ok(),

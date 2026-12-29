@@ -157,7 +157,9 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
             "{key}"
         );
     }
-    assert_eq!(base.len(), 2_951 + entry_rows);
+    // The merged package adds 150 distinct non-entry keys to staging's 2,810.
+    // The Deeplings statue and crystal vortex are already in world-callbacks.json.
+    assert_eq!(base.len(), 2_960 + entry_rows);
     for key in [
         "oteryn:quest-callback/authored-make-believe-pocaro-approach",
         "oteryn:quest-callback/authored-windward-survey-entry",
@@ -192,8 +194,9 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
             )
         })
         .count();
-    // Bewitched adds one daily restart and Forgotten Knowledge adds seven map uses.
-    assert_eq!(bindings.world_callbacks().count(), 449 + bound_rows);
+    // Since staging's 441, New Frontier adds twelve, Scatterbrained Sorcerer seven,
+    // Alawar's Vault and Within the Tides one each.
+    assert_eq!(bindings.world_callbacks().count(), 462 + bound_rows);
     // The composed runtime registry returned by world_callbacks::load_for().
     // Poacher Caves, the Oramond survey, Payback Time and Liquid Black add
     // twelve callbacks; the q115 integration 2 and 6 batches add their own. q115
@@ -206,7 +209,7 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
     // alcove wall one, the Grave Danger ways back thirteen.
     // Jungle Camp adds its two callbacks here as well.
     // The Dark Cathedral levers and their gate add seven, Ratmiral's water one.
-    assert_eq!(callbacks.len(), 3_399 + entry_rows + bound_rows);
+    assert_eq!(callbacks.len(), 3_421 + entry_rows + bound_rows);
     assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
     assert!(bindings.world_callbacks().next().is_some());
     // The authored ring reset replaces its base callback in the composed registry.
