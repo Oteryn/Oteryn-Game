@@ -61,6 +61,7 @@ mod quick_loot;
 #[cfg(test)]
 mod refusal_tests;
 mod reward_wall;
+mod row_menu;
 pub(super) mod rule_violation;
 pub(super) mod satellite_map;
 mod spell_art;
@@ -76,6 +77,7 @@ mod tutorial;
 pub(super) mod unjustified_points;
 pub(super) mod viewport;
 mod wheel;
+pub(in crate::bevy_shell) mod window_focus;
 use super::{owner::HostOwner, ui::Skins};
 use bevy::prelude::*;
 use oteryn_client_ui_bevy as source;

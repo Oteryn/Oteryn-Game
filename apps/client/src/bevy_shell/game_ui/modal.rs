@@ -298,6 +298,7 @@ pub(in crate::bevy_shell) fn install(app: &mut App) {
     app.init_resource::<InputFocus>()
         .init_resource::<FrameModal>()
         .add_systems(PostUpdate, finish_frame.after(UiSystems::Stack));
+    super::window_focus::install(app);
 }
 fn finish_frame(
     dom: ModalTree,
