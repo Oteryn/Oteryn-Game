@@ -16,7 +16,7 @@ use oteryn_session::{ActorPosition, CommandStatus, WorldSpatialEntity};
 use std::{collections::BTreeMap, num::NonZeroU32, time::Duration};
 use tokio::io::DuplexStream;
 
-const CAPS: &[u32] = &[4, 6, 11, 15, 18];
+const CAPS: &[u32] = &[4, 6, 11, 15, 18, 28];
 const LIMIT: Duration = Duration::from_secs(10);
 pub(crate) const BUNDLE: [u8; 32] = [2; 32];
 /// Where the player joins.

@@ -11,6 +11,13 @@ use std::{collections::HashSet, path::Path};
 
 const STRIP: &str = "images/game/states/player-state-flags.png";
 
+/// The game HUD with the projection of its art slots, as `hud_panes` installs it.
+fn app() -> super::super::super::tests::AppResult {
+    let (mut app, commands, outbox) = super::super::super::tests::unstarted_app(true, None)?;
+    crate::bevy_shell::game_ui::art::install(&mut app);
+    app.update();
+    Ok((app, commands, outbox))
+}
 fn packaged() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("installer/ui-assets")
 }
@@ -82,7 +89,7 @@ fn pixels(app: &App, node: &ImageNode) -> Result<Vec<[u8; 4]>, &'static str> {
 
 #[test]
 fn every_condition_shows_a_picture_without_installed_files() -> TestResult {
-    let (mut app, _commands, outbox) = super::super::super::tests::app()?;
+    let (mut app, _commands, outbox) = app()?;
     app.insert_resource(OptionalArt::default());
     let all: Vec<(u8, u8)> = (1..=27).map(|id| (id, 0)).collect();
     let mut expected: Vec<String> = all.iter().map(|(id, _)| icon_key(*id).into()).collect();
@@ -205,7 +212,7 @@ fn every_condition_shows_a_picture_without_installed_files() -> TestResult {
 
 #[test]
 fn taints_show_the_strip_cell_of_their_level() -> TestResult {
-    let (mut app, _commands, _outbox) = super::super::super::tests::app()?;
+    let (mut app, _commands, _outbox) = app()?;
     let soul = (1..=5).map(|level| (level, 0, false, 20 + level));
     let rotten = (1..=4).map(|level| (0, level, false, 31 + level));
     let last = (0..=4).map(|level| (0, level, true, 36 + level));
@@ -231,7 +238,7 @@ fn image(width: u32, height: u32) -> Image {
 
 #[test]
 fn the_installed_strip_replaces_the_built_in_one_when_it_fits() -> TestResult {
-    let (mut app, _commands, _outbox) = super::super::super::tests::app()?;
+    let (mut app, _commands, _outbox) = app()?;
     app.insert_resource(OptionalArt::scan(&packaged()));
     publish(&app, conditions(&[(1, 0)]), default(), default(), default())?;
     app.update();
@@ -259,7 +266,7 @@ fn a_picture_under_the_slot_key_wins_over_the_strip() -> TestResult {
     let sidebar = dir.path().join("images/game/sidebar");
     std::fs::create_dir_all(&sidebar)?;
     std::fs::write(sidebar.join("player-state-flags-0.png"), b"")?;
-    let (mut app, _commands, _outbox) = super::super::super::tests::app()?;
+    let (mut app, _commands, _outbox) = app()?;
     app.insert_resource(OptionalArt::scan(dir.path()));
     publish(&app, conditions(&[(1, 0)]), default(), default(), default())?;
     app.update();

@@ -83,7 +83,8 @@ pub(super) fn button(
     // The cap, the collar and the needle.
     for (width, height) in [(6_f32, 6_f32), (10., 2.), (2., 5.)] {
         commands.spawn((
-            ImageNode::solid_color(Color::WHITE),
+            // The plain white image; `Drawn` gives it the colour of its role.
+            ImageNode::new(Handle::default()),
             Drawn::new(if pinned {
                 Role::CharacterAccent
             } else {
