@@ -1211,6 +1211,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .start_us
                 .saturating_add(u64::from(step.after_ms) * 1_000);
             let awaiting_credit = running.step > 0
+                && step.only_if.iter().any(|condition| {
+                    matches!(condition.check, Check::Track { .. } | Check::Timer { .. })
+                })
                 && running.turn.command().is_some_and(|command| {
                     self.with_script_debts(|debts| {
                         debts.of(command.game_session_id()).any(|(_, open)| {
