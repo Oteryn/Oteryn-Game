@@ -96,7 +96,15 @@ def assert_run_source(root, path, run_sha):
 
 
 def import_log(root, packet, log, batch=None, nextest=False, run_sha=None):
+    import qready1_reward_use_proofs as qready1
     from quest_completion_matrix import load_reward_claims
+
+    # QREADY1 derives its cases from the Rust tests and checks the full binding set.
+    if packet == {'test_file': qready1.TEST} and batch is None:
+        if isinstance(log, Path):
+            log = log.read_text()
+        return qready1.generate(root, log, nextest=nextest, run_sha=run_sha)
+
     claims = load_reward_claims(root)
     source = root / packet['test_file']
     count = len(packet['cases'])

@@ -37,6 +37,7 @@ class Qready1RewardUseProofTest(unittest.TestCase):
 
     def test_complete_log_qualifies_every_owned_claim_in_existing_proof_loader(self):
         proof = lane.generate(ROOT, self.log)
+        self.assertEqual(proofs.import_log(ROOT, {"test_file": lane.TEST}, self.log), proof)
         bindings = json.loads((ROOT / lane.BINDINGS).read_text())["bindings"]
         expected = {row["claim"] for row in bindings}
         self.assertEqual(expected, {row["claim_key"] for row in proof["cases"]})
