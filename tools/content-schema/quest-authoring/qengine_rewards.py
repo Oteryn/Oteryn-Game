@@ -5440,6 +5440,7 @@ def build():
     qmech_m39.append(add, callbacks, offers, declarations, inputs, PIN)
     m39_keys = (
         "l2-cael-tome-",
+        "l2-tomes-",
         "l2-zalamon-",
         "l2-alliance-",
         "l2-bone-",
@@ -5454,7 +5455,7 @@ def build():
     m39_tracks = [
         track
         for track in declarations
-        if track["key"].endswith(("/corruption_hole", "/last_tome_delivery"))
+        if track["key"].endswith(("/corruption_hole", "/last_tome_delivery", "/last_dragon_throne"))
     ]
     declarations = [track for track in declarations if track not in m39_tracks]
     validate_callbacks({"schema": 1, "tracks": m39_tracks, "callbacks": m39_callbacks})
