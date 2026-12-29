@@ -269,13 +269,16 @@ fn the_sidebar_list_is_searched_limited_to_the_level_folded_and_closed() -> Test
             played.open("shell.spells")?;
             asked(&mut played)?;
             card(&mut played, "Light", "1 / 5")?;
-            press(&mut played, "next", |action| {
-                matches!(action, Action::Move(true))
+            for name in ["Light", "Cure Poison", "Haste", "Brutal Strike", "Berserk"] {
+                card(&mut played, name, "1 / 5")?;
+            }
+            press(&mut played, "the second spell", |action| {
+                matches!(action, Action::Pick(1))
             })?;
             card(&mut played, "Cure Poison", "2 / 5")?;
             card(&mut played, "30 / 0", "10")?;
-            press(&mut played, "previous", |action| {
-                matches!(action, Action::Move(false))
+            press(&mut played, "the first spell", |action| {
+                matches!(action, Action::Pick(0))
             })?;
             card(&mut played, "Light", "1 / 5")?;
 
@@ -290,8 +293,8 @@ fn the_sidebar_list_is_searched_limited_to_the_level_folded_and_closed() -> Test
             played.client.scroll_sidebar_to("the search", search)?;
             played.client.option_type("the search", search, "exori")?;
             card(&mut played, "Brutal Strike", "1 / 2")?;
-            press(&mut played, "next", |action| {
-                matches!(action, Action::Move(true))
+            press(&mut played, "the second spell", |action| {
+                matches!(action, Action::Pick(1))
             })?;
             card(&mut played, "Berserk", "2 / 2")?;
             press(&mut played, "the level", |action| {
@@ -395,6 +398,14 @@ fn the_expanded_list_keeps_the_spells_of_every_filter_and_shows_the_chosen_one()
         for size in SIZES {
             let mut played = join(size, Arc::default())?;
             expand(&mut played)?;
+            // The box of the own vocation is chosen, as OTClient's `selectDefaultVocation` does.
+            played.client.wait("the own vocation", |app| {
+                let world = app.world_mut();
+                world
+                    .query_filtered::<&Action, With<bevy::ui::Checked>>()
+                    .iter(world)
+                    .any(|action| matches!(action, Action::Expanded(Choice::Family(KNIGHT))))
+            })?;
             choose(&mut played, Choice::Select(BRUTAL))?;
             played.texts("the chosen spell", |texts| {
                 texts.iter().any(|text| text == "Knight, Elite Knight")

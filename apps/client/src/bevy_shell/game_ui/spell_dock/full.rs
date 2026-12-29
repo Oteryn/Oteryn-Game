@@ -1,7 +1,6 @@
 //! Expanded view. The actor catalogue owns live values. Detail pages supply
 //! premium and profession metadata only. Casting stays in the journal.
 use super::*;
-use bevy::ui_widgets::{Button, ScrollArea};
 use oteryn_client_runtime::spell_catalog::spellbook_details::{DetailedSpell, PAGE_SIZE};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -40,6 +39,10 @@ fn family(vocation: u8) -> u8 {
         vocation & !1
     }
 }
+/// Whether this vocation learns a spell of these vocations; an unknown one hides nothing.
+pub(super) fn learnable(vocations: u16, own: Option<u8>) -> bool {
+    own.is_none_or(|id| !(1..=11).contains(&id) || vocations & (1 << (id - 1)) != 0)
+}
 impl Filters {
     fn accepts(
         &self,
@@ -61,7 +64,7 @@ impl Filters {
 }
 #[derive(Default, PartialEq)]
 struct Snapshot {
-    entries: Vec<(u32, String, String, Option<u8>)>,
+    entries: Vec<Entry>,
     card: Card,
     description: String,
     filters: Filters,
@@ -75,6 +78,8 @@ struct Snapshot {
 #[derive(Default)]
 pub(super) struct Browser {
     filters: Filters,
+    /// The box of the own vocation is still to be chosen, once that vocation is known.
+    own_family: bool,
     selection: Option<u32>,
     start: usize,
     last: Option<Instant>,
@@ -94,6 +99,7 @@ impl Browser {
                 search: search.trim().to_lowercase(),
                 ..default()
             },
+            own_family: true,
             start,
             ..default()
         }
@@ -114,12 +120,18 @@ pub(super) fn choose(dock: &mut Dock, choice: Choice) {
             return;
         }
         Choice::Group(g) => b.filters.group = g,
-        Choice::Family(id) => b.filters.family = id,
+        Choice::Family(id) => {
+            b.own_family = false;
+            b.filters.family = id;
+        }
         Choice::Premium(p) => b.filters.premium = p,
         Choice::Level => b.filters.level = !b.filters.level,
         Choice::Available => b.filters.available = !b.filters.available,
         Choice::Mine => b.filters.mine = !b.filters.mine,
-        Choice::Clear => b.filters = default(),
+        Choice::Clear => {
+            b.own_family = false;
+            b.filters = default();
+        }
         Choice::Retry => {
             b.failed = false;
             b.reset = true;
@@ -179,10 +191,15 @@ fn step(b: &mut Browser, down: bool) {
 fn snapshot(b: &mut Browser, link: &crate::play::PlayLink) -> Snapshot {
     let book = link.spellbook_state();
     let catalog = link.spell_catalog_panel();
+    let own = link.own_hud_vocation().0;
+    if let (true, Some(own)) = (b.own_family, own) {
+        b.own_family = false;
+        b.filters.family = if own < 2 { 0 } else { family(own) };
+    }
     let mut snap = Snapshot {
         filters: b.filters.clone(),
         level: link.spellbook_actor_level(),
-        vocation: link.own_hud_vocation().0,
+        vocation: own,
         premium_available: book.selected && (book.filter == Default::default() || b.reset),
         ..default()
     };
@@ -238,6 +255,11 @@ fn snapshot(b: &mut Browser, link: &crate::play::PlayLink) -> Snapshot {
             .filter(|d| d.spell.name == e.name)
     };
     let mask = |e: &SpellCatalogEntry| detail(e).map_or_else(|| professions(e), |d| d.vocations);
+    // The actor's own catalogue holds only spells of the own vocation.
+    let learners = |e: &SpellCatalogEntry| match (mask(e), own) {
+        (0, Some(own @ 1..=11)) => 1 << (own - 1),
+        (known, _) => known,
+    };
     let vitals = link.actor_vitals();
     rows.retain(|e| {
         if b.filters.available && !affordable(e, vitals.as_ref()) {
@@ -245,7 +267,7 @@ fn snapshot(b: &mut Browser, link: &crate::play::PlayLink) -> Snapshot {
         }
         b.filters.accepts(
             e,
-            mask(e),
+            learners(e),
             detail(e).map(|d| d.premium),
             snap.level,
             snap.vocation,
@@ -297,17 +319,7 @@ fn snapshot(b: &mut Browser, link: &crate::play::PlayLink) -> Snapshot {
         }
         snap.card = shown;
     }
-    snap.entries = rows
-        .iter()
-        .map(|e| {
-            (
-                e.cast_index,
-                e.name.clone(),
-                e.words.clone(),
-                crate::spell::catalogue_icon_cell(e),
-            )
-        })
-        .collect();
+    snap.entries = rows.iter().map(|e| listed(e)).collect();
     snap
 }
 #[allow(clippy::too_many_arguments)]
@@ -575,64 +587,11 @@ fn render(
             },
         );
     }
-    for (i, (id, name, words, icon)) in snap.entries.iter().enumerate() {
-        let selected = Some(*id) == snap.selected;
-        let row = container(
-            c,
-            list,
-            Node {
-                height: px(36.),
-                width: percent(100.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                padding: UiRect::horizontal(px(3.)),
-                column_gap: px(5.),
-                overflow: Overflow::clip(),
-                ..default()
-            },
-            if i % 2 == 0 { 47 } else { 54 },
-        );
+    for (i, entry) in snap.entries.iter().enumerate() {
+        let selected = Some(entry.0) == snap.selected;
+        let row = entry_row(c, s, assets, list, i, entry, selected);
         c.entity(row)
-            .try_insert((Button, Action::Expanded(Choice::Select(*id))));
-        if selected {
-            c.entity(row).try_insert((
-                bevy::ui::Checked,
-                BackgroundColor(Color::srgb_u8(76, 92, 111)),
-            ));
-        }
-        if let Some(cell) = icon {
-            let image = c
-                .spawn((
-                    spell_art::image(assets, *cell),
-                    Pickable::IGNORE,
-                    Node {
-                        width: px(32.),
-                        height: px(32.),
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ))
-                .id();
-            c.entity(row).add_child(image);
-        }
-        let lines = c
-            .spawn((
-                Pickable::IGNORE,
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    min_width: px(0.),
-                    ..default()
-                },
-            ))
-            .id();
-        c.entity(row).add_child(lines);
-        let title = label(c, s, lines, name);
-        if selected {
-            c.entity(title).try_insert(TextColor(Color::WHITE));
-        }
-        let formula = label(c, s, lines, words);
-        c.entity(formula)
-            .try_insert(TextColor(Color::srgb_u8(217, 202, 161)));
+            .try_insert((Button, Action::Expanded(Choice::Select(entry.0))));
     }
     let right = container(
         c,
