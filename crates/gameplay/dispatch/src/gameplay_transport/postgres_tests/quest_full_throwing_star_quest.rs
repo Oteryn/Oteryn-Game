@@ -10,7 +10,10 @@ use super::{
 };
 use oteryn_protocol_oteryn::{
     world_object::UseDisposition::{Committed, NothingToUse, TooFar},
-    world_spatial::StepDirection::South,
+    world_spatial::{
+        CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1,
+        StepDirection::{North, South},
+    },
 };
 use std::{sync::LazyLock, time::Instant};
 
@@ -86,12 +89,25 @@ fn route(name: &'static str, floor: i8) -> TestResult<Route> {
     })
 }
 
+fn enable_walking(j: &mut Journey<'_, '_, '_>) -> TestResult {
+    super::qd_world_fixtures::select_talk_capabilities(
+        &j.owner,
+        &mut j.admitted,
+        &[
+            CAPABILITY_PACED_MOVEMENT_V1,
+            CAPABILITY_DIAGONAL_MOVEMENT_V1,
+        ],
+    )
+}
+
 async fn park(j: &mut Journey<'_, '_, '_>) -> TestResult {
+    enable_walking(j)?;
     let (x, y) = DIG;
     // Native landings along the Fandom route. Walk through the poison fields.
     for (tx, ty, z) in [
         (32356, 32171, 8),
         (32356, 32174, 9),
+        (32355, 32143, 9),
         (32354, 32138, 10),
         (32355, 32138, 11), // Rotworms
         (32502, 32217, 12),
@@ -102,6 +118,12 @@ async fn park(j: &mut Journey<'_, '_, '_>) -> TestResult {
     ] {
         walk_to(&mut j.owner, &mut j.admitted, p(tx, ty, z), 0).await?;
         j.assert_at(cell(tx, ty, -z)).await?;
+        if z == 9 && ty == 32143 {
+            // The north corridor ends at an ordinary closed castle door.
+            j.use_at(cell(tx, ty - 1, -z), 1, Committed).await?;
+            j.walk(&[North, North]).await?;
+            j.assert_at(cell(tx, ty - 2, -z)).await?;
+        }
     }
     j.checkpoint(false).await?;
 
@@ -121,6 +143,7 @@ async fn park(j: &mut Journey<'_, '_, '_>) -> TestResult {
 }
 
 async fn ladder(j: &mut Journey<'_, '_, '_>) -> TestResult {
+    enable_walking(j)?;
     let mut chests = cases_including(|key| key == CLAIM)?;
     chests.retain(|c| c.claim == CLAIM);
     let [chest] = chests.as_slice() else {
