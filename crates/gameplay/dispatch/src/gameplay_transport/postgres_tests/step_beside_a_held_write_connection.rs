@@ -53,7 +53,7 @@ async fn exercise(
         crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()).map_err(debug)?;
     for direction in [StepDirection::East, StepDirection::West] {
         let (step, passes) = step(direction).await;
-        assert_eq!(step?, StepDisposition::Committed, "{direction:?}");
+        assert_eq!(step?, StepDisposition::Moved, "{direction:?}");
         assert_eq!(passes, 0, "a step onto an empty tile asks nothing");
     }
     let (_, passes) = observe_passes(tokio::time::timeout(
@@ -66,11 +66,11 @@ async fn exercise(
     // An item that no step meets keeps the list. Anything else ends it until the next read.
     ground.invalidate_items();
     let (kept, passes) = step(StepDirection::East).await;
-    assert_eq!((kept?, passes), (StepDisposition::Committed, 0));
+    assert_eq!((kept?, passes), (StepDisposition::Moved, 0));
     ground.invalidate();
     let (waiting, _) = step(StepDirection::West).await;
     assert!(
-        !matches!(waiting, Ok(StepDisposition::Committed)),
+        !matches!(waiting, Ok(StepDisposition::Moved)),
         "without a list the store decides, and it is busy: {waiting:?}"
     );
     drop(held);
@@ -99,12 +99,16 @@ async fn exercise(
         pin,
         base,
         epoch: ground.hazard_epoch().ok_or("epoch")?,
-        cells: [(START.x, START.y, START.floor.saturating_abs())]
-            .into_iter()
-            .collect(),
+        cells: [(
+            START.x.into(),
+            START.y.into(),
+            i16::from(START.floor).saturating_abs(),
+        )]
+        .into_iter()
+        .collect(),
     });
     let (listed, passes) = step(StepDirection::West).await;
-    assert_eq!(listed?, StepDisposition::Committed);
+    assert_eq!(listed?, StepDisposition::Moved);
     assert!(passes > 0, "a listed tile is read from the store");
     Ok(())
 }

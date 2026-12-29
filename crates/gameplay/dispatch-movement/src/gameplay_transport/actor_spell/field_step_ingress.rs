@@ -91,32 +91,31 @@ pub fn bundle_environment_contact(
     if map.zone_flags(pos)?.1 {
         return None;
     }
-    // Atrad's hideout uses the permanent fire from the native base map.
-    let field = if destination == atrad_fire() {
-        CONTACT.fire
-    } else {
-        CONTACT.environment_energy_field
-    };
-    let external_id = field.strip_prefix("oteryn:item.tibia.i")?;
     let index = source.item_index()?;
-    let revision = index.revision(field)?;
-    let definition_ref = index.definition_ref("Item", field, revision)?;
     let tile = compose_tile(&map.overlay, &map.facts, pos).ok()??;
-    let placement = tile.entries.iter().find_map(|entry| match entry.source {
-        EntrySource::Base {
+    // Crystal 201189f8 `Tile::getFieldItem`: every field of the map burns whoever steps in.
+    tile.entries.iter().find_map(|entry| {
+        let EntrySource::Base {
             placement_key,
             movable: false,
             ..
-        } if entry.facts.definition == MapDefinition::Item(definition_ref) => Some(placement_key),
-        _ => None,
-    })?;
-    let policy = source.item_policy(field, revision)?;
-    environment_contact(
-        source,
-        policy.record().attributes.field_condition.as_ref()?,
-        external_id,
-        &format!("bundle:{placement}"),
-    )
+        } = &entry.source
+        else {
+            return None;
+        };
+        let MapDefinition::Item(definition) = entry.facts.definition else {
+            return None;
+        };
+        let (key, revision) = index.definition_at(definition)?;
+        let external_id = key.strip_prefix("oteryn:item.tibia.i")?;
+        let policy = source.item_policy(key, revision)?;
+        environment_contact(
+            source,
+            policy.record().attributes.field_condition.as_ref()?,
+            external_id,
+            &format!("bundle:{placement_key}"),
+        )
+    })
 }
 
 pub struct CurrentFieldCreator {

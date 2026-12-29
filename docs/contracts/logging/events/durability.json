@@ -235,6 +235,18 @@
       "note": "A quest USE was refused by a stored stage: one line for each of up to four tracks with the locked value (none when nothing is stored) and the comparison it had to meet; no character identity."
     },
     {
+      "event": "queued_item_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "action",
+        "definition",
+        "reason"
+      ],
+      "codes": [],
+      "note": "The database refused an item action that the player had already seen. Kind of action, item definition key and the reason of the writer only; never an item id, a Character or a value."
+    },
+    {
       "event": "raid_schedule_deadline",
       "level": "warn",
       "span": false,

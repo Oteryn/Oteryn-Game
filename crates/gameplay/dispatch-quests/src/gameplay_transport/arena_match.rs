@@ -186,6 +186,15 @@ pub struct ArenaCaller {
     pub supplied: crate::durability::item_transfer::CurrentCharacterItemFence,
     pub world: crate::foundation::WorldId,
     pub channel: crate::foundation::ChannelId,
+    /// Set before the first pass that may commit the answer of this command.
+    pub issued: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl ArenaCaller {
+    fn issue(&self) {
+        self.issued
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 pub struct ArenaGroundBusy;
@@ -356,9 +365,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         {
             return None;
         }
-        let bytes = self
+        let issued = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let answer = self
             .arena_match_native(
                 ArenaCaller {
+                    issued: std::sync::Arc::clone(&issued),
                     actor,
                     supplied,
                     world: admitted.world_id,
@@ -370,7 +381,23 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 None,
                 None,
             )
-            .await?;
+            .await;
+        let Some(bytes) = answer else {
+            // A refused checkout repeats the command, and an issued answer is read again from its
+            // receipt. Anything else ended before the command wrote its answer: a pit that could
+            // not be prepared yet must not end the session of the fighter.
+            if issued.load(std::sync::atomic::Ordering::Relaxed)
+                || crate::durability::checkout_refusal_ended_attempt(false).is_some()
+            {
+                return None;
+            }
+            operator_event("event=arena_match_waits");
+            return wire::encode_match_result(&wire::ArenaResult {
+                disposition: D::Busy,
+                state: wire::ArenaState::default(),
+            })
+            .ok();
+        };
         let result = wire::decode_match_result(&bytes).ok()?;
         self.publish_arena_journal(admitted.game_session_id, action, &result);
         if result.state.completed_rank == 3
@@ -614,6 +641,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                             .await
                         {
                             let native = self.active_generation?.native_gameplay()?;
+                            caller.issue();
                             let result = self
                                 .root
                                 .claim_arena_reward(
@@ -667,6 +695,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 disposition = D::ContentUnavailable;
             }
         }
+        caller.issue();
         let response = slot
             .commit_arena_match(
                 self.root,

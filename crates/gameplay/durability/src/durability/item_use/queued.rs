@@ -16,13 +16,14 @@ use crate::durability::item_transfer::InventoryItem;
 pub const RUNE_CHARGE_CAUSE: u32 = 5265;
 
 fn refused(error: ItemUseError) -> QueuedItemError {
+    let reason = format!("{error:?}");
     match error {
         ItemUseError::Unavailable(error) => QueuedItemError::Unavailable(error),
         ItemUseError::InvalidInput
         | ItemUseError::AuthorityRejected
         | ItemUseError::StaleState
         | ItemUseError::ConflictingCommand
-        | ItemUseError::Cooldown => QueuedItemError::Refused,
+        | ItemUseError::Cooldown => QueuedItemError::because(reason),
     }
 }
 
