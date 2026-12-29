@@ -2,6 +2,40 @@
   "schema": 1,
   "callbacks": [
     {
+      "key": "oteryn:quest-callback/l6/griffin-shield-maze-switch",
+      "quest": "oteryn:quest.griffin_shield_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32528,
+          "y": 31724,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 2773,
+        "ordinal": 1
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Griffin_Shield_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Maze_of_Lost_Souls",
+        "content/world/placements/region-z10-x127-y123.b3",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/scripts/actions/items/decay_to.lua:33-34,487-508"
+      ],
+      "effects": {}
+    },
+    {
       "key": "oteryn:quest-callback/l6/paradox-food-four",
       "quest": "oteryn:quest.the_paradox_tower_quest",
       "trigger": "use",
