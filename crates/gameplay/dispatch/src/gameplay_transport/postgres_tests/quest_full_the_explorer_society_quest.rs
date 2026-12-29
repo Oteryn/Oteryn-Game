@@ -148,7 +148,15 @@ fn explorer_society_mine_pickaxe_to_novice_slice() -> TestResult {
                         .await?;
                         assert_eq!(carried(h, item).await?, 1);
                         if id == 15 {
-                            talk_expecting(owner, player, angus, id, words, Rejected).await?;
+                            // Speech succeeds, but Angus offers no repeat transaction.
+                            let receipts = "SELECT count(*) FROM game_character_quest_receipts";
+                            let before: i64 =
+                                sqlx::query_scalar(receipts).fetch_one(&h.pool).await?;
+                            let reply = talk(owner, player, angus, id, words).await?;
+                            assert!(reply.is_empty(), "second skull offer {reply:?}");
+                            let after: i64 =
+                                sqlx::query_scalar(receipts).fetch_one(&h.pool).await?;
+                            assert_eq!(after, before);
                             assert_eq!(carried(h, item).await?, 1);
                         } else {
                             talk(owner, player, angus, id, words).await?;
