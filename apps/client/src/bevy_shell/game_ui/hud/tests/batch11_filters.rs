@@ -6,7 +6,7 @@ use oteryn_client_runtime::{cui3::battle_metadata::PlayerMetadata, party_skull::
 
 /// One creature of each kind that a filter names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
+pub(super) enum Kind {
     Npc,
     Monster,
     Summon,
@@ -18,7 +18,7 @@ enum Kind {
 }
 use Kind::{Guildmate, Monster, NoSkull, Npc, PartyMember, Summon, Vocation};
 
-const KINDS: [Kind; 11] = [
+pub(super) const KINDS: [Kind; 11] = [
     Npc,
     Monster,
     Summon,
@@ -59,7 +59,7 @@ const HIDES: [(Filter, &[Kind]); 12] = [
 ];
 
 /// The creatures of `KINDS`, side by side below the player.
-fn rows() -> Vec<(Kind, WorldSpatialEntity)> {
+pub(super) fn rows() -> Vec<(Kind, WorldSpatialEntity)> {
     KINDS
         .into_iter()
         .zip(1_u8..)
@@ -78,7 +78,7 @@ fn rows() -> Vec<(Kind, WorldSpatialEntity)> {
         .collect()
 }
 
-fn client(size: [u32; 2]) -> TestResult<Client> {
+pub(super) fn client(size: [u32; 2]) -> TestResult<Client> {
     Client::new(size, |owner, outbox| {
         let rows = rows();
         let of = |wanted: Kind| {
@@ -126,7 +126,7 @@ fn listed(app: &mut App) -> Vec<Kind> {
         .collect()
 }
 
-fn button(app: &mut App, wanted: Filter) -> Option<Entity> {
+pub(super) fn button(app: &mut App, wanted: Filter) -> Option<Entity> {
     let world = app.world_mut();
     world
         .query::<(Entity, &HudAction)>()
