@@ -11,6 +11,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: CommandRef,
         arg3: (&'static str, &'static str),
     ) -> bool {
-        self.quests().exchange_worn(arg1, command, arg3).await
+        self.quests().exchange_worn(arg1, command, arg3, None).await
     }
 }
