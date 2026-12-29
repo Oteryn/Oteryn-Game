@@ -753,5 +753,8 @@ fn has_summary(app: &mut App, value: &str) -> bool {
         .any(|text| text.0.contains(value))
 }
 
+#[path = "batch26_consent.rs"]
+mod batch26_consent;
+
 #[path = "lane03_tests.rs"]
 mod lane03_tests;
