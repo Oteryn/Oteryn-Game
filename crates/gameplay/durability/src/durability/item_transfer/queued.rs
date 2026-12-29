@@ -232,6 +232,11 @@ fn plan(
         entries: &bag.entries,
     })
     .ok()?;
+    if let TransferPlan::FullMerge { receiver, .. } | TransferPlan::TopUp { receiver, .. } = &plan
+        && carried.clock_runs(&receiver.item_instance_id)
+    {
+        return None;
+    }
     let unit = weights.weight_of(&source.definition).ok()?;
     let weight = carried_weight(carried, weights)?
         .checked_add(u64::from(unit) * u64::from(source.quantity))?;

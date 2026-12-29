@@ -39,7 +39,12 @@ const ITEMS: &[(u32, i64)] = &[
     (21439, 1),
     (21395, 1),
     (21397, 1),
+    (3031, 1),
+    (3035, 1),
 ];
+/// Two of [`ITEMS`]: the first turns into another item soon, the second runs out at a deadline.
+/// The database refuses to drop them, so memory must not show it.
+const TIMED: [u32; 2] = [3031, 3035];
 
 #[test]
 fn items_of_every_kind_are_dropped_from_memory_and_saved_postgres() -> TestResult {
@@ -80,6 +85,30 @@ async fn give(harness: &Harness) -> TestResult {
         .bind(i64::try_from(offset)? + 10)
         .execute(&mut *tx)
         .await?;
+        if *item == TIMED[0] {
+            sqlx::query(
+                "INSERT INTO game_spell_item_temporal_schedules(item_instance_id, \
+                        source_transaction_id,source_ordinal,duration_millis,expires_at_unix_ms, \
+                        definition_family,definition_production_key,definition_revision, \
+                        content_digest,created_xact_id) \
+                 VALUES(encode($1,'hex')::uuid,encode($1,'hex')::uuid,0,3600000,4102444800000, \
+                        'Item',$2,'definition-r1',decode(repeat('01',32),'hex'), \
+                        pg_current_xact_id())",
+            )
+            .bind(item_id.as_slice())
+            .bind(format!("oteryn:item.tibia.i{item}"))
+            .execute(&mut *tx)
+            .await?;
+        } else if *item == TIMED[1] {
+            sqlx::query(
+                "INSERT INTO game_item_timed_states(item_instance_id,remaining_ms, \
+                        deadline_at,state_revision) \
+                 VALUES(encode($1,'hex')::uuid,3600000,4102444800000,1)",
+            )
+            .bind(item_id.as_slice())
+            .execute(&mut *tx)
+            .await?;
+        }
     }
     tx.commit().await?;
     Ok(())
@@ -115,7 +144,10 @@ async fn exercise(
             .move_carried_from_memory(actor, request, drop_it)
             .await;
         match answer {
-            Some(LoopMoveResult::Committed) => dropped += 1,
+            Some(LoopMoveResult::Committed) => {
+                assert!(!TIMED.contains(item), "the clock of {item} runs");
+                dropped += 1;
+            }
             // Memory leaves it to the transaction of the move.
             None => {}
             other => return Err(format!("drop of {item}: {other:?}").into()),

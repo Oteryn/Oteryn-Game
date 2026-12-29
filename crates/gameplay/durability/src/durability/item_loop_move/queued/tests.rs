@@ -96,6 +96,7 @@ fn carried() -> ItemUseInventory {
         keys: Vec::new(),
         fluids: BTreeMap::new(),
         bound: Default::default(),
+        timed: Default::default(),
         torches: Default::default(),
     }
 }
@@ -326,6 +327,24 @@ fn a_drop_with_a_rule_of_its_own_is_left_to_the_transaction() {
     // The part that is split off a bound stack may be bound as well.
     let split = planned(&bound, &into(4, Some(5), 2), None);
     left(&split.after, 202, None);
+}
+
+/// The database refuses a plain move of an item on which a clock runs. Shown from memory, it would
+/// take the unsaved play before it along.
+#[test]
+fn an_item_with_a_running_clock_is_left_to_its_transaction() {
+    let mut inventory = carried();
+    inventory.timed.insert(id(4));
+    let left = |inventory: &ItemUseInventory, request: &LoopMoveRequest| {
+        matches!(plan(inventory, request, None), CarriedMove::NotFromMemory)
+    };
+    assert!(left(&inventory, &into(4, None, 2)));
+    assert!(left(&inventory, &into(4, Some(5), 2)));
+    assert!(left(&inventory, &onto_the_ground(4, None)));
+    // The rest of the bag still moves, but not into a stack whose clock runs.
+    planned(&inventory, &into(3, None, 2), None);
+    inventory.timed.insert(id(5));
+    assert!(left(&inventory, &into(3, None, 2)));
 }
 
 /// `item` as another player just left it on the cell of [`onto_the_ground`].
