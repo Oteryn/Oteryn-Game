@@ -1,6 +1,7 @@
 use super::*;
 mod batch17_withdraw;
 mod batch25_bags;
+mod batch32_row_menu;
 mod carried;
 use crate::{
     combat_input::PlayCommand,
