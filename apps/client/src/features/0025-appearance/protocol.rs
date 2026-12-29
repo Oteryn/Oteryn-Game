@@ -84,6 +84,10 @@ pub(in crate::play) fn apply(
         match wire::ChangeResult::decode(&result.payload) {
             Ok(wire::ChangeResult::Committed(revision)) => {
                 panel.committed_riding = riding;
+                #[cfg(bevy_shell)]
+                {
+                    panel.open = false;
+                }
                 lfmt!(
                     "Appearance committed at revision {revision}; catalogue updates follow",
                     revision = revision

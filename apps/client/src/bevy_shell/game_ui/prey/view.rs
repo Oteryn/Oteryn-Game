@@ -35,9 +35,9 @@ pub(super) fn project(
         };
         let old = state.seen.as_ref().filter(|seen| seen.0 == generation);
         let old = old.map(|seen| seen.1.clone());
-        if !state.candidate.is_some_and(|(id, _)| {
+        if state.candidate.is_some_and(|(id, _)| {
             let now = offers(&panel, id);
-            now.is_some() && old.as_ref().is_some_and(|old| offers(old, id) == now)
+            now.is_none() || old.as_ref().is_none_or(|old| offers(old, id) != now)
         }) {
             state.candidate = None;
         }

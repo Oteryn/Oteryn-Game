@@ -775,7 +775,7 @@ fn actor_motion_outfit_toggle_sends_mount_action_independently_of_selection()
         },
     };
     outbox.bevy_mount_test_actor(actor);
-    send(&link, &Kind::Riding);
+    link.mount_request();
     let crate::combat_input::PlayCommand::Feature(command) = receiver.try_recv()? else {
         return Err("mount command".into());
     };
@@ -784,7 +784,7 @@ fn actor_motion_outfit_toggle_sends_mount_action_independently_of_selection()
         (502, 6242, vec![8, 1])
     );
     assert!(link.appearance_panel().confirmed.is_none());
-    send(&link, &Kind::Riding);
+    link.mount_request();
     assert!(
         receiver.try_recv().is_err(),
         "only one pending mount action"
@@ -797,7 +797,7 @@ fn actor_motion_outfit_toggle_sends_mount_action_independently_of_selection()
         }),
         ..actor
     });
-    send(&link, &Kind::Riding);
+    link.mount_request();
     let crate::combat_input::PlayCommand::Feature(command) = receiver.try_recv()? else {
         return Err("dismount command".into());
     };

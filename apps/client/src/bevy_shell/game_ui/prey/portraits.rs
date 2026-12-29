@@ -35,17 +35,47 @@ pub(super) fn attach_sized(commands: &mut Commands, parent: Entity, key: &str, s
     let Some(species) = catalogue::species(key) else {
         return;
     };
+    let portrait = Portrait {
+        object: species.object,
+        look: species.look,
+    };
+    attach(
+        commands,
+        parent,
+        format!("prey.portrait.{key}"),
+        portrait,
+        size,
+    );
+}
+/// The creature of an outfit, mount or familiar before the name in its row.
+pub(in crate::bevy_shell::game_ui) fn attach_look(
+    commands: &mut Commands,
+    parent: Entity,
+    look: u32,
+    size: f32,
+) {
+    let portrait = Portrait {
+        object: false,
+        look,
+    };
+    attach(
+        commands,
+        parent,
+        format!("look.portrait.{look}"),
+        portrait,
+        size,
+    );
+}
+fn attach(commands: &mut Commands, parent: Entity, name: String, portrait: Portrait, size: f32) {
     let entity = commands
         .spawn((
-            Name::new(format!("prey.portrait.{key}")),
-            Portrait {
-                object: species.object,
-                look: species.look,
-            },
+            Name::new(name),
+            portrait,
             Pickable::IGNORE,
             Node {
                 width: px(size),
                 height: px(size),
+                flex_shrink: 0.,
                 ..default()
             },
         ))

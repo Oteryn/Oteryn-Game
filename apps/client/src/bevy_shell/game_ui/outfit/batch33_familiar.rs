@@ -84,9 +84,9 @@ fn press(live: &mut Live, caption: &str) -> TestResult {
         .click_scrolled(caption, |app| button_captioned(app, caption))
 }
 
-/// Clicks Save and returns the number of the change, which names the second familiar.
+/// Clicks OK and returns the number of the change, which names the second familiar.
 fn save(live: &mut Live) -> TestResult<u64> {
-    press(live, "Save familiar")?;
+    press(live, "OK")?;
     let (id, payload) = live.request(CHANGE)?;
     let change = Change {
         root_revision: 4,
@@ -122,8 +122,8 @@ fn the_second_familiar_is_saved_only_by_the_answer_of_the_server() -> TestResult
             let (id, payload) = live.request(QUERY)?;
             assert!(payload.is_empty());
             live.reply(id, CommandStatus::Accepted, &view(4, 0)?)?;
+            press(&mut live, "Familiar")?;
             live.shows(SAVED)?;
-            assert!(!live.says("Save familiar"));
 
             press(&mut live, "Paladin Familiar")?;
             live.shows(CHOSEN)?;
@@ -142,7 +142,7 @@ fn the_second_familiar_is_saved_only_by_the_answer_of_the_server() -> TestResult
             let id = save(&mut live)?;
             live.reply(id, CommandStatus::Accepted, &view(5, 1)?)?;
             live.shows("Paladin Familiar (saved)")?;
-            assert!(!live.says(SAVED) && !live.says("Save familiar"));
+            assert!(!live.says(SAVED));
         }
         Ok(())
     })
