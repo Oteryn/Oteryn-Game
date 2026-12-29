@@ -288,7 +288,7 @@ async fn tunnel_repair(
         input_item(owner, fence.item_fence(), &kit, id, true).await?;
     }
     owner.admit_quest_session(a).await;
-    for expected in [UseDisposition::Committed, UseDisposition::Rejected] {
+    for expected in [UseDisposition::Committed, UseDisposition::NothingToUse] {
         owner.clock_origin -= std::time::Duration::from_secs(2);
         assert_eq!(use_tool(owner, a, 7785, wall, 0, 0).await?, expected);
     }
