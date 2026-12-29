@@ -2301,6 +2301,13 @@
           "minimum": -1,
           "maximum": 0,
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/hunter_outfits/hunter_hat_addon",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
         }
       ],
       "take": [
@@ -2311,12 +2318,13 @@
       ],
       "give": null,
       "outfit": null,
-      "achievement": null,
+      "achievement": "oteryn:achievement/hunting_with_style",
       "reply": [
-        "You earned the right to wear the sniper gloves."
+        "Great! I hereby grant you the right to wear the sniper gloves as accessory. Congratulations!"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/elane.lua:197-208"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/elane.lua:197-208",
+        "https://tibia.fandom.com/wiki/Hunter_Outfits_Quest/Spoiler"
       ],
       "requires_premium": true,
       "outfits": [
@@ -2332,6 +2340,61 @@
         }
       ],
       "addon_only": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/hunter-outfits/elane-gloves-first",
+      "quest": "oteryn:quest.outfit_and_addon_quests",
+      "npc": "oteryn:npc.elane",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 8,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/hunter_outfits/hunter/addon_glove",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i5875",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Great! I hereby grant you the right to wear the sniper gloves as accessory. Congratulations!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/elane.lua:197-208",
+        "https://tibia.fandom.com/wiki/Hunter_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "outfits": [
+        {
+          "outfit": "oteryn:outfit.hunter",
+          "addons": 2,
+          "sex": "male"
+        },
+        {
+          "outfit": "oteryn:outfit.hunter",
+          "addons": 1,
+          "sex": "female"
+        }
+      ],
+      "addon_only": true,
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/hunter_outfits/hunter_hat_addon",
+          "minimum": -1,
+          "maximum": 4
+        }
+      ]
     },
     {
       "key": "oteryn:quest-reward/chosen/hunter-outfits/elane-gloves-sale",

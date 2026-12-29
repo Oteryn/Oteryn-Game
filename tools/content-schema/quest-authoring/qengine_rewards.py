@@ -335,6 +335,10 @@ def golden_source_prices(source):
     return [armour, boots, helmet]
 
 
+HUNTER_SPOILER = "https://tibia.fandom.com/wiki/Hunter_Outfits_Quest/Spoiler"
+HUNTER_HAT = "oteryn:quest-progress/quest/u7_8/hunter_outfits/hunter_hat_addon"
+
+
 def elane_gloves(inputs):
     path = "data-global/npc/elane.lua"
     raw = inputs[path]
@@ -361,7 +365,22 @@ def elane_gloves(inputs):
     callbacks = json.loads((ROOT / callback_path).read_bytes())
     key = "oteryn:quest-reward/chosen/hunter-outfits/elane-gloves"
     addon = next(row for row in callbacks["callbacks"] if row["key"] == key)
+    # As at Legola, only the second addon awards Hunting with Style.
     addon["addon_only"] = True
+    addon["reply"] = ["Great! I hereby grant you the right to wear the sniper gloves as accessory. Congratulations!"]
+    addon["sources"] = [addon["sources"][0], HUNTER_SPOILER]
+    addon["storage"] = [
+        addon["storage"][0],
+        {"track": HUNTER_HAT, "minimum": 5, "maximum": 5, "set": 5, "preserve": True},
+    ]
+    first = {
+        **addon,
+        "key": key + "-first",
+        "storage": addon["storage"][:1],
+        "requires": [{"track": HUNTER_HAT, "minimum": -1, "maximum": 4}],
+        "achievement": None,
+    }
+    addon["achievement"] = "oteryn:achievement/hunting_with_style"
     sale_topic = 9
     sale = {
         "key": key + "-sale",
@@ -385,10 +404,11 @@ def elane_gloves(inputs):
         "sources": [f"crystal:{PIN}:{path}:172-194:sha256:{sha(raw)}"],
     }
     callbacks["callbacks"] = [
-        row for row in callbacks["callbacks"] if row["key"] != sale["key"]
+        row for row in callbacks["callbacks"] if row["key"] not in (sale["key"], first["key"])
     ]
-    callbacks["callbacks"].insert(callbacks["callbacks"].index(addon) + 1, sale)
-    validate_callbacks({"schema": 1, "callbacks": [sale]})
+    index = callbacks["callbacks"].index(addon) + 1
+    callbacks["callbacks"][index:index] = [first, sale]
+    validate_callbacks({"schema": 1, "callbacks": [addon, first, sale]})
 
     def matches(row):
         return row["npc"] == addon["npc"] and row["keywords"] == ["sniper gloves"]
@@ -417,7 +437,11 @@ def elane_gloves(inputs):
                     {**offer["storage"][0], "minimum": 1, "maximum": 1, "set": 1}
                 ],
             },
-            {**offer, "requires_premium": True},
+            {
+                **offer,
+                "requires_premium": True,
+                "reply": [source.splitlines()[197].strip().strip('",')],
+            },
         ]
     )
     from chosen_campaign_rewards import colours_greetings, refresh_colours
@@ -3605,18 +3629,35 @@ def build():
         ]
 
     hunter = prefix + "u7_8/hunter_outfits/"
-    hat = hunter + "hunter_hat_addon"
+    hat = HUNTER_HAT
+    # Elane's lines match Crystal 201189f8, data-global/npc/elane.lua:61-144.
+    # Fandom also accepts the plural material names and the quantity for wings.
+    elane = inputs["data-global/npc/elane.lua"].decode().splitlines()
+
+    def say(line):
+        return re.search(r'npcHandler:say\("([^"]+)"', elane[line - 1])[1].replace("{task}", "task")
+
+    def hunter_reply(line):
+        callbacks[-1]["reply"] = [say(line)]
+        callbacks[-1]["sources"].append(HUNTER_SPOILER)
+
     states = [
         storage(hat, -1, 1, 0),
         storage("oteryn:quest-progress/outfit_quest/default_start", 0, 1, 1),
     ]
     add("l8-hunter-start", general, "elane", ["yes"], states, topic=3)
-    for words, a, b in [(["addon", "outfit"], 0, 1), (["task"], 1, 2), (["yes"], 2, 3)]:
+    hunter_reply(104)
+    for words, a, b, lines in [
+        (["addon", "outfit"], 0, 1, [say(63)]),
+        (["task"], 1, 2, [say(68)]),
+        (["yes"], 2, 3, [line.strip().strip('",') for line in elane[93:100]]),
+    ]:
         source_offer("elane", words, a, b, states)
+        offers[-1]["reply"] = lines
     for name, words, before, topic, items in [
         ("crossbow", ["crossbow"], 1, 4, [(5947, 1)]),
-        ("leather", ["leather"], 2, 5, [(5876, 100), (5948, 100)]),
-        ("wings", ["chicken wing"], 3, 6, [(5891, 5)]),
+        ("leather", ["leather", "leathers"], 2, 5, [(5876, 100), (5948, 100)]),
+        ("wings", ["chicken wing", "enchanted chicken wings", "5 enchanted chicken wings"], 3, 6, [(5891, 5)]),
         ("hat", ["steel"], 4, 7, [(5887, 1), (5888, 1), (5889, 1)]),
     ]:
         states = [storage(hat, before, before + 1)]
@@ -3629,7 +3670,11 @@ def build():
             take=items,
             topic=topic,
         )
+        hunter_reply({4: 110, 5: 118, 6: 128, 7: 136}[topic])
+        callbacks[-1]["requires_premium"] = True
+        callbacks[-1]["failure_reply"] = [say(114)]
         source_offer("elane", words, 0, topic, states)
+        offers[-1]["reply"] = [say({4: 73, 5: 78, 6: 83, 7: 88}[topic])]
         if name == "hat":
             targets(("hunter", 1, "male"), ("hunter", 2, "female"))
     glove = hunter + "hunter/addon_glove"
@@ -3683,6 +3728,7 @@ def build():
             topic=topic,
         )
         callbacks[-1]["requires_premium"] = True
+        callbacks[-1]["reply"] = addon[2:3]
         targets(("hunter", 2, "male"), ("hunter", 1, "female"))
         add(
             "l8-hunter-" + name + "-sale",
@@ -6023,6 +6069,10 @@ def build():
         for row in json.loads(path.read_bytes()).get("npcs", [])
     }
     greetings = [row for row in greetings if row["npc"] not in greeted_elsewhere]
+    for row in greetings:
+        if row["npc"] == "oteryn:npc.elane":
+            row["greet"] = "Hi, |PLAYERNAME|! What can I do for you?"
+            row["sources"].append(HUNTER_SPOILER)
     generated[shared_greetings] = encoded(
         {"schema": 1, "npcs": greetings}
     )
