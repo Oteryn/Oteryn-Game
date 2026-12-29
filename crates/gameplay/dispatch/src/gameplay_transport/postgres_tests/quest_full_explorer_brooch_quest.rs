@@ -52,19 +52,7 @@ fn sewer_rat_to_mortimers_fifty_gold() -> TestResult {
             spawn: Some(("oteryn:creature.rat", cell(x + 2, y, z))),
         },
         async move |owner, h, mut player, index| {
-            // Bring a rope as listed in the walkthrough. Descent uses the grate.
-            super::quest_world_callbacks_fixtures::input_item(
-                owner,
-                player.item_fence.ok_or("item fence")?,
-                &oteryn_gameplay_quests::quest::world_callbacks::Offering {
-                    position: super::classic_quest_native_fixtures::p(grate.x, grate.y + 2, z - 1),
-                    item: "oteryn:item.tibia.i3003".into(),
-                    count: 1,
-                },
-                900,
-                true,
-            )
-            .await?;
+            // The fresh character already carries the walkthrough rope (starter/first-items.json).
             assert_eq!(carried(h, 3003).await?, 1);
             let corpse = chest(owner, CLAIM)?;
             let grate =
