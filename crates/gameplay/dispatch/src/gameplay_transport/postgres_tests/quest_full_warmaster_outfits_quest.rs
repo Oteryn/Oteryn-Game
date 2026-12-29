@@ -31,7 +31,7 @@ fn warmaster_outfits_full_journey() -> TestResult {
     let result = super::kill_reward_e2e_fixtures::scenario_thread::run_async_with_stack(
         256 << 20,
         async |admin| {
-            let h = Harness::create_with_admission_seed(admin, NAME, true, false).await?;
+            let h = Harness::create_appearance(admin, NAME).await?;
             eprintln!("POSTGRES_CASE_STARTED {NAME}");
             let result = scenario(&h).await;
             h.cleanup().await?;
@@ -314,6 +314,7 @@ async fn stage(
     a: &AdmittedSession,
     step: usize,
 ) -> TestResult {
+    eprintln!("Warmaster journal stage {step}");
     owner.refresh_quest_session(a.game_session_id, false).await;
     let QuestLogObservation::Changed(source) = owner
         .observe_quest_log(a.runtime_actor.ok_or("actor")?, a.game_session_id, None)
@@ -357,14 +358,16 @@ async fn stage(
     Ok(())
 }
 
-// Extend the embedded catalogue only for the prior New Frontier mission.
+// Prepare a prior New Frontier save through the revision sequencer. Its two
+// tracks belong to authored stages in the live catalogue, which admits no
+// synthetic writers. Use the embedded transitions for all subsequent play.
 async fn prior_mission(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     callback: &Callback,
 ) -> TestResult {
     use oteryn_gameplay_quests::quest::{
-        QuestComparison, QuestEffect, QuestEffectKind, QuestTransition,
+        QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTransition,
     };
     let canonical = owner.quest_catalogue.as_ref().ok_or("catalogue")?;
     let seed = "oteryn:quest-transition/fixture/prior-wardrobe-mission";
@@ -384,11 +387,22 @@ async fn prior_mission(
         experience: None,
         world_change: None,
     };
-    owner.quest_catalogue = Some(
-        canonical
-            .with_fixture_transition(transition)
-            .map_err(debug)?
-            .into(),
-    );
-    super::qengine_outfit_stories_fixtures::commit_fixture(owner, admitted, seed, 900).await
+    let tracks = callback
+        .storage
+        .iter()
+        .map(|s| canonical.track(&s.track).cloned().ok_or("prior track"))
+        .collect::<Result<Vec<_>, _>>()?;
+    let prior = QuestStateCatalogue::new(canonical.content_revision(), tracks, vec![transition])
+        .map_err(debug)?;
+    let active = canonical
+        .as_ref()
+        .clone()
+        .with_fixture_predecessor(&prior, &callback.quest)
+        .map_err(debug)?;
+    owner.quest_catalogue = Some(prior.into());
+    super::qengine_outfit_stories_fixtures::commit_fixture(owner, admitted, seed, 900)
+        .await
+        .map_err(|e| format!("prior New Frontier mission: {e}"))?;
+    owner.quest_catalogue = Some(active.into());
+    Ok(())
 }
