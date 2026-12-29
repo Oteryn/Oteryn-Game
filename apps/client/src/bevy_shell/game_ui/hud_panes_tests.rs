@@ -76,7 +76,7 @@ fn frame_node(app: &mut App, widget: Widget) -> Result<Node, Box<dyn std::error:
     let entity = entity_with::<WidgetFrame>(app, |frame| frame.0 == widget)?;
     Ok(app.world().get::<Node>(entity).ok_or("frame node")?.clone())
 }
-/// The widgets of a pane in display order, with whether each is shown.
+/// The fixed widgets of a pane in display order, with whether each is shown.
 fn pane(app: &mut App, pane: Entity) -> Result<Vec<(Widget, bool)>, Box<dyn std::error::Error>> {
     let children: Vec<Entity> = app
         .world()
@@ -88,6 +88,9 @@ fn pane(app: &mut App, pane: Entity) -> Result<Vec<(Widget, bool)>, Box<dyn std:
         .into_iter()
         .filter_map(|child| {
             let frame = app.world().get::<WidgetFrame>(child)?;
+            if matches!(frame.0, Widget::Container(_)) {
+                return None;
+            }
             let node = app.world().get::<Node>(child)?;
             Some((frame.0, node.display == Display::Flex))
         })
@@ -520,6 +523,10 @@ fn every_module_fits_without_overlap_from_1020x650_to_4k() -> TestResult {
                 }
             }
         }
+        // Every window number of a session holds a container, and a corpse is open.
+        app.world_mut().resource_mut::<ContainerPanes>().views = (0..=containers::CORPSE)
+            .map(|view| (view, containers::Shape { filled: 1, rows: 5 }))
+            .collect();
         {
             let mut state = app.world_mut().resource_mut::<SidebarWidgets>();
             state.set_sidebar(Side::Left, true);

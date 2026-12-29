@@ -1,5 +1,6 @@
+use super::super::hud_panes::containers::{CORPSE, ContainerPanes, ContainerPart, Part, Shape};
 use super::super::{GameRegions, ItemIcon};
-use super::dialogs::{button, context};
+use super::dialogs::context;
 use super::extras::ItemExtras;
 use super::*;
 use bevy::ui_widgets::Button;
@@ -39,6 +40,57 @@ pub(super) struct BackpackViewport;
 #[derive(Default)]
 pub(super) struct ProjectionState(Option<Snapshot>);
 
+/// The container panes of the sidebars, which the projection fills.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct Panes<'w, 's> {
+    open: Option<ResMut<'w, ContainerPanes>>,
+    parts: Query<'w, 's, (Entity, &'static ContainerPart)>,
+    titles: Query<'w, 's, (&'static mut Text, &'static mut TextColor), With<ContainerPart>>,
+    scrolls: Query<
+        'w,
+        's,
+        &'static mut ScrollPosition,
+        (With<ContainerPart>, Without<BackpackViewport>),
+    >,
+}
+impl Panes<'_, '_> {
+    fn show(&mut self, open: ContainerPanes) {
+        if let Some(panes) = &mut self.open
+            && **panes != open
+        {
+            **panes = open;
+        }
+    }
+    fn part(&self, view: u8, part: Part) -> Option<Entity> {
+        self.parts
+            .iter()
+            .find_map(|(entity, at)| (*at == ContainerPart(view, part)).then_some(entity))
+    }
+    /// Names the window; container names are orange while Manual Sort Mode is on.
+    fn title(&mut self, view: u8, title: String, manual_sort: bool) {
+        let color = if manual_sort {
+            let [r, g, b] = oteryn_client_ui::container_manual_sort::ACTIVE_TITLE_RGB;
+            Color::srgb_u8(r, g, b)
+        } else {
+            Color::srgb_u8(224, 222, 216)
+        };
+        if let Some(entity) = self.part(view, Part::Title)
+            && let Ok((mut text, mut tint)) = self.titles.get_mut(entity)
+        {
+            text.0 = title;
+            tint.0 = color;
+        }
+    }
+    /// Another container or page is another list and starts at the top.
+    fn to_top(&mut self, view: u8) {
+        if let Some(entity) = self.part(view, Part::Body)
+            && let Ok(mut scroll) = self.scrolls.get_mut(entity)
+        {
+            scroll.0 = Vec2::ZERO;
+        }
+    }
+}
+
 // The projection reads independent retained regions and slot decorations.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn project(
@@ -52,7 +104,7 @@ pub(super) fn project(
     mut previous: Local<ProjectionState>,
     roots: Query<Entity, With<Projection>>,
     mut cells: Query<(&Slot, &mut BorderColor)>,
-    bodies: Query<(&presentation::Body, &ScrollPosition)>,
+    mut panes: Panes,
     backpack_scroll: Query<&ScrollPosition, With<BackpackViewport>>,
 ) {
     let Some(play) = &owner.play else {
@@ -61,6 +113,7 @@ pub(super) fn project(
         }
         previous.0 = None;
         *ui = InventoryUi::default();
+        panes.show(ContainerPanes::default());
         return;
     };
     // Retain picking identities during a gesture; refresh the authoritative stack again on drop.
@@ -106,12 +159,23 @@ pub(super) fn project(
     play.link.container_refresh_pages();
     let containers = play.link.container_panel();
     presentation::retain(&mut ui, &owner, containers.views.as_ref());
+    // The picture in a window's title is the container's own item, seen where it was opened from.
+    let before = previous
+        .0
+        .as_ref()
+        .filter(|old| old.generation == generation)
+        .map(|old| &old.containers);
+    for window in ui.windows.values_mut() {
+        if window.item.is_none() {
+            window.item = known_item(window.handle, play, &containers, before);
+        }
+    }
     let browse = play.link.browse_field_panel();
     #[cfg(feature = "live-ui")]
     let preview = preview.is_some() && play.view.preference_character().is_none();
     #[cfg(not(feature = "live-ui"))]
     let preview = false;
-    let mut snapshot = Snapshot {
+    let snapshot = Snapshot {
         preview,
         generation: owner.generation(),
         inventory: play.link.inventory_panel(),
@@ -186,26 +250,30 @@ pub(super) fn project(
         previous.0 = Some(snapshot);
         return;
     }
-    // Keep each window's scroll offset over the rebuild.
-    for (body, scroll) in &bodies {
-        let same_page = snapshot.containers.views.as_ref().is_some_and(|views| {
-            views.views.iter().any(|view| {
-                view.view_id == body.0
-                    && presentation::page_offset(&snapshot.containers, view) == body.2
-            })
-        });
-        let offset = if same_page {
-            scroll.0.round().as_ivec2()
-        } else {
-            IVec2::ZERO
-        };
-        for windows in [&mut ui.windows, &mut snapshot.windows] {
-            if let Some(window) = windows
-                .get_mut(&body.0)
-                .filter(|window| window.handle == body.1)
-            {
-                window.scroll = offset;
-            }
+    for view in snapshot
+        .containers
+        .views
+        .iter()
+        .flat_map(|views| &views.views)
+    {
+        let same = previous
+            .0
+            .as_ref()
+            .filter(|old| old.generation == snapshot.generation)
+            .is_some_and(|old| {
+                old.containers
+                    .views
+                    .iter()
+                    .flat_map(|views| &views.views)
+                    .any(|other| {
+                        other.view_id == view.view_id
+                            && other.container_handle == view.container_handle
+                            && presentation::page_offset(&old.containers, other)
+                                == presentation::page_offset(&snapshot.containers, view)
+                    })
+            });
+        if !same {
+            panes.to_top(view.view_id);
         }
     }
     for entity in &roots {
@@ -228,6 +296,7 @@ pub(super) fn project(
     if !snapshot.preview && snapshot.inventory.inventory.is_none() {
         label(&mut commands, &skins, equipment, "Inventory unavailable");
     }
+    let mut fallback = false;
     // The initial main-backpack snapshot remains usable before a container view is opened.
     if let Some(inventory) = &snapshot.inventory.inventory {
         let open = inventory.main_backpack.is_some_and(|backpack| {
@@ -239,6 +308,7 @@ pub(super) fn project(
             })
         });
         if !open && !inventory.entries.is_empty() {
+            fallback = true;
             let panel = panel(
                 &mut commands,
                 &skins,
@@ -297,19 +367,37 @@ pub(super) fn project(
             );
         }
     }
-    if let Some(views) = &snapshot.containers.views {
-        for view in &views.views {
-            container(
-                &mut commands,
-                &skins,
-                regions.containers,
-                view,
-                &snapshot,
-                play.view.scene(),
-            );
-        }
+    let mut open = ContainerPanes::default();
+    for view in snapshot
+        .containers
+        .views
+        .iter()
+        .flat_map(|views| &views.views)
+    {
+        container(
+            &mut commands,
+            &skins,
+            &mut panes,
+            view,
+            &snapshot,
+            play.view.scene(),
+        );
+        open.views.insert(
+            view.view_id,
+            Shape {
+                filled: snapshot
+                    .windows
+                    .get(&view.view_id)
+                    .map_or(1, |window| window.filled),
+                rows: rows(slots::shown_slots(view, &snapshot)),
+            },
+        );
     }
-    slots::corpse(&mut commands, &skins, regions.containers, &snapshot);
+    if let Some(shape) = slots::corpse(&mut commands, &skins, &mut panes, &snapshot) {
+        open.views.insert(CORPSE, shape);
+    }
+    open.idle = !open.views.is_empty() && !fallback;
+    panes.show(open);
     if let Some(message) = snapshot.containers.feedback.or(snapshot.movement.feedback) {
         label(&mut commands, &skins, equipment, message);
     }
@@ -335,16 +423,43 @@ pub(super) fn project(
     }
     previous.0 = Some(snapshot);
 }
-fn panel(commands: &mut Commands, skins: &Skins, parent: Entity, title: &str) -> Entity {
-    titled_panel(commands, skins, parent, title, source::TEXT_COLOR)
+fn rows(slots: usize) -> u8 {
+    u8::try_from(slots.div_ceil(slots::COLUMNS))
+        .unwrap_or(u8::MAX)
+        .max(1)
 }
-fn titled_panel(
-    commands: &mut Commands,
-    skins: &Skins,
-    parent: Entity,
-    title: &str,
-    color: Color,
-) -> Entity {
+/// The item with this handle in the inventory, the open containers or those open a moment ago.
+fn known_item(
+    handle: oteryn_session::ItemHandle,
+    play: &crate::bevy_shell::owner::ActivePlay,
+    now: &oteryn_client_ui::container_tree::ContainerPanel,
+    before: Option<&oteryn_client_ui::container_tree::ContainerPanel>,
+) -> Option<ItemEntry> {
+    carried_items(&play.link)
+        .into_iter()
+        .chain(
+            play.link
+                .equipment_slots()
+                .iter()
+                .filter_map(|slot| slot.item),
+        )
+        .chain([Some(now), before].into_iter().flatten().flat_map(|panel| {
+            panel
+                .corpse()
+                .into_iter()
+                .flat_map(|corpse| corpse.entries.iter().copied())
+                .chain(
+                    panel
+                        .views
+                        .iter()
+                        .flat_map(|views| &views.views)
+                        .flat_map(|view| view.entries.iter().copied()),
+                )
+                .collect::<Vec<_>>()
+        }))
+        .find(|item| item.handle == handle)
+}
+fn panel(commands: &mut Commands, skins: &Skins, parent: Entity, title: &str) -> Entity {
     let entity = commands
         .spawn((
             Projection,
@@ -368,7 +483,7 @@ fn titled_panel(
                 ..default()
             },
         ))
-        .try_insert(TextColor(color))
+        .try_insert(TextColor(source::TEXT_COLOR))
         .id();
     commands.entity(entity).add_child(title);
     entity

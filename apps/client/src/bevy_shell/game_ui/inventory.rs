@@ -10,6 +10,7 @@ mod amount;
 mod bulk;
 #[cfg(test)]
 mod bulk_tests;
+mod container_menu;
 mod dialogs;
 mod drag_picture;
 mod drop_target;
@@ -22,6 +23,7 @@ mod presentation;
 mod tests;
 mod tooltips;
 mod view;
+mod window_drop;
 mod world_drag;
 pub(in crate::bevy_shell) use world_drag::ItemPointerCapture;
 
@@ -265,7 +267,9 @@ pub(super) fn install(app: &mut App) {
         );
     amount::install(app);
     bulk::install(app);
+    container_menu::install(app);
     world_drag::install(app);
+    app.add_observer(window_drop::drop);
 }
 /// Minimal real state for raw-input caller fixtures; production always installs the full module.
 #[cfg(test)]
@@ -341,7 +345,6 @@ pub(super) fn carried_items(link: &crate::play::PlayLink) -> Vec<ItemEntry> {
 }
 
 use super::super::controls::ContainerTool;
-use bevy::ui::InteractionDisabled;
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum ToolSnapshot {
     Browse(oteryn_client_ui::browse_field::BrowseFieldPanel),
@@ -378,28 +381,5 @@ impl ToolSnapshot {
             Self::Search(panel) => oteryn_client_ui::depot_search::panel_text(panel),
             Self::Sort(panel, ..) => oteryn_client_ui::container_sort::panel_text(panel),
         }
-    }
-}
-#[derive(Component)]
-pub(super) struct ContainerToolLaunch {
-    pub generation: u64,
-    pub view: u8,
-    pub handle: oteryn_session::ItemHandle,
-}
-pub(super) fn launch_container_tool(
-    event: On<Activate>,
-    guard: ModalGuard,
-    controls: Query<(&ContainerToolLaunch, Has<InteractionDisabled>)>,
-    mut owner: NonSendMut<HostOwner>,
-) {
-    if guard.allows(event.entity)
-        && let Ok((control, false)) = controls.get(event.entity)
-        && control.generation == owner.generation()
-    {
-        owner.request_container_tool(
-            ContainerTool::Sort,
-            None,
-            Some((control.view, control.handle)),
-        );
     }
 }

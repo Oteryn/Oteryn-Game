@@ -68,6 +68,9 @@ const fn panel(size: [f32; 2], min: [f32; 2]) -> Geometry {
     geometry(size[0], Some(size[1]), min)
 }
 
+/// A container window: one row of slots below its title bar at least.
+const CONTAINER: Geometry = geometry(176., None, [176., 56.]);
+
 /// Ordered by window id.
 pub(in crate::bevy_shell) const WINDOWS: &[(&str, Geometry)] = &[
     ("bestiary", panel(otui::CYCLOPEDIA, [660., 460.])),
@@ -94,6 +97,23 @@ pub(in crate::bevy_shell) const WINDOWS: &[(&str, Geometry)] = &[
         geometry(176., None, [176., 38.]),
     ),
     ("module.battle_list", geometry(176., None, [176., 38.])),
+    ("module.container.0", CONTAINER),
+    ("module.container.1", CONTAINER),
+    ("module.container.10", CONTAINER),
+    ("module.container.11", CONTAINER),
+    ("module.container.12", CONTAINER),
+    ("module.container.13", CONTAINER),
+    ("module.container.14", CONTAINER),
+    ("module.container.15", CONTAINER),
+    ("module.container.2", CONTAINER),
+    ("module.container.3", CONTAINER),
+    ("module.container.4", CONTAINER),
+    ("module.container.5", CONTAINER),
+    ("module.container.6", CONTAINER),
+    ("module.container.7", CONTAINER),
+    ("module.container.8", CONTAINER),
+    ("module.container.9", CONTAINER),
+    ("module.container.corpse", CONTAINER),
     ("module.containers", geometry(176., None, [176., 38.])),
     ("module.skills", geometry(176., None, [176., 38.])),
     ("module.vip", geometry(176., None, [176., 38.])),

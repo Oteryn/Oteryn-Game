@@ -92,7 +92,7 @@ fn recovery_logout_stops_in_flight_container_transfer() -> Result<(), Error> {
             fixture_for(&[21], &Default::default(), &views, Some(character)).await?;
         app.init_resource::<ButtonInput<KeyCode>>();
         crate::bevy_shell::game_ui::inventory::bulk::install(&mut app);
-        activate_named(&mut app, "inventory.bulk.open")?;
+        move_contents(&mut app)?;
         app.update();
         activate_named(&mut app, "inventory.bulk.destination")?;
         let first = read_frame(&mut peer).await?;
@@ -132,7 +132,7 @@ fn recovery_logout_refusal_cannot_resume_paginated_container_transfer() -> Resul
         views.views[0].entries = vec![all[12]];
         send_page(&mut peer, 1, 1, 1, 12, 12, &views).await?;
         until(&mut app, |app| slot(app, all[12]).is_some()).await?;
-        activate_named(&mut app, "inventory.bulk.open")?;
+        move_contents(&mut app)?;
         app.update();
         activate_named(&mut app, "inventory.bulk.destination")?;
         command(&mut peer, 6375, &[4, 0, 0, 20]).await?;

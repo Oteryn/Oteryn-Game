@@ -86,10 +86,16 @@ fn click(app: &mut App, name: &str) -> Result {
     app.world_mut().trigger(Activate { entity });
     Ok(())
 }
+/// Opens the menu of this window and chooses the entry `name`.
+fn menu_click(app: &mut App, view: u8, name: &str) -> Result {
+    click(app, &format!("inventory.container.{view}.menu"))?;
+    app.update();
+    click(app, name)
+}
 #[test]
 fn container_header_and_destination_choice_dispatch_ordered_real_handles_once() -> Result {
     let (mut app, mut commands, outbox) = app()?;
-    click(&mut app, "inventory.bulk.open")?;
+    menu_click(&mut app, 0, "inventory.bulk.open")?;
     app.update();
     assert!(
         app.world()
@@ -132,7 +138,7 @@ fn container_header_and_destination_choice_dispatch_ordered_real_handles_once() 
 fn changed_source_or_destination_snapshot_never_uses_recycled_open_view() -> Result {
     for source in [true, false] {
         let (mut app, mut commands, outbox) = app()?;
-        click(&mut app, "inventory.bulk.open")?;
+        menu_click(&mut app, 0, "inventory.bulk.open")?;
         app.update();
         let mut changed = views()?;
         if source {
@@ -168,7 +174,7 @@ fn changed_source_or_destination_snapshot_never_uses_recycled_open_view() -> Res
 fn higher_modal_pending_container_and_expired_session_block_real_destination_choice() -> Result {
     for mode in 0..3 {
         let (mut app, mut commands, _) = app()?;
-        click(&mut app, "inventory.bulk.open")?;
+        menu_click(&mut app, 0, "inventory.bulk.open")?;
         app.update();
         match mode {
             0 => {
@@ -239,66 +245,6 @@ fn replace_views(outbox: &crate::play::Outbox, views: ContainerViews) {
 }
 
 #[test]
-fn container_windows_minimize_and_resize_independently_without_closing() -> Result {
-    let (mut app, mut commands, _) = app()?;
-    assert!(has_text(&mut app, "Container #1 (2/20)"));
-    let body = |app: &mut App, id: u8| -> Result<(Display, Val)> {
-        let name = format!("inventory.container.{id}.body");
-        app.world_mut()
-            .query::<(&Name, &Node)>()
-            .iter(app.world())
-            .find(|(value, _)| value.as_str() == name)
-            .map(|(_, node)| (node.display, node.height))
-            .ok_or_else(|| name.into())
-    };
-    assert_eq!(body(&mut app, 0)?.1, px(182.));
-    click(&mut app, "inventory.container.0.shrink")?;
-    app.update();
-    assert_eq!(body(&mut app, 0)?.1, px(145.));
-    assert_eq!(body(&mut app, 1)?.1, px(182.));
-    click(&mut app, "inventory.container.0.minimize")?;
-    app.update();
-    assert_eq!(body(&mut app, 0)?.0, Display::None);
-    assert_eq!(body(&mut app, 1)?.0, Display::Flex);
-    click(&mut app, "inventory.container.0.minimize")?;
-    app.update();
-    assert_eq!(body(&mut app, 0)?, (Display::Flex, px(145.)));
-    assert!(commands.try_recv().is_err());
-    Ok(())
-}
-
-#[test]
-fn container_geometry_rejects_recycled_views_and_bounds_row_controls() -> Result {
-    let (mut app, mut commands, outbox) = app()?;
-    let original = app
-        .world_mut()
-        .query::<(Entity, &Name)>()
-        .iter(app.world())
-        .find(|(_, name)| name.as_str() == "inventory.container.0.minimize")
-        .map(|(entity, _)| entity)
-        .ok_or("minimize")?;
-    let mut replacement = views()?;
-    replacement.views[0].container_handle = 99.try_into()?;
-    replace_views(&outbox, replacement);
-    app.world_mut().trigger(Activate { entity: original });
-    app.update();
-    for _ in 0..4 {
-        click(&mut app, "inventory.container.0.shrink")?;
-        app.update();
-    }
-    assert!(click(&mut app, "inventory.container.0.shrink").is_err());
-    assert!(click(&mut app, "inventory.container.0.grow").is_ok());
-    app.update();
-    for _ in 0..3 {
-        click(&mut app, "inventory.container.0.grow")?;
-        app.update();
-    }
-    assert!(click(&mut app, "inventory.container.0.grow").is_err());
-    assert!(commands.try_recv().is_err());
-    Ok(())
-}
-
-#[test]
 fn the_inventory_widget_has_no_browse_ground_button() -> Result {
     // Browse Field opens from the world context menu and the container tools instead.
     let (mut app, _commands, outbox) = app()?;
@@ -361,7 +307,7 @@ fn container_names_resolve_live_inspection_handles_without_opening_or_stealing_i
     link.bevy_item_details_response(&reply("Leather backpack")?);
     link.inspection_set_open(true);
     app.update();
-    assert!(has_text(&mut app, "Leather backpack (2/20)"));
+    assert!(has_text(&mut app, "Leather backpa..."));
     assert!(
         commands.try_recv().is_err(),
         "active inspector owns its request slot"
@@ -380,9 +326,9 @@ fn container_names_resolve_live_inspection_handles_without_opening_or_stealing_i
     replace_views(&outbox, replacement);
     link.bevy_item_details_response(&reply("Stale bag")?);
     app.update();
-    assert!(has_text(&mut app, "Container #2 (0/20)"));
-    assert!(!has_text(&mut app, "Stale bag (0/20)"));
-    assert!(has_text(&mut app, "Leather backpack (2/20)"));
+    assert!(has_text(&mut app, "Container #2"));
+    assert!(!has_text(&mut app, "Stale bag"));
+    assert!(has_text(&mut app, "Leather backpa..."));
     Ok(())
 }
 
@@ -459,7 +405,7 @@ fn ground_container_up_opens_its_browse_field_and_shows_the_server_view() -> Res
         value: field,
     })]);
     app.update();
-    assert!(has_text(&mut app, "Browse Field (2/2)"));
+    assert!(has_text(&mut app, "Browse Field"));
     assert!(ground_up(&mut app, 0).is_none(), "a browse field has no Up");
     let owner = app.world().non_send::<HostOwner>();
     let panel = owner.play.as_ref().ok_or("play")?.link.browse_field_panel();
@@ -958,7 +904,7 @@ fn a_rebuild_keeps_the_scroll_offset_of_a_container_window() -> Result {
     replace_views(&outbox, changed);
     app.update();
     let new = body_scroll(&mut app, 0)?;
-    assert_ne!(old, new, "the window was rebuilt");
+    assert_eq!(old, new, "the window keeps its scrolled body");
     assert_eq!(
         app.world()
             .get::<ScrollPosition>(new)
@@ -984,7 +930,7 @@ fn move_contents_offers_no_nested_destination_and_names_the_others() -> Result {
     }
     replace_views(&outbox, nested);
     app.update();
-    click(&mut app, "inventory.bulk.open")?;
+    menu_click(&mut app, 0, "inventory.bulk.open")?;
     app.update();
     let captions: Vec<String> = app
         .world_mut()

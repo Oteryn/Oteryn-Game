@@ -92,7 +92,7 @@ fn title_color(app: &mut App) -> Result<Color> {
     app.world_mut()
         .query::<(&Text, &TextColor)>()
         .iter(app.world())
-        .find(|(text, _)| text.0.ends_with("(2/8)"))
+        .find(|(text, _)| text.0 == "Container #1")
         .map(|(_, color)| color.0)
         .ok_or_else(|| "container title".into())
 }
@@ -133,10 +133,11 @@ fn drop_on(
 fn shift_s_turns_titles_orange_and_a_slot_drop_sends_its_index() -> Result {
     let [r, g, b] = oteryn_client_ui::container_manual_sort::ACTIVE_TITLE_RGB;
     let orange = Color::srgb_u8(r, g, b);
+    let plain = Color::srgb_u8(224, 222, 216);
     let container = 10.try_into()?;
     for manual in [false, true] {
         let (mut app, mut commands) = app()?;
-        assert_eq!(title_color(&mut app)?, oteryn_client_ui_bevy::TEXT_COLOR);
+        assert_eq!(title_color(&mut app)?, plain);
         if manual {
             shift_s(&mut app)?;
             assert_eq!(title_color(&mut app)?, orange);
@@ -148,7 +149,7 @@ fn shift_s_turns_titles_orange_and_a_slot_drop_sends_its_index() -> Result {
         );
         if manual {
             shift_s(&mut app)?;
-            assert_eq!(title_color(&mut app)?, oteryn_client_ui_bevy::TEXT_COLOR);
+            assert_eq!(title_color(&mut app)?, plain);
         }
     }
     Ok(())
@@ -186,7 +187,7 @@ fn the_fallback_backpack_panel_sends_its_slot_in_manual_sort_mode() -> Result {
             .iter(app.world())
             .filter(|(name, _, _)| name.as_str() == "Backpack well")
             .inspect(|(_, slot, button)| {
-                assert!(slot.is_none() && button.is_none());
+                assert!(slot.is_some_and(|slot| slot.item.is_none()) && button.is_some());
             })
             .count();
         assert_eq!(wells, 9, "three rows including the three real items");

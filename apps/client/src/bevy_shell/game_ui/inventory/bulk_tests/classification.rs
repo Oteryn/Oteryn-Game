@@ -17,7 +17,7 @@ fn container_first_order_and_bulk_exclusion_use_item_classification() -> Result 
         .view
         .prime_icon_assets(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."));
     app.update();
-    click(&mut app, "inventory.container.0.containers-first")?;
+    menu_click(&mut app, 0, "inventory.container.0.containers-first")?;
     app.update();
     let order: Vec<_> = app
         .world_mut()
@@ -32,9 +32,9 @@ fn container_first_order_and_bulk_exclusion_use_item_classification() -> Result 
         .filter_map(|e| app.world().get::<Slot>(e)?.item.map(|item| item.handle))
         .collect();
     assert_eq!(order, [bag, loose]);
-    click(&mut app, "inventory.container.0.move-nested")?;
+    menu_click(&mut app, 0, "inventory.container.0.move-nested")?;
     app.update();
-    click(&mut app, "inventory.bulk.open")?;
+    menu_click(&mut app, 0, "inventory.bulk.open")?;
     app.update();
     click(&mut app, "inventory.bulk.destination")?;
     let Some(requests) = outbox.fixture_bulk_requests(commands.try_recv()?) else {
@@ -66,9 +66,9 @@ fn excluding_nested_containers_allows_moving_loose_items_into_a_child() -> Resul
         .view
         .prime_icon_assets(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."));
     app.update();
-    click(&mut app, "inventory.container.0.move-nested")?;
+    menu_click(&mut app, 0, "inventory.container.0.move-nested")?;
     app.update();
-    click(&mut app, "inventory.bulk.open")?;
+    menu_click(&mut app, 0, "inventory.bulk.open")?;
     app.update();
     click(&mut app, "inventory.bulk.destination")?;
     let Some(requests) = outbox.fixture_bulk_requests(commands.try_recv()?) else {

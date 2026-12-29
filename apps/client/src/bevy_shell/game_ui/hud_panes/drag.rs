@@ -11,6 +11,10 @@ pub(super) fn move_start(
         return;
     }
     if let Ok(mut bar) = bars.get_mut(event.entity) {
+        if state.entry(bar.widget).is_some_and(|entry| entry.locked) {
+            event.propagate(false);
+            return;
+        }
         bar.pointer = Some(event.pointer.id);
         // A floating module's title also moves its window; a drop on a pane docks it.
         if !state.entry(bar.widget).is_some_and(|entry| entry.floating) {
@@ -108,6 +112,7 @@ pub(super) fn resize(
     handles: Query<&Resize>,
     scale: Res<UiScale>,
     layouts: Option<Res<WindowLayouts>>,
+    panes: Option<Res<ContainerPanes>>,
     mut state: ResMut<SidebarWidgets>,
 ) {
     let Ok(handle) = handles.get(event.entity) else {
@@ -125,8 +130,8 @@ pub(super) fn resize(
     }
     if let Some(entry) = state.entry_mut(handle.widget) {
         let zoom = dock::zoom(layouts.as_deref(), handle.widget);
-        entry.height =
-            Some((start + event.distance.y / (scale.0 * zoom)).clamp(MIN_CONTENT, MAX_CONTENT));
+        let (low, high) = handle.widget.range(panes.as_deref());
+        entry.height = Some((start + event.distance.y / (scale.0 * zoom)).clamp(low, high));
     }
     event.propagate(false);
 }

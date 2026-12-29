@@ -440,10 +440,7 @@ fn review_3557_bulk_action_stays_visible_across_container_pages() -> Result<(), 
         };
         let tail = views.views[0].entries[12];
         let (mut app, mut peer, task) = fixture(&[606], &Default::default(), &views).await?;
-        assert!(
-            page_button(&mut app, "inventory.bulk.open").is_some(),
-            "first page"
-        );
+        assert!(offers_move_contents(&mut app)?, "first page");
         let next = page_button(&mut app, "inventory.container.page.next").ok_or("Next page")?;
         app.world_mut().trigger(Activate { entity: next });
         command(&mut peer, 6375, &[4, 12, 0, 12]).await?;
@@ -464,10 +461,7 @@ fn review_3557_bulk_action_stays_visible_across_container_pages() -> Result<(), 
         )
         .await?;
         until(&mut app, |app| slot(app, tail).is_some()).await?;
-        assert!(
-            page_button(&mut app, "inventory.bulk.open").is_some(),
-            "second page"
-        );
+        assert!(offers_move_contents(&mut app)?, "second page");
         task.abort();
         Ok(())
     })
@@ -489,7 +483,7 @@ fn move_contents_after_seek_sends_every_stack_in_the_container() -> Result<(), E
         views.views[0].entries = vec![tail];
         send_page(&mut peer, 1, 1, 1, 12, 12, &views).await?;
         until(&mut app, |app| slot(app, tail).is_some()).await?;
-        activate_named(&mut app, "inventory.bulk.open")?;
+        move_contents(&mut app)?;
         app.update();
         activate_named(&mut app, "inventory.bulk.destination")?;
 
@@ -757,6 +751,29 @@ fn activate_named(app: &mut App, name: &str) -> Result<(), Error> {
     let entity = page_button(app, name).ok_or_else(|| format!("missing button {name}"))?;
     app.world_mut().trigger(Activate { entity });
     Ok(())
+}
+
+/// Chooses "Move Contents ..." in the menu of the first bag's window.
+fn move_contents(app: &mut App) -> Result<(), Error> {
+    app.init_resource::<container_menu::OpenMenu>();
+    activate_named(app, "inventory.container.4.menu")?;
+    app.update();
+    activate_named(app, "inventory.bulk.open")
+}
+fn offers_move_contents(app: &mut App) -> Result<bool, Error> {
+    app.init_resource::<container_menu::OpenMenu>();
+    activate_named(app, "inventory.container.4.menu")?;
+    app.update();
+    let offered = page_button(app, "inventory.bulk.open").is_some();
+    let layer = app
+        .world_mut()
+        .resource_mut::<container_menu::OpenMenu>()
+        .0
+        .take()
+        .ok_or("menu")?;
+    app.world_mut().despawn(layer);
+    app.update();
+    Ok(offered)
 }
 
 async fn send_page(

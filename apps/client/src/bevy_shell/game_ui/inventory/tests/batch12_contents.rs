@@ -104,6 +104,14 @@ pub(super) fn join(size: [u32; 2], further: &[u32], views: Vec<ContainerView>) -
     Ok(Live { client, server })
 }
 
+/// Clicks the menu button in the title of this window.
+pub(super) fn open_menu(live: &mut Live, view: u8) -> TestResult {
+    let name = format!("inventory.container.{view}.menu");
+    let find = |app: &mut App| named(app, &name);
+    live.client.scroll_sidebar_to("the menu button", find)?;
+    live.client.click("the menu button", find)
+}
+
 /// The handles of the items in this window.
 pub(super) fn shown(app: &mut App, wanted: u8) -> Vec<u64> {
     let world = app.world_mut();
@@ -178,9 +186,9 @@ fn move_contents_sends_the_items_in_order_and_a_refusal_keeps_the_rest_shown() -
             )?;
             live.client
                 .wait("the items", |app| shown(app, 4) == [11, 12, 13])?;
-            let find = |app: &mut App| named(app, "inventory.bulk.open");
-            live.client.scroll_sidebar_to("Move contents", find)?;
-            live.client.click("Move contents", find)?;
+            open_menu(&mut live, 4)?;
+            live.client
+                .click("Move contents", |app| named(app, "inventory.bulk.open"))?;
             live.client
                 .click("the bag", |app| named(app, "inventory.bulk.destination"))?;
             moves(&mut live, 1, 11)?;

@@ -1,7 +1,7 @@
 //! Floating windows: a sidebar module, the minimap or the chat leaves its dock for a window
 //! of its own on the shared window layer, which moves it, resizes it from every edge and
 //! corner, zooms it, stacks it and lets Escape close only the front one.
-use super::{BORDER, SidebarWidgets, Widget, WidgetFrame, close, shown};
+use super::{BORDER, SidebarWidgets, Widget, WidgetFrame, close, containers, shown};
 use crate::bevy_shell::{
     game_ui::{GameRoot, modal::ModalGuard},
     owner::HostOwner,
@@ -73,6 +73,9 @@ pub(super) fn toggle(
 // Give each module its own initial title-bar position. The window layer
 // applies drag offsets and clamps the result to the logical screen.
 fn default_origin(id: &str) -> Vec2 {
+    if let Some(index) = containers::index(id) {
+        return Vec2::new(752., 80. + f32::from(index) * 20.);
+    }
     let (column, row) = match id {
         "module.analytics_selector" => (0., 0.),
         "module.skills" => (1., 0.),
@@ -142,7 +145,7 @@ type Content = (
 pub(super) fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
-    state: Res<SidebarWidgets>,
+    (state, panes): (Res<SidebarWidgets>, Option<Res<containers::ContainerPanes>>),
     skins: Option<Res<Skins>>,
     game: Query<Entity, With<GameRoot>>,
     mut roots: Local<Vec<(&'static str, Entity, bool)>>,
@@ -162,7 +165,7 @@ pub(super) fn project(
     }
     for (entity, frame) in &frames {
         let wanted = state.entry(frame.0).is_some_and(|entry| entry.floating)
-            && shown(&owner, &state, frame.0);
+            && shown(&owner, &state, panes.as_deref(), frame.0);
         contents.push((frame.0.window_id(), entity, wanted, None));
     }
     for (id, content, wanted, region) in contents {

@@ -1,7 +1,10 @@
 //! Open bags under a real pointer: moves between two windows, the split amount and Up.
 use super::*;
 use crate::bevy_shell::click_harness::{Client, SIZES, TestResult, scenario};
-use crate::bevy_shell::game_ui::inventory::amount::Field;
+use crate::bevy_shell::game_ui::{
+    hud_panes::{Widget, WidgetFrame},
+    inventory::amount::Field,
+};
 use crate::combat_input::PlayCommand;
 use bevy::{
     input::{
@@ -87,6 +90,17 @@ fn control(app: &mut App, wanted: impl Fn(&Control) -> bool) -> Option<Entity> {
         .find_map(|(entity, control)| wanted(control).then_some(entity))
 }
 
+/// The uppermost node of that name.
+fn named(app: &mut App, wanted: &str) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &Name, &bevy::ui::UiGlobalTransform)>()
+        .iter(world)
+        .filter(|(_, name, _)| name.as_str() == wanted)
+        .min_by(|(_, _, a), (_, _, b)| a.translation.y.total_cmp(&b.translation.y))
+        .map(|(entity, _, _)| entity)
+}
+
 fn moved(client: &mut Client) -> TestResult<MoveRequest> {
     let outbox = client.outbox.clone();
     client.command("item move", |command| outbox.fixture_item_move(&command))
@@ -142,6 +156,89 @@ fn second_item_of_one_bag_dragged_onto_another_bag_moves_there() -> TestResult {
                 count: None,
             }
         );
+        Ok(())
+    })
+}
+
+#[test]
+fn an_item_dropped_on_a_container_title_goes_into_that_container() -> TestResult {
+    scenario(|| {
+        let item = entry(7, 1)?;
+        let views = vec![
+            bag(0, BAG_A, None, vec![item])?,
+            bag(1, BAG_B, None, vec![entry(10, 1)?])?,
+        ];
+        let mut client = client([1920, 1080], views, false)?;
+        client.drag(
+            ("the item of bag A", |app| cell(app, 0, 0)),
+            ("the title of bag B", |app| {
+                let world = app.world_mut();
+                world
+                    .query::<(&WidgetFrame, &Children)>()
+                    .iter(world)
+                    .find(|(frame, _)| frame.0 == Widget::Container(1))
+                    .and_then(|(_, children)| children.iter().next())
+            }),
+        )?;
+        assert_eq!(
+            moved(&mut client)?,
+            MoveRequest {
+                source: item.handle,
+                destination: ItemMoveDestination::Container(BAG_B.try_into()?, None),
+                count: None,
+            }
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn an_item_dropped_on_an_empty_backpack_well_goes_into_the_backpack() -> TestResult {
+    scenario(|| {
+        let item = entry(7, 1)?;
+        let mut client = client([1920, 1080], vec![bag(0, BAG_A, None, vec![item])?], false)?;
+        client.drag(
+            ("the item of the bag", |app| cell(app, 0, 0)),
+            ("an empty backpack well", |app| {
+                let world = app.world_mut();
+                world
+                    .query::<(Entity, &Name)>()
+                    .iter(world)
+                    .find(|(_, name)| name.as_str() == "Backpack well")
+                    .map(|(entity, _)| entity)
+            }),
+        )?;
+        let asked = moved(&mut client)?;
+        assert_eq!(asked.source, item.handle);
+        assert_eq!(asked.count, None);
+        assert!(
+            matches!(asked.destination, ItemMoveDestination::MainBackpack)
+                || asked.destination == ItemMoveDestination::Container(BACKPACK.try_into()?, None),
+            "{asked:?}"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn the_container_menu_sorts_the_container_by_name() -> TestResult {
+    scenario(|| {
+        let views = vec![bag(3, BAG_A, None, vec![entry(7, 1)?, entry(8, 1)?])?];
+        let mut client = client([1920, 1080], views, false)?;
+        client.outbox.bevy_sort_fixture();
+        client.click("the menu button", |app| {
+            named(app, "inventory.container.3.menu")
+        })?;
+        client.click("sort by name", |app| {
+            // The first entry of the menu sorts ascending by name.
+            named(app, "inventory.container.3.sort")
+        })?;
+        let asked = client.command("container sort", |command| match command {
+            PlayCommand::Feature(command) => Some(command),
+            _ => None,
+        })?;
+        assert_eq!(asked.kind, 168);
+        assert_eq!(asked.payload, [3, 1, 0, 0]);
         Ok(())
     })
 }

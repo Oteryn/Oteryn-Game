@@ -275,6 +275,16 @@ pub(in crate::bevy_shell) fn setup(
             frame.clone(),
         ));
     }
+    for view in 0..=hud_panes::containers::CORPSE {
+        let content = region(&mut commands);
+        docked.push(hud_panes::frame(
+            &mut commands,
+            &skins,
+            hud_panes::Widget::Container(view),
+            content,
+            frame.clone(),
+        ));
+    }
     docked.extend([party_dock, trade_dock, analyzers]);
     commands.entity(right_widgets).insert_children(0, &docked);
     commands.insert_resource(GameRegions {

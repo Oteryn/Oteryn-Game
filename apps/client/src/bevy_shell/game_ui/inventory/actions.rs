@@ -533,7 +533,7 @@ fn begin_slot(slot: Slot, owner: &HostOwner, ui: &mut InventoryUi) {
         ui.menu = None;
     }
 }
-fn drop_slot(
+pub(super) fn drop_slot(
     source: Slot,
     target: Slot,
     owner: &HostOwner,
