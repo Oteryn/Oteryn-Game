@@ -224,7 +224,7 @@ impl<'a, 'f, 's, H: ActivitiesHost<'a>> ActivitiesOwner<'_, 'a, 'f, 's, H> {
                     Err(AssignmentError::Unavailable(error)) => return Err(error),
                     Err(_) => return Err(DurabilityError::Unavailable),
                 };
-                let guard = guards.load(&[guard_key.clone()]).await?;
+                let guard = guards.load(std::slice::from_ref(&guard_key)).await?;
                 Ok((current, guard.into_iter().next().flatten()))
             })
             .await
