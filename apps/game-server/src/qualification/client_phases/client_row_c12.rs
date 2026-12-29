@@ -719,9 +719,12 @@ pub(super) async fn build_harmony<S: SessionStream>(
         .await?;
     let accepted_at = tokio::time::Instant::now();
     require_mechanic_acceptance(reply.status, "C12.client Swift Jab")?;
-    let delta = reply
-        .actor_vitals_delta
-        .ok_or("C12 Swift Jab vitals missing")?;
+    let delta = reply.actor_vitals_delta.ok_or_else(|| {
+        format!(
+            "C12 Swift Jab vitals missing: {:?} detail={:?}",
+            reply.disposition, reply.refusal_detail
+        )
+    })?;
     let mut events = session.take_events();
     let mana_before = frame_capture::mana_before_cast(
         events.iter().filter_map(|event| match event {

@@ -490,9 +490,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if let Some(handle) = carried {
         let step5 = async {
             use oteryn_protocol_oteryn::world_object::UseDisposition;
-            let used = client.use_item(handle).await?;
-            if used.status != CommandStatus::Accepted || used.disposition != UseDisposition::Committed {
-                return Err(format!("Wealth Duplex USE observed={used:?}").into());
+            let (used, disposition, _) =
+                character_prep::use_item_unless_busy(&mut client, handle, Duration::from_secs(15))
+                    .await?;
+            if used.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
+                return Err(format!("Wealth Duplex USE observed={disposition:?} {used:?}").into());
             }
             let timer = wealth_timer(&mut client).await?
                 .ok_or("Wealth Duplex USE did not expose an active online timer")?;
