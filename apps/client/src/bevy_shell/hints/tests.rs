@@ -8,10 +8,10 @@ use crate::{
 };
 use bevy::{asset::AssetPlugin, math::DVec2, window::PrimaryWindow};
 
-#[path = "tests/batch20_cursor.rs"]
-mod batch20_cursor;
 #[path = "tests/batch19_pointer.rs"]
 mod batch19_pointer;
+#[path = "tests/batch20_cursor.rs"]
+mod batch20_cursor;
 #[path = "tests/use_with.rs"]
 mod use_with;
 

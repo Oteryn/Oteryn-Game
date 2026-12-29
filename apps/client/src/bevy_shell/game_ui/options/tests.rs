@@ -614,11 +614,11 @@ mod batch11_window;
 mod batch12_hotkeys;
 mod batch13_loot;
 mod batch13_window;
-mod batch20_pacing;
 mod batch18_language;
 mod batch18_own_effects;
 mod batch18_picked;
 mod batch19_keys_transfer;
+mod batch20_pacing;
 mod sound;
 
 #[test]
