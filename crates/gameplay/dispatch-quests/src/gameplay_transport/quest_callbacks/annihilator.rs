@@ -117,6 +117,14 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let budget = AdmissionRetryBudget::for_foreground_command(self.root)
             .map_err(|_| UseDisposition::Rejected)?;
         for station in &admission.roster {
+            if !self
+                .host
+                .session_premium_gate(station.session)
+                .await
+                .premium_current()
+            {
+                return Err(UseDisposition::PremiumRequired);
+            }
             let fence = budget
                 .retry_command_guard(async || {
                     self.current_quest_fence_durable(station.session).await
