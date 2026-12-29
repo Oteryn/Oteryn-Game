@@ -37,7 +37,7 @@ fn nobleman_hat_first_full_journey() -> TestResult {
         super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(NAME, 256 << 20, || {
             let at = irmana()?;
             quest_npc_scenario(
-                Position { x: at.x + 1, ..at },
+                Position { x: at.x + 2, ..at },
                 None,
                 true,
                 16,
@@ -145,7 +145,7 @@ async fn play(
     }
     // Enough money remains to pay again, but both orders are complete.
     assert_eq!(
-        wire_conversation(owner, admitted, npc, collect_dress, false, dress_pickup())
+        wire_conversation(owner, admitted, npc, collect_dress, false, pickup())
             .await?
             .0,
         NpcIntentDisposition::Rejected
