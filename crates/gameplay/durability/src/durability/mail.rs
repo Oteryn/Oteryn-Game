@@ -25,6 +25,7 @@ pub const MAIL_INBOX_ITEM_CEILING: u64 = 50_000;
 pub enum MailPostRefusal {
     UnknownRecipient,
     NotMailable,
+    UnsupportedSource,
     RecipientInboxFull,
     Exhausted,
     MailboxOutOfReach,
@@ -303,7 +304,13 @@ impl crate::durability::DurabilityRoot {
                     .bind(mail_id.as_slice()).bind(wire.as_slice()).execute(&mut *tx).await?;
             }
             commit_semantic_transaction(tx,deadline).await?;
-            Ok(outcome)
+            // The item already matched an unstamped mail definition. A custody refusal
+            // from the posting owner must stay a mail refusal during a drag onto a mailbox.
+            Ok(match outcome {
+                MailPostOutcome::Refused(MailPostRefusal::NotMailable) =>
+                    MailPostOutcome::Refused(MailPostRefusal::UnsupportedSource),
+                outcome => outcome,
+            })
         })).await
     }
 }

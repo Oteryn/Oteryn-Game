@@ -245,6 +245,74 @@ pub(super) async fn exercise_royal(
     Ok(())
 }
 
+pub(super) async fn reject_nested_parcel(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    pool: &sqlx::PgPool,
+    parcel: [u8; 16],
+    label: [u8; 16],
+    bag: [u8; 16],
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let fence = admitted.item_fence.ok_or("fence")?;
+    let name: String = sqlx::query_scalar(
+        "SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .fetch_one(pool)
+    .await?;
+    let move_item = |command_id, item, target| {
+        owner.move_loop_item(
+            actor,
+            UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id,
+                item_fence: Some(fence),
+            },
+            LoopMove {
+                item: ItemKey::Instance(item),
+                count: None,
+                target,
+                slot: None,
+            },
+        )
+    };
+    let in_bag = |parent| LoopTarget::Container(ItemKey::Instance(parent));
+    assert_eq!(
+        move_item(480, label, in_bag(parcel)).await,
+        LoopMoveResult::Committed
+    );
+    set_text(pool, label, &name).await?;
+    assert_eq!(
+        move_item(481, parcel, in_bag(bag)).await,
+        LoopMoveResult::Committed
+    );
+    let mailbox = LoopTarget::Ground(WorldTilePosition {
+        x: 8,
+        y: 0,
+        floor: -7,
+    });
+    assert_eq!(
+        move_item(482, parcel, mailbox).await,
+        LoopMoveResult::Refused(LoopMoveRefusal::Rejected),
+        "the addressed nested parcel must stay in its bag",
+    );
+    assert_eq!(state(pool, parcel).await?.1, 0);
+    let parent: String = sqlx::query_scalar(
+        "SELECT parent_item_instance_id::text FROM game_item_nested_entries WHERE item_instance_id=encode($1,'hex')::uuid",
+    ).bind(parcel.as_slice()).fetch_one(pool).await?;
+    assert_eq!(parent.replace('-', ""), hex(bag));
+    assert_eq!(
+        move_item(483, parcel, LoopTarget::MainBackpack).await,
+        LoopMoveResult::Committed
+    );
+    assert_eq!(
+        move_item(484, label, LoopTarget::MainBackpack).await,
+        LoopMoveResult::Committed
+    );
+    Ok(())
+}
+
 pub(super) async fn exercise(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: crate::gameplay_transport::connection::AdmittedSession,
