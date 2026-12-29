@@ -170,6 +170,11 @@ async fn use_object(
     a: &mut AdmittedSession,
     row: &Callback,
 ) -> TestResult<UseDisposition> {
+    // Space the door, pickup and replay beyond the 200 ms world USE cooldown.
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(1))
+        .ok_or("trader use clock")?;
     let p = row.selector.position.ok_or("source cell")?;
     let target = super::questpc8_authored_programmes_fixtures::object_target(
         owner,
