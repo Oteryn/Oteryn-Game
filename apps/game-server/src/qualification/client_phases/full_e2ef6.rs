@@ -1934,10 +1934,30 @@ async fn place(
         *client = connect_character(slot.clients, 0xd5, slot.index).await?;
         entered = tile(client.world_spatial().actor_position)?;
     }
-    // A login puts the character beside a saved tile that a creature stands on. That creature
-    // can be gone before this client sees the tile, as the body of an earlier session is.
-    let beside =
-        entered.floor == at.floor && entered.x.abs_diff(at.x).max(entered.y.abs_diff(at.y)) == 1;
+    // A login puts the character beside a saved tile that a creature stands on.
+    let beside = |client: &DevClientSession, entered: TilePos| {
+        entered.floor == at.floor
+            && entered.x.abs_diff(at.x).max(entered.y.abs_diff(at.y)) == 1
+            && client.world_entities().is_some_and(|entities| {
+                entities
+                    .iter()
+                    .any(|entry| tile(entry.position).ok() == Some(at))
+            })
+    };
+    if entered != at && !beside(client, entered) {
+        // The body of an earlier session can have left the tile since the login. A second login
+        // must then restore it exactly; a real placement fault fails again.
+        evidence(&format!(
+            "FIXTURE_PLACEMENT row={} purpose={purpose} entered={entered:?} without a seen occupant, placed again",
+            slot.row
+        ));
+        logout(client).await?;
+        character_prep::place_released_character(slot.clients, slot.index, slot.row, at, purpose)
+            .await?;
+        *client = connect_character(slot.clients, 0xd5, slot.index).await?;
+        entered = tile(client.world_spatial().actor_position)?;
+    }
+    let beside = beside(client, entered);
     if entered != at && !beside {
         return Err(format!(
             "{} admission did not restore fixture tile {at:?}: entered={entered:?} purpose={purpose} vitals-at-logout={left:?}",
