@@ -197,6 +197,10 @@ async fn item_clock(
     );
     let ((), passes) = observe_passes(owner.tick_timed_items()).await;
     assert!(passes > 0, "the first round reads the equipment");
+    // The first proof that meets the copy drops it: a write may have come between the two.
+    prove(owner).await?;
+    clocks.next_tick_ms.store(0, Ordering::Relaxed);
+    owner.tick_timed_items().await;
     prove(owner).await?;
 
     clocks.next_tick_ms.store(0, Ordering::Relaxed);

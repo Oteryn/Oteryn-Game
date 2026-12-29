@@ -2918,6 +2918,7 @@ fn scenario_case(
                 "npc-item-exchanges" | "m42-hot-typed" | "m42-hot-final"
             )
             || name.contains("l6-beggar-")
+            || name.contains("l1-yalaharian-base-")
             || name == "npcfix-m38-mistrock"
             || name == "qengine-rewards-m01a-sven"
             || name == super::super::qd_world_fixtures::AHMET

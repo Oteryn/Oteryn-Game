@@ -1945,7 +1945,12 @@ pub(super) async fn exercise(
     if !callback.take.is_empty() || !callback.present.is_empty() {
         assert_eq!(
             talk(owner, admitted, npc, command, &callback.keywords[0]).await?,
-            NpcIntentDisposition::Rejected
+            if key.starts_with("l1-yalaharian-") {
+                // Palimuth answers without the item and changes nothing.
+                NpcIntentDisposition::Ok
+            } else {
+                NpcIntentDisposition::Rejected
+            }
         );
         command += 1;
         assert_eq!(counts(h).await?, before);

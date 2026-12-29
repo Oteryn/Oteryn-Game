@@ -177,7 +177,7 @@ fn passage_bundle(definition: &variants::Definition, origin: Position) -> TestRe
     ground.id = 1;
     data.manifest.palette.push(ground);
     // The open Spider Nest lays these grounds on its landing.
-    for (id, item) in [(2, 4517), (3, 4524)] {
+    for (id, item) in [(2, 4517), (3, 4524), (4, 355)] {
         let mut ground = data.manifest.palette[1].clone();
         ground.key = format!("oteryn:terrain.tibia.i{item}").into();
         ground.id = id;

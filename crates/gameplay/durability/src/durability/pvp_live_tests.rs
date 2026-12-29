@@ -201,6 +201,60 @@ fn expired_or_frag_complete_war_cannot_award_a_frag_or_bypass_exiva_privacy() ->
 }
 
 #[test]
+fn only_five_kills_of_one_victim_count_in_a_day() -> TestResult {
+    run("pvp_war_daily_kills", async |h| {
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        seed_war(&mut tx).await?;
+        let (_permit, authority) = authority(&mut tx, h, 904).await?;
+        let facts = facts()?;
+        record_live_pvp_harm_in_transaction(&mut tx, &authority, &facts, 0, [6; 32], 10)
+            .await
+            .map_err(debug)?;
+        let victim = crate::domain::CharacterId::from_bytes(facts.target).map_err(debug)?;
+        let world = crate::foundation::WorldId::decode(&id(WORLD)).map_err(debug)?;
+        let contributors = death_contributors_in_transaction(&mut tx, victim)
+            .await
+            .map_err(debug)?;
+        // The sixth kill does not count. A day later the first five no longer stand in the way.
+        for (kill, counted) in [
+            (1_u8, 1_i64),
+            (2, 2),
+            (3, 3),
+            (4, 4),
+            (5, 5),
+            (6, 5),
+            (7, 6),
+        ] {
+            if kill == 7 {
+                sqlx::query("UPDATE game_guild_war_frags SET occurred_at=occurred_at-86400001")
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            super::super::guild_war::attribute_guild_war_frag_in_transaction(
+                &mut tx,
+                victim,
+                world,
+                &id(100 + kill),
+                &contributors,
+            )
+            .await?;
+            let found: (i64, i64) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM game_guild_war_frags),
+                        (declaring_frags+opposing_frags)::bigint FROM game_guild_wars",
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            assert_eq!(found, (counted, counted), "kill {kill}");
+        }
+        tx.rollback().await?;
+        Ok(())
+    })
+}
+
+#[test]
 fn active_war_lookup_excludes_expired_and_frag_complete_wars() -> TestResult {
     run("pvp_war_terms", async |h| {
         let mut tx = h.pool.begin().await?;
@@ -448,7 +502,8 @@ fn pvp_equipment_requires_the_same_target_session_and_connection() -> TestResult
     changed.game_session_id = GameSessionId::decode(&id(74)).map_err(debug)?;
     assert!(!facts.matches_equipment_fence(&changed));
     changed = fence;
-    changed.connection_generation = crate::foundation::ConnectionGeneration::new(2).map_err(debug)?;
+    changed.connection_generation =
+        crate::foundation::ConnectionGeneration::new(2).map_err(debug)?;
     assert!(!facts.matches_equipment_fence(&changed));
     Ok(())
 }

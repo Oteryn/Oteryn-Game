@@ -411,6 +411,14 @@ impl ChannelJournal {
         self.lock().is_some_and(|list| list.went_back(session))
     }
 
+    /// A refused save dropped the play of `session`.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn drop_play_for_test(&self, session: GameSessionId) {
+        if let Some(mut list) = self.lock() {
+            list.drop_play_for_test(session);
+        }
+    }
+
     /// Whether an item action of `session` still waits for the values of its command, see
     /// [`QueuedItem::with_values`].
     pub fn owes_values(&self, session: GameSessionId) -> bool {

@@ -1412,6 +1412,11 @@ impl List {
         self.went_back.contains(&game_session)
     }
 
+    #[cfg(any(test, feature = "test-support"))]
+    pub(super) fn drop_play_for_test(&mut self, game_session: GameSessionId) {
+        self.went_back.insert(game_session);
+    }
+
     /// Whether the values that belong to an item action of `game_session` did not come yet.
     pub(super) fn owes_values(&self, game_session: GameSessionId) -> bool {
         self.owed.contains_key(&game_session)
