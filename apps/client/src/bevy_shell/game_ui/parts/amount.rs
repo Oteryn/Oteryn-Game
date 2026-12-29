@@ -338,7 +338,10 @@ pub(super) fn project(
 ) {
     for (entity, mut amount) in &mut amounts {
         let parts = amount.parts;
-        if let Ok(mut field) = fields.get_mut(parts.field) {
+        // Digits still on their way are read in the next frame, also after the field loses focus.
+        if let Ok(mut field) = fields.get_mut(parts.field)
+            && !crate::bevy_shell::pending_text::editing(&field)
+        {
             let text = field.value().to_string();
             // At most ten digits, so only a value beyond any limit exceeds u32.
             let number = text
