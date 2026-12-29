@@ -72,7 +72,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         pin: [u8; 32],
         departures: &[SnowDeparture],
         publish: impl FnOnce() + Send,
-    ) {
+    ) -> Result<(), crate::durability::DurabilityError> {
         self.movement()
             .commit_snowbunny_departure(pass, permit, session, actor, pin, departures, publish)
             .await

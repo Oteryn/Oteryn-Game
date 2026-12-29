@@ -106,9 +106,9 @@ fn cyclopedia_completed_achievements_include_each_earning_sibling() -> TestResul
         let sibling_request = request(Some(*sibling.as_bytes()));
         let total = i64::from(SNOWBUNNY_TOTAL);
         let mut next = 1;
-        for (character, event, target) in [
-            (first, id(91), None),
-            (sibling, id(92), Some(*sibling.as_bytes())),
+        for (character, event, finishing_event, target) in [
+            (first, id(91), id(93), None),
+            (sibling, id(92), id(94), Some(*sibling.as_bytes())),
         ] {
             let mut tx = h.pool.begin().await?;
             sqlx::query(
@@ -119,11 +119,24 @@ fn cyclopedia_completed_achievements_include_each_earning_sibling() -> TestResul
             .await?;
             sqlx::query(
                 "INSERT INTO game_character_achievement_progress(character_id,achievement_key,progress) VALUES($1,$2,$3)",
-            ).bind(character).bind(SNOWBUNNY_KEY).bind(total - 1).execute(&mut *tx).await?;
+            ).bind(character).bind(SNOWBUNNY_KEY).bind(total - 2).execute(&mut *tx).await?;
             let character_id = CharacterId::from_bytes(*character.as_bytes()).map_err(debug)?;
             add_snowbunny_progress(&mut tx, character_id, &event).await?;
             add_snowbunny_progress(&mut tx, character_id, &event).await?;
-            add_snowbunny_progress(&mut tx, character_id, &id(93)).await?;
+            let after_replay: i64 = sqlx::query_scalar(
+                "SELECT progress FROM game_character_achievement_progress
+                 WHERE character_id=$1 AND achievement_key=$2",
+            )
+            .bind(character)
+            .bind(SNOWBUNNY_KEY)
+            .fetch_one(&mut *tx)
+            .await?;
+            assert_eq!(
+                after_replay,
+                total - 1,
+                "a repeated footprint cannot complete Snowbunny"
+            );
+            add_snowbunny_progress(&mut tx, character_id, &finishing_event).await?;
             tx.commit().await?;
 
             let payload = request(target);
@@ -165,7 +178,7 @@ fn cyclopedia_completed_achievements_include_each_earning_sibling() -> TestResul
         .await?;
         assert_eq!(
             grants,
-            [(first, id(91).to_vec()), (sibling, id(92).to_vec())]
+            [(first, id(93).to_vec()), (sibling, id(94).to_vec())]
         );
         let account_grants: Vec<Vec<u8>> = sqlx::query_scalar(
             "SELECT source_event_id FROM game_account_achievements WHERE achievement_key=$1",
@@ -173,7 +186,7 @@ fn cyclopedia_completed_achievements_include_each_earning_sibling() -> TestResul
         .bind(SNOWBUNNY_KEY)
         .fetch_all(&h.pool)
         .await?;
-        assert_eq!(account_grants, [id(91).to_vec()]);
+        assert_eq!(account_grants, [id(93).to_vec()]);
         let totals: Vec<i64> = sqlx::query_scalar(
             "SELECT progress FROM game_character_achievement_progress WHERE achievement_key=$1 ORDER BY character_id",
         ).bind(SNOWBUNNY_KEY).fetch_all(&h.pool).await?;

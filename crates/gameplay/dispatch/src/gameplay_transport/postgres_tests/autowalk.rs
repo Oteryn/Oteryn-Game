@@ -141,10 +141,30 @@ fn snowbunny_live_step_gates_publication_on_postgres() -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| scenario_with_snow(false, None, true).map_err(|error| error.to_string()))?
+        .spawn(|| {
+            scenario_with_movement_case(false, None, Some(MovementCase::Snow { lose_ack: false }))
+                .map_err(|error| error.to_string())
+        })?
         .join()
         .map_err(|_| "snowbunny transaction scenario panicked")??;
     Ok(())
+}
+
+#[test]
+fn snowbunny_live_step_publishes_after_lost_commit_ack() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("snowbunny-lost-ack", || {
+        scenario_with_movement_case(false, None, Some(MovementCase::Snow { lose_ack: true }))
+    })
+}
+
+#[test]
+fn snowbunny_staff_ghost_step_skips_progress_and_projection() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("snowbunny-staff-ghost", || {
+        scenario_with_movement_case(false, None, Some(MovementCase::GhostSnow))
+    })
 }
 
 #[test]
@@ -223,6 +243,13 @@ fn snowbunny_transaction_scenario() -> TestResult {
             tokio::time::Instant::now() + Duration::from_secs(5),
         )
         .await?;
+        crate::durability::account_achievement::commit_snowbunny_progress(
+            h.pool.begin().await?,
+            character,
+            &event,
+            tokio::time::Instant::now() + Duration::from_secs(5),
+        )
+        .await?;
         let progress: i64 = sqlx::query_scalar(
             "SELECT progress FROM game_character_achievement_progress WHERE \
              character_id=encode($1,'hex')::uuid AND achievement_key=$2",
@@ -231,7 +258,10 @@ fn snowbunny_transaction_scenario() -> TestResult {
         .bind(crate::durability::account_achievement::SNOWBUNNY_KEY)
         .fetch_one(&h.pool)
         .await?;
-        assert_eq!(progress, 1, "one committed snow step adds exactly one");
+        assert_eq!(
+            progress, 1,
+            "replaying one committed snow step adds exactly one"
+        );
         Ok(())
     })
 }
@@ -240,6 +270,8 @@ async fn snowbunny_live_step(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
+    lose_ack: bool,
+    ghost: bool,
 ) -> TestResult {
     use oteryn_protocol_oteryn::world_spatial::{
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition, decode_step_result,
@@ -308,6 +340,14 @@ async fn snowbunny_live_step(
                     break;
                 }
             }
+            if ghost {
+                owner
+                    .runtime
+                    .lock()
+                    .await
+                    .set_staff_visibility(actor, admitted.game_session_id, true, false)
+                    .map_err(debug)?;
+            }
             let step = encode_step_intent(StepDirection::East);
             send(&mut client, 1, COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, &step).await?;
             let (reply, steps) = result(&mut client, 1).await?;
@@ -315,6 +355,16 @@ async fn snowbunny_live_step(
                 sqlx::query_scalar("SELECT is_called FROM snowbunny_write_attempt")
                     .fetch_one(&h.pool)
                     .await?;
+            if ghost {
+                assert_eq!(
+                    decode_step_result(&reply).map_err(debug)?,
+                    StepDisposition::Moved
+                );
+                assert!(!attempted, "staff ghosts do not write Snowbunny progress");
+                assert_eq!(appearance(), Some(799));
+                assert_eq!(progress().await?, None);
+                return Ok(());
+            }
             assert!(
                 attempted,
                 "live STEP reached the injected PostgreSQL write failure"
@@ -363,27 +413,39 @@ async fn snowbunny_live_step(
         client.shutdown().await?;
         exercise
     };
+    use crate::durability::account_achievement::LOSE_SNOWBUNNY_COMMIT_ACK;
     let (_, result) = join_two(
-        DurabilityRoot::with_holder_owner(serve_admitted(
-            &mut server,
-            admitted,
-            owner,
-            IDLE_LIVENESS,
-        )),
+        LOSE_SNOWBUNNY_COMMIT_ACK.scope(std::cell::Cell::new(lose_ack), async {
+            let result = DurabilityRoot::with_holder_owner(serve_admitted(
+                &mut server,
+                admitted,
+                owner,
+                IDLE_LIVENESS,
+            ))
+            .await;
+            assert!(!LOSE_SNOWBUNNY_COMMIT_ACK.with(std::cell::Cell::get));
+            result
+        }),
         client_flow,
     )
     .await;
     result
 }
 
-fn scenario(target_move: bool, expire_pickup: Option<PickupExpiry>) -> TestResult {
-    scenario_with_snow(target_move, expire_pickup, false)
+#[derive(Clone, Copy)]
+enum MovementCase {
+    Snow { lose_ack: bool },
+    GhostSnow,
 }
 
-fn scenario_with_snow(
+fn scenario(target_move: bool, expire_pickup: Option<PickupExpiry>) -> TestResult {
+    scenario_with_movement_case(target_move, expire_pickup, None)
+}
+
+fn scenario_with_movement_case(
     target_move: bool,
     expire_pickup: Option<PickupExpiry>,
-    snow_step: bool,
+    movement_case: Option<MovementCase>,
 ) -> TestResult {
     run(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "autowalk", true, false).await?;
@@ -419,7 +481,10 @@ fn scenario_with_snow(
                 .ok_or("item ref")
         };
         let (mut bytes, mut pins) = bundle(reference(DOOR)?.get() - 1, reference(COIN)?.get() - 1)?;
-        if snow_step {
+        if matches!(
+            movement_case,
+            Some(MovementCase::Snow { .. } | MovementCase::GhostSnow)
+        ) {
             use oteryn_world_bundle::writer;
             let mut snow = writer::read(&bytes).map_err(debug)?;
             let palette = snow.manifest.palette.len().try_into()?;
@@ -600,8 +665,15 @@ fn scenario_with_snow(
                 current.current_character_lease(),
             )
             .map_err(debug)?;
-        if snow_step {
-            let result = snowbunny_live_step(&h, &owner, admitted).await;
+        if let Some(case) = movement_case {
+            let result = match case {
+                MovementCase::Snow { lose_ack } => {
+                    snowbunny_live_step(&h, &owner, admitted, lose_ack, false).await
+                }
+                MovementCase::GhostSnow => {
+                    snowbunny_live_step(&h, &owner, admitted, false, true).await
+                }
+            };
             drop(owner);
             drop(authority);
             drop(seal);
