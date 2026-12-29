@@ -1,5 +1,7 @@
 //! Earn the entire Spike balance through the lower hunt. Only the player's level,
 //! Premium, travel, carried coins, encounter actors and elapsed time are arranged.
+//! Two cases share the hundred daily hunts: the second one starts from the balance
+//! that the first one earns, and ends with the three purchases.
 use super::fixture::{Harness, debug};
 use super::qengine_rewards_fixtures::talk;
 use super::qengine_voucher_stories_fixtures as items;
@@ -14,7 +16,7 @@ use oteryn_gameplay_quests::quest::{
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::{Ok as Accepted, Rejected};
 use std::time::Instant;
 
-const NAME: &str = "cave_explorer_outfits_journey";
+const HALF: i64 = 50;
 
 fn contact(key: &str) -> TestResult<Position> {
     let placements: serde_json::Value = serde_json::from_str(include_str!(concat!(
@@ -40,13 +42,22 @@ fn callback<'a>(rows: &'a [RewardCallback], suffix: &str) -> TestResult<&'a Rewa
 }
 
 #[test]
+fn cave_explorer_outfits_first_half_of_the_fame() -> TestResult {
+    run("cave_explorer_outfits_first_half_of_the_fame", 0)
+}
+
+#[test]
 fn cave_explorer_outfits_journey() -> TestResult {
+    run("cave_explorer_outfits_journey", HALF)
+}
+
+fn run(name: &'static str, earned: i64) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     let start = Instant::now();
     let result =
-        super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(NAME, 256 << 20, || {
+        super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(name, 256 << 20, || {
             let rows = reward_callbacks::load()?;
             let accept = callback(&rows, "spike-lower-accept")?;
             quest_npc_scenario(
@@ -54,11 +65,11 @@ fn cave_explorer_outfits_journey() -> TestResult {
                 accept.minimum_level,
                 true,
                 16,
-                |owner, a, h| Box::pin(journey(owner, a, h)),
+                move |owner, a, h| Box::pin(journey(owner, a, h, earned)),
             )
         });
     eprintln!(
-        "POSTGRES_CASE_COMPLETED {NAME} duration={:?} success={}",
+        "POSTGRES_CASE_COMPLETED {name} duration={:?} success={}",
         start.elapsed(),
         result.is_ok()
     );
@@ -79,6 +90,7 @@ async fn journey(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
     h: &Harness,
+    earned: i64,
 ) -> TestResult {
     let rows = reward_callbacks::load()?;
     let accept = callback(&rows, "spike-lower-accept")?;
@@ -136,9 +148,22 @@ async fn journey(
             );
         }};
     }
-    assert_eq!(track(h, fame).await?, 0);
-    for day in 1..=REQUIRED_FAME {
-        if day > 1 {
+    if earned > 0 {
+        super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+            h,
+            owner,
+            a,
+            &[(fame.clone(), earned)],
+            106,
+        )
+        .await?;
+        owner.refresh_quest_session(a.game_session_id, false).await;
+    }
+    assert_eq!(track(h, fame).await?, earned);
+    let first = earned + 1;
+    let last = if earned == 0 { HALF } else { REQUIRED_FAME };
+    for day in first..=last {
+        if day > first {
             super::classic_quests_fixtures::age_quest_track(h, &stamp.track, i64::from(seconds))
                 .await?;
             owner.refresh_quest_session(a.game_session_id, false).await;
@@ -172,13 +197,16 @@ async fn journey(
         assert_eq!(track(h, kills).await?, 0);
         let reported_at = track(h, &stamp.track).await?;
         assert!((before..=after).contains(&reported_at));
-        if day == 1 {
+        if day == first {
             say!(hunter, "kill", Rejected);
         }
         say!(hunter, "bye", Accepted);
-        if day % 50 == 0 {
+        if day % HALF == 0 {
             eprintln!("Spike reports completed: {day}");
         }
+    }
+    if last < REQUIRED_FAME {
+        return Ok(());
     }
     super::qengine_kill_stories_fixtures::move_actor(
         owner,
@@ -213,13 +241,13 @@ async fn journey(
         let outfit = row.outfit.as_ref().ok_or("outfit")?;
         mask |= outfit.addons;
         items::mask(owner, a, &outfit.outfit, mask).await?;
-        let earned: i64 = sqlx::query_scalar(
+        let achieved: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM game_account_achievements WHERE achievement_key=$1",
         )
         .bind(&achievement.key)
         .fetch_one(&h.pool)
         .await?;
-        assert_eq!(earned, i64::from(index == 2));
+        assert_eq!(achieved, i64::from(index == 2));
     }
     assert_eq!(mask, 3);
     assert_eq!(gold, 4_000);

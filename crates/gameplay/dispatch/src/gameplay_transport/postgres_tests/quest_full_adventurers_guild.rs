@@ -21,6 +21,7 @@ use crate::content::npc_catalogue::quest_shops;
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::map::overlay::TilePos;
 
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::{
     world_object::UseDisposition,
