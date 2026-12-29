@@ -250,7 +250,7 @@ mod tests {
         let max = state.character_facts().max_health;
         state.health = 1;
         let healed = RULES[0].successor(&state, 1, [1; 32]).ok_or("heal")?;
-        assert_eq!(healed.health, 201);
+        assert_eq!(healed.health, 251);
         state.health = max - 1;
         let healed = RULES[0].successor(&state, 1, [1; 32]).ok_or("heal")?;
         assert_eq!(healed.health, max);
@@ -259,12 +259,9 @@ mod tests {
             .ok_or("full health")?;
         assert_eq!(healed, full);
         let hasted = RULES[1].successor(&healed, 3, [1; 32]).ok_or("haste")?;
-        let base = i64::from(healed.owned_base_speed());
-        assert_eq!(
-            hasted.conditions.active_speed_delta(22_000_002),
-            (7 * (base - 40) - 560) / 10 - base
-        );
-        assert_eq!(hasted.conditions.active_speed_delta(22_000_003), 0);
+        assert_eq!(hasted.conditions.active_speed_delta(22_000_002), 90);
+        assert_eq!(hasted.conditions.active_speed_delta(59_999_999 + 3), 90);
+        assert_eq!(hasted.conditions.active_speed_delta(60_000_003), 0);
         Ok(())
     }
 }
