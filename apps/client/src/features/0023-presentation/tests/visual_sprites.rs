@@ -69,7 +69,8 @@ fn t012_server_effects_and_missiles_reach_animated_scene_and_respect_options()
     );
     assert_eq!(
         view.scene().sprites().lighting.emissive_from,
-        Some(baseline)
+        Some(next.len()),
+        "effects and missiles are part of the map, so its light falls on them"
     );
     let mut preferences = view.preferences().clone();
     preferences.show_effects = false;
@@ -509,7 +510,7 @@ fn hiding_other_spells_removes_lower_floor_sprites_and_current_floor_lights()
         .collect();
     view.receive_presentation(&cues, now);
     view.project_presentation(now)?;
-    assert_eq!(view.scene.floor_visuals.len(), 2);
+    assert_eq!(view.scene.floor_visuals.len(), 4);
     let sources = &view.scene().sprites().lighting.sources;
     assert_eq!(sources.len(), 4);
     let side = view.scene().view().tile_px() as f32;
@@ -685,12 +686,18 @@ fn recifar_gong_packets_show_each_distinct_colour_at_its_native_mechanism()
             }
         );
         let received = cue.received;
+        let mut quiet = view.clone();
+        quiet.visuals.clear();
+        quiet.project_presentation(received)?;
         view.project_presentation(received)?;
+        // It is painted in the turn of its tile, before or after the player.
+        let quiet = quiet.scene().sprites().instances();
         let sprite = view
             .scene()
             .sprites()
             .instances()
-            .get(baseline)
+            .iter()
+            .find(|quad| !quiet.contains(quad))
             .ok_or("missing rendered Recifar mechanism cue")?;
         frames.push((sprite.position, sprite.uv));
         view.advance_presentation(

@@ -37,6 +37,32 @@ impl Appearance {
         }
         None
     }
+
+    /// The phase an endless animation shows; one that runs a counted number of times rests on
+    /// its last phase.
+    #[must_use]
+    pub fn looped_phase(&self, elapsed_ms: u64) -> u32 {
+        if self.counted {
+            return self.phases.saturating_sub(1);
+        }
+        let cycle: u64 = self.phase_ms.iter().map(|ms| u64::from(*ms)).sum();
+        self.phase_at(elapsed_ms % cycle.max(1)).unwrap_or(0)
+    }
+
+    /// How many tiles west and north this one covers, if it is a lying corpse.
+    #[must_use]
+    pub fn lying_over(&self, sheets: &SpriteSheets) -> [i32; 2] {
+        if !self.lying {
+            return [0; 2];
+        }
+        self.sprite_ids
+            .iter()
+            .find_map(|id| sheets.sheet_of(*id))
+            .map_or([0; 2], |sheet| {
+                let (width, height) = sheet.layout.cells();
+                [width as i32 - 1, height as i32 - 1]
+            })
+    }
 }
 impl AppearanceIndex {
     #[must_use]

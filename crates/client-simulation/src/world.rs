@@ -57,7 +57,13 @@ pub fn project_tile(
     let mut tile = MapTile::default();
     let (lifts, elevation) =
         stack_lifts(items.iter().map(|(layer, e, _)| (*layer, item_height(*e))));
-    for ((layer, _, item_cells), lift) in items.iter().zip(lifts) {
+    let lifted: Vec<_> = items.iter().zip(lifts).collect();
+    // Grounds and borders of one cell first; the others keep their order.
+    let (flat, rest): (Vec<_>, Vec<_>) = lifted
+        .into_iter()
+        .partition(|((layer, _, cells), _)| *layer <= 1 && cells.len() <= 1);
+    let flats = flat.len();
+    for (index, ((layer, _, item_cells), lift)) in flat.into_iter().chain(rest).enumerate() {
         let drawn = item_cells
             .iter()
             .filter_map(|cell| project_cell(cell, lift, &slot));
@@ -65,6 +71,12 @@ pub fn project_tile(
             tile.over.extend(drawn);
         } else {
             tile.under.extend(drawn);
+            if *layer <= 1 {
+                tile.ground = tile.under.len();
+            }
+            if index < flats {
+                tile.flat = tile.under.len();
+            }
         }
     }
     tile.elevation = elevation;

@@ -32,6 +32,9 @@ pub(super) struct PresentationCache {
     world_items: ItemDrawCache,
     image: Option<Arc<AtlasImage>>,
     visuals: BTreeMap<(u32, bool, u32, [i32; 2]), Vec<Draw>>,
+    /// The sprites of the item definitions seen so far.
+    item_sprites: BTreeMap<u32, u16>,
+    item_looks: BTreeMap<(u16, u32), Vec<Draw>>,
     packed_cells: usize,
     #[cfg(bevy_shell)]
     items: BTreeMap<(u16, u32, u32), Vec<Draw>>,
@@ -59,6 +62,7 @@ impl PresentationCache {
         self.outfits.clear();
         self.outfit_free.clear();
         self.visuals.clear();
+        self.item_looks.clear();
         self.icon_cells = None;
         #[cfg(bevy_shell)]
         self.items.clear();
@@ -209,14 +213,33 @@ impl PresentationCache {
                 .flatten();
             let mounted = mount_cells.is_some();
             let mut cells = mount_cells.unwrap_or_default();
-            cells.extend(outfit_cells(
+            let mut rider = outfit_cells(
                 &mut assets,
                 *look_type,
                 direction,
                 *addons,
                 colours,
                 (phase, moving, mounted),
-            )?);
+            )?;
+            if mounted {
+                // The displacement of the mount moves both and replaces the one of the rider.
+                let displacement = |look_type| {
+                    assets
+                        .index
+                        .outfit_preview(look_type, moving)
+                        .map_or([0; 2], |outfit| {
+                            [outfit.displacement_x as i32, outfit.displacement_y as i32]
+                        })
+                };
+                let [mount, own] = [displacement(mount), displacement(*look_type)];
+                for (at, _) in &mut cells {
+                    *at = [at[0] - mount[0], at[1] - mount[1]];
+                }
+                for (at, _) in &mut rider {
+                    *at = [at[0] + own[0] - mount[0], at[1] + own[1] - mount[1]];
+                }
+            }
+            cells.extend(rider);
             Some(cells)
         });
         let (mut slots, retired) = self.outfits.remove(&key).map_or_else(
@@ -307,9 +330,9 @@ impl PresentationCache {
                 i32::from(position.floor),
             );
             placement.count = count;
-            let entry = index
-                .resolve(sheets, u32::from(appearance.get()), placement)
-                .ok()?;
+            let id = u32::from(appearance.get());
+            let phase = index.get(id)?.looped_phase(0);
+            let entry = index.resolve_phase(sheets, id, placement, phase).ok()?;
             if entry.cells.is_empty() {
                 return None;
             }
@@ -565,6 +588,128 @@ mod outfit_tests {
                 .outfit(Some(&oteryn_session::Look::EmptyOutfit), 2)
                 .is_empty()
         );
+        Ok(())
+    }
+
+    fn with_artwork() -> Result<PresentationCache, BatchError> {
+        let mut cache = PresentationCache::default();
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        cache.begin(World::builtin()?.atlas(), Some(root));
+        Ok(cache)
+    }
+
+    /// `Creature::draw`: effect 13 without its first and last phase, 75 ms for each.
+    #[test]
+    fn an_invisible_actor_shimmers_without_an_end() -> Result<(), BatchError> {
+        let mut cache = with_artwork()?;
+        let look = oteryn_session::Look::EmptyOutfit;
+        let mut cells = |clock: u64| -> Option<Vec<u16>> {
+            let draws = cache.disguise(Some(&look), clock)?;
+            Some(draws.iter().map(|draw| draw.cell).collect())
+        };
+        let first = cells(0).ok_or(BatchError::InvalidView)?;
+        assert!(!first.is_empty());
+        assert_eq!(cells(74), Some(first.clone()));
+        assert_ne!(cells(75), Some(first.clone()));
+        let again = (2..40).find(|phase| cells(phase * 75).as_ref() == Some(&first));
+        assert!(again.is_some(), "the shimmer starts over");
+        Ok(())
+    }
+
+    /// The look of an actor names the definition of the item; its sprite comes from the world.
+    #[test]
+    fn an_actor_disguised_as_an_item_looks_like_that_item() -> Result<(), BatchError> {
+        let mut cache = with_artwork()?;
+        let look = oteryn_session::Look::Item { definition_ref: 42 };
+        assert!(cache.disguise(Some(&look), 0).is_none(), "not seen yet");
+        cache.note_item(42, 39529);
+        let draws = cache
+            .disguise(Some(&look), 0)
+            .ok_or(BatchError::InvalidView)?;
+        assert!(!draws.is_empty() && draws.iter().all(|draw| draw.cell > MARKER_CELL));
+        Ok(())
+    }
+
+    /// An object whose animation runs a counted number of times shows its last phase.
+    #[test]
+    fn a_counted_animation_rests_on_its_last_phase() -> Result<(), BatchError> {
+        const COUNTED: u16 = 4010;
+        let mut cache = with_artwork()?;
+        let at = oteryn_session::ActorPosition {
+            x: 0,
+            y: 0,
+            floor: 7,
+        };
+        let id = std::num::NonZeroU16::new(COUNTED).ok_or(BatchError::InvalidView)?;
+        let draws = cache.world_item(id, at, 1).ok_or(BatchError::InvalidView)?;
+        let shown: Vec<_> = draws
+            .iter()
+            .map(|draw| {
+                let from = usize::from(draw.cell) * CELL_RGBA_BYTES;
+                cache.pixels[from..from + CELL_RGBA_BYTES].to_vec()
+            })
+            .collect();
+        let assets = cache.assets.clone().ok_or(BatchError::InvalidView)?;
+        let mut assets = assets.lock().unwrap_or_else(PoisonError::into_inner);
+        let Assets { index, sheets } = &mut *assets;
+        let phases = index
+            .get(u32::from(COUNTED))
+            .ok_or(BatchError::InvalidView)?
+            .phases;
+        assert!(phases > 1);
+        let last = index
+            .resolve_phase(
+                sheets,
+                u32::from(COUNTED),
+                oteryn_client_assets::Placement::at(0, 0, 7),
+                phases - 1,
+            )
+            .map_err(|_| BatchError::InvalidView)?;
+        let expected: Vec<_> = last
+            .cells
+            .iter()
+            .filter_map(|cell| {
+                sheets
+                    .cell_rgba(cell.sprite_id, cell.cell_x, cell.cell_y)
+                    .ok()
+            })
+            .collect();
+        assert!(shown == expected);
+        Ok(())
+    }
+
+    /// The mount's displacement moves both and stands in for the one of the rider.
+    #[test]
+    fn a_mounted_rider_follows_the_displacement_of_the_mount() -> Result<(), BatchError> {
+        let mut cache = with_artwork()?;
+        let assets = cache.assets.clone().ok_or(BatchError::InvalidView)?;
+        let displacement = |look_type| {
+            let assets = assets.lock().unwrap_or_else(PoisonError::into_inner);
+            assets
+                .index
+                .outfit_preview(look_type, false)
+                .map(|look| [look.displacement_x as i32, look.displacement_y as i32])
+        };
+        let rider = 128;
+        let own = displacement(rider).ok_or(BatchError::InvalidView)?;
+        let mount = (368..=700)
+            .find(|id| displacement(*id).is_some_and(|mount| mount != own))
+            .ok_or(BatchError::InvalidView)?;
+        let shift = displacement(mount).ok_or(BatchError::InvalidView)?;
+        let look = oteryn_session::Look::Outfit {
+            look_type: rider,
+            colours: [0; 4],
+            addons: 0,
+        };
+        let draws = cache.animated_outfit(Some(&look), 2, (0, None), mount, None);
+        let on_grid = |draw: Option<&Draw>, times: i32| {
+            draw.is_some_and(|draw| {
+                [0, 1].map(|axis| (draw.offset[axis] + times * shift[axis]) % 32) == [0; 2]
+            })
+        };
+        assert!(on_grid(draws.first(), 2), "the mount: {draws:?}, {shift:?}");
+        assert!(on_grid(draws.last(), 1), "the rider: {draws:?}, {shift:?}");
+        assert_eq!(cache.displacements(Some(&look), mount), [own, shift]);
         Ok(())
     }
 }

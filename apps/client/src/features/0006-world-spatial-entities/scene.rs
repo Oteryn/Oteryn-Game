@@ -32,6 +32,21 @@ fn npc_look(name: &str) -> Option<oteryn_session::Look> {
     })
 }
 
+/// NPCs have no health to lose.
+fn dead(entity: &oteryn_session::WorldSpatialEntity) -> bool {
+    entity.kind != oteryn_session::EntityKind::Npc
+        && matches!(
+            entity.detail,
+            EntityDetail::Actor {
+                health_percent: 0,
+                ..
+            } | EntityDetail::ActorWithIcons {
+                health_percent: 0,
+                ..
+            }
+        )
+}
+
 impl Scene {
     pub(crate) fn set_starter_colours(&mut self, starter: bool) -> bool {
         std::mem::replace(&mut self.cache.starter_colours, starter) != starter
@@ -168,6 +183,11 @@ impl Scene {
         if !same_atlas || (!same_world && next.cache.crowded()) {
             next.cache.reset_atlas();
         }
+        if !same_world {
+            for (definition, appearance) in &next.world.item_sprites {
+                next.cache.note_item(*definition, *appearance);
+            }
+        }
         next.stack_depth = self.stack_depth;
         next.own_identity = self.own_identity;
         next.drome_hazards = std::mem::take(&mut self.drome_hazards);
@@ -231,6 +251,8 @@ impl Scene {
         self.actor_draws.clear();
         self.object_draws.clear();
         self.own_draws = None;
+        self.own_anchor = [0; 2];
+        self.lying.clear();
         self.names.clear();
         self.name_slots.clear();
         self.name_entities.clear();
@@ -246,6 +268,10 @@ impl Scene {
         let object_floors = self.world.all_draw_floors();
         #[cfg(not(bevy_shell))]
         let object_floors = self.world.draw_floors();
+        let now = self.actor_clocks.now;
+        let clock_ms = now
+            .saturating_duration_since(World::animation_epoch(now))
+            .as_millis() as u64;
         for entry in entries {
             let entity = oteryn_client_ui::native_creature_icons::project(&entry.entity);
             if let EntityDetail::ObjectWithAppearance {
@@ -265,6 +291,8 @@ impl Scene {
                 {
                     continue;
                 }
+                self.cache
+                    .note_item(item_definition_ref, appearance_id.get());
                 let shift = i32::from(floor) - i32::from(entity.position.floor);
                 let draw_floor = if shift == 0 {
                     i32::from(floor)
@@ -285,6 +313,10 @@ impl Scene {
                         y,
                         floor: draw_floor,
                     };
+                    let lying = self.cache.lying(appearance_id.get());
+                    if lying != [0; 2] {
+                        self.lying.push((projected, lying));
+                    }
                     self.object_draws
                         .push((projected, item_definition_ref, draws));
                 }
@@ -363,13 +395,15 @@ impl Scene {
                 }
                 _ => None,
             };
-            let mut draws = self.cache.animated_outfit(
-                fallback.as_ref().or(entry.look.as_ref()),
-                direction,
-                gait,
-                mount,
-                Some(entity.entity),
-            );
+            let look = fallback.as_ref().or(entry.look.as_ref());
+            let [displacement, anchor] = self.cache.displacements(look, mount);
+            let mut draws = match self.cache.disguise(look, clock_ms) {
+                Some(draws) => draws,
+                None => {
+                    self.cache
+                        .animated_outfit(look, direction, gait, mount, Some(entity.entity))
+                }
+            };
             if !is_own {
                 for draw in &mut draws {
                     draw.offset[0] += offset[0].round() as i32;
@@ -378,34 +412,29 @@ impl Scene {
             }
             if is_own {
                 self.own_draws = Some(draws);
+                self.own_anchor = anchor;
             } else {
+                let stride = self.actor_clocks.step(entity.entity).map_or_else(
+                    || painter::Stride::standing(tile),
+                    |step| painter::Stride::walking(tile, step, offset, anchor),
+                );
                 self.actor_draws.push(ActorDraw {
                     residual: offset.map(|x| x - x.round()),
-                    #[cfg(bevy_shell)]
                     entity: entity.entity,
                     floor: draw_floor,
                     tile,
-                    painted: floor_lighting::painter_tile(tile, offset.map(|v| v / 32.)),
+                    stride,
+                    displacement,
+                    anchor,
+                    dead: dead(entity),
                     draws,
                 });
             }
             if entity.position.floor != floor {
                 continue;
             }
-            // The death pose can precede the removal delta. Keep its artwork,
-            // but retire the label with the corresponding world health bar.
-            if entity.kind == oteryn_session::EntityKind::Creature
-                && matches!(
-                    entity.detail,
-                    EntityDetail::Actor {
-                        health_percent: 0,
-                        ..
-                    } | EntityDetail::ActorWithIcons {
-                        health_percent: 0,
-                        ..
-                    }
-                )
-            {
+            // No health can precede the removal delta: the actor is gone with its label and bar.
+            if !is_own && dead(entity) {
                 continue;
             }
             let name_group = if is_own {

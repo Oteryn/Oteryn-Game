@@ -163,7 +163,8 @@ fn cl6_forge_marks_reach_native_name_glyphs_and_clear_with_visibility() -> Resul
 }
 
 #[test]
-fn live_outfit_uses_server_look_and_empty_outfit_suppresses_pixels() -> Result<(), BatchError> {
+fn live_outfit_uses_server_look_and_empty_outfit_shows_the_invisibility_effect()
+-> Result<(), BatchError> {
     let tile = TileCoord::new(100, 200);
     let mut scene =
         Scene::centered_on(Arc::new(World::builtin()?), None, tile, StepDir::South, &[])?;
@@ -227,7 +228,16 @@ fn live_outfit_uses_server_look_and_empty_outfit_suppresses_pixels() -> Result<(
 
     entry.look = Some(oteryn_session::Look::EmptyOutfit);
     scene.set_presentations_from(&[entry.clone()], 0, None)?;
-    assert!(scene.actor_draws[0].draws.is_empty());
+    let shown = &scene.actor_draws[0].draws;
+    let mut poof = scene.cache.clone();
+    let poof: std::collections::BTreeSet<_> = (0..2_000)
+        .step_by(25)
+        .filter_map(|elapsed| poof.visual(13, false, elapsed, [0; 2]))
+        .flatten()
+        .map(|draw| draw.cell)
+        .collect();
+    assert!(!shown.is_empty(), "an invisible actor shimmers");
+    assert!(shown.iter().all(|draw| poof.contains(&draw.cell)));
     entry.entity.position.floor = 1;
     scene.set_presentations_from(&[entry], 0, None)?;
     assert_eq!(scene.name_count(), 0);

@@ -67,7 +67,11 @@ fn coloured(addons: u32) -> Result<(Vec<Art>, [[usize; 4]; 3]), Failure> {
                     }
                 }
             }
-            art.push(Art { direction, cells });
+            art.push(Art {
+                direction,
+                displacement: [look.displacement_x as i32, look.displacement_y as i32],
+                cells,
+            });
         }
     }
     Ok((art, counts))

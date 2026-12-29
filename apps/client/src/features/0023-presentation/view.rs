@@ -25,7 +25,7 @@ mod floors;
 pub(crate) use actor_hud::health_rgb;
 use super::state::{MAX_VISUAL_CUES, VISUAL_LIFETIME, VisualCue};
 use crate::play::PlayView;
-use crate::scene::HudIconCells;
+use crate::scene::{ActorSquares, HudIconCells, Square, palette_uv};
 use oteryn_client_assets::tibia_graphics::{GameFont, Glyph};
 use oteryn_renderer::{AtlasImage, BatchError, QuadInstance, SpriteBatch, TileCoord, TileView};
 use oteryn_session::{PresentationColor, PresentationEventKind, PresentationValue};
@@ -122,6 +122,14 @@ fn game_text(
     Ok(())
 }
 
+fn actor_square(actor: &oteryn_session::WorldSpatialEntity, square: Square) -> ActorSquares {
+    ActorSquares {
+        entity: actor.entity,
+        tile: TileCoord::new(actor.position.x, actor.position.y),
+        squares: vec![square],
+    }
+}
+
 /// Whether the square around an attacker is still drawn at `now`, after its hit at `hit`.
 fn attack_square_visible(hit: Instant, now: Instant) -> bool {
     now.saturating_duration_since(hit)
@@ -164,7 +172,7 @@ fn pixel_rgb(
     atlas: &AtlasImage,
     position: [f32; 2],
     size: [f32; 2],
-    [r, g, b]: [u8; 3],
+    levels: [u8; 3],
 ) -> Result<(), BatchError> {
     let (width, height) = view.viewport_px();
     if position[0] < 0.0
@@ -174,20 +182,13 @@ fn pixel_rgb(
     {
         return Ok(());
     }
-    let index = u32::from(r) * 36 + u32::from(g) * 6 + u32::from(b);
-    let cell = u32::from(oteryn_renderer::world::PALETTE_CELL);
-    let columns = atlas.width() / atlas.cell_px();
-    let x = (cell % columns) * atlas.cell_px() + index % atlas.cell_px();
-    let y = (cell / columns) * atlas.cell_px() + index / atlas.cell_px();
-    let u = (x as f32 + 0.5) / atlas.width() as f32;
-    let v = (y as f32 + 0.5) / atlas.height() as f32;
     if batch.len() == oteryn_renderer::MAX_BATCH_QUADS {
         return Ok(());
     }
     batch.push_quad(QuadInstance {
         position,
         size,
-        uv: [u, v, u, v],
+        uv: palette_uv(atlas, levels),
     })
 }
 

@@ -67,6 +67,8 @@ struct SpriteInfoMsg {
 
 #[derive(Clone, PartialEq, Message)]
 struct AnimationMsg {
+    #[prost(uint32, optional, tag = "5")]
+    loop_count: Option<u32>,
     #[prost(message, repeated, tag = "6")]
     sprite_phase: Vec<PhaseMsg>,
 }
@@ -121,6 +123,8 @@ struct FlagsMsg {
     shift: Option<ShiftMsg>,
     #[prost(message, optional, tag = "27")]
     height: Option<HeightMsg>,
+    #[prost(bool, optional, tag = "28")]
+    lying_object: Option<bool>,
     #[prost(bool, optional, tag = "39")]
     topeffect: Option<bool>,
 }
@@ -182,6 +186,8 @@ pub struct Appearance {
     pub phases: u32,
     /// Validated mean duration per phase, milliseconds.
     pub phase_ms: Vec<u32>,
+    /// The animation runs a counted number of times and then rests on its last phase.
+    pub counted: bool,
     /// Sprite ids ordered `[phase][depth][height][width][layer]`; 0 is an empty cell.
     pub sprite_ids: Vec<u32>,
     pub displacement_x: u32,
@@ -194,6 +200,8 @@ pub struct Appearance {
     /// This effect is drawn over the other effects of its tile.
     pub top_effect: bool,
     pub stackable: bool,
+    /// A corpse lying over the tiles north west of its own.
+    pub lying: bool,
     pub fluid: bool,
     /// Hangs on a wall hook; its pattern follows the hook of the tile it is on.
     pub hangable: bool,
@@ -345,6 +353,10 @@ fn convert_movement(id: u32, object: &AppearanceMsg) -> Option<Appearance> {
 fn convert(id: u32, object: AppearanceMsg) -> Option<Appearance> {
     let info = object.frame_group.into_iter().next()?.sprite_info?;
     let flags = object.flags.unwrap_or_default();
+    let counted = info
+        .animation
+        .as_ref()
+        .is_some_and(|animation| animation.loop_count.unwrap_or(0) > 0);
     let phase_ms: Vec<u32> = info.animation.map_or_else(Vec::new, |animation| {
         animation
             .sprite_phase
@@ -405,6 +417,7 @@ fn convert(id: u32, object: AppearanceMsg) -> Option<Appearance> {
         layers,
         phases,
         phase_ms,
+        counted,
         sprite_ids: info.sprite_id,
         displacement_x,
         displacement_y,
@@ -415,6 +428,7 @@ fn convert(id: u32, object: AppearanceMsg) -> Option<Appearance> {
         on_top: flags.top.unwrap_or(false),
         top_effect: flags.topeffect.unwrap_or(false),
         stackable: flags.cumulative.unwrap_or(false),
+        lying: flags.lying_object.unwrap_or(false),
         fluid: flags.liquidcontainer.unwrap_or(false) || flags.liquidpool.unwrap_or(false),
         hangable: flags.hang.unwrap_or(false),
         hook: match flags.hook.and_then(|hook| hook.direction) {

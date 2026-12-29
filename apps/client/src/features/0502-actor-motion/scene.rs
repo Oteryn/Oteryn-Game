@@ -63,6 +63,13 @@ impl Scene {
 }
 
 impl ActorClocks {
+    /// The direction of the step that `entity` is walking now.
+    pub(super) fn step(&self, entity: EntityRef) -> Option<[i32; 2]> {
+        let clock = self.entries.get(&entity)?;
+        let glide = clock.glide?;
+        (!glide.finished(self.now.saturating_duration_since(clock.since))).then(|| glide.step())
+    }
+
     pub(super) fn sample(
         &mut self,
         entity: &WorldSpatialEntity,

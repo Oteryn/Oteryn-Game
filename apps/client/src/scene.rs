@@ -6,9 +6,7 @@
 
 use crate::input::{StepDir, TargetKind, Targetable};
 use crate::map::{BLACK_CELL, Draw, MARKER_CELL, MAX_TILE_DRAWS, SCAN_MARGIN, World};
-use oteryn_client_simulation::scene::{
-    scene_origin, visit_scene_entities_scrolled as visit_scene_entities,
-};
+use oteryn_client_simulation::scene::{scan_tiles, scene_origin};
 use oteryn_renderer::{
     AtlasImage, BatchError, MAX_BATCH_QUADS, SpriteBatch, TileBatch, TileCoord, TileView,
 };
@@ -32,12 +30,17 @@ const _: () = assert!(
 #[derive(Clone, Debug)]
 struct ActorDraw {
     residual: [f32; 2],
-    #[cfg(bevy_shell)]
     entity: oteryn_session::EntityRef,
     floor: i16,
     tile: TileCoord,
-    /// The tile in whose painter turn the actor is drawn: between two tiles, the later one.
-    painted: TileCoord,
+    /// Where the actor is on its step.
+    stride: painter::Stride,
+    /// The displacement of its outfit.
+    displacement: [i32; 2],
+    /// The displacement its name and bar follow: the one of its mount, if it has one.
+    anchor: [i32; 2],
+    /// Without health it is not drawn.
+    dead: bool,
     draws: Vec<Draw>,
 }
 
@@ -81,9 +84,13 @@ pub struct Scene {
     cache: appearance_cache::PresentationCache,
     own_identity: Option<[u8; 16]>,
     own_draws: Option<Vec<Draw>>,
+    own_anchor: [i32; 2],
     actor_draws: Vec<ActorDraw>,
     object_draws: Vec<(oteryn_session::ActorPosition, u32, Vec<Draw>)>,
-    pub(crate) floor_visuals: Vec<(i16, Vec<oteryn_renderer::QuadInstance>, u8)>,
+    /// The tiles a corpse lying on this one covers, west and north.
+    lying: Vec<(oteryn_session::ActorPosition, [i32; 2])>,
+    pub(crate) floor_visuals: Vec<FloorVisual>,
+    pub(crate) actor_squares: Vec<ActorSquares>,
     names: Vec<(TileCoord, appearance_cache::NameLabel)>,
     name_entities: Vec<oteryn_session::EntityRef>,
     name_slots: Vec<name_layout::Slot>,
@@ -174,10 +181,13 @@ impl Scene {
             cache: appearance_cache::PresentationCache::default(),
             own_identity: None,
             own_draws: None,
+            own_anchor: [0; 2],
             actor_draws: Vec::new(),
             object_draws: Vec::new(),
+            lying: Vec::new(),
             actor_clocks: actor_motion::ActorClocks::default(),
             floor_visuals: Vec::new(),
+            actor_squares: Vec::new(),
             names: Vec::new(),
             name_entities: Vec::new(),
             name_slots: Vec::new(),
@@ -374,6 +384,8 @@ mod live_entities;
 #[path = "features/local-minimap/scene.rs"]
 mod minimap;
 mod name_layout;
+pub(crate) mod painter;
+pub(crate) use painter::{ActorSquares, FloorVisual, Square, palette_uv};
 #[path = "features/local-reference-preferences/scene_hud.rs"]
 mod reference_hud;
 

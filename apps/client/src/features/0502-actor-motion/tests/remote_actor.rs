@@ -76,6 +76,8 @@ fn pattern(direction: StepDirection) -> u32 {
 /// One animation frame of an outfit: its cells, offset from the tile in unscaled pixels.
 struct Art {
     direction: u32,
+    /// How far north west of its tile the outfit is drawn.
+    displacement: [i32; 2],
     cells: Vec<([i32; 2], Vec<u8>)>,
 }
 
@@ -109,7 +111,11 @@ fn artwork(
                         ));
                     }
                 }
-                art.push(Art { direction, cells });
+                art.push(Art {
+                    direction,
+                    displacement: [look.displacement_x as i32, look.displacement_y as i32],
+                    cells,
+                });
             }
         }
     }

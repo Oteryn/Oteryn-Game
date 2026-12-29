@@ -420,7 +420,9 @@ fn green_bars(app: &App) -> Vec<([f32; 2], [f32; 2])> {
         .sprites()
         .instances()
         .iter()
-        .filter(|quad| [[side, 2.], [2., side]].contains(&quad.size) && green(quad.uv))
+        .filter(|quad| {
+            [[side, side / 16.], [side / 16., side]].contains(&quad.size) && green(quad.uv)
+        })
         .map(|quad| (quad.position, quad.size))
         .collect()
 }

@@ -267,10 +267,12 @@ fn a_walking_actor_is_painted_after_the_ground_it_leaves() -> Result<(), BatchEr
             cell,
             offset: [0, 0],
         }],
+        flat: 1,
+        ground: 1,
         elevation,
         ..MapTile::default()
     };
-    // The tiles differ in height; walking must not make the actor hop between them.
+    // The tiles differ in height; the one that paints the actor lifts it.
     let tiles = (-12..=12)
         .flat_map(|y| (-12..=12).map(move |x| ((x, y), ground(BLACK_CELL, (x + 2 * y) & 7))));
     let world = Arc::new(World::builtin_with(tiles)?);
@@ -299,21 +301,30 @@ fn a_walking_actor_is_painted_after_the_ground_it_leaves() -> Result<(), BatchEr
                 // Where the actor still is, seen from the tile it walks to.
                 let away = [-dx * left, -dy * left];
                 let tile = if own { origin } else { TileCoord::new(2, 1) };
+                let stride = if left == 0 {
+                    painter::Stride::standing(tile)
+                } else {
+                    let away = away.map(|v| v as f32);
+                    painter::Stride::walking(tile, [dx, dy], away, [8; 2])
+                };
                 if own {
+                    scene.own_anchor = [8; 2];
                     scene.own_draws = Some(actor.clone());
                     scene.scroll = away.map(|v| -v as f32 * scale);
                 } else {
                     scene.own_draws = Some(Vec::new());
                     scene.actor_draws.push(ActorDraw {
                         residual: [0.; 2],
-                        #[cfg(bevy_shell)]
                         entity: EntityRef {
                             identity: [7; 16],
                             generation: 1,
                         },
                         floor: scene.world.center().2,
                         tile,
-                        painted: floor_lighting::painter_tile(tile, away.map(|v| v as f32 / 32.)),
+                        stride,
+                        displacement: [8; 2],
+                        anchor: [8; 2],
+                        dead: false,
                         draws: vec![Draw {
                             offset: [actor[0].offset[0] + away[0], actor[0].offset[1] + away[1]],
                             ..actor[0]
@@ -344,7 +355,7 @@ fn a_walking_actor_is_painted_after_the_ground_it_leaves() -> Result<(), BatchEr
                     };
                     [0, 1].map(|axis| quads[i].position[axis] + scroll[axis])
                 };
-                let lift = (tile.x + 2 * tile.y) & 7;
+                let lift = (stride.painted.x + 2 * stride.painted.y) & 7;
                 let [x, y] = scene.view().tile_to_screen(tile);
                 let still = if own { [0; 2] } else { away };
                 let expected = [

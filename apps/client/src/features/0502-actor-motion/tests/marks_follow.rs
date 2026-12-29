@@ -53,12 +53,20 @@ impl Client {
         Ok([before, Instant::now()])
     }
 
-    /// The top left corners of the black squares drawn inside a tile.
-    fn attack_squares(&self) -> Vec<[f32; 2]> {
+    /// How far north west of its tile the outfit of `actor` is drawn, on the screen.
+    fn displaced(&self, actor: &Remote) -> [f32; 2] {
+        let scale = self.view.scene().view().tile_px() as f32 / 32.;
+        let displacement = actor.art.first().map_or([0; 2], |art| art.displacement);
+        displacement.map(|by| by as f32 * scale)
+    }
+
+    /// Where `actor` is, for each black square drawn around it: 28 source pixels wide, two
+    /// inside its picture and two thick.
+    fn attack_squares(&self, actor: &Remote) -> Vec<[f32; 2]> {
         let scene = self.view.scene();
-        let side = scene.view().tile_px() as f32;
-        let edge = (side / 16.).max(2.);
-        let inner = side - 2. * edge;
+        let scale = scene.view().tile_px() as f32 / 32.;
+        let [edge, inner] = [2. * scale, 28. * scale];
+        let [left, top] = self.displaced(actor);
         let quads = scene.sprites().instances();
         let bar = |at: [f32; 2], size: [f32; 2]| {
             quads.iter().any(|quad| {
@@ -67,24 +75,25 @@ impl Client {
                     && texel(scene.atlas(), quad.uv) == [0, 0, 0, 255]
             })
         };
-        quads
-            .iter()
-            .filter(|quad| quad.size == [inner, edge])
-            .map(|quad| quad.position)
-            .filter(|&[x, y]| {
-                bar([x, y], [inner, edge])
-                    && bar([x, y + inner - edge], [inner, edge])
-                    && bar([x, y], [edge, inner])
-                    && bar([x + inner - edge, y], [edge, inner])
-            })
-            .map(|[x, y]| [x - edge, y - edge])
-            .collect()
+        let mut squares: Vec<[f32; 2]> = Vec::new();
+        for quad in quads.iter().filter(|quad| quad.size == [inner, edge]) {
+            let [x, y] = quad.position;
+            if bar([x, y], [inner, edge])
+                && bar([x, y + inner - edge], [inner, edge])
+                && bar([x, y], [edge, inner])
+                && bar([x + inner - edge, y], [edge, inner])
+            {
+                squares.push([x - edge + left, y - edge + top]);
+            }
+        }
+        squares
     }
 
-    /// The top left corner of the drawn target frame.
-    pub(super) fn target_frame(&self) -> Result<[f32; 2], Failure> {
+    /// Where the target frame shows that `actor` is.
+    pub(super) fn target_frame(&self, actor: &Remote) -> Result<[f32; 2], Failure> {
         let scene = self.view.scene();
         let side = scene.view().tile_px() as f32;
+        let edge = side / 16.;
         let edges = |size: [f32; 2]| -> Vec<[f32; 2]> {
             scene
                 .sprites()
@@ -94,13 +103,17 @@ impl Client {
                 .map(|quad| quad.position)
                 .collect()
         };
-        match (edges([side, 2.]).as_slice(), edges([2., side]).as_slice()) {
+        match (
+            edges([side, edge]).as_slice(),
+            edges([edge, side]).as_slice(),
+        ) {
             ([top, bottom], [left, right])
                 if near(*top, *left)
-                    && near(*bottom, [top[0], top[1] + side - 2.])
-                    && near(*right, [left[0] + side - 2., left[1]]) =>
+                    && near(*bottom, [top[0], top[1] + side - edge])
+                    && near(*right, [left[0] + side - edge, left[1]]) =>
             {
-                Ok(*top)
+                let displaced = self.displaced(actor);
+                Ok([top[0] + displaced[0], top[1] + displaced[1]])
             }
             other => Err(format!("the target frame is drawn as {other:?}").into()),
         }
@@ -140,7 +153,7 @@ fn target_frame_and_health_bar_follow_a_gliding_creature() -> TestResult {
         let start = Instant::now();
         client.frame(start)?;
         let from = client.tile(&rat);
-        assert!(near(client.target_frame()?, from));
+        assert!(near(client.target_frame(&rat)?, from));
         let (bar, health) = client.health_bar()?;
         assert_eq!(health, 100);
         let above = [bar[0] - from[0], bar[1] - from[1]];
@@ -159,7 +172,7 @@ fn target_frame_and_health_bar_follow_a_gliding_creature() -> TestResult {
             client.frame(start + Duration::from_millis(u64::from(elapsed)))?;
             let part = elapsed as f32 / STEP_MS as f32;
             let at = [from[0] + (to[0] - from[0]) * part, from[1]];
-            let frame = client.target_frame()?;
+            let frame = client.target_frame(&rat)?;
             assert!(
                 near(frame, at),
                 "{elapsed} ms into the step the target frame is at {frame:?}, not {at:?}"
@@ -180,7 +193,7 @@ fn target_frame_and_health_bar_follow_a_gliding_creature() -> TestResult {
         let (bar, health) = client.health_bar()?;
         assert_eq!(health, 40);
         assert!(near(bar, [to[0] + above[0], to[1] + above[1]]));
-        assert!(near(client.target_frame()?, to));
+        assert!(near(client.target_frame(&rat)?, to));
         Ok(())
     }
     run(scenario)
@@ -216,13 +229,13 @@ fn a_square_marks_the_attacker_glides_with_it_and_goes() -> TestResult {
             .tick(&client.link)
             .map_err(|end| format!("{end:?}"))?;
         client.frame(Instant::now())?;
-        assert_eq!(client.attack_squares(), Vec::<[f32; 2]>::new());
+        assert_eq!(client.attack_squares(&rat), Vec::<[f32; 2]>::new());
 
         // Only the one who hit is marked.
         let [before, after] = client.wounded_by(&rat).await?;
         client.frame(after)?;
         let from = client.tile(&rat);
-        let squares = client.attack_squares();
+        let squares = client.attack_squares(&rat);
         assert!(
             matches!(squares.as_slice(), [at] if near(*at, from)),
             "the attacker at {from:?} is marked at {squares:?}"
@@ -236,19 +249,26 @@ fn a_square_marks_the_attacker_glides_with_it_and_goes() -> TestResult {
             client.frame(after + Duration::from_millis(u64::from(elapsed)))?;
             let part = elapsed as f32 / STEP_MS as f32;
             let at = [from[0] + (to[0] - from[0]) * part, from[1]];
-            let squares = client.attack_squares();
+            let squares = client.attack_squares(&rat);
             assert!(
                 matches!(squares.as_slice(), [square] if near(*square, at)),
                 "{elapsed} ms into the step the square is at {squares:?}, not {at:?}"
             );
-            assert!(near(client.target_frame()?, at));
+            assert!(near(client.target_frame(&rat)?, at));
         }
 
         client.frame(before + SQUARE - Duration::from_millis(1))?;
-        assert_eq!(client.attack_squares().len(), 1, "the square lasts a second");
+        assert_eq!(
+            client.attack_squares(&rat).len(),
+            1,
+            "the square lasts a second"
+        );
         client.frame(after + SQUARE)?;
-        assert_eq!(client.attack_squares(), Vec::<[f32; 2]>::new());
-        assert!(near(client.target_frame()?, to), "the target frame stays");
+        assert_eq!(client.attack_squares(&rat), Vec::<[f32; 2]>::new());
+        assert!(
+            near(client.target_frame(&rat)?, to),
+            "the target frame stays"
+        );
         Ok(())
     }
     run_with(wounds(), scenario)
@@ -265,9 +285,9 @@ fn a_new_hit_restarts_the_attack_square() -> TestResult {
         let late = second + SQUARE - Duration::from_millis(1);
         assert!(late > first + SQUARE);
         client.frame(late)?;
-        assert_eq!(client.attack_squares().len(), 1);
+        assert_eq!(client.attack_squares(&rat).len(), 1);
         client.frame(after + SQUARE)?;
-        assert_eq!(client.attack_squares(), Vec::<[f32; 2]>::new());
+        assert_eq!(client.attack_squares(&rat), Vec::<[f32; 2]>::new());
         Ok(())
     }
     run_with(wounds(), scenario)
@@ -284,7 +304,7 @@ fn the_attack_animation_option_hides_the_attack_square() -> TestResult {
             .map_err(|error| format!("{error:?}"))?;
         let [_, after] = client.wounded_by(&rat).await?;
         client.frame(after)?;
-        assert_eq!(client.attack_squares(), Vec::<[f32; 2]>::new());
+        assert_eq!(client.attack_squares(&rat), Vec::<[f32; 2]>::new());
         Ok(())
     }
     run_with(wounds(), scenario)
@@ -292,18 +312,19 @@ fn the_attack_animation_option_hides_the_attack_square() -> TestResult {
 
 impl Client {
     /// The colours of the target frame's four edges, once the frame is at `at`.
-    fn frame_colours(&self, at: [f32; 2]) -> Result<Vec<[u8; 4]>, Failure> {
-        let drawn = self.target_frame()?;
+    fn frame_colours(&self, actor: &Remote, at: [f32; 2]) -> Result<Vec<[u8; 4]>, Failure> {
+        let drawn = self.target_frame(actor)?;
         if !near(drawn, at) {
             return Err(format!("the target frame is at {drawn:?}, not {at:?}").into());
         }
         let scene = self.view.scene();
         let side = scene.view().tile_px() as f32;
+        let edge = side / 16.;
         Ok(scene
             .sprites()
             .instances()
             .iter()
-            .filter(|quad| [[side, 2.], [2., side]].contains(&quad.size))
+            .filter(|quad| [[side, edge], [edge, side]].contains(&quad.size))
             .map(|quad| texel(scene.atlas(), quad.uv))
             .collect())
     }
@@ -324,7 +345,10 @@ fn a_red_square_marks_the_creature_the_server_confirms_as_target() -> TestResult
         use wire::attack;
         client.show_combat_frames()?;
         client.frame(Instant::now())?;
-        assert!(client.target_frame().is_err(), "a frame before the attack");
+        assert!(
+            client.target_frame(&rat).is_err(),
+            "a frame before the attack"
+        );
         let target = rat.entity.entity;
         let state = attack::encode_actor_combat_state(&attack::ActorCombatState {
             target: Some(target),
@@ -344,7 +368,7 @@ fn a_red_square_marks_the_creature_the_server_confirms_as_target() -> TestResult
             .await?;
         client.frame(Instant::now())?;
         let red = [0xFF, 0, 0, 0xFF];
-        assert_eq!(client.frame_colours(client.tile(&rat))?, [red; 4]);
+        assert_eq!(client.frame_colours(&rat, client.tile(&rat))?, [red; 4]);
         Ok(())
     }
     let setup = Setup {
@@ -364,7 +388,65 @@ fn a_green_square_marks_the_followed_creature() -> TestResult {
         client.tick()?;
         client.frame(Instant::now())?;
         let green = [0, 0xFF, 0, 0xFF];
-        assert_eq!(client.frame_colours(client.tile(&rat))?, [green; 4]);
+        assert_eq!(client.frame_colours(&rat, client.tile(&rat))?, [green; 4]);
+        Ok(())
+    }
+    run(scenario)
+}
+
+/// `Creature::draw`: the squares are drawn before the sprite, so the sprite covers them.
+#[test]
+fn the_creature_is_painted_over_its_own_squares() -> TestResult {
+    async fn scenario(mut client: Client, [rat, _]: [Remote; 2]) -> TestResult {
+        client.show_combat_frames()?;
+        lock(&client.link.mailbox).battle.combat = Some(oteryn_session::ActorCombatState {
+            target: Some(rat.entity.entity),
+            modes: oteryn_session::FightModes::DEFAULT,
+            in_fight: true,
+        });
+        client.tick()?;
+        let [_, after] = client.wounded_by(&rat).await?;
+        client.frame(after)?;
+        assert_eq!(client.attack_squares(&rat).len(), 1);
+        let scene = client.view.scene();
+        let side = scene.view().tile_px() as f32;
+        let quads = scene.sprites().instances();
+        let last_edge = quads
+            .iter()
+            .rposition(|quad| quad.size.contains(&(side / 16.)))
+            .ok_or("no square")?;
+        let artwork: Vec<_> = rat.art.iter().flat_map(|art| &art.cells).collect();
+        let first_cell = quads
+            .iter()
+            .position(|quad| {
+                quad.size == [side; 2] && {
+                    let shown = quad_rgba(scene.atlas(), quad.uv);
+                    shown.iter().skip(3).step_by(4).any(|alpha| *alpha != 0)
+                        && artwork.iter().any(|(_, rgba)| *rgba == shown)
+                }
+            })
+            .ok_or("no rat")?;
+        assert!(
+            last_edge < first_cell,
+            "the square is quad {last_edge}, the rat starts at {first_cell}"
+        );
+        Ok(())
+    }
+    run_with(wounds(), scenario)
+}
+
+/// `Creature::draw` returns at once for a creature without health.
+#[test]
+fn a_creature_without_health_is_gone_before_the_server_removes_it() -> TestResult {
+    async fn scenario(mut client: Client, [mut rat, _]: [Remote; 2]) -> TestResult {
+        client.frame(Instant::now())?;
+        assert_eq!(rat.sightings(&client.view)?.len(), 1);
+        if let EntityDetail::Actor { health_percent, .. } = &mut rat.entity.detail {
+            *health_percent = 0;
+        }
+        client.receive(&rat).await?;
+        client.frame(Instant::now())?;
+        assert!(rat.sightings(&client.view)?.is_empty(), "it still stands");
         Ok(())
     }
     run(scenario)

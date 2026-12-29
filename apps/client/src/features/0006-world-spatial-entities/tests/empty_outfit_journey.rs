@@ -65,7 +65,11 @@ async fn replay_outfits(capture: &Capture) -> Result<(), Error> {
             ..Pushed::default()
         })?;
         if hidden {
-            assert_eq!(view.scene().sprites().instances(), baseline);
+            // The artwork shows an invisible actor as the poof effect; without it, as nothing.
+            assert_eq!(
+                view.scene().sprites().instances() != baseline,
+                std::env::var_os(crate::map::ASSET_DIR_ENV).is_some()
+            );
         } else {
             assert!(view.scene().sprites().instances().len() > baseline.len());
         }
