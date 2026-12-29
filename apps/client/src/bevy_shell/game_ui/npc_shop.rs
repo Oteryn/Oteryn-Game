@@ -8,6 +8,8 @@ use bevy::{input_focus::InputFocus, prelude::*, text::EditableText, ui_widgets::
 use oteryn_client_ui::npc_shop::{LiveShop, NpcTradeSide, Quote};
 use oteryn_client_ui_bevy as source;
 mod amount;
+#[cfg(test)]
+mod batch10_options;
 mod conversation;
 #[cfg(test)]
 mod player_click_tests;

@@ -922,6 +922,8 @@ fn private_channel_reentry_deduplicates_membership_and_replayed_message()
     Ok(())
 }
 
+#[path = "tests/batch10_console.rs"]
+mod batch10_console;
 #[path = "tests/batch9_channels.rs"]
 mod batch9_channels;
 #[path = "tests/batch9_server_log.rs"]

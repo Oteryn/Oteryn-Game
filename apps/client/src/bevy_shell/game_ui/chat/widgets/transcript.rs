@@ -95,7 +95,10 @@ pub(in crate::bevy_shell::game_ui::chat) fn transcript_rows(
             if let Some(scope) =
                 crate::play::feature_0007_chat::view::transcript_notice_scope(console)
             {
-                rows.extend(notice_rows(console, scope).into_iter().map(plain));
+                let notices = notice_rows(console, scope);
+                let limit = usize::from(console.presentation.limit);
+                let oldest = notices.len().saturating_sub(limit);
+                rows.extend(notices.into_iter().skip(oldest).map(plain));
             }
         }
     }

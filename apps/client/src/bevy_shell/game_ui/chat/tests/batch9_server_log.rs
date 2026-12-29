@@ -18,7 +18,7 @@ use oteryn_session::test_support::wire::{
 const SERVER_LOG: Tab = Tab::Channel(ChannelTab::ServerLog);
 const LOOT: Tab = Tab::Channel(ChannelTab::Loot);
 
-fn console(size: [u32; 2]) -> TestResult<Live> {
+pub(super) fn console(size: [u32; 2]) -> TestResult<Live> {
     let rooms = chat::encode_chat_rooms(chat::ChatRoomSet::default());
     let combat = attack::encode_actor_combat_state(&attack::ActorCombatState {
         target: None,
@@ -69,7 +69,7 @@ fn status(live: &mut Live, base: u64, text: &str) -> TestResult {
         .push(STATE_DOMAIN_SERVER_MESSAGES, base, 1, &payload)
 }
 
-fn party_loot(live: &mut Live, base: u64, text: &str) -> TestResult {
+pub(super) fn party_loot(live: &mut Live, base: u64, text: &str) -> TestResult {
     let payload = zones_nologout::encode_party_loot_notice(&PartyLootNotice {
         text: text.into(),
         tracker: None,
@@ -105,7 +105,7 @@ fn battle_row(app: &mut App, name: &str) -> Option<Entity> {
 }
 
 /// Shift-clicks "Ally" in the battle list; the server answers with this text.
-fn look(live: &mut Live, text: &str) -> TestResult {
+pub(super) fn look(live: &mut Live, text: &str) -> TestResult {
     live.key(KeyCode::ShiftLeft, Key::Shift, ButtonState::Pressed)?;
     live.client
         .click("the row of Ally", |app| battle_row(app, "Ally"))?;

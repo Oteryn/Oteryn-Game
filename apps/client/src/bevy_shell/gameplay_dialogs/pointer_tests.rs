@@ -26,6 +26,8 @@ use std::num::NonZeroU32;
 use tokio::sync::mpsc::UnboundedReceiver;
 use winit::keyboard::ModifiersState;
 
+mod batch10_browse_field;
+
 const FLOOR: i16 = 7;
 const FRIEND: EntityRef = entity(2);
 /// Another player in view: a command must not name this one.
