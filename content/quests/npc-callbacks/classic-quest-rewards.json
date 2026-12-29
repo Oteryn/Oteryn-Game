@@ -2858,7 +2858,8 @@
       "npc": "oteryn:npc.sven",
       "keywords": [
         "hug",
-        "bear hugging"
+        "bear hugging",
+        "bearhugging"
       ],
       "topic": 0,
       "next_topic": 0,
@@ -2884,7 +2885,8 @@
         "Your last test is to push the mammoth northwest of town. Come back when you succeed."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sven.lua:96-105:sha256:885076bfc128330b5ab9c41599bc6e604e710927b75367f9945d5cd3034bbe95"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sven.lua:96-105:sha256:885076bfc128330b5ab9c41599bc6e604e710927b75367f9945d5cd3034bbe95",
+        "https://tibia.fandom.com/wiki/Barbarian_Test_Quest/Spoiler"
       ],
       "requires_premium": true
     },
@@ -2957,10 +2959,11 @@
       "outfit": null,
       "achievement": "oteryn:achievement/honorary_barbarian",
       "reply": [
-        "You passed all three tests. Welcome as an honorary barbarian."
+        "You passed all three tests. Welcome as an honorary barbarian. You can now become a citizen. Ask Iskan in the north of town about his dogs."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sven.lua:107-115:sha256:885076bfc128330b5ab9c41599bc6e604e710927b75367f9945d5cd3034bbe95"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sven.lua:107-115:sha256:885076bfc128330b5ab9c41599bc6e604e710927b75367f9945d5cd3034bbe95",
+        "https://tibia.fandom.com/wiki/Barbarian_Test_Quest/Spoiler"
       ],
       "completes": true,
       "participants": [

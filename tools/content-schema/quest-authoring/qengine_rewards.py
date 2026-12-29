@@ -1808,7 +1808,7 @@ def build():
         "sven-bear-report",
         ice,
         "sven",
-        ["hug", "bear hugging"],
+        ["hug", "bear hugging", "bearhugging"],
         [storage(stage, 5, 6), storage(barbarian + "mission03", -1, 1, 0)],
     )
     callbacks[-1]["reply"] = [
@@ -1827,7 +1827,7 @@ def build():
         participants=[
             {"quest": "oteryn:quest." + ice, "storage": [storage(stage, 7, 8)]}
         ],
-        reply=["You passed all three tests. Welcome as an honorary barbarian."],
+        reply=["You passed all three tests. Welcome as an honorary barbarian. You can now become a citizen. Ask Iskan in the north of town about his dogs."],
     )
     for name, lines in [
         ("start", "129-143"),
@@ -1842,6 +1842,8 @@ def build():
         callback.update(
             sources=[barbarian_and_library_source("sven", lines)], requires_premium=True
         )
+        if name in ("bear-report", "mammoth-report"):
+            callback["sources"].append("https://tibia.fandom.com/wiki/Barbarian_Test_Quest/Spoiler")
     feathers = prefix + "u11_02/the_first_dragon/feathers"
     first_dragon_victory = (
         "oteryn:quest-progress/chosen-source/the_first_dragon_quest/s5"
