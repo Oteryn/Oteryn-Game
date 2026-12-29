@@ -226,6 +226,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ),
             Class::Potion(potion) => flask_plan(native, carried, item, &potion.empty_flask)
                 .and_then(|flask| {
+                    let (vintage, colours) = bonus
+                        .zip(unix_ms().ok())
+                        .map_or((false, false), |(bonus, at)| bonus.active_at(at));
                     plan_use(
                         command,
                         carried,
@@ -236,13 +239,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             kind: ItemUseKind::Potion,
                             effect: Effect::Potion {
                                 restores: potion.restores.clone(),
-                                percent: if bonus.is_some_and(|bonus| bonus.colours) {
-                                    110
-                                } else {
-                                    100
-                                },
+                                percent: if colours { 110 } else { 100 },
                             },
-                            vintage: bonus.is_some_and(|bonus| bonus.vintage),
+                            vintage,
                             supply: Some(item.definition.clone()),
                         },
                     )

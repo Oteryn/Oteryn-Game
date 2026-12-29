@@ -252,18 +252,20 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         };
         let (Ok(vintage), Ok(colours)) = (
             self.root
-                .with_background_operation(self.root.vintage_potion_bonus(self.world_id))
+                .with_background_operation(self.root.vintage_potion_bonus_until_ms(self.world_id))
                 .await,
             self.root
-                .with_background_operation(self.root.colours_potion_bonus(self.world_id, at))
+                .with_background_operation(
+                    self.root.colours_potion_bonus_until_ms(self.world_id, at),
+                )
                 .await,
         ) else {
             return;
         };
         self.states.potion_bonuses.keep(Bonus {
             read,
-            vintage,
-            colours,
+            vintage_until_ms: vintage,
+            colours_until_ms: colours,
         });
     }
 }

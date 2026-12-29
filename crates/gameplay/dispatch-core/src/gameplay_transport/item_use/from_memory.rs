@@ -145,8 +145,41 @@ const BONUS_LIMIT: Duration = Duration::from_secs(120);
 #[derive(Debug, Clone, Copy)]
 pub struct Bonus {
     pub read: Instant,
-    pub vintage: bool,
-    pub colours: bool,
+    pub vintage_until_ms: Option<i64>,
+    pub colours_until_ms: Option<i64>,
+}
+
+impl Bonus {
+    pub fn active_at(self, now_ms: i64) -> (bool, bool) {
+        (
+            self.vintage_until_ms.is_some_and(|until| now_ms < until),
+            self.colours_until_ms.is_some_and(|until| now_ms < until),
+        )
+    }
+}
+
+#[cfg(test)]
+mod potion_bonus_tests {
+    use super::*;
+
+    #[test]
+    fn cached_potion_bonuses_expire_at_each_reward_deadline() {
+        let cache = PotionBonuses::default();
+        let read = Instant::now();
+        cache.keep(Bonus {
+            read,
+            vintage_until_ms: Some(1_000),
+            colours_until_ms: Some(2_000),
+        });
+        let active = |now_ms| {
+            cache
+                .known(read + Duration::from_millis(1))
+                .map(|bonus| bonus.active_at(now_ms))
+        };
+        assert_eq!(active(999), Some((true, true)));
+        assert_eq!(active(1_000), Some((false, true)));
+        assert_eq!(active(2_000), Some((false, false)));
+    }
 }
 
 /// The world bonuses of potions on this Channel. A leaf lock.
