@@ -166,7 +166,7 @@
     {"npc": "oteryn:npc.gnomespector", "roles": ["regional"]},
     {"npc": "oteryn:npc.gnomewart", "roles": ["regional"]},
     {"npc": "oteryn:npc.gnomilly", "roles": ["regional"]},
-    {"npc": "oteryn:npc.gnominer", "roles": ["regional"]},
+    {"npc": "oteryn:npc.gnominer", "roles": ["regional", "contact_greeting"]},
     {"npc": "oteryn:npc.gnominus", "roles": ["regional"]},
     {"npc": "oteryn:npc.gnomish_operative_gt_m_01", "roles": ["regional"]},
     {"npc": "oteryn:npc.gnomish_operative_raiders", "roles": ["regional"]},

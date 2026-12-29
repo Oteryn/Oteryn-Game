@@ -358,7 +358,7 @@ fn journey() -> TestResult {
                 );
                 assert!(states.load_owned_build(&runtime, actor, session, &build));
             }
-            owner.refresh_quest_session(session, false).await;
+            owner.admit_quest_session(&peer).await;
             members.push((actor, session));
         }
 
