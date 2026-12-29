@@ -6,6 +6,7 @@ use crate::bevy_shell::{
 };
 use bevy::prelude::*;
 
+mod boss_rewards;
 mod every_form;
 mod guild;
 mod guild_bank;
