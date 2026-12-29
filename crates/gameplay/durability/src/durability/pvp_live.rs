@@ -135,6 +135,10 @@ pub struct LivePvpFacts {
 }
 
 impl LivePvpFacts {
+    pub fn starts_aggression(&self) -> bool {
+        !self.same_party && !self.relation.friendly_fire && !self.relation.target_aggressor_of_actor
+    }
+
     /// The harmed Character. PvP writers take their targets in this order.
     pub fn target(&self) -> [u8; 16] {
         self.target
@@ -571,11 +575,11 @@ async fn record_harm_in_transaction(
         && !facts.relation.target_aggressor_of_actor;
     for id in &ids {
         sqlx::query("UPDATE game_character_pvp_state SET logout_block_until=GREATEST(logout_block_until,clock_timestamp()+interval '60 seconds'), pz_block_until=CASE WHEN $5 OR (character_id=encode($2,'hex')::uuid AND NOT $4) THEN GREATEST(pz_block_until,clock_timestamp()+interval '60 seconds') ELSE pz_block_until END, white_skull_until=CASE WHEN character_id=encode($2,'hex')::uuid AND $3 THEN GREATEST(white_skull_until,clock_timestamp()+interval '60 seconds') ELSE white_skull_until END, adventurer_forfeited=adventurer_forfeited OR (character_id=encode($2,'hex')::uuid AND NOT $4 AND NOT $6), revision=revision+1 WHERE character_id=encode($1,'hex')::uuid")
-            .bind(id.as_slice()).bind(facts.attacker.as_slice()).bind(unjustified).bind(facts.relation.target_aggressor_of_actor || ally)
+            .bind(id.as_slice()).bind(facts.attacker.as_slice()).bind(unjustified).bind(!facts.starts_aggression())
             .bind(facts.relation.war_between || facts.world == WorldPvpType::RetroOpen).bind(facts.world.is_retro()).execute(&mut **tx).await?;
     }
     // Defensive hits must not grant the initiator a reverse retaliation right.
-    if !ally && !facts.relation.target_aggressor_of_actor {
+    if facts.starts_aggression() {
         sqlx::query("DELETE FROM game_character_pvp_aggression WHERE attacker=encode($1,'hex')::uuid AND target IN(SELECT target FROM game_character_pvp_aggression WHERE attacker=encode($1,'hex')::uuid AND (until_at<=clock_timestamp() OR attacker_placement<>$2 OR scope_generation<>$3::text::numeric) ORDER BY until_at LIMIT 64 FOR UPDATE)")
         .bind(facts.attacker.as_slice()).bind(facts.actor_placement.as_slice()).bind(authority.scope_generation().to_string()).execute(&mut **tx).await?;
         let full:bool=sqlx::query_scalar("SELECT (SELECT count(*) FROM game_character_pvp_aggression WHERE attacker=encode($1,'hex')::uuid)>=64 AND NOT EXISTS(SELECT 1 FROM game_character_pvp_aggression WHERE attacker=encode($1,'hex')::uuid AND target=encode($2,'hex')::uuid)")

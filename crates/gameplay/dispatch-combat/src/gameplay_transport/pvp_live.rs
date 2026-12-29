@@ -525,15 +525,10 @@ pub fn harm_locks(
     (source, source_session): (ExactActorRef, GameSessionId),
     (target, target_session): (ExactActorRef, GameSessionId),
 ) -> [(ExactActorRef, GameSessionId, bool); 2] {
-    // legal_player refuses same-party harm before any of these writers.
     // Guild war and Retro Open harm both lock both sides.
     let both = facts.relation.war_between || facts.world == WorldPvpType::RetroOpen;
     [
-        (
-            source,
-            source_session,
-            both || !facts.relation.target_aggressor_of_actor,
-        ),
+        (source, source_session, both || facts.starts_aggression()),
         (target, target_session, both),
     ]
 }
