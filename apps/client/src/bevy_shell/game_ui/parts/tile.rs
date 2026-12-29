@@ -205,10 +205,7 @@ fn an_item_key_names_its_appearance() {
         appearance,
         count: 2,
     };
-    assert_eq!(
-        Picture::item_key("oteryn:item.tibia.i3447", 2),
-        item(3447)
-    );
+    assert_eq!(Picture::item_key("oteryn:item.tibia.i3447", 2), item(3447));
     for key in [
         "sword",
         "oteryn:item.tibia.i",

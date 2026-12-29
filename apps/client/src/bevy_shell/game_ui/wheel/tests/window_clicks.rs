@@ -1,14 +1,13 @@
 //! What the player does in the Wheel window with the mouse and the keyboard, as in OTClient.
 use super::{
-    super::{Control, HOLD, Kind, State, WheelChange, parts::Combo, wording},
+    super::{HOLD, Kind, State, WheelChange, parts::Combo, wording},
     batch16_clicks::{
         MASTERY, WHEEL, change, control, current, left, open, press, previewed, reads, slice_point,
         slice_says, spread, step, step_button,
     },
 };
-use crate::bevy_shell::{
-    click_harness::{Client, SIZES, TestResult, player_keys::button_captioned, scenario},
-    game_ui::live_client_tests::Live,
+use crate::bevy_shell::click_harness::{
+    Client, SIZES, TestResult, player_keys::button_captioned, scenario,
 };
 use bevy::{
     input::{ButtonState, keyboard::Key},
