@@ -189,7 +189,9 @@ pub(super) async fn exercise(
         assert_eq!(effects.len(), 1, "one teleport effect at the landing");
         assert_eq!((effects[0].1, effects[0].2), (at, 11));
     }
-    if callback.key.starts_with("oteryn:quest-callback/waterfall-") {
+    if callback.key.starts_with("oteryn:quest-callback/waterfall-")
+        || callback.key == "oteryn:quest-callback/rotten-blood-internal"
+    {
         let map = owner.bundle_map().ok_or("map")?;
         let effects = map.facts.movement_effects_since(0);
         let replay = wire(

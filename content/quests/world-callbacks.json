@@ -15719,6 +15719,41 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/rotten-blood-internal",
+      "quest": "oteryn:quest/rotten-blood",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 34003,
+          "y": 31841,
+          "floor": -14
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 42676
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 34122,
+        "y": 31879,
+        "floor": -14
+      },
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/teleport_rotten_blood.lua:1-40"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      },
+      "success_message": "You have been teleported outside."
+    },
+    {
       "key": "oteryn:quest-callback/rotten-putrefactory-enter",
       "quest": "oteryn:quest/rotten-blood",
       "trigger": "use",

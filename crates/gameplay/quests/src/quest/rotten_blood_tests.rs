@@ -391,3 +391,33 @@ fn pool_step_checks_access_without_advancing_it() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn internal_step_requires_exact_tile_and_appearance() -> TestResult {
+    use crate::quest::world_callbacks::{Position, Trigger, load};
+    let at = Position {
+        x: 34003,
+        y: 31841,
+        floor: -14,
+    };
+    let callback = load()?
+        .into_iter()
+        .find(|c| c.trigger == Trigger::StepIn && c.selector.position == Some(at))
+        .ok_or("internal portal")?;
+    assert_eq!(callback.selector.appearance, Some(42676));
+    assert!(
+        !callback
+            .selector
+            .matches_position(Position { x: 34004, ..at })
+    );
+    assert_eq!(
+        callback.teleport,
+        Some(Position {
+            x: 34122,
+            y: 31879,
+            floor: -14
+        })
+    );
+    assert!(!callback.requires_durable_commit());
+    Ok(())
+}
