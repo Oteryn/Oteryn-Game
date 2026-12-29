@@ -5919,7 +5919,8 @@
     {
       "npc": "oteryn:npc.irmana",
       "keywords": [
-        "addon"
+        "addon",
+        "addons"
       ],
       "topic": 0,
       "next_topic": 19,
@@ -5930,16 +5931,81 @@
           "maximum": 0,
           "set": 0,
           "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_second_addon",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "reply": [
-        "The accessory costs 150000 gold carried with you."
+        "Currently we are offering accessories for the nobleman - and, of course, noblewoman - outfit. Would you like to hear more about our offer?"
       ]
     },
     {
       "npc": "oteryn:npc.irmana",
       "keywords": [
-        "addon"
+        "addon",
+        "addons"
+      ],
+      "topic": 0,
+      "next_topic": 19,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_first_addon",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_second_addon",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Currently we are offering accessories for the nobleman - and, of course, noblewoman - outfit. Would you like to hear more about our offer?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.irmana",
+      "keywords": [
+        "addon",
+        "addons"
+      ],
+      "topic": 0,
+      "next_topic": 19,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_first_addon",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_second_addon",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Currently we are offering accessories for the nobleman - and, of course, noblewoman - outfit. Would you like to hear more about our offer?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.irmana",
+      "keywords": [
+        "addon",
+        "addons",
+        "accessory"
       ],
       "topic": 0,
       "next_topic": 24,
@@ -5953,51 +6019,19 @@
         }
       ],
       "reply": [
-        "Are you here to collect your accessory for 150000 gold?"
+        "Ah, are you here to pickup your accessory for 150000 gold pieces?"
       ]
     },
     {
       "npc": "oteryn:npc.irmana",
       "keywords": [
-        "addon"
-      ],
-      "topic": 0,
-      "next_topic": 25,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_first_addon",
-          "minimum": 2,
-          "maximum": 2,
-          "set": 2,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_second_addon",
-          "minimum": -1,
-          "maximum": 0,
-          "set": 0,
-          "preserve": true
-        }
-      ],
-      "reply": [
-        "The accessory costs 150000 gold carried with you."
-      ]
-    },
-    {
-      "npc": "oteryn:npc.irmana",
-      "keywords": [
-        "addon"
+        "addon",
+        "addons",
+        "accessory"
       ],
       "topic": 0,
       "next_topic": 30,
       "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_first_addon",
-          "minimum": 2,
-          "maximum": 2,
-          "set": 2,
-          "preserve": true
-        },
         {
           "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_second_addon",
           "minimum": 1,
@@ -6007,7 +6041,7 @@
         }
       ],
       "reply": [
-        "Are you here to collect your accessory for 150000 gold?"
+        "Ah, are you here to pickup your accessory for 150000 gold pieces?"
       ]
     },
     {
@@ -6017,17 +6051,9 @@
       ],
       "topic": 19,
       "next_topic": 20,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_first_addon",
-          "minimum": -1,
-          "maximum": 0,
-          "set": 0,
-          "preserve": true
-        }
-      ],
+      "storage": [],
       "reply": [
-        "The accessory costs 150000 gold carried with you."
+        "We are offering a fashionable top hat and a fancy coat for the nobleman, or a pretty hat and a beautiful dress for the noblewoman. Which one are you interested in?"
       ]
     },
     {
@@ -6048,7 +6074,28 @@
         }
       ],
       "reply": [
-        "The accessory costs 150000 gold carried with you."
+        "Great! Since our accessories are hand-tailored designer pieces, of course they are not made for citizens with an empty wallet. Should I inform you about our payment policy?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.irmana",
+      "keywords": [
+        "hat",
+        "top hat"
+      ],
+      "topic": 20,
+      "next_topic": 27,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_second_addon",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Great! Since our accessories are hand-tailored designer pieces, of course they are not made for citizens with an empty wallet. Should I inform you about our payment policy?"
       ]
     },
     {
@@ -6068,7 +6115,7 @@
         }
       ],
       "reply": [
-        "The accessory costs 150000 gold carried with you."
+        "This accessory requires a small fee of 150000 gold pieces. You have to finish payment for one accessory before ordering the other. Are you interested in purchasing this accessory?"
       ]
     },
     {
@@ -6088,61 +6135,7 @@
         }
       ],
       "reply": [
-        "The accessory costs 150000 gold carried with you."
-      ]
-    },
-    {
-      "npc": "oteryn:npc.irmana",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 25,
-      "next_topic": 26,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_first_addon",
-          "minimum": 2,
-          "maximum": 2,
-          "set": 2,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_second_addon",
-          "minimum": -1,
-          "maximum": 0,
-          "set": 0,
-          "preserve": true
-        }
-      ],
-      "reply": [
-        "The accessory costs 150000 gold carried with you."
-      ]
-    },
-    {
-      "npc": "oteryn:npc.irmana",
-      "keywords": [
-        "hat"
-      ],
-      "topic": 26,
-      "next_topic": 27,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_first_addon",
-          "minimum": 2,
-          "maximum": 2,
-          "set": 2,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_second_addon",
-          "minimum": -1,
-          "maximum": 0,
-          "set": 0,
-          "preserve": true
-        }
-      ],
-      "reply": [
-        "The accessory costs 150000 gold carried with you."
+        "I'm very pleased to hear that! Say {150000} to pay the full price at once."
       ]
     },
     {
@@ -6154,13 +6147,6 @@
       "next_topic": 28,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_first_addon",
-          "minimum": 2,
-          "maximum": 2,
-          "set": 2,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_second_addon",
           "minimum": -1,
           "maximum": 0,
@@ -6169,7 +6155,7 @@
         }
       ],
       "reply": [
-        "The accessory costs 150000 gold carried with you."
+        "This accessory requires a small fee of 150000 gold pieces. You have to finish payment for one accessory before ordering the other. Are you interested in purchasing this accessory?"
       ]
     },
     {
@@ -6181,13 +6167,6 @@
       "next_topic": 29,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_first_addon",
-          "minimum": 2,
-          "maximum": 2,
-          "set": 2,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_second_addon",
           "minimum": -1,
           "maximum": 0,
@@ -6196,7 +6175,7 @@
         }
       ],
       "reply": [
-        "The accessory costs 150000 gold carried with you."
+        "I'm very pleased to hear that! Say {150000} to pay the full price at once."
       ]
     },
     {

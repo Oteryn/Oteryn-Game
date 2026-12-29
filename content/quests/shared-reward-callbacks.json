@@ -4545,6 +4545,12 @@
           "minimum": 1,
           "maximum": 1,
           "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/first_purchase",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
         }
       ],
       "take": [],
@@ -4555,22 +4561,35 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Congratulations! Here is your brand-new accessory, I hope you like it. Please visit us again!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/irmana.lua:sha256:08e9d63f771a43f2fa147e58f7fb474deef6b541a3a749258ec9a040c8993c03"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/irmana.lua:sha256:08e9d63f771a43f2fa147e58f7fb474deef6b541a3a749258ec9a040c8993c03",
+        "https://tibia.fandom.com/wiki/Nobleman_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Nobleman_Outfits_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/irmana.lua:50-199"
       ],
       "fee": {
         "gold": 150000,
         "include_bank": false
-      }
+      },
+      "requires_premium": true,
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "failure_reply": [
+        "You do not have enough money."
+      ]
     },
     {
       "key": "oteryn:quest-reward/l4-nobleman-first-start",
       "quest": "oteryn:quest.nobleman_outfits_quest",
       "npc": "oteryn:npc.irmana",
       "keywords": [
-        "150000"
+        "150000",
+        "paying 150000 at once"
       ],
       "topic": 23,
       "next_topic": 0,
@@ -4587,11 +4606,15 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good, I have noted down your order. Once you have the money, please come back to pick up your accessory."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/irmana.lua:sha256:08e9d63f771a43f2fa147e58f7fb474deef6b541a3a749258ec9a040c8993c03"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/irmana.lua:sha256:08e9d63f771a43f2fa147e58f7fb474deef6b541a3a749258ec9a040c8993c03",
+        "https://tibia.fandom.com/wiki/Nobleman_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Nobleman_Outfits_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/irmana.lua:50-199"
+      ],
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l4-nobleman-second",
@@ -4625,33 +4648,39 @@
       },
       "achievement": "oteryn:achievement/aristocrat",
       "reply": [
-        "Thank you for your help."
+        "Congratulations! Here is your brand-new accessory, I hope you like it. Please visit us again!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/irmana.lua:sha256:08e9d63f771a43f2fa147e58f7fb474deef6b541a3a749258ec9a040c8993c03"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/irmana.lua:sha256:08e9d63f771a43f2fa147e58f7fb474deef6b541a3a749258ec9a040c8993c03",
+        "https://tibia.fandom.com/wiki/Nobleman_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Nobleman_Outfits_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/irmana.lua:50-199"
       ],
       "fee": {
         "gold": 150000,
         "include_bank": false
-      }
+      },
+      "requires_premium": true,
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "failure_reply": [
+        "You do not have enough money."
+      ]
     },
     {
       "key": "oteryn:quest-reward/l4-nobleman-second-start",
       "quest": "oteryn:quest.nobleman_outfits_quest",
       "npc": "oteryn:npc.irmana",
       "keywords": [
-        "150000"
+        "150000",
+        "paying 150000 at once"
       ],
       "topic": 29,
       "next_topic": 0,
       "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_first_addon",
-          "minimum": 2,
-          "maximum": 2,
-          "set": 2,
-          "preserve": true
-        },
         {
           "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_second_addon",
           "minimum": -1,
@@ -4664,11 +4693,15 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good, I have noted down your order. Once you have the money, please come back to pick up your accessory."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/irmana.lua:sha256:08e9d63f771a43f2fa147e58f7fb474deef6b541a3a749258ec9a040c8993c03"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/irmana.lua:sha256:08e9d63f771a43f2fa147e58f7fb474deef6b541a3a749258ec9a040c8993c03",
+        "https://tibia.fandom.com/wiki/Nobleman_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Nobleman_Outfits_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/irmana.lua:50-199"
+      ],
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l4-pirate-base",
