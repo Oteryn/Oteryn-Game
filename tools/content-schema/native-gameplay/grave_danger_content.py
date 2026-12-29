@@ -87,6 +87,14 @@ def build(crystal):
               "greeting_lines": [65, 67],
               "keyword_precedence": "data/npclib/npc_system/npc_handler.lua:448-451",
               "keyword_matcher": "data/npclib/npc_system/keyword_handler.lua:58-67"}
+    # The transcript uses a three-dot continuation for "more". Keep this
+    # dialogue-only override out of the source records for quest transitions.
+    more = next(entry for entry in keywords if entry["key"] == "basic_more")
+    more["reply"][0] = more["reply"][0].removesuffix(" ....") + " ..."
+    dialogue_source = {**source, "speech": [
+        {**row, "override": "https://tibia.fandom.com/?curid=88737&oldid=1176165"}
+        if row["key"] == "basic_more" else row for row in witnesses
+    ]}
     dialogue = {"schema": "OTERYN_DIALOGUE_AUTHORING_SHARD/v1", "family": "Dialogue",
                 "shard": {"index": 0, "start": 0, "end": 0, "count": 1}, "source_legacy_role": SOURCE,
                 "records": [{"declaration": {
@@ -94,7 +102,7 @@ def build(crystal):
                     "greet": [greetings[0]], "keywords": keywords,
                     "fields": [
                         {"field_path": "oteryn:source.quest.grave_danger.dialogue",
-                         "value": {"type": "Text", "value": json.dumps(source, ensure_ascii=False, sort_keys=True)}},
+                         "value": {"type": "Text", "value": json.dumps(dialogue_source, ensure_ascii=False, sort_keys=True)}},
                         {"field_path": "oteryn:source.quest.grave_danger.started_greeting",
                          "value": {"type": "Text", "value": greetings[1]}},
                     ],
