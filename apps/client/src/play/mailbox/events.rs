@@ -264,6 +264,15 @@ impl Mailbox {
             // The server's walk refusal (USE-AUTOWALK-1 canonical text).
             if text == "There is no way." {
                 oteryn_client_ui::target_move::no_way(&mut self.target_walk);
+                // OTClient `textmessage.lua` shows it as a failure message, not as a tutorial.
+                #[cfg(bevy_shell)]
+                {
+                    self.window_notice(
+                        crate::play::feature_local_text_messages::view::NoticeKind::System,
+                        text,
+                    );
+                    continue;
+                }
             }
             self.notices
                 .apply(oteryn_client_runtime::tutorial_notices::Notice::Tutorial(
