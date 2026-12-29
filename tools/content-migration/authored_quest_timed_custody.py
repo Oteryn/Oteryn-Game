@@ -82,9 +82,23 @@ def omitted_expiry_contract(root, callbacks, item_key, expiry):
     replacement_key = 'oteryn:quest-reward/chosen/trader/replace-cheese'
     replacements = [row for row in producers if row['key'] == replacement_key]
     initial = [row for row in producers if row['key'] != replacement_key]
-    if len(initial) != 1 or len(consumers) != 1 or len(replacements) > 1:
+    achievement_key = 'oteryn:quest-reward/chosen/trader/cheese-just-in-time'
+    twins = [row for row in consumers if row['key'] == achievement_key]
+    handins = [row for row in consumers if row['key'] != achievement_key]
+    if len(initial) != 1 or len(handins) != 1 or len(twins) > 1 or len(replacements) > 1:
         raise ValueError('AUTHORED_TIMED_OMISSION_CLOSED_ROUTE')
-    producer, consumer = initial[0], consumers[0]
+    producer, consumer = initial[0], handins[0]
+    # Just in Time is the same delivery, split by a finished Ice Delivery. The two
+    # rows may differ only in the achievement and in one disjoint state range.
+    for twin in twins:
+        own = ('key', 'achievement', 'requires', 'reply', 'sources')
+        if ({k: v for k, v in twin.items() if k not in own}
+                != {k: v for k, v in consumer.items() if k not in own}):
+            raise ValueError('AUTHORED_TIMED_OMISSION_CLOSED_ROUTE')
+        gates = consumer.get('requires', []) + twin.get('requires', [])
+        if (len(gates) != 2 or gates[0]['track'] != gates[1]['track']
+                or gates[0]['maximum'] >= gates[1]['minimum']):
+            raise ValueError('AUTHORED_TIMED_OMISSION_CLOSED_ROUTE')
     if (producer.get('quest') != OMISSION_QUEST or consumer.get('quest') != OMISSION_QUEST
             or producer.get('npc') != 'oteryn:npc.miraia' or consumer.get('npc') != 'oteryn:npc.rashid'
             or producer.get('state_ops') or consumer.get('state_ops')):
@@ -111,7 +125,8 @@ def omitted_expiry_contract(root, callbacks, item_key, expiry):
                     'minimum': phase, 'maximum': phase, 'set': phase, 'preserve': True}]):
             raise ValueError('AUTHORED_TIMED_OMISSION_REPLACEMENT')
     return OmittedExpiryContract(expiry[0], expiry[1], OMISSION_QUEST, producer['key'],
-                                 (consumer['key'],), OMISSION_PATH + '#/records/45/definition/'
+                                 tuple(row['key'] for row in handins + twins),
+                                 OMISSION_PATH + '#/records/45/definition/'
                                  'oteryn_recipe/payload/recipe/adaptations/0', OMISSION_ADAPTATION)
 
 
