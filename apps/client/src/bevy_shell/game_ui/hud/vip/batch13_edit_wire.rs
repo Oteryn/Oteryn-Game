@@ -29,7 +29,7 @@ pub(super) fn plain(entry: u64, name: &str) -> String {
     )
 }
 
-fn request(operation: vip::Operation) -> vip::Request {
+pub(super) fn request(operation: vip::Operation) -> vip::Request {
     vip::Request {
         operation,
         number: 0,
@@ -41,13 +41,13 @@ fn request(operation: vip::Operation) -> vip::Request {
 }
 
 /// The client's next command is exactly this request.
-fn expect(server: &mut Server, id: u64, request: &vip::Request) -> TestResult {
+pub(super) fn expect(server: &mut Server, id: u64, request: &vip::Request) -> TestResult {
     let (kind, payload) = vip::encode_request(request).map_err(|error| format!("{error:?}"))?;
     server.command(id, kind, &payload)
 }
 
 /// The server accepts the command and answers with this revision and list.
-fn answer(server: &mut Server, id: u64, revision: u64, view: &str) -> TestResult {
+pub(super) fn answer(server: &mut Server, id: u64, revision: u64, view: &str) -> TestResult {
     let payload =
         vip::encode_result(1, revision, 0, 0, view).map_err(|error| format!("{error:?}"))?;
     server.accept(id, &payload)
@@ -210,7 +210,7 @@ fn choose(
 }
 
 /// Some frames in which a change that did not wait for the server would show.
-fn frames(client: &mut Client) {
+pub(super) fn frames(client: &mut Client) {
     for _ in 0..5 {
         client.app.update();
     }

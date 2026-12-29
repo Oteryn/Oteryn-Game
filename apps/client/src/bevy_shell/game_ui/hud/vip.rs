@@ -17,6 +17,9 @@ mod batch13_edit_wire;
 #[path = "vip/batch18_sort_and_hide.rs"]
 mod batch18_sort_and_hide;
 #[cfg(test)]
+#[path = "vip/batch25_consent.rs"]
+mod batch25_consent;
+#[cfg(test)]
 #[path = "vip/batch9_login_wire.rs"]
 mod batch9_login_wire;
 #[path = "vip/consent.rs"]
