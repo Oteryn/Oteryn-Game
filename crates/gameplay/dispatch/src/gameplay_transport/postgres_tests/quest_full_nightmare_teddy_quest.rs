@@ -11,9 +11,8 @@ use super::{
 };
 use crate::gameplay_transport::connection::FreshAdmissionAuthority as _;
 use oteryn_gameplay_quests::quest::{native_kill_goals, world_callbacks::Position};
-use oteryn_protocol_oteryn::{
-    world_object::UseDisposition,
-    world_spatial::{CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1},
+use oteryn_protocol_oteryn::world_spatial::{
+    CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1,
 };
 use std::time::Instant;
 
@@ -83,10 +82,14 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         chest.appearance,
         Some(chest.unique),
     )?;
-    assert_eq!(
-        classic::use_object(owner, admitted, drawer, ordinal).await?,
-        UseDisposition::TooFar
-    );
+    // Wire USE would automatically walk to the drawers and claim before combat.
+    // Check the production owner's reach requirement before that automatic retry.
+    let target = super::questpc8_authored_programmes_fixtures::object_target(
+        owner,
+        tile(x, y, floor),
+        ordinal,
+    )?;
+    super::annihilator_route_fixtures::refuse_distant_use(owner, admitted, &target).await?;
     assert!(
         super::explorer_brooch_journey_fixtures::rewards(w.h, admitted)
             .await?
