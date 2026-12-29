@@ -686,10 +686,9 @@ pub(super) fn text_input(
     field: Field,
     limit: usize,
 ) -> Entity {
-    commands
+    let entity = commands
         .spawn((
             field,
-            crate::bevy_shell::input::ChatComposer,
             TextInput,
             EditableText {
                 max_characters: Some(limit),
@@ -710,7 +709,13 @@ pub(super) fn text_input(
                 ..default()
             },
         ))
-        .id()
+        .id();
+    if field == Field::Message {
+        commands
+            .entity(entity)
+            .try_insert(crate::bevy_shell::input::ChatComposer);
+    }
+    entity
 }
 
 pub(super) fn activate(
@@ -749,6 +754,11 @@ pub(super) fn activate(
                 }
             } else {
                 focus.clear();
+                for (_, field, mut text) in &mut fields {
+                    if *field == Field::Message {
+                        set_text(&mut text, "");
+                    }
+                }
             }
         }
         Action::Tab(tab) if control.generation == owner.generation() => {

@@ -40,11 +40,17 @@ impl PlayerKey {
     pub const O: Self = Self::new(KeyCode::KeyO, 18, Some("o"));
     pub const W: Self = Self::new(KeyCode::KeyW, 26, Some("w"));
     pub const F5: Self = Self::new(KeyCode::F5, 62, None);
+    pub const ESCAPE: Self = Self::new(KeyCode::Escape, 41, None);
+    pub const UP: Self = Self::new(KeyCode::ArrowUp, 82, None);
+    pub const RIGHT: Self = Self::new(KeyCode::ArrowRight, 79, None);
 
     fn logical(self) -> Key {
         match (self.code, self.text) {
             (_, Some(text)) => Key::Character(text.into()),
             (KeyCode::F5, None) => Key::F5,
+            (KeyCode::Escape, None) => Key::Escape,
+            (KeyCode::ArrowUp, None) => Key::ArrowUp,
+            (KeyCode::ArrowRight, None) => Key::ArrowRight,
             _ => Key::Enter,
         }
     }
@@ -177,7 +183,7 @@ impl Client {
     pub fn enter_opens_chat(&mut self) -> TestResult {
         self.app.world_mut().resource_mut::<InputFocus>().clear();
         self.player_key(PlayerKey::ENTER)?;
-        assert_eq!(self.chat_mode()?, ComposerMode::Temporary);
+        assert_eq!(self.chat_mode()?, ComposerMode::On);
         Ok(())
     }
 

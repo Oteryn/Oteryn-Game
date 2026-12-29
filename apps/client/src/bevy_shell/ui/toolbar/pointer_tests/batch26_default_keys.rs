@@ -337,20 +337,26 @@ fn every_default_key_opens_its_own_window_part_6_of_6() -> TestResult {
 fn chat_field(app: &mut App) -> Option<Entity> {
     let world = app.world_mut();
     world
-        .query_filtered::<(Entity, &ComputedNode, &InheritedVisibility), With<ChatComposer>>()
+        .query_filtered::<(
+            Entity,
+            &ComputedNode,
+            &InheritedVisibility,
+            &bevy::text::TextReadWriteMode,
+        ), With<ChatComposer>>()
         .iter(world)
-        .find_map(|(entity, node, visible)| {
-            (visible.get() && node.size().cmpgt(Vec2::ZERO).all()).then_some(entity)
+        .find_map(|(entity, node, visible, mode)| {
+            // The chat lines are read-only fields.
+            (*mode == bevy::text::TextReadWriteMode::Editable
+                && visible.get()
+                && node.size().cmpgt(Vec2::ZERO).all())
+            .then_some(entity)
         })
 }
 
-/// The chords a text field edits with: Ctrl, alone or with Shift, and A, C, V, X, Y or Z. The
-/// other Ctrl and Alt chords stay hotkeys while the player writes.
+/// The chords the chat field of OTClient edits with (`uitextedit.cpp`, `onKeyPress`): Ctrl alone
+/// and A, C, V or X. The other Ctrl and Alt chords stay hotkeys while the player writes.
 fn edits(chord: &str) -> bool {
-    chord
-        .strip_prefix("CTRL+")
-        .map(|rest| rest.strip_prefix("SHIFT+").unwrap_or(rest))
-        .is_some_and(|key| ["A", "C", "V", "X", "Y", "Z"].contains(&key))
+    ["CTRL+A", "CTRL+C", "CTRL+V", "CTRL+X"].contains(&chord)
 }
 
 #[test]

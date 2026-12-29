@@ -267,7 +267,14 @@ pub(super) fn escape(
     roots: Query<&FloatRoot>,
     guard: ModalGuard,
     focus: Option<Res<InputFocus>>,
-    editors: Query<(), With<bevy::text::EditableText>>,
+    // The chat field leaves Escape to the game.
+    editors: Query<
+        (),
+        (
+            With<bevy::text::EditableText>,
+            Without<crate::bevy_shell::input::ChatComposer>,
+        ),
+    >,
     mut owner: NonSendMut<HostOwner>,
     mut state: ResMut<SidebarWidgets>,
 ) {

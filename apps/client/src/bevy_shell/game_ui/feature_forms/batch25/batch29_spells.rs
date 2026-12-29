@@ -72,6 +72,10 @@ fn each_movement_spell_says_its_words_once_while_the_answer_waits() -> TestResul
             live.client.wait("the speech of the session", |app| {
                 Live::play(app).is_some_and(|play| play.link.chat_public_panel().speech_selected)
             })?;
+            // The chat field copies with Ctrl+C while the chat is on.
+            live.client
+                .link()?
+                .chat_set_mode(oteryn_client_ui::chat::ComposerMode::Off);
             live.client.press_chord("CTRL+C")?;
 
             for (id, (caption, words)) in (1..).zip(SPELLS) {

@@ -11,12 +11,13 @@ use bevy::{
     prelude::*,
     text::EditableText,
 };
-use oteryn_client_ui::chat::{ChannelEntry, ConsoleTab, Mode};
+use oteryn_client_ui::chat::{ChannelEntry, ComposerMode, ConsoleTab, Mode};
 use oteryn_client_ui_bevy as source;
 
 mod channels;
 mod commands;
 mod console_clicks;
+mod keys;
 #[cfg(test)]
 mod layout_tests;
 #[cfg(test)]
@@ -199,6 +200,7 @@ pub(super) fn install(app: &mut App) {
                 widgets::placeholder,
                 widgets::typing_status,
                 widgets::auto_release,
+                keys::hold_focus,
             )
                 .chain(),
         )
@@ -210,6 +212,7 @@ pub(super) fn install(app: &mut App) {
         .add_systems(Last, (widgets::overflow_colors, widgets::reveal_tab));
     widgets::copy_link::install(app);
     widgets::messages::install(app);
+    keys::install(app);
     install_history(app);
     channels::install(app);
 }
@@ -218,6 +221,15 @@ fn set_text(text: &mut EditableText, value: &str) {
     text.pending_paste = None;
     text.editor_mut().set_text(value);
     text.queue_edit(bevy::text::TextEdit::TextEnd(false));
+}
+
+/// Empties the message field, as OTClient does when the chat is turned off.
+fn clear_message(fields: &mut Query<(Entity, &Field, &mut EditableText), Without<Transcript>>) {
+    for (_, field, mut text) in fields {
+        if *field == Field::Message {
+            set_text(&mut text, "");
+        }
+    }
 }
 
 fn keyboard(
@@ -257,17 +269,45 @@ fn keyboard(
         return;
     };
     for key in keys.read() {
-        if key.state != bevy::input::ButtonState::Pressed || key.repeat {
+        // The sent lines scroll while Shift and the arrow are held.
+        if key.state != bevy::input::ButtonState::Pressed
+            || key.repeat && !matches!(key.key_code, KeyCode::ArrowUp | KeyCode::ArrowDown)
+        {
             continue;
         }
         let focused = focus.get();
         match key.key_code {
             KeyCode::Escape => {
+                let console = play.link.chat_panel().console;
                 state.pending = None;
-                if focused.is_some_and(|entity| fields.get(entity).is_ok()) {
+                if focused.is_some_and(|entity| fields.contains(entity)) {
                     focus.clear();
                 }
-                play.link.chat_channel_dialog_cancel();
+                if console.dialog.open {
+                    play.link.chat_channel_dialog_cancel();
+                } else if matches!(console.mode, ComposerMode::On | ComposerMode::Temporary) {
+                    // Escape turns the chat off, so that the letters walk again.
+                    play.link.chat_set_mode(ComposerMode::Off);
+                    clear_message(&mut fields);
+                }
+            }
+            // The chat field of OTClient clears its line with Ctrl+A.
+            KeyCode::KeyA
+                if pressed.as_ref().is_some_and(|keys| {
+                    keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight])
+                        && !keys.any_pressed([
+                            KeyCode::ShiftLeft,
+                            KeyCode::ShiftRight,
+                            KeyCode::AltLeft,
+                            KeyCode::AltRight,
+                        ])
+                }) =>
+            {
+                if let Some(entity) = focused
+                    && let Ok((_, Field::Message, mut text)) = fields.get_mut(entity)
+                {
+                    set_text(&mut text, "");
+                }
             }
             KeyCode::Enter | KeyCode::NumpadEnter => {
                 // A clicked transcript row is no input: Enter returns to the composer.
@@ -282,8 +322,7 @@ fn keyboard(
                         // Chat Auto: sending hands the keyboard back to the game.
                         if *field == Field::Message
                             && state.pending.is_none()
-                            && play.link.chat_panel().console.mode
-                                == oteryn_client_ui::chat::ComposerMode::Auto
+                            && play.link.chat_panel().console.mode == ComposerMode::Auto
                         {
                             focus.clear();
                         }
@@ -552,22 +591,28 @@ fn project(
     let pl =
         oteryn_client_ui::localization::current() == oteryn_client_ui::localization::Language::Pl;
     let composer_mode = match panel.console.mode {
-        oteryn_client_ui::chat::ComposerMode::On => {
+        ComposerMode::On => {
             if pl {
                 "Czat wł."
             } else {
                 "Chat On"
             }
         }
-        oteryn_client_ui::chat::ComposerMode::Auto => {
+        ComposerMode::Temporary => {
+            if pl {
+                "Czat wł.*"
+            } else {
+                "Chat On*"
+            }
+        }
+        ComposerMode::Auto => {
             if pl {
                 "Czat auto"
             } else {
                 "Chat Auto"
             }
         }
-        oteryn_client_ui::chat::ComposerMode::Off
-        | oteryn_client_ui::chat::ComposerMode::Temporary => {
+        ComposerMode::Off => {
             if pl {
                 "Czat wył."
             } else {
@@ -681,9 +726,7 @@ fn project(
         if *field == Field::Message {
             let focused = focus.get() == Some(entity) && !disabled && guard.allows(entity);
             // Chat Auto hands the keyboard to the chat only while the input holds the focus.
-            if panel.console.mode == oteryn_client_ui::chat::ComposerMode::Auto
-                && panel.console.auto_focus != focused
-            {
+            if panel.console.mode == ComposerMode::Auto && panel.console.auto_focus != focused {
                 play.link.chat_auto_focus(focused);
             }
             if text.value() != state.value.as_str() || state.focus != focused {

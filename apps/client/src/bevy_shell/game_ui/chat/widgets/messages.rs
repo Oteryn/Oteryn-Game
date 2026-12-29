@@ -41,6 +41,7 @@ pub(in crate::bevy_shell::game_ui::chat) fn message_row(
     let entity = commands
         .spawn((
             Transcript,
+            crate::bevy_shell::input::ChatComposer,
             MessageRow {
                 generation,
                 row: row.clone(),

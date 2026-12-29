@@ -189,8 +189,7 @@ fn docked_chat_mode_controls_the_real_wasd_route() -> Result<(), Box<dyn std::er
         Some(code),
         "chat On preserves typed W"
     );
-    link.chat_console_mode();
-    assert_eq!(link.chat_panel().console.mode, ComposerMode::Auto);
+    link.chat_set_mode(ComposerMode::Auto);
     assert!(
         !link.preference_chat_open(),
         "chat Auto leaves the keys with the game until the input is clicked"
@@ -242,7 +241,7 @@ fn chosen_chat_mode_persists_per_character_and_restores_next_session()
     settings.sync_chat_context(&link);
     assert_eq!(link.chat_panel().console.mode, ComposerMode::On);
     assert!(!path.exists(), "an untouched mode writes nothing");
-    link.chat_console_mode();
+    link.chat_set_mode(ComposerMode::Auto);
     settings.sync_chat_context(&link);
     assert_eq!(
         settings.preferences.chat_mode,
@@ -257,8 +256,7 @@ fn chosen_chat_mode_persists_per_character_and_restores_next_session()
     link.chat_set_mode(ComposerMode::Off);
     settings.sync_chat_context(&link);
     assert_eq!(std::fs::read(&path)?, saved);
-    link.chat_console_mode();
-    link.chat_console_mode();
+    link.chat_set_mode(ComposerMode::Auto);
     settings.sync_chat_context(&link);
     assert_eq!(link.chat_panel().console.mode, ComposerMode::Auto);
     // The next session of the character starts in the saved mode.

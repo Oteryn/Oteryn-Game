@@ -65,6 +65,11 @@ fn rooms_open_and_close_by_their_number_and_a_refusal_is_shown() -> TestResult {
             played.client.wait("the rooms of the session", |app| {
                 Live::play(app).is_some_and(|play| play.link.chat_public_panel().selected)
             })?;
+            // The chat field copies with Ctrl+C while the chat is on.
+            played
+                .client
+                .link()?
+                .chat_set_mode(oteryn_client_ui::chat::ComposerMode::Off);
             played.client.press_chord("Ctrl+C")?;
             reads(&mut played.client, "Help: closed")?;
 

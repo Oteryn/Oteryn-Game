@@ -31,8 +31,7 @@ fn console_controls_preserve_tab_filters_and_temporary_mode_reaches_session_once
                 assert!(link.chat_panel().console.show_messages);
                 link.chat_console_tab(ConsoleTab::Private);
                 assert!(!link.chat_panel().console.show_messages);
-                link.chat_console_mode();
-                assert_eq!(link.chat_panel().console.mode, ComposerMode::Auto);
+                link.chat_set_mode(ComposerMode::Auto);
                 link.chat_text("hello".into());
                 link.chat_request(Mode::Say, "");
                 assert!(

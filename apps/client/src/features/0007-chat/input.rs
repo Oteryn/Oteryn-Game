@@ -62,10 +62,11 @@ impl PlayLink {
             return true;
         }
         let off = lock(&self.mailbox).chat.console.mode == oteryn_client_ui::chat::ComposerMode::Off;
-        if oteryn_client_ui::chat::temporary_mode_key(events)
-            || off && oteryn_client_ui::chat::enter_key(events)
-        {
-            lock(&self.mailbox).chat.console.mode = oteryn_client_ui::chat::ComposerMode::Temporary;
+        let keypad = oteryn_client_ui::chat::temporary_mode_key(events);
+        if keypad || off && oteryn_client_ui::chat::enter_key(events) {
+            if off {
+                self.chat_set_mode(oteryn_client_ui::chat::ComposerMode::On);
+            }
             self.open_chat();
             return true;
         }

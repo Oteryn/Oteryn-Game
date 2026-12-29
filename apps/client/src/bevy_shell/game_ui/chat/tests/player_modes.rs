@@ -40,31 +40,28 @@ fn walks_north(client: &mut Client) -> TestResult {
     Ok(())
 }
 
-/// Chat off: W walks, `open` starts one message, Enter sends it and W walks again.
-fn one_message_while_walking(open: PlayerKey) -> TestResult {
+/// Chat off: W walks, `open` turns the chat on, Enter sends the line and the chat stays on until
+/// Escape; then W walks again.
+fn a_message_while_walking(open: PlayerKey) -> TestResult {
     let mut client = Client::new(SIZES[0], |owner, outbox| {
         owner.settings.preferences.controls.movement = crate::play::MovementKeys::ArrowsAndWasd;
         bevy_chat_fixture(outbox, ChatRoomSet::default(), Vec::new());
         Ok(())
     })?;
-    for expected in [ComposerMode::Auto, ComposerMode::Off] {
-        client.click("the chat mode button", |app| {
-            let world = app.world_mut();
-            world
-                .query_filtered::<Entity, With<ChatModeButton>>()
-                .single(world)
-                .ok()
-        })?;
-        client.wait("the next chat mode", |app| mode(app) == Some(expected))?;
-    }
+    client.click("the chat mode button", |app| {
+        let world = app.world_mut();
+        world
+            .query_filtered::<Entity, With<ChatModeButton>>()
+            .single(world)
+            .ok()
+    })?;
+    client.wait("the chat off", |app| mode(app) == Some(ComposerMode::Off))?;
     walks_north(&mut client)?;
     client.outbox.bevy_step_moved(100, 99, 7);
 
     client.drain();
     client.player_key(open)?;
-    client.wait("the temporary chat", |app| {
-        mode(app) == Some(ComposerMode::Temporary)
-    })?;
+    client.wait("the chat on", |app| mode(app) == Some(ComposerMode::On))?;
     for key in [PlayerKey::W, PlayerKey::O, PlayerKey::W] {
         client.player_key(key)?;
     }
@@ -97,17 +94,22 @@ fn one_message_while_walking(open: PlayerKey) -> TestResult {
             result_server_sequence: 1,
         },
     );
+    for _ in 0..3 {
+        client.app.update();
+    }
+    assert_eq!(mode(&client.app), Some(ComposerMode::On));
+    client.player_key(PlayerKey::ESCAPE)?;
     client.wait("chat off again", |app| mode(app) == Some(ComposerMode::Off))?;
     walks_north(&mut client)
 }
 
 #[test]
-fn keypad_enter_writes_one_message_and_returns_to_walking() -> TestResult {
-    scenario(|| one_message_while_walking(PlayerKey::KEYPAD_ENTER))
+fn keypad_enter_opens_the_chat_and_escape_returns_to_walking() -> TestResult {
+    scenario(|| a_message_while_walking(PlayerKey::KEYPAD_ENTER))
 }
 
 /// The reference opens the switched-off chat with Enter.
 #[test]
-fn enter_writes_one_message_and_returns_to_walking() -> TestResult {
-    scenario(|| one_message_while_walking(PlayerKey::ENTER))
+fn enter_opens_the_chat_and_escape_returns_to_walking() -> TestResult {
+    scenario(|| a_message_while_walking(PlayerKey::ENTER))
 }

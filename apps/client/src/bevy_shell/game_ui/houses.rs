@@ -69,7 +69,14 @@ pub(in crate::bevy_shell::game_ui) fn install(app: &mut App) {
 fn keyboard(
     mut events: MessageReader<KeyboardInput>,
     focus: Res<InputFocus>,
-    editors: Query<(), With<EditableText>>,
+    // The chat field has the keyboard for most of the game; it does not hold the window back.
+    editors: Query<
+        (),
+        (
+            With<EditableText>,
+            Without<crate::bevy_shell::input::ChatComposer>,
+        ),
+    >,
     guard: ModalGuard,
     mut owner: NonSendMut<HostOwner>,
     mut state: ResMut<HouseWindow>,

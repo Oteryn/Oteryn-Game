@@ -70,14 +70,13 @@ pub enum ComposerMode {
     Temporary,
 }
 impl ComposerMode {
-    /// The toggle order of the chat mode button: On, Auto, Off. A one-message composer
-    /// counts as Off.
+    /// What the chat button and OTClient's `toggleChat` do: on and off. Chat Auto
+    /// stays only for a character that already uses it.
     #[must_use]
     pub fn next(self) -> Self {
         match self {
-            Self::On => Self::Auto,
-            Self::Auto => Self::Off,
-            Self::Off | Self::Temporary => Self::On,
+            Self::Off => Self::On,
+            Self::On | Self::Auto | Self::Temporary => Self::Off,
         }
     }
 }

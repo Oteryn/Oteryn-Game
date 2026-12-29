@@ -20,6 +20,8 @@ pub(super) struct WorldInputUi<'w, 's> {
     #[cfg(feature = "live-ui")]
     editor: Option<Res<'w, super::ui::toolbar::editor::Editor>>,
 }
+/// The chat's message field and its lines: arrows and hotkeys stay with the game while they have
+/// the keyboard.
 #[derive(Component)]
 pub(in crate::bevy_shell) struct ChatComposer;
 
@@ -251,17 +253,47 @@ pub(super) fn route_keyboard(
         owner.view_mode.cycle();
         return;
     }
-    let shortcut = matches!(&event, NormalizedInputEvent::Key { code, modifiers, .. }
-        if !matches!(code.get(), 79..=82)
-            && ((modifiers.contains(Modifier::Control)
-                    && !matches!(code.get(), 4 | 6 | 25 | 27..=29))
+    // Typing a letter in the chat must not end a held walk, so its key is dropped, not a reset.
+    if !blocked && editor == Some(true) && chat_takes(owner, &event) {
+        return;
+    }
+    owner.route_input(&[event], blocked || editor == Some(false));
+}
+/// Whether the chat field keeps this key press from the game. The field of the reference client
+/// (`console.otui`, `shift-navigation`; `uitextedit.cpp`) takes no arrow without Shift and no
+/// Escape: the character walks, turns and stops while the player writes.
+fn chat_takes(owner: &HostOwner, event: &NormalizedInputEvent) -> bool {
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers};
+    let NormalizedInputEvent::Key {
+        code,
+        modifiers,
+        state: ButtonState::Pressed,
+        ..
+    } = event
+    else {
+        return false;
+    };
+    let plain = *modifiers == Modifiers::NONE;
+    let control = *modifiers == Modifiers::one(Modifier::Control);
+    if *code == KeyCode::ESCAPE {
+        // Escape closes an open channel dialog and stops nothing.
+        return !plain
+            || owner
+                .play
+                .as_ref()
+                .is_some_and(|play| play.link.chat_panel().console.dialog.open);
+    }
+    match code.get() {
+        79..=82 => !(plain || control),
+        // Ctrl+A clears the field, Ctrl+C, X and V use the clipboard.
+        4 | 6 | 25 | 27 if control => true,
+        58..=69 | 104..=115 => false,
+        _ => {
+            !(modifiers.contains(Modifier::Control)
                 || modifiers.contains(Modifier::Alt)
-                || modifiers.contains(Modifier::Super)
-                || matches!(code.get(), 58..=69 | 104..=115)));
-    owner.route_input(
-        &[event],
-        blocked || editor.is_some_and(|composer| !composer || !shortcut),
-    );
+                || modifiers.contains(Modifier::Super))
+        }
+    }
 }
 // Keep scene pixels for fixed controls; PlayView::click_tile reverses world scrolling.
 fn map_pointer(

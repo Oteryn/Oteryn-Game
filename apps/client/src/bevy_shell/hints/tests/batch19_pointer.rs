@@ -136,10 +136,19 @@ fn the_border_marks_the_hovered_tile_only_while_the_option_is_on() -> TestResult
 fn chat_field(app: &mut App) -> Option<Entity> {
     let world = app.world_mut();
     world
-        .query_filtered::<(Entity, &ComputedNode, &InheritedVisibility), With<ChatComposer>>()
+        .query_filtered::<(
+            Entity,
+            &ComputedNode,
+            &InheritedVisibility,
+            &bevy::text::TextReadWriteMode,
+        ), With<ChatComposer>>()
         .iter(world)
-        .find_map(|(entity, node, visible)| {
-            (visible.get() && node.size().cmpgt(Vec2::ZERO).all()).then_some(entity)
+        .find_map(|(entity, node, visible, mode)| {
+            // The chat lines are read-only fields.
+            (*mode == bevy::text::TextReadWriteMode::Editable
+                && visible.get()
+                && node.size().cmpgt(Vec2::ZERO).all())
+            .then_some(entity)
         })
 }
 

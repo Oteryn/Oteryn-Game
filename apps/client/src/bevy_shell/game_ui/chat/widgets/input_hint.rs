@@ -51,11 +51,10 @@ pub(in crate::bevy_shell::game_ui::chat) fn tab_colors(
     }
 }
 
-/// Shows the input hint while the message field is empty and unfocused.
+/// Shows the input hint while the message field is empty, also while it has the keyboard.
 pub(in crate::bevy_shell::game_ui::chat) fn placeholder(
-    focus: Res<InputFocus>,
     owner: NonSend<HostOwner>,
-    fields: Query<(Entity, &Field, &EditableText)>,
+    fields: Query<(&Field, &EditableText)>,
     mut hints: Query<(&mut Visibility, &mut Text), With<Placeholder>>,
 ) {
     use oteryn_client_ui::chat::ComposerMode;
@@ -72,9 +71,9 @@ pub(in crate::bevy_shell::game_ui::chat) fn placeholder(
         (false, false) => PLACEHOLDER,
     };
     let shown = mode != ComposerMode::Off
-        && fields.iter().any(|(entity, field, text)| {
-            *field == Field::Message && focus.get() != Some(entity) && text.value() == ""
-        });
+        && fields
+            .iter()
+            .any(|(field, text)| *field == Field::Message && text.value() == "");
     let wanted = if shown {
         Visibility::Inherited
     } else {

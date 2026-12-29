@@ -287,13 +287,8 @@ fn native_composer_mode_button_cycles_the_existing_console_owner()
             .console
             .mode)
     };
-    // The button cycles Chat On, Chat Auto, Chat Off; Auto leaves the keys with the game
-    // until the player clicks into the input.
-    for (expected, focused) in [
-        (ComposerMode::Auto, None),
-        (ComposerMode::Off, None),
-        (ComposerMode::On, Some(editor)),
-    ] {
+    // The button turns the chat off, which drops the unsent line, and on again.
+    for (expected, focused) in [(ComposerMode::Off, None), (ComposerMode::On, Some(editor))] {
         app.world_mut().trigger(Activate { entity: button });
         assert_eq!(mode(&app)?, expected);
         assert_eq!(app.world().resource::<InputFocus>().get(), focused);
@@ -303,7 +298,7 @@ fn native_composer_mode_button_cycles_the_existing_console_owner()
             .get::<EditableText>(editor)
             .ok_or("editor")?
             .value(),
-        "unsent draft"
+        ""
     );
     Ok(())
 }
@@ -942,6 +937,7 @@ mod player_modes;
 mod player_rooms;
 mod review;
 mod typed_keys;
+mod walk_keys;
 
 #[test]
 fn native_refusal_empty_chat_reply_reaches_the_composer()
