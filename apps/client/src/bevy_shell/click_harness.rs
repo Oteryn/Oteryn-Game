@@ -15,6 +15,7 @@ use bevy::{
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedReceiver;
 
+mod batch10_wheel;
 mod checks;
 mod player_input;
 pub(in crate::bevy_shell) mod player_keys;
