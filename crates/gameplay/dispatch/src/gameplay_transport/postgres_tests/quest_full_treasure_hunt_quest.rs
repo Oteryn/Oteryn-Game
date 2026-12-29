@@ -1,5 +1,5 @@
 //! Probe the missing opening, then exercise the independently reachable reward callbacks.
-//! Start west of the ingots with Premium, a Fire Bug and raid paper, without saved progress.
+//! Start east of the ingots with Premium, a Fire Bug and raid paper, without saved progress.
 use super::fixture::{Harness, debug, id};
 use super::quest_world_callbacks_fixtures::{callback, local};
 use super::{AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult};
@@ -73,7 +73,7 @@ async fn scenario(admin: String) -> TestResult {
         frame,
         world.map_revision_digest(),
         (
-            i32::from(chest.x) - 1,
+            i32::from(chest.x) + 1,
             i32::from(chest.y),
             -i16::from(chest.floor),
         ),
@@ -91,7 +91,7 @@ async fn scenario(admin: String) -> TestResult {
                 frame,
                 world.map_revision_digest(),
                 crate::content::NativeEntryStart {
-                    x: i32::from(chest.x) - 1,
+                    x: i32::from(chest.x) + 1,
                     y: i32::from(chest.y),
                     floor: -i16::from(chest.floor),
                 },
@@ -208,16 +208,13 @@ async fn play(
     ingots: &Callback,
     telescope: &Callback,
 ) -> TestResult {
-    use super::annihilator_route_fixtures::use_target;
+    use super::annihilator_route_fixtures::{refuse_distant_use, use_target};
     opening(owner, admitted).await?;
     check(h, ingots, telescope, false, false).await?;
     let south = target(owner, ingots)?;
     let north = target(owner, telescope)?;
-    // The other cache is out of reach. Neither cache requires a particular claim order.
-    assert_eq!(
-        use_target(owner, admitted, &north).await?,
-        UseDisposition::TooFar
-    );
+    // Check reach before the wire can auto-walk to the other cache.
+    refuse_distant_use(owner, admitted, &north).await?;
     check(h, ingots, telescope, false, false).await?;
     assert_eq!(
         use_target(owner, admitted, &south).await?,
