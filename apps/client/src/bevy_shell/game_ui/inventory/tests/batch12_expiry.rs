@@ -87,6 +87,30 @@ fn click_the_option(live: &mut Live, path: &[&str]) -> TestResult {
     live.client.close_options()
 }
 
+/// The server hears the client ask about the ring and answers; the clock of the client stands.
+fn inspected(live: &mut Live, charges: Option<u32>, remaining_ms: u64) -> TestResult {
+    let inspect = encode_timed_item_intent(TimedItemIntent {
+        action: TimedAction::Inspect,
+        target: RING.try_into()?,
+        expected_revision: 0,
+        npc: None,
+    })
+    .map_err(|error| format!("{error:?}"))?;
+    live.server
+        .command(1, COMMAND_TYPE_TIMED_ITEM_INTENT, &inspect)?;
+    pass(live, Duration::ZERO);
+    let timed = encode_timed_item_result(TimedItemResult {
+        disposition: TimedDisposition::Ok,
+        revision: 1,
+        charges,
+        remaining_ms: Some(remaining_ms),
+        retired: false,
+        fee_gold: 0,
+    })
+    .map_err(|error| format!("{error:?}"))?;
+    live.server.accept(1, &timed)
+}
+
 /// OTClient writes 90 seconds as "1m30" and less than a minute as "59s" (`uiitem.cpp`).
 #[test]
 fn a_worn_ring_counts_down_only_while_the_option_is_on() -> TestResult {
@@ -97,26 +121,7 @@ fn a_worn_ring_counts_down_only_while_the_option_is_on() -> TestResult {
             assert_eq!(remaining(&mut live.client.app), None, "the option is off");
 
             click_the_option(&mut live, &["options.advanced", "options.page.Interface"])?;
-            let inspect = encode_timed_item_intent(TimedItemIntent {
-                action: TimedAction::Inspect,
-                target: RING.try_into()?,
-                expected_revision: 0,
-                npc: None,
-            })
-            .map_err(|error| format!("{error:?}"))?;
-            live.server
-                .command(1, COMMAND_TYPE_TIMED_ITEM_INTENT, &inspect)?;
-            pass(&mut live, Duration::ZERO);
-            let timed = encode_timed_item_result(TimedItemResult {
-                disposition: TimedDisposition::Ok,
-                revision: 1,
-                charges: None,
-                remaining_ms: Some(90_000),
-                retired: false,
-                fee_gold: 0,
-            })
-            .map_err(|error| format!("{error:?}"))?;
-            live.server.accept(1, &timed)?;
+            inspected(&mut live, None, 90_000)?;
             live.client.wait("90 seconds", |app| reads(app, "1m30"))?;
             for (time, text) in [(30, "1m00"), (1, "59s")] {
                 pass(&mut live, Duration::from_secs(time));
@@ -132,6 +137,26 @@ fn a_worn_ring_counts_down_only_while_the_option_is_on() -> TestResult {
             click_the_option(&mut live, &[])?;
             live.client
                 .wait("no time on the ring", |app| remaining(app).is_none())?;
+            assert!(worn(&mut live.client.app));
+        }
+        Ok(())
+    })
+}
+
+/// OTClient draws a duration only above 0 seconds and the charges as a bare number (`uiitem.cpp`).
+#[test]
+fn a_ring_without_time_left_shows_its_charges_or_nothing() -> TestResult {
+    scenario(|| {
+        for (size, charges, left) in [(SIZES[0], Some(5), Some("5")), (SIZES[1], None, None)] {
+            let mut live = join(size)?;
+            live.client.wait("the ring", worn)?;
+            click_the_option(&mut live, &["options.advanced", "options.page.Interface"])?;
+            inspected(&mut live, charges, 2_000)?;
+            live.client.wait("2 seconds", |app| reads(app, "2s"))?;
+            for text in [Some("1s"), left] {
+                pass(&mut live, Duration::from_secs(1));
+                assert_eq!(remaining(&mut live.client.app).as_deref(), text);
+            }
             assert!(worn(&mut live.client.app));
         }
         Ok(())
