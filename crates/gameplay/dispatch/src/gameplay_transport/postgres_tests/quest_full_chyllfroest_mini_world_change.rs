@@ -338,6 +338,7 @@ async fn play(h: &Harness, open: bool) -> TestResult {
                 )?)),
             })
             .map_err(debug)?;
+            let _clock = owner.freeze_owner_clock_for_test();
             let (next, result, _) = super::item_craft_fixtures::exchange(
                 &owner,
                 admitted,
@@ -363,12 +364,18 @@ async fn play(h: &Harness, open: bool) -> TestResult {
             );
             assert_eq!(unlocks().await?, i64::from(final_melt));
             assert_eq!(icy_glare().await?, i64::from(final_melt));
-        }
-        if !replay {
-            let map = owner.bundle_map().ok_or("map")?;
-            let due = map.facts.next_movement_decay_time().ok_or("ice reset")?;
-            assert_eq!(map.facts.expire_movement_items(due - 1), 0);
-            assert_eq!(map.facts.expire_movement_items(due), 1);
+            if final_melt {
+                // The full crop has other decays. Crystal resets the ice after ten minutes.
+                let map = owner.bundle_map().ok_or("map")?;
+                assert_eq!(melt.effects.reset_after_ms, Some(600_000));
+                let due = owner.owner_now().get() + 600_000_000;
+                map.facts.expire_movement_items(due - 2);
+                assert_eq!(map.facts.next_movement_decay_time(), Some(due));
+                assert_eq!(map.facts.expire_movement_items(due - 1), 0);
+                assert_eq!(Some(appearance(&owner)?), melt.effects.transform);
+                assert_eq!(map.facts.expire_movement_items(due), 1);
+                assert_eq!(Some(appearance(&owner)?), ice.selector.appearance);
+            }
         }
         assert_eq!(unlocks().await?, 1);
         assert_eq!(icy_glare().await?, 1);

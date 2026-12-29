@@ -284,7 +284,8 @@ pub(super) async fn begin(
     assert_eq!(value(owner, a, TRACK).await?, -1);
     assert_eq!(carried(h, 32582).await?, 0);
     owner.premium_coordinator = premium;
-    word(owner, a, npc, "yes", true).await?;
+    // Topic zero routes yes to Netherworld, which requires Brain Head credit.
+    word(owner, a, npc, "yes", false).await?;
     assert_eq!(value(owner, a, TRACK).await?, -1, "unsolicited yes");
     assert_eq!(carried(h, 32582).await?, 0);
     word(owner, a, npc, "mission", true).await?;
