@@ -201,23 +201,31 @@ pub(super) fn route(
                     ) {
                         input.physical_pointer = None;
                     }
-                    if enter_taken(&focus, &ui.takes_enter, &event) {
-                        continue;
-                    }
-                    route_keyboard(&mut owner, event, blocked, editing.then_some(composer));
+                    let editor = editing.then_some(composer);
+                    route_other(&mut owner, &focus, &ui.takes_enter, event, blocked, editor);
                 }
             }
         }
     }
 }
-/// Enter activates the focused control; it must not open the chat as well.
-pub(super) fn enter_taken(
+/// Routes every event that is not the pointer's.
+pub(super) fn route_other(
+    owner: &mut HostOwner,
     focus: &bevy::input_focus::InputFocus,
-    controls: &Query<(), TakesEnter>,
-    event: &NormalizedInputEvent,
-) -> bool {
-    focus.get().is_some_and(|entity| controls.contains(entity))
-        && oteryn_client_ui::chat::enter_key(std::slice::from_ref(event))
+    takes_enter: &Query<(), TakesEnter>,
+    event: NormalizedInputEvent,
+    blocked: bool,
+    editor: Option<bool>,
+) {
+    // Enter activates the focused control; it must not open the chat as well.
+    if focus
+        .get()
+        .is_some_and(|entity| takes_enter.contains(entity))
+        && oteryn_client_ui::chat::enter_key(std::slice::from_ref(&event))
+    {
+        return;
+    }
+    route_keyboard(owner, event, blocked, editor);
 }
 /// F10 alone opens and closes the live UI editor, so it must not mute the sound as well.
 #[cfg(any(test, feature = "live-ui"))]

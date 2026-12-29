@@ -384,13 +384,9 @@ fn view_with_player(partner: EntityRef) -> Result<crate::play::PlayView, Error> 
 #[cfg(bevy_shell)]
 #[test]
 fn trade_with_offers_to_the_clicked_player_while_another_offer_arrives() -> Result<(), Error> {
-    use crate::{combat_input::PlayCommand, play::mailbox::lock};
+    use crate::{combat_input::PlayCommand, play::mailbox::{before_lock, lock}};
     use oteryn_client_ui::player_trade::{PlayerTradePanel, apply_projection};
-    use std::sync::{
-        Barrier,
-        atomic::{AtomicBool, Ordering},
-    };
-    const ROUNDS: u32 = 2_000;
+    use std::sync::atomic::{AtomicU32, Ordering};
     let clicked = EntityRef {
         identity: [4; 16],
         generation: 2,
@@ -417,42 +413,35 @@ fn trade_with_offers_to_the_clicked_player_while_another_offer_arrives() -> Resu
     fresh.items.inventory.entries.push(item);
     let view = view_with_player(clicked)?;
     let (link, mut commands, outbox) = play_channel();
-    for round in 0..ROUNDS {
-        lock(&outbox.0).player_trade = fresh.clone();
-        link.player_trade_pick_partner(item.handle);
-        let (start, done) = (Barrier::new(2), AtomicBool::new(false));
-        let consumed = std::thread::scope(|scope| {
-            scope.spawn(|| {
-                start.wait();
-                while !done.load(Ordering::Acquire) {
-                    let mut mailbox = lock(&outbox.0);
-                    if mailbox.player_trade.partner == Some(clicked) {
-                        apply_projection(&mut mailbox.player_trade, &incoming);
-                        return;
-                    }
-                    drop(mailbox);
-                    std::hint::spin_loop();
-                }
-            });
-            start.wait();
-            let consumed = view.use_with_click(oteryn_renderer::TileCoord::new(1, 0), &link);
-            done.store(true, Ordering::Release);
-            consumed
-        });
-        assert!(consumed, "round {round}");
-        let Ok(PlayCommand::PlayerTrade(command)) = commands.try_recv() else {
-            return Err(format!("round {round}: the click sent no offer").into());
-        };
-        assert_eq!(
-            command.intent,
-            player_trade::Intent::Offer {
-                partner: clicked,
-                item: 7,
-            },
-            "round {round}"
-        );
-        assert!(commands.try_recv().is_err());
-    }
+    lock(&outbox.0).player_trade = fresh;
+    link.player_trade_pick_partner(item.handle);
+
+    // The other player's offer takes the mailbox at every moment the click leaves it free.
+    let moments = Arc::new(AtomicU32::new(0));
+    let (mailbox, counted) = (outbox.0.clone(), moments.clone());
+    before_lock(Some(Box::new(move || {
+        counted.fetch_add(1, Ordering::Relaxed);
+        let mut mailbox = mailbox.lock().unwrap_or_else(PoisonError::into_inner);
+        if mailbox.player_trade.partner == Some(clicked) {
+            apply_projection(&mut mailbox.player_trade, &incoming);
+        }
+    })));
+    let consumed = view.use_with_click(oteryn_renderer::TileCoord::new(1, 0), &link);
+    before_lock(None);
+
+    assert!(consumed);
+    assert!(moments.load(Ordering::Relaxed) > 0, "the click took no lock");
+    let Ok(PlayCommand::PlayerTrade(command)) = commands.try_recv() else {
+        return Err("the click sent no offer".into());
+    };
+    assert_eq!(
+        command.intent,
+        player_trade::Intent::Offer {
+            partner: clicked,
+            item: 7,
+        }
+    );
+    assert!(commands.try_recv().is_err());
     Ok(())
 }
 

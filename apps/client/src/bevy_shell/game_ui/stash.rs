@@ -12,7 +12,9 @@ use super::{
     modal::ModalGuard,
 };
 use bevy::picking::{events::PointerClick, pointer::PointerButton};
-use bevy::{input_focus::InputFocus, prelude::*, text::EditableText, ui_widgets::Activate};
+use bevy::{
+    input_focus::InputFocus, prelude::*, text::EditableText, ui::Pressed, ui_widgets::Activate,
+};
 use oteryn_client_ui::stash::{
     ContainerStow, Intent, StashPanel, stash::StashRowAction, visible_rows, visible_withdraw,
 };
@@ -611,6 +613,7 @@ fn project(
     mut state: ResMut<State>,
     mut focus: ResMut<InputFocus>,
     fields: Query<(), StashFields>,
+    held: Query<(), (With<Control>, With<Pressed>)>,
 ) {
     if !owner.modal_active()
         && let Some(play) = &owner.play
@@ -643,7 +646,8 @@ fn project(
         state.market_available != market_available || state.loot_available != loot_available;
     state.loot_available = loot_available;
     state.market_available = market_available;
-    if !changed && !state.dirty {
+    // A rebuild replaces the control that the left button still holds, and its click with it.
+    if !changed && (!state.dirty || !held.is_empty()) {
         return;
     }
     if changed {

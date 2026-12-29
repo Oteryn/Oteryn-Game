@@ -245,3 +245,35 @@ fn a_right_release_beside_a_held_left_button_only_opens_the_row_menu() -> TestRe
         Ok(())
     })
 }
+
+/// The left button held from before the right click keeps its own click: its release opens the
+/// withdrawal of the row, although the menu opened in between.
+#[test]
+fn the_left_release_after_the_row_menu_opened_still_withdraws() -> TestResult {
+    scenario(|| {
+        for right_first in [true, false] {
+            let mut played = open(SIZES[0])?;
+            at_rest(&mut played)?;
+            played
+                .client
+                .hold_left_past_right("the third row", third, right_first)?;
+            for _ in 0..3 {
+                played.client.app.update();
+            }
+            let state = played.client.app.world().resource::<State>();
+            assert_eq!(state.row_menu, Some([23; 16]), "right first: {right_first}");
+            assert!(state.amount.is_none(), "right first: {right_first}");
+            played.client.release_left()?;
+            played
+                .client
+                .wait("the withdrawal of the third row", |app| {
+                    let state = app.world().resource::<State>();
+                    state
+                        .amount
+                        .as_ref()
+                        .is_some_and(|amount| amount.target == AmountTarget::Withdraw(2))
+                })?;
+        }
+        Ok(())
+    })
+}

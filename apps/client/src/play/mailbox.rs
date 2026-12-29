@@ -439,7 +439,24 @@ impl Mailbox {
     }
 }
 
+#[cfg(all(test, bevy_shell))]
+thread_local! {
+    static BEFORE_LOCK: std::cell::RefCell<Option<Box<dyn FnMut()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `step` before each `lock` of this thread: the moment another thread can get the mailbox.
+#[cfg(all(test, bevy_shell))]
+pub(super) fn before_lock(step: Option<Box<dyn FnMut()>>) {
+    BEFORE_LOCK.set(step);
+}
+
 pub(super) fn lock(mailbox: &SharedMailbox) -> MutexGuard<'_, Mailbox> {
+    #[cfg(all(test, bevy_shell))]
+    if let Some(mut step) = BEFORE_LOCK.take() {
+        step();
+        BEFORE_LOCK.set(Some(step));
+    }
     mailbox.lock().unwrap_or_else(PoisonError::into_inner)
 }
 

@@ -2,7 +2,7 @@
 use super::{Client, TestResult};
 use crate::bevy_shell::{
     game_ui::{modal::ModalGuard, viewport::WorldViewport},
-    input::{ChatComposer, enter_taken, route_keyboard},
+    input::{ChatComposer, route_other},
     owner::HostOwner,
     primary_button::TakesEnter,
 };
@@ -100,7 +100,7 @@ pub(in crate::bevy_shell) fn creature(id: u8, x: i32, y: i32) -> WorldSpatialEnt
     }
 }
 
-/// What `input::route` decides for a key event; the window backend's own key event cannot be
+/// Hands a key event to the same function as `input::route`; the window backend's own key event cannot be
 /// built outside of it.
 fn route_key(
     In(event): In<NormalizedInputEvent>,
@@ -110,14 +110,12 @@ fn route_key(
     takes_enter: Query<(), TakesEnter>,
     guard: ModalGuard,
 ) {
-    if enter_taken(&focus, &takes_enter, &event) {
-        return;
-    }
     let editor = focus
         .get()
         .and_then(|entity| editors.get(entity).ok())
         .map(|composer| composer.is_some());
-    route_keyboard(&mut owner, event, !guard.allows_focus(None), editor);
+    let blocked = !guard.allows_focus(None);
+    route_other(&mut owner, &focus, &takes_enter, event, blocked, editor);
 }
 
 impl Client {
