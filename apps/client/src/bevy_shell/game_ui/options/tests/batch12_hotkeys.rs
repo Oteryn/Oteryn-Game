@@ -52,7 +52,7 @@ fn save_as_f9(client: &mut Client) -> TestResult {
         "f9",
     )?;
     press(client, "Add / Save")?;
-    client.option_reads("Binding updated; Apply to persist")?;
+    client.option_reads("Binding updated")?;
     client.close_options()
 }
 

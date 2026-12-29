@@ -46,6 +46,7 @@ mod icon_tests;
 mod item_drag_tests;
 mod menu;
 mod skin;
+pub(super) use editor::pressed_chord;
 #[cfg(test)]
 use menu::menu_items;
 use menu::{close_menu, edit_click};

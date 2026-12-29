@@ -24,7 +24,7 @@ pub(super) fn reserved(chord: &str) -> bool {
     })
 }
 
-fn chord(held: &ButtonInput<KeyCode>) -> Option<String> {
+pub(in crate::bevy_shell::game_ui) fn chord(held: &ButtonInput<KeyCode>) -> Option<String> {
     use KeyCode::*;
     let modifiers = [
         (ControlLeft, ControlRight, "CTRL+"),

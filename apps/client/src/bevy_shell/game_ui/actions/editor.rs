@@ -19,6 +19,7 @@ mod kinds;
 mod objects;
 mod picker;
 use assign::{REFUSED, SAVED, add_to_multi, apply, toggle_multi};
+pub(in crate::bevy_shell::game_ui) use capture::chord as pressed_chord;
 use kinds::{EditorKind, ShownFor, section};
 #[cfg(test)]
 mod equip_tests;

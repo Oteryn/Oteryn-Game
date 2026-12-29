@@ -178,10 +178,7 @@ pub(super) fn activate(
             }
             result.map_err(|error| error.to_string())
         },
-        keys::localized(
-            "Hotkey set changed; Apply or OK to keep it",
-            "Zmieniono zestaw. Wybierz Zastosuj lub OK, aby go zachować.",
-        ),
+        keys::localized("Hotkey set changed", "Zmieniono zestaw"),
     );
 }
 

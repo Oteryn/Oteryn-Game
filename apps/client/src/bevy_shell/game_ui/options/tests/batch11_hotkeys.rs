@@ -109,7 +109,7 @@ fn a_captured_chord_of_another_action_is_refused_and_keeps_that_action() -> Test
             "f9",
         )?;
         client.option_press("Add / Save", |app| button_captioned(app, "Add / Save"))?;
-        client.option_reads("Binding updated; Apply to persist")?;
+        client.option_reads("Binding updated")?;
         client.close_options()?;
 
         let macros: Vec<String> = {
@@ -127,15 +127,45 @@ fn a_captured_chord_of_another_action_is_refused_and_keeps_that_action() -> Test
     })
 }
 
-/// Gives the action, found by the word, a first key on the open hotkey page.
+/// Presses the last key of the chord while its Ctrl and Shift are held.
+fn press_keys(client: &mut Client, (code, name): (KeyCode, Key), modified: bool) -> TestResult {
+    let modifiers = [
+        (KeyCode::ControlLeft, Key::Control),
+        (KeyCode::ShiftLeft, Key::Shift),
+    ];
+    let held = if modified { &modifiers[..] } else { &[] };
+    for (code, logical) in held {
+        client.key(*code, logical.clone(), ButtonState::Pressed)?;
+    }
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        client.key(code, name.clone(), state)?;
+    }
+    for (code, logical) in held {
+        client.key(*code, logical.clone(), ButtonState::Released)?;
+    }
+    Ok(())
+}
+
+/// Gives the action, found by the word, a first key on the open hotkey page: the player selects
+/// the action and presses the key.
 fn give_key(client: &mut Client, (word, id): (&str, &str), chord: &str) -> TestResult {
+    let key = match chord {
+        "F6" => (KeyCode::F6, Key::F6),
+        "F7" => (KeyCode::F7, Key::F7),
+        "F9" => (KeyCode::F9, Key::F9),
+        "CTRL+SHIFT+F" => (KeyCode::KeyF, Key::Character("F".into())),
+        STORE_CHORD => (KeyCode::KeyS, Key::Character("S".into())),
+        NEXT_PRESET => (KeyCode::F9, Key::F9),
+        _ => return Err(format!("no keys for {chord}").into()),
+    };
     client.option_type(
         "the search",
         |app| named(app, "hotkeys.binding.search"),
         word,
     )?;
     client.option_click(&format!("hotkeys.binding.{id}"))?;
-    client.option_type("the key", |app| named(app, "hotkeys.binding.chord"), chord)?;
+    press_keys(client, key, chord.starts_with("CTRL+SHIFT+"))?;
+    client.option_reads(chord)?;
     client.option_click("hotkeys.binding.primary")
 }
 
@@ -147,17 +177,17 @@ fn open_keys(client: &mut Client) -> TestResult {
 }
 
 #[test]
-fn a_chord_of_another_action_is_refused_on_the_hotkey_page() -> TestResult {
+fn a_pressed_chord_of_another_action_is_refused_on_the_hotkey_page() -> TestResult {
     scenario(|| {
         let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
         open_keys(&mut client)?;
-        give_key(&mut client, ("market", MARKET), "ctrl+shift+s")?;
+        give_key(&mut client, ("market", MARKET), STORE_CHORD)?;
         client.option_reads("conflicting key binding")?;
         client.close_options()?;
         assert_eq!(opened(&mut client, STORE_CHORD)?, ONLY_STORE);
 
         open_keys(&mut client)?;
-        give_key(&mut client, ("market", MARKET), "f7")?;
+        give_key(&mut client, ("market", MARKET), "F7")?;
         client.option_reads("Key binding changed")?;
         client.close_options()?;
         assert_eq!(opened(&mut client, "F7")?, ONLY_MARKET);
@@ -178,13 +208,13 @@ fn each_hotkey_preset_keeps_its_own_keys() -> TestResult {
         open_keys(&mut client)?;
         let next = ("next hotkey preset", "utility-next-hotkey-preset");
         give_key(&mut client, next, NEXT_PRESET)?;
-        give_key(&mut client, ("market", MARKET), "f6")?;
+        give_key(&mut client, ("market", MARKET), "F6")?;
         name_preset(&mut client, "hunt")?;
         client.option_click("hotkeys.set.add")?;
         client.option_reach("the copy", |app| named(app, "hotkeys.set.hunt"))?;
         // The copy starts with the keys of the first preset.
-        give_key(&mut client, ("market", MARKET), "f7")?;
-        give_key(&mut client, ("store", STORE), "f6")?;
+        give_key(&mut client, ("market", MARKET), "F7")?;
+        give_key(&mut client, ("store", STORE), "F6")?;
         client.close_options()?;
         assert_eq!(preset(&client), "hunt");
         assert_eq!(opened(&mut client, "F6")?, ONLY_STORE);
@@ -239,13 +269,13 @@ fn the_fullscreen_key_changes_the_window_and_the_option() -> TestResult {
         give_key(&mut client, FULLSCREEN, KEY)?;
         client.option_reads("conflicting key binding")?;
         // A utility key works in both chat modes, so a free key in this one is not enough.
-        give_key(&mut client, FORGE, "f9")?;
+        give_key(&mut client, FORGE, "F9")?;
         client.option_reads("Key binding changed")?;
         give_key(&mut client, FULLSCREEN, KEY)?;
         client.option_reads("conflicting key binding")?;
         let chat = client.link()?.preference_chat_open();
         client.option_click(&format!("hotkeys.chat.{}", !chat))?;
-        give_key(&mut client, FORGE, "f9")?;
+        give_key(&mut client, FORGE, "F9")?;
         client.option_reads("Key binding changed")?;
         client.option_click(&format!("hotkeys.chat.{chat}"))?;
         give_key(&mut client, FULLSCREEN, KEY)?;

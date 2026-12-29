@@ -51,6 +51,8 @@ struct OptionsState {
     /// The action search and the key binding selected on the pages that list bindings.
     search: String,
     binding: Option<&'static str>,
+    /// The key pressed for the selected key binding.
+    chord: Option<String>,
     /// The help topic shown on the Help page.
     help_topic: Option<crate::play::help::Topic>,
 }
@@ -104,12 +106,26 @@ pub(super) fn install(app: &mut App) {
                 keyboard,
                 projection::project,
                 keys::filter,
+                keys::capture,
+                apply_edits,
                 audio_device::finish,
                 screenshots::project,
             )
                 .chain(),
         )
         .add_systems(Update, audio_feedback::project.after(projection::project));
+}
+/// The scale of the interface waits for the end of the drag: the slider would move away from
+/// under the pointer.
+fn apply_edits(
+    mut owner: NonSendMut<HostOwner>,
+    state: Res<OptionsState>,
+    mouse: Option<Res<ButtonInput<MouseButton>>>,
+) {
+    let dragging = mouse.is_some_and(|mouse| mouse.pressed(MouseButton::Left));
+    if owner.edits_ready() && !(state.page == Page::Interface && dragging) {
+        owner.apply_edits();
+    }
 }
 fn top_server_dialog(owner: &HostOwner) -> bool {
     owner

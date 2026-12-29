@@ -422,7 +422,7 @@ fn activate(
             editor.mode = 0;
             editor.picking = false;
             editor.send = false;
-            editor.feedback = "Hotkeys reset; Apply to persist".into();
+            editor.feedback = "Hotkeys reset".into();
             values = [String::new(), String::new(), String::new(), "0".into()];
         }
         Control::Remove => {
@@ -444,7 +444,7 @@ fn activate(
             });
             editor.feedback = if result.is_ok() {
                 editor.selected = Some(values[0].trim().to_ascii_uppercase());
-                "Binding updated; Apply to persist"
+                "Binding updated"
             } else {
                 "Invalid or conflicting binding"
             }

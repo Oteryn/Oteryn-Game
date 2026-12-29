@@ -39,7 +39,7 @@ fn a_held_slot_key_casts_again_only_after_the_delay_of_the_options() -> TestResu
         })?;
         client.open_options(&["options.advanced", "options.page.Controls"])?;
         // The slider goes from 0 to 1000 ms and starts at 0.
-        client.option_slide("controls.keyboard_delay", 0.3)?;
+        client.option_slide("controls.keyboard_delay", -0.8)?;
         client.close_options()?;
         let delay = {
             let owner = client.app.world().non_send::<HostOwner>();
