@@ -3190,7 +3190,7 @@
               "quest": "oteryn:quest.the_ape_city_quest",
               "track": "oteryn:quest-progress/quest/u7_6/the_ape_city/questline",
               "initial": 0,
-              "minimum": 18,
+              "minimum": 12,
               "maximum": 18
             }
           ]
@@ -3257,6 +3257,7 @@
         }
       ],
       "sources": [
+        "https://tibia.fandom.com/wiki/The_Ape_City_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hairycles.lua:498-517",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:14546-14560",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/construction_kits.lua:38-40"
