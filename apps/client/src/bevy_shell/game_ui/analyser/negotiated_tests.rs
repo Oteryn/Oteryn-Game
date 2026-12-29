@@ -9,6 +9,8 @@ use tokio::io::DuplexStream;
 
 #[path = "batch21_graph.rs"]
 mod batch21_graph;
+#[path = "batch23_party_split.rs"]
+mod batch23_party_split;
 
 fn link(app: &App) -> Result<&crate::play::PlayLink, Box<dyn std::error::Error>> {
     Ok(&app
