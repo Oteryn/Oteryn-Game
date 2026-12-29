@@ -1081,6 +1081,10 @@ async fn jars(
     .await?;
     assert_eq!(mummy::RULES.chance_denominator, 10); // mummy-mechanics.json:12
     sqlx::query("CREATE TRIGGER seed_jar BEFORE INSERT ON game_world_change_ordered_use FOR EACH ROW EXECUTE FUNCTION seed_jar_draw('10')").execute(&h.pool).await?;
+    let first_command = crate::foundation::CommandRef::new(
+        p.game_session_id,
+        crate::foundation::CommandId::new(p.continuity.next_command_id).map_err(debug)?,
+    );
     let premium = o.premium_coordinator.take();
     for _ in 0..2 {
         assert_eq!(
@@ -1090,6 +1094,18 @@ async fn jars(
         assert_eq!(ordered(o, p, o.reset_epoch).await?, Default::default());
     }
     o.premium_coordinator = premium;
+    assert_eq!(
+        o.root
+            .reconcile_mummy_use(
+                o.character,
+                p.item_fence.ok_or("fence")?.runtime_scope,
+                o.reset_epoch,
+                first_command,
+                0
+            )
+            .await?,
+        Some(oteryn_gameplay_world_change::counter::ordered_use::Outcome::PremiumRequired)
+    );
     assert_eq!(
         jar_use(o, p, binding.jars[1]).await?,
         UseDisposition::RequirementNotMet

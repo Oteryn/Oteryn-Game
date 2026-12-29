@@ -139,11 +139,12 @@ impl Scope {
             .premium
             && !premium_is_current(tx, character, premium).await?
         {
-            return Ok(Some(Outcome::PremiumRequired));
+            return self
+                .record(tx, command, step, Outcome::PremiumRequired)
+                .await;
         }
         let mut state = self.lock(tx).await?;
         let session = command.game_session_id();
-        let id = command.command_id().get().to_string();
         let retry_at: Option<i64> = sqlx::query_scalar(
             "SELECT retry_at_ms FROM game_world_change_use_cooldowns WHERE world_id=encode($1,'hex')::uuid
             AND change_key=$2 AND character_id=encode($3,'hex')::uuid AND step=$4")
@@ -193,6 +194,18 @@ impl Scope {
                 .bind(character.as_bytes().as_slice()).bind(i16::from(step)).bind(cooldown)
                 .execute(&mut **tx).await?;
         }
+        self.record(tx, command, step, outcome).await
+    }
+
+    async fn record(
+        self,
+        tx: &mut Transaction<'_, Postgres>,
+        command: CommandRef,
+        step: u8,
+        outcome: Outcome,
+    ) -> Result<Option<Outcome>, DurabilityError> {
+        let session = command.game_session_id();
+        let id = command.command_id().get().to_string();
         sqlx::query(
             "INSERT INTO game_world_change_use_receipts
             (world_id,channel_id,change_key,reset_epoch,game_session_id,command_id,step,outcome)
@@ -275,9 +288,10 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
+        let mut gate = premium;
         self.issue_semantic_pass_in_turn()
             .await?
-            .run(move |holder, deadline| {
+            .run_with_context(&mut gate, move |holder, deadline, premium| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
@@ -293,7 +307,7 @@ impl DurabilityRoot {
                         return Ok(None);
                     }
                     let result = scope
-                        .attempt(&mut tx, fence.character_id, command, step, premium)
+                        .attempt(&mut tx, fence.character_id, command, step, *premium)
                         .await?;
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(result)
