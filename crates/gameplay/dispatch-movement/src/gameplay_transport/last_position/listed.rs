@@ -56,7 +56,12 @@ impl<'o, 'a, 'f, 's, H: MovementHost> MovementOwner<'o, 'a, 'f, 's, H> {
                     journal.values_left_out();
                     continue;
                 }
-                Captured::Dead | Captured::Gone => continue,
+                // Its death or its end writes what it has, and waits for the list before.
+                Captured::Dead | Captured::Gone => {
+                    positions.stood(session, track.actor);
+                    journal.values_came(session, Instant::now().into());
+                    continue;
+                }
             };
             // The periodic writer writes this one.
             if capture.pending_vocation_refill.is_some() {
@@ -67,14 +72,16 @@ impl<'o, 'a, 'f, 's, H: MovementHost> MovementOwner<'o, 'a, 'f, 's, H> {
             if capture.house.is_some() {
                 if track.holds(Saved::of(&capture.record)) {
                     positions.settled(session, track.actor, None, capture.at);
+                    journal.values_came(session, capture.at.into());
                 } else {
                     housed.push((session, track));
                 }
                 continue;
             }
             if let Some(listed) = listed {
-                self.record_position(journal, listed, &track, capture);
+                // The place ends what belongs to an item action, so it comes last.
                 self.record_conditions(journal, listed, &track).await;
+                self.record_position(journal, listed, &track, capture);
             } else {
                 returned.push((session, track, capture));
             }
@@ -87,8 +94,8 @@ impl<'o, 'a, 'f, 's, H: MovementHost> MovementOwner<'o, 'a, 'f, 's, H> {
                     continue;
                 };
                 positions.listed_as(listed);
-                self.record_position(journal, listed, track, capture.clone());
                 self.record_conditions(journal, listed, track).await;
+                self.record_position(journal, listed, track, capture.clone());
             }
         }
         if let Some((since, owner)) = left
@@ -141,9 +148,14 @@ impl<'o, 'a, 'f, 's, H: MovementHost> MovementOwner<'o, 'a, 'f, 's, H> {
                 // Until the answer is known the row may hold either place.
                 self.states.last_positions.unsettled(*session, track.actor);
             }
+            let began = Instant::now();
             let (failed, unavailable) = self.write_last_position_batch(batch).await;
             if failed > 0 {
                 journal.values_left_out();
+            } else if !unavailable {
+                for (session, _) in batch {
+                    journal.values_came(*session, began.into());
+                }
             }
             refused |= unavailable;
         }
@@ -153,7 +165,8 @@ impl<'o, 'a, 'f, 's, H: MovementHost> MovementOwner<'o, 'a, 'f, 's, H> {
     }
 
     /// Put the HP, mana and conditions that a use or cast of `session` just changed behind its item
-    /// action, so that one save has both.
+    /// action, so that one save has both. What cannot be taken now is owed until the next look at
+    /// everybody has it, and the item action waits as long.
     pub async fn record_values(&self, actor: ExactActorRef, session: GameSessionId) {
         let Some(journal) = self.states.journal.get() else {
             return;
@@ -170,21 +183,34 @@ impl<'o, 'a, 'f, 's, H: MovementHost> MovementOwner<'o, 'a, 'f, 's, H> {
             let since = track.unsaved_since().into();
             // The position ends what belongs to the action, so it comes last.
             self.record_conditions(journal, listed, &track).await;
-            if let Captured::At(capture) = self.capture_last_position(&track, session).await
-                && capture.house.is_none()
-                && capture.pending_vocation_refill.is_none()
-            {
-                let (at, saved) = (capture.at, Saved::of(&capture.record));
-                let value = PositionValue {
-                    write_sequence: capture.write_sequence,
-                    record: capture.record,
-                };
-                if journal.record_position_since(listed, value, since).is_ok() {
-                    positions.settled(session, actor, Some(saved), at);
+            match self.capture_last_position(&track, session).await {
+                Captured::At(capture)
+                    if capture.house.is_none() && capture.pending_vocation_refill.is_none() =>
+                {
+                    let (at, saved) = (capture.at, Saved::of(&capture.record));
+                    let value = PositionValue {
+                        write_sequence: capture.write_sequence,
+                        record: capture.record,
+                    };
+                    if journal
+                        .record_position_since(listed, value, since, at.into())
+                        .is_ok()
+                    {
+                        positions.settled(session, actor, Some(saved), at);
+                    }
+                }
+                Captured::Dead | Captured::Gone => {
+                    journal.values_came(session, Instant::now().into());
+                }
+                Captured::At(_) | Captured::Held(_) | Captured::Vocation(_) => {
+                    operator_event("event=channel_save_values_owed");
                 }
             }
+        } else {
+            // No look finds this player, and nothing else would ever end the wait.
+            operator_event("event=channel_save_values_untracked");
+            journal.values_came(session, Instant::now().into());
         }
-        journal.values_came(session);
     }
 
     /// The conditions and cooldowns beside the place. One that has none is written once.

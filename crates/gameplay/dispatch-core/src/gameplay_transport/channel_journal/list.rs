@@ -34,6 +34,7 @@ use crate::durability::channel_batch::ChannelBatch;
 use crate::durability::channel_batch::ChannelBatchId;
 use crate::durability::channel_batch::ChannelSave;
 use crate::durability::channel_batch::CharacterSave;
+use crate::durability::channel_batch::ConditionValue;
 use crate::durability::channel_batch::ExperienceGroup;
 use crate::durability::channel_batch::ExperiencePoint;
 use crate::durability::channel_batch::ExperienceRules;
@@ -41,6 +42,7 @@ use crate::durability::channel_batch::KillFacts;
 use crate::durability::channel_batch::LastSaves;
 use crate::durability::channel_batch::MAX_BATCH_CHARACTERS;
 use crate::durability::channel_batch::MAX_BATCH_KILLS;
+use crate::durability::channel_batch::PositionValue;
 use crate::durability::channel_batch::SAVE_STREAMS;
 use crate::durability::channel_batch::SaveOutcome;
 use crate::durability::channel_batch::SaveRefusal;
@@ -80,9 +82,6 @@ pub(super) const MAX_WAITING: usize = 20_000;
 
 /// So many sends of one save without a result, and its item actions are sent in smaller groups.
 const SLOW_SENDS: u8 = 3;
-
-/// How long an item action waits for the values of its command, which come right behind it.
-const VALUES_WITHIN: Duration = Duration::from_secs(1);
 
 /// The most stored or unsaved corpses whose content is known: as many as the store may hold in one
 /// Channel. The oldest one goes first and is read again when somebody opens it.
@@ -125,6 +124,16 @@ pub struct Entry {
     born: Instant,
     sessions: Vec<SaveSession>,
     change: Change,
+    /// What an item action did to its player, see [`QueuedItem::with_values`]. It is part of the
+    /// action, so no save has one of them without the other.
+    values: Option<Box<OwnValues>>,
+}
+
+/// The place, HP, mana and conditions of a player right after its item action.
+#[derive(Debug, Clone, Default)]
+struct OwnValues {
+    position: Option<PositionValue>,
+    conditions: Option<ConditionValue>,
 }
 
 /// What an entry depends on, and what depends on it.
@@ -413,6 +422,17 @@ fn fold<'e>(
     for entry in entries {
         if let Change::Item(item) = &entry.change {
             items.push(Arc::clone(item));
+            if let Some(values) = &entry.values {
+                let save = characters
+                    .entry(item.session.character)
+                    .or_insert_with(|| CharacterSave::new(item.session));
+                if let Some(position) = &values.position {
+                    save.position = Some(position.clone());
+                }
+                if let Some(conditions) = &values.conditions {
+                    save.conditions = Some(conditions.clone());
+                }
+            }
             continue;
         }
         for session in &entry.sessions {
@@ -678,20 +698,68 @@ impl List {
         change: Change,
         now: Instant,
     ) -> Result<(), NotRecorded> {
+        let taken = match &change {
+            Change::Conditions(value) => value.taken_at.into(),
+            _ => now,
+        };
+        self.push_taken(sessions, change, now, taken)
+    }
+
+    /// As [`Self::push`], for a value that was read from the running game at `taken`.
+    fn push_taken(
+        &mut self,
+        sessions: Vec<SaveSession>,
+        change: Change,
+        now: Instant,
+        taken: Instant,
+    ) -> Result<(), NotRecorded> {
+        // Also while the list takes nothing new: its item actions cannot be saved without them.
+        self.give_values(&sessions, &change, taken);
         self.may_push(&sessions, &change, now)?;
         self.add(sessions, change, now);
         Ok(())
     }
 
-    /// As [`Self::push`], for a value that may have changed at any time after `since`.
+    /// Put a value of a player into its item actions that wait for it. One that was read before an
+    /// action happened does not show it.
+    fn give_values(&mut self, sessions: &[SaveSession], change: &Change, taken: Instant) {
+        let [session] = sessions else { return };
+        if !matches!(change, Change::Position(_) | Change::Conditions(_)) {
+            return;
+        }
+        let Some(first) = self.owed.get(&session.game_session).copied() else {
+            return;
+        };
+        let from = self.waiting.partition_point(|entry| entry.number < first);
+        for entry in self.waiting.iter_mut().skip(from) {
+            if !entry.has_values() || entry.sessions.first() != Some(session) || entry.born > taken
+            {
+                continue;
+            }
+            let values = entry.values.get_or_insert_default();
+            match change {
+                Change::Position(value) => values.position = Some(value.clone()),
+                Change::Conditions(value) => values.conditions = Some(value.clone()),
+                _ => {}
+            }
+        }
+        // The place comes last.
+        if matches!(change, Change::Position(_)) {
+            self.values_came(session.game_session, taken);
+        }
+    }
+
+    /// As [`Self::push`], for a value that was read at `taken` and may have changed at any time
+    /// after `since`.
     pub(super) fn push_since(
         &mut self,
         sessions: Vec<SaveSession>,
         change: Change,
         now: Instant,
         since: Instant,
+        taken: Instant,
     ) -> Result<(), NotRecorded> {
-        self.push(sessions, change, now)?;
+        self.push_taken(sessions, change, now, taken)?;
         if let Some(entry) = self.waiting.back_mut() {
             entry.born = entry.born.min(since);
             let born = entry.born;
@@ -726,11 +794,6 @@ impl List {
         self.oldest = Some(self.oldest.map_or(born, |oldest| oldest.min(born)));
         let number = self.next;
         self.next += 1;
-        if matches!(change, Change::Position(_)) {
-            for session in &sessions {
-                self.owed.remove(&session.game_session);
-            }
-        }
         for session in &sessions {
             self.newest.insert(
                 session.character,
@@ -758,6 +821,7 @@ impl List {
             born,
             sessions,
             change,
+            values: None,
         });
         if replaced {
             // The older value may have been the last one of the round.
@@ -1508,21 +1572,35 @@ impl List {
         self.owed.contains_key(&game_session)
     }
 
-    /// No values come any more for the item actions of `game_session`.
-    pub(super) fn values_came(&mut self, game_session: GameSessionId) -> bool {
-        self.owed.remove(&game_session).is_some()
+    /// The item actions of `game_session` up to `taken` have their values, or changed none.
+    pub(super) fn values_came(&mut self, game_session: GameSessionId, taken: Instant) {
+        let Some(first) = self.owed.get(&game_session).copied() else {
+            return;
+        };
+        let from = self.waiting.partition_point(|entry| entry.number < first);
+        let later = self.waiting.iter().skip(from).find(|entry| {
+            entry.has_values()
+                && entry.born > taken
+                && entry
+                    .sessions
+                    .first()
+                    .is_some_and(|session| session.game_session == game_session)
+        });
+        match later.map(|entry| entry.number) {
+            Some(number) => self.owed.insert(game_session, number),
+            None => self.owed.remove(&game_session),
+        };
     }
 
-    /// Whether this item action still waits for its values. After [`VALUES_WITHIN`] it goes
-    /// without them: the command that owed them was cancelled.
-    fn waits_for_values(&self, entry: &Entry, now: Instant) -> bool {
+    /// Whether this item action still waits for its values. It never goes without them: when the
+    /// look of its command could not take them, the next look at everybody does.
+    fn waits_for_values(&self, entry: &Entry) -> bool {
         entry.has_values()
             && entry.sessions.first().is_some_and(|session| {
                 self.owed
                     .get(&session.game_session)
                     .is_some_and(|first| entry.number >= *first)
             })
-            && now.saturating_duration_since(entry.born) < VALUES_WITHIN
     }
 
     /// Whether a command had begun.
@@ -2166,7 +2244,7 @@ impl List {
             }
         }
         // Whose item action goes and whose values must go with it.
-        let (mut follow, mut seen, now) = (BTreeSet::new(), 0, Instant::now());
+        let (mut follow, mut seen) = (BTreeSet::new(), 0);
         let waiting = self
             .waiting
             .iter()
@@ -2174,13 +2252,13 @@ impl List {
         for (place, entry) in waiting.take(look.min(MAX_LOOK)).enumerate() {
             seen = place + 1;
             if items_alone && matches!(entry.change, Change::Item(_)) {
-                if places.is_empty() {
+                if places.is_empty() && !self.waits_for_values(entry) {
                     places.push(place);
                 }
                 break;
             }
             if !entry.waits_behind(&left)
-                && !self.waits_for_values(entry, now)
+                && !self.waits_for_values(entry)
                 && picked.add(entry, self.group_items)
             {
                 places.push(place);
@@ -2347,8 +2425,9 @@ impl List {
                     self.put_back(flight.entries);
                     return Settled::Again;
                 }
-                // The same for a group of values alone. Its halves follow.
-                if items == 0
+                // The same for a group of values, with or without one item action. Its halves
+                // follow.
+                if items <= 1
                     && flight.entries.len() > 1
                     && flight.failed >= SLOW_SENDS
                     && !flight.unknown

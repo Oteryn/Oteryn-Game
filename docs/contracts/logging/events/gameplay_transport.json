@@ -414,6 +414,22 @@
       "note": "Collecting tries, mana and hunting stamina for a save took too long; the save goes on without the rest and the next one collects them."
     },
     {
+      "event": "channel_save_values_owed",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "The HP, mana and conditions after an item action could not be taken now. The action waits in the list until the next look at everybody has them."
+    },
+    {
+      "event": "channel_save_values_untracked",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "An item action was recorded for a player whose place is not tracked, so it is saved without its values."
+    },
+    {
       "event": "channel_save_wear_late",
       "level": "warn",
       "span": false,

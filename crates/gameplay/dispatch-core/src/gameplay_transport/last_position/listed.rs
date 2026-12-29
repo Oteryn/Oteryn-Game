@@ -60,6 +60,7 @@ impl AdmissionOwners<'_, '_, '_> {
             .filter(|now| now.actor == track.actor);
         if now.is_some_and(|now| now.holds(saved)) {
             positions.settled(session, track.actor, None, capture.at);
+            journal.values_came(session, capture.at.into());
             return;
         }
         let at = capture.at;
@@ -69,7 +70,7 @@ impl AdmissionOwners<'_, '_, '_> {
         };
         let since = now.unwrap_or(*track).unsaved_since();
         // A refused one is taken again in the next round, or by the periodic writer.
-        match journal.record_position_since(listed, value, since.into()) {
+        match journal.record_position_since(listed, value, since.into(), at.into()) {
             Ok(()) => positions.settled(session, track.actor, Some(saved), at),
             Err(NotRecorded::Ended) => {}
             Err(_) => journal.values_left_out(),

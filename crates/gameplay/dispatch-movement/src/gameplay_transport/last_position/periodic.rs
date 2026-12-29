@@ -99,6 +99,15 @@ impl<'o, 'a, 'f, 's, H: MovementHost> MovementOwner<'o, 'a, 'f, 's, H> {
         let mut changed = Vec::with_capacity(batch.len());
         let mut failed = 0;
         for &(session, track) in batch {
+            // What the memory of such a session shows is not stored.
+            if self
+                .states
+                .journal
+                .get()
+                .is_some_and(|journal| journal.went_back(session))
+            {
+                continue;
+            }
             match self.capture_last_position(&track, session).await {
                 Captured::At(capture) => {
                     if capture.at.saturating_duration_since(track.checked)

@@ -383,18 +383,21 @@ impl ChannelJournal {
     }
 
     /// As [`Self::record_position`], for a movement that may have happened at any time after
-    /// `since`: the age that holds play counts from there, not from the collection.
+    /// `since`: the age that holds play counts from there, not from the collection. It was read
+    /// from the running game at `taken`.
     pub fn record_position_since(
         &self,
         session: SaveSession,
         value: PositionValue,
         since: Instant,
+        taken: Instant,
     ) -> Result<(), NotRecorded> {
         self.lock().ok_or(NotRecorded::Off)?.push_since(
             vec![session],
             Change::Position(value),
             Instant::now(),
             since,
+            taken,
         )
     }
 
@@ -449,10 +452,11 @@ impl ChannelJournal {
         self.lock().is_some_and(|list| list.owes_values(session))
     }
 
-    /// The values of the item actions of `session` are recorded, or cannot be.
-    pub fn values_came(&self, session: GameSessionId) {
+    /// The item actions of `session` up to `taken` changed no value that is not saved, or the end
+    /// of its player writes it.
+    pub fn values_came(&self, session: GameSessionId, taken: Instant) {
         if let Some(mut list) = self.lock() {
-            list.values_came(session);
+            list.values_came(session, taken);
         }
         // A save that left the action behind takes it now.
         self.wake.notify_one();

@@ -907,7 +907,7 @@ async fn a_movement_is_as_old_as_the_look_before_it() {
     let look = Instant::now();
     seconds(5).await;
     journal
-        .record_position_since(session(A), position(1, 100), look)
+        .record_position_since(session(A), position(1, 100), look, Instant::now())
         .expect("step");
     assert_eq!(journal.play(), Play::Normal);
     seconds(5).await;
@@ -3803,15 +3803,96 @@ async fn a_round_takes_the_healing_that_came_after_it_began() {
     assert_eq!((save.items.len(), places(&save)), (1, vec![11]));
 }
 
-/// A potion whose command was cancelled before its healing was recorded does not wait for ever.
+/// A potion whose healing could not be taken waits for the next look. It is never saved alone.
 #[tokio::test(start_paused = true)]
-async fn a_potion_without_values_goes_after_a_while() {
+async fn a_potion_is_never_saved_without_its_healing() {
     let journal = journal();
     load(&journal, A);
     heal(&journal, 1, A, &[50]);
+    seconds(3).await;
+    assert!(cut(&journal, 0).is_none(), "the healing did not come yet");
+    // A look from before the potion does not show its healing.
+    journal
+        .record_position_since(
+            session(A),
+            position(1, 10),
+            Instant::now(),
+            Instant::now()
+                .checked_sub(Duration::from_secs(4))
+                .expect("before"),
+        )
+        .expect("an old look");
     assert!(cut(&journal, 0).is_none());
-    tokio::time::advance(Duration::from_secs(2)).await;
-    assert_eq!(cut_items(&journal, 0), Some([1].map(id).to_vec()));
+    journal
+        .record_position(session(A), position(2, 11))
+        .expect("HP");
+    let save = cut(&journal, 0).expect("both");
+    assert_eq!((save.items.len(), places(&save)), (1, vec![11]));
+}
+
+/// A hold takes no new place. The potion that waits gets its healing all the same, or neither
+/// would ever be saved.
+#[tokio::test(start_paused = true)]
+async fn the_healing_of_a_potion_comes_during_a_hold() {
+    let journal = journal();
+    load(&journal, A);
+    heal(&journal, 1, A, &[50]);
+    seconds(11).await;
+    assert_eq!(journal.play(), Play::Held);
+    assert_eq!(
+        journal.record_position(session(A), position(1, 11)),
+        Err(NotRecorded::Held)
+    );
+    let save = cut(&journal, 0).expect("both");
+    assert_eq!((save.items.len(), places(&save)), (1, vec![11]));
+    settle(&journal, 0, saved(1));
+    assert_eq!(journal.lock().expect("on").unsaved(), 0);
+}
+
+/// The refusal of a group names one potion. It goes alone next, still with its healing.
+#[tokio::test(start_paused = true)]
+async fn a_potion_that_is_looked_at_alone_keeps_its_healing() {
+    let journal = journal();
+    for actor in [A, B] {
+        load(&journal, actor);
+        heal(&journal, actor, actor, &[50 + actor]);
+        journal
+            .record_position(session(actor), position(1, i32::from(actor)))
+            .expect("HP");
+    }
+    let both = cut(&journal, 0).expect("both");
+    assert_eq!((both.items.len(), places(&both).len()), (2, 2));
+    let refusal = SaveRefusal {
+        characters: Vec::new(),
+        item: Some(id(A)),
+        reason: SaveRefusalReason::ItemChanged,
+    };
+    settle(&journal, 0, SaveOutcome::Refused(refusal));
+    let alone = cut(&journal, 0).expect("alone");
+    assert_eq!(alone.items.len(), 1);
+    assert_eq!(places(&alone), [i32::from(A)]);
+}
+
+/// One item action with many places that never end within their time is made smaller as well.
+#[tokio::test(start_paused = true)]
+async fn a_slow_group_with_one_item_is_halved() {
+    let journal = journal();
+    load(&journal, A);
+    record(&journal, 1, A, &[50]);
+    for actor in 2..=9 {
+        journal
+            .record_position(session(actor), position(1, i32::from(actor)))
+            .expect("place");
+    }
+    for _ in 0..3 {
+        let save = cut(&journal, 0).expect("all");
+        assert_eq!((save.items.len(), places(&save).len()), (1, 8));
+        settle(&journal, 0, SaveOutcome::Retry);
+    }
+    let first = cut(&journal, 0).expect("the item");
+    assert_eq!((first.items.len(), places(&first).len()), (1, 0));
+    settle(&journal, 0, saved(1));
+    assert!(places(&cut(&journal, 0).expect("a part")).len() < 8);
 }
 
 /// A group of places that never ends within its time is sent in halves.

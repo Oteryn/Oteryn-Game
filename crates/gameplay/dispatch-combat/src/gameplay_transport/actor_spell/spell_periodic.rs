@@ -139,6 +139,10 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         {
             return None;
         }
+        // A hold may have begun while this turn waited.
+        if self.host.stands_still() {
+            return None;
+        }
         // Keep the condition timestamp and remaining world window on the same turn.
         let now = clock();
         states.settle_held_time(actor, session, now.get());
@@ -258,7 +262,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             .await;
         let mut runtime = self.runtime.try_lock().ok()?;
         let mut states = self.states.spell_states.try_lock().ok()?;
-        if !still_current(&runtime, &states) {
+        if !still_current(&runtime, &states) || self.host.stands_still() {
             return None;
         }
         let read = match read {

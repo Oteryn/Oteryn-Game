@@ -153,6 +153,14 @@ fn logout_with_pending_commit(settles: bool, refused_save: bool) -> TestResult {
         let full = i32::from(FOOD_SECONDS) * 1_000;
         if refused_save {
             assert_eq!(food.unwrap_or(0), 0, "the live values were not saved");
+            // The conditions of a drink that is still in the backpack are not stored either.
+            let conditions: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM game_character_condition_snapshots WHERE character_id = encode($1, 'hex')::uuid",
+            )
+            .bind(id(41).as_slice())
+            .fetch_one(&harness.pool)
+            .await?;
+            assert_eq!(conditions, 0, "the live conditions were not saved");
         } else if settles {
             let food = food.ok_or("the release wrote no last position")?;
             assert!((full / 2..=full).contains(&food), "saved food {food}");
