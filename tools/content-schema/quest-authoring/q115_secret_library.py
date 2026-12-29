@@ -268,6 +268,15 @@ def documents():
     )
     return {
         "native-reward-placement-aliases/r4_q115_secret_library.json": dict(schema=1, aliases=[scroll_alias]),
+        # Offers have no sources field. Fandom WIKI lines 576-578, Crystal
+        # 201189f8 data-global/npc/dedoras.lua:99-103, before any branch.
+        "npc-offers/r4_secret_library.json": dict(schema=1, offers=[dict(
+            npc="oteryn:npc.dedoras", keywords=["search"], topic=0, next_topic=0,
+            storage=[], reply=[
+                "I gathered some lore on my own, but I desperately need more information that you might provide me. ...",
+                "My leads are the {museum} in Thais, something strange in the Darashian {desert}, rumours about {fishmen}, an ancient {order}, the mysterious {asuri}, or a lost {isle}?",
+            ],
+        )]),
         "npc-callbacks/q115-secret-library.json": dict(schema=1, callbacks=[*dedoras_starts(), postlude, legacy_postlude, *investigation_dialogues()]),
         "world-callbacks/q115-secret-library.json": dict(schema=1, callbacks=callbacks),
         "native-death-bindings/q115-secret-library.json": dict(
