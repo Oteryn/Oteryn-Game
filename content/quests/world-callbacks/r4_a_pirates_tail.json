@@ -30,7 +30,9 @@
         "docs/reference/content-prep/wiki-br-positions-1/pages/A_Pirate_s_Tail_Quest.txt:509-555",
         "content/world/placements/region-z06-x128-y125.b3:1#(32920,32142,6)",
         "content/items/definitions/items-13000-13499.json:1#oteryn:item.tibia.i2434",
-        "content/items/definitions/items-21000-21499.json:1#oteryn:item.tibia.i35495"
+        "content/items/definitions/items-21000-21499.json:1#oteryn:item.tibia.i35495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:4911-4914",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:66088-66092"
       ],
       "storage": [
         {
@@ -51,6 +53,52 @@
         "item": "oteryn:item.tibia.i35495",
         "count": 1,
         "contents": []
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pirates-tail-home-door",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32921,
+            "y": 32138,
+            "floor": -6
+          },
+          "ordinal": 1,
+          "appearance": 17560
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32921,
+        "y": 32138,
+        "floor": -6
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/home_access",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "docs/reference/content-prep/wiki-br-positions-1/pages/A_Pirate_s_Tail_Quest.txt:526-540",
+        "content/world/placements/region-z06-x128-y125.b3:1#(32921,32138,6)",
+        "content/movement/doors.json:261",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:35777-35788"
+      ],
+      "effects": {
+        "transform": 17562
       }
     },
     {
