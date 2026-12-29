@@ -295,6 +295,11 @@ fn scenario() -> TestResult {
             .recover_reply_receipt(&budget, &admitted, admitted.continuity.server_sequence)
             .await
             .map_err(debug)?;
+        owner
+            .states
+            .command_ingress
+            .recover_trade_continuity(&mut admitted)
+            .ok_or("committed hazard receipt must restore command continuity")?;
         assert!(
             owner.states.command_ingress.resumable(&admitted),
             "committed hazard selection must clear ingress before resume"
