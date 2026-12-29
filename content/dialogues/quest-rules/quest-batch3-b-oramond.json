@@ -1595,35 +1595,6 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/barnabas_dee.lua:61"
       ]
-    },
-    {
-      "key": "oteryn:quest-npc/oramond_quest/barnabas_dee/pollen-report-offer",
-      "quest": "oteryn:quest.oramond_quest",
-      "npc": "oteryn:npc.barnabas_dee",
-      "trigger": "say",
-      "keywords": [
-        "mission"
-      ],
-      "guards": [
-        {
-          "kind": "storage",
-          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_powder_of_the_stars/mission",
-          "op": "eq",
-          "value": 1
-        }
-      ],
-      "reply": [
-        "Do you already have 15 units of blue pollen with you?"
-      ],
-      "effects": [
-        {
-          "kind": "set_topic",
-          "value": 6
-        }
-      ],
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/barnabas_dee.lua:58"
-      ]
     }
   ]
 }
