@@ -749,6 +749,12 @@
       ],
       "guards": [
         {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/probing/mission",
+          "op": "eq",
+          "value": 1
+        },
+        {
           "kind": "storage_time",
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/probing/mono_detector",
           "op": "le",
@@ -802,7 +808,14 @@
       "keywords": [
         "probe"
       ],
-      "guards": [],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/probing/mission",
+          "op": "eq",
+          "value": -1
+        }
+      ],
       "reply": [
         "Because of my {experiments} with the {glooth}, some things in the new sewers of Rathleton aren't exactly 'in order' anymore - if you follow me. A sort of mushroom has formed down there and some... 'things' now nest in the lower drainage areas. ...",
         "Could you please just go down there and check if this is caused by... my... version of the {glooth}? You know, just some experiments I did to alter the basic elemental structure of the {glooth}, nothing personal. ...",
@@ -818,6 +831,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doubleday.lua:107"
       ],
       "topics": [
+        0,
         2
       ],
       "exclude_keywords": [
@@ -992,9 +1006,16 @@
       "npc": "oteryn:npc.doubleday",
       "trigger": "say",
       "keywords": [
+        "detector",
         "mono detector"
       ],
       "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/probing/mission",
+          "op": "eq",
+          "value": 1
+        },
         {
           "kind": "storage_time",
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/probing/mono_detector",
@@ -1030,9 +1051,23 @@
       "npc": "oteryn:npc.doubleday",
       "trigger": "say",
       "keywords": [
+        "detector",
         "mono detector"
       ],
-      "guards": [],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/probing/mission",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/probing/mono_detector",
+          "op": "gt",
+          "offset_seconds": 0
+        }
+      ],
       "reply": [
         "You must wait until the detector is ready again."
       ],
