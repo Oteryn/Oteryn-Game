@@ -6,11 +6,13 @@ use crate::{
         },
         owner::HostOwner,
     },
-    play::{CustomAction, UtilityAction},
+    play::CustomAction,
 };
 use bevy::{
     input::{ButtonState, keyboard::Key},
     prelude::*,
+    ui::Checked,
+    window::{MonitorSelection, PrimaryWindow, WindowMode},
 };
 
 /// Opens the store window.
@@ -172,17 +174,10 @@ fn name_preset(client: &mut Client, name: &str) -> TestResult {
 #[test]
 fn each_hotkey_preset_keeps_its_own_keys() -> TestResult {
     scenario(|| {
-        let mut client = Client::new(SIZES[0], |owner, _| {
-            let action = CustomAction::Utility {
-                action: UtilityAction::NextHotkeyPreset,
-            };
-            owner
-                .settings
-                .preferences
-                .assign_custom_hotkey(NEXT_PRESET, action)?;
-            Ok(())
-        })?;
+        let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
         open_keys(&mut client)?;
+        let next = ("next hotkey preset", "utility-next-hotkey-preset");
+        give_key(&mut client, next, NEXT_PRESET)?;
         give_key(&mut client, ("market", MARKET), "f1")?;
         name_preset(&mut client, "hunt")?;
         client.option_click("hotkeys.set.add")?;
@@ -219,5 +214,52 @@ fn each_hotkey_preset_keeps_its_own_keys() -> TestResult {
         assert_eq!(preset(&client), "Default");
         assert_eq!(opened(&mut client, "F1")?, ONLY_MARKET);
         Ok(())
+    })
+}
+
+fn window_mode(app: &mut App) -> Option<WindowMode> {
+    let world = app.world_mut();
+    world
+        .query_filtered::<&Window, With<PrimaryWindow>>()
+        .single(world)
+        .ok()
+        .map(|window| window.mode)
+}
+
+/// OTClient's "Toggle Fullscreen" is Ctrl+Shift+F and flips the option. The Exaltation Forge has
+/// that key here, so the player gives the forge another one first.
+#[test]
+fn the_fullscreen_key_changes_the_window_and_the_option() -> TestResult {
+    const FULLSCREEN: (&str, &str) = ("fullscreen", "utility-toggle-fullscreen");
+    const KEY: &str = "CTRL+SHIFT+F";
+    scenario(|| {
+        let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
+        open_keys(&mut client)?;
+        give_key(&mut client, FULLSCREEN, KEY)?;
+        client.option_reads("conflicting key binding")?;
+        give_key(&mut client, ("item forge", "0152-item-forge-open"), "f9")?;
+        client.option_reads("Key binding changed")?;
+        give_key(&mut client, FULLSCREEN, KEY)?;
+        client.close_options()?;
+
+        // The letter alone stays with the chat.
+        for chord in ["F", "SHIFT+F"] {
+            client.press_chord(chord)?;
+            client.app.update();
+            assert_eq!(window_mode(&mut client.app), Some(WindowMode::Windowed));
+        }
+        client.press_chord(KEY)?;
+        let full = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
+        client.wait("the full screen", |app| window_mode(app) == Some(full))?;
+        client.open_options(&["options.advanced", "options.page.Graphics"])?;
+        client.option_reach("the ticked option", |app| {
+            named(app, "graphics.fullscreen")
+                .filter(|option| app.world().get::<Checked>(*option).is_some())
+        })?;
+        client.close_options()?;
+        client.press_chord(KEY)?;
+        client.wait("the window again", |app| {
+            window_mode(app) == Some(WindowMode::Windowed)
+        })
     })
 }

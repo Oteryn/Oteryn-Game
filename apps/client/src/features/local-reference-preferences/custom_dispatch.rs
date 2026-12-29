@@ -153,6 +153,7 @@ impl PlayLink {
             | UtilityAction::ToggleFpsLagIndicator
             | UtilityAction::ToggleDiagnosticsOverlay
             | UtilityAction::ToggleSound
+            | UtilityAction::ToggleFullscreen
             | UtilityAction::NextHotkeyPreset
             | UtilityAction::ShowOptionsHotkeys => false,
         }
