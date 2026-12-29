@@ -819,4 +819,5 @@ fn cgap_0001_bestiary_charms() -> Result {
     crate::registration_tests::assert_handler("0001-bestiary-charms", "retired", &[4, 5])
 }
 
+mod batch24_stage;
 mod tracking;
