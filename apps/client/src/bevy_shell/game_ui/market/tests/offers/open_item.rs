@@ -39,9 +39,10 @@ fn create_offer(
     side: &str,
     amount: &str,
 ) -> Result<(u8, u32, u32, u64), Box<dyn std::error::Error>> {
+    // Another side starts with a blank form.
+    click(app, side)?;
     edit(app, "market.create.amount", amount)?;
     edit(app, "market.create.price", "100")?;
-    click(app, side)?;
     click(app, "market.create.confirm")?;
     let sent = command(commands)?;
     Ok((sent.action, sent.definition, sent.amount, sent.price))
@@ -118,11 +119,8 @@ fn market_offer_for_an_item_outside_the_catalogue_loads_its_stock_to_sell() -> T
         outbox.bevy_market_reply(&book, &result(&empty_book(42))?);
         app.update();
         assert!(
-            app.world_mut()
-                .query::<&Text>()
-                .iter(app.world())
-                .any(|text| text.0 == "Create offer: Item 42"),
-            "the form must name the open item"
+            shows_text(&mut app, "Unknown item"),
+            "a number is no name for the open item"
         );
         assert!(commands.try_recv().is_err());
 
@@ -172,8 +170,8 @@ fn market_offer_sides_are_translated() -> TestResult {
     with_language(Language::Pl, || {
         let (mut app, _commands, _outbox, _) = setup()?;
         for (name, caption) in [
-            ("market.create.buy", "Kup"),
-            ("market.create.sell", "Sprzedaj"),
+            ("market.create.buy", "Kupno"),
+            ("market.create.sell", "Sprzedaż"),
         ] {
             let side = app
                 .world_mut()

@@ -1,25 +1,18 @@
 use super::*;
 use oteryn_client_ui::market::{MarketResponse, MarketView, market};
 fn find(app: &mut App, name: &str) -> Result<Entity, Box<dyn std::error::Error>> {
-    app.world_mut()
-        .query::<(Entity, &Name)>()
-        .iter(app.world())
-        .find_map(|(id, n)| (n.as_str() == name).then_some(id))
-        .ok_or_else(|| name.to_owned().into())
+    find_named(app, name)
 }
 fn click(app: &mut App, name: &str) -> TestResult {
-    let entity = find(app, name)?;
-    app.world_mut().trigger(Activate { entity });
-    app.update();
-    Ok(())
+    click_control(app, name)
 }
 fn edit(app: &mut App, name: &str, value: &str) -> TestResult {
-    let entity = find(app, name)?;
-    app.world_mut()
-        .entity_mut(entity)
-        .insert(EditableText::new(value));
-    app.update();
-    Ok(())
+    edit_control(app, name, value)
+}
+fn price(app: &mut App) -> Result<String, Box<dyn std::error::Error>> {
+    let field = find(app, "market.create.price")?;
+    let text = app.world().get::<EditableText>(field).ok_or("price")?;
+    Ok(text.value().to_string())
 }
 fn command(
     commands: &mut CommandsReceiver,
@@ -87,12 +80,10 @@ fn market_my_offers_tab_lists_own_offers() -> TestResult {
     assert_eq!(command(&mut commands)?.action, 3);
     reply(&outbox, 3, vec![row()]);
     app.update();
-    assert!(
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|text| text.0.contains("amount 5"))
-    );
+    show_rows(&mut app, "market.offers.sell", 1)?;
+    for text in ["Test blade", "5", "100", "500", "Sell Offers (1):"] {
+        assert!(shows_text(&mut app, text), "{text}");
+    }
     assert_eq!(
         app.world()
             .resource::<State>()
@@ -113,14 +104,12 @@ fn market_history_tab() -> TestResult {
     history.state = 2;
     reply(&outbox, 4, vec![history]);
     app.update();
-    assert!(
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|text| text.0.contains("amount 5"))
-    );
-    assert!(find(&mut app, "market.offer.cancel").is_err());
-    assert!(find(&mut app, "market.offer.accept").is_err());
+    show_rows(&mut app, "market.offers.sell", 1)?;
+    for text in ["Test blade", "5", "100", "500", "Accepted"] {
+        assert!(shows_text(&mut app, text), "{text}");
+    }
+    assert!(find(&mut app, "market.offer.cancel.sell").is_err());
+    assert!(find(&mut app, "market.offer.accept.sell").is_err());
     Ok(())
 }
 
@@ -168,25 +157,13 @@ fn market_accept_clamps_amount() -> TestResult {
             })?,
         );
         app.update();
+        click(&mut app, "market.create.buy")?;
         edit(&mut app, "market.create.amount", "23")?;
         edit(&mut app, "market.create.price", "456")?;
         click(&mut app, "market.offer.select.0")?;
-        for (name, draft) in [
-            ("market.create.amount", "23"),
-            ("market.create.price", "456"),
-        ] {
-            let id = find(&mut app, name)?;
-            assert_eq!(
-                app.world()
-                    .get::<EditableText>(id)
-                    .ok_or("editor")?
-                    .value()
-                    .to_string(),
-                draft
-            );
-        }
+        assert_eq!(app.world().resource::<State>().create_amount, 23);
+        assert_eq!(price(&mut app)?, "456");
         edit(&mut app, "market.offer.quantity", input)?;
-        click(&mut app, "market.offer.select.0")?;
         click(&mut app, "market.offer.accept")?;
         let request = command(&mut commands)?;
         assert_eq!(request.action, 8);
@@ -227,20 +204,8 @@ fn market_drafts_switch_with_the_selected_catalogue_item() -> TestResult {
         let book = feature(&mut commands)?;
         app.update();
         if index == 1 {
-            for (name, previous) in [
-                ("market.create.amount", "23"),
-                ("market.create.price", "456"),
-            ] {
-                let id = find(&mut app, name)?;
-                assert_ne!(
-                    app.world()
-                        .get::<EditableText>(id)
-                        .ok_or("editor")?
-                        .value()
-                        .to_string(),
-                    previous
-                );
-            }
+            assert_eq!(app.world().resource::<State>().create_amount, 1);
+            assert_eq!(price(&mut app)?, "", "a blank form for the next item");
             edit(&mut app, "market.create.price", "654")?;
         }
         outbox.bevy_market_reply(
@@ -259,10 +224,12 @@ fn market_drafts_switch_with_the_selected_catalogue_item() -> TestResult {
         );
         app.update();
         if index == 0 {
+            click(&mut app, "market.create.buy")?;
             edit(&mut app, "market.create.amount", "23")?;
             edit(&mut app, "market.create.price", "456")?;
-            click(&mut app, "market.create.buy")?;
             click(&mut app, "market.create.confirm")?;
+            app.update();
+            assert_eq!(price(&mut app)?, "", "the sent offer clears the form");
             let submitted = command(&mut commands)?;
             assert_eq!((submitted.amount, submitted.price), (23, 456));
             self::reply(&outbox, 5, vec![]);
@@ -306,12 +273,12 @@ fn market_create_offer_validation() -> TestResult {
         })?,
     );
     app.update();
+    click(&mut app, "market.create.buy")?;
     for (amount, price) in [
-        ("0", "1"),
+        ("1", ""),
         ("1", "0"),
-        ("64001", "1"),
+        ("2", "999999999999"),
         ("64000", "999999999999"),
-        ("bad", "1"),
     ] {
         edit(&mut app, "market.create.amount", amount)?;
         edit(&mut app, "market.create.price", price)?;
@@ -326,7 +293,6 @@ fn market_create_offer_validation() -> TestResult {
     }
     edit(&mut app, "market.create.amount", "2")?;
     edit(&mut app, "market.create.price", "100")?;
-    click(&mut app, "market.create.buy")?;
     click(&mut app, "market.create.confirm")?;
     let request = command(&mut commands)?;
     assert_eq!(
@@ -341,6 +307,8 @@ fn market_create_offer_validation() -> TestResult {
     reply(&outbox, 5, vec![]);
     app.update();
     click(&mut app, "market.create.sell")?;
+    edit(&mut app, "market.create.amount", "2")?;
+    edit(&mut app, "market.create.price", "100")?;
     click(&mut app, "market.create.confirm")?;
     assert_eq!(command(&mut commands)?.action, 6);
     Ok(())
@@ -472,7 +440,7 @@ fn market_accept_buy_offer_without_items_is_disabled() -> TestResult {
     );
     app.update();
     click(&mut app, "market.offer.select.0")?;
-    let accept = find(&mut app, "market.offer.accept")?;
+    let accept = find(&mut app, "market.offer.accept.buy")?;
     assert!(
         app.world()
             .get::<bevy::ui::InteractionDisabled>(accept)
@@ -480,48 +448,6 @@ fn market_accept_buy_offer_without_items_is_disabled() -> TestResult {
     );
     click(&mut app, "market.offer.accept")?;
     assert!(commands.try_recv().is_err());
-    Ok(())
-}
-
-#[test]
-fn market_numeric_correction_preserves_editor_configuration() -> TestResult {
-    let (mut app, mut commands, outbox, root) = setup()?;
-    let item = button(&mut app, root, Kind::Item(0))?;
-    app.world_mut().trigger(Activate { entity: item });
-    let book = feature(&mut commands)?;
-    outbox.bevy_market_reply(
-        &book,
-        &result(&wire::Reply::Book {
-            definition: 42,
-            page: 0,
-            rows: vec![row()],
-            statistics: wire::Statistics {
-                definition: 42,
-                as_of_us: 2592000000000,
-                ..default()
-            },
-            has_next: false,
-        })?,
-    );
-    app.update();
-    click(&mut app, "market.offer.select.0")?;
-    let field = find(&mut app, "market.offer.quantity")?;
-    {
-        let mut text = app
-            .world_mut()
-            .get_mut::<EditableText>(field)
-            .ok_or("quantity")?;
-        assert_eq!(text.max_characters, Some(20));
-        text.cursor_width = 0.7;
-        text.visible_lines = Some(3.);
-        text.editor_mut().set_text("999");
-    }
-    app.update();
-    let text = app.world().get::<EditableText>(field).ok_or("quantity")?;
-    assert_eq!(text.value().to_string(), "5");
-    assert_eq!(text.max_characters, Some(20));
-    assert_eq!(text.cursor_width, 0.7);
-    assert_eq!(text.visible_lines, Some(3.));
     Ok(())
 }
 
@@ -546,8 +472,6 @@ fn market_anonymous_checkbox_is_retained_in_buy_and_sell_requests() -> TestResul
         })?,
     );
     app.update();
-    edit(&mut app, "market.create.amount", "2")?;
-    edit(&mut app, "market.create.price", "100")?;
     let checkbox = find(&mut app, "market.create.anonymous")?;
     app.world_mut().trigger(bevy::ui_widgets::ValueChange {
         source: checkbox,
@@ -557,6 +481,8 @@ fn market_anonymous_checkbox_is_retained_in_buy_and_sell_requests() -> TestResul
     app.update();
     for (side, action) in [("market.create.buy", 5), ("market.create.sell", 6)] {
         click(&mut app, side)?;
+        edit(&mut app, "market.create.amount", "2")?;
+        edit(&mut app, "market.create.price", "100")?;
         click(&mut app, "market.create.confirm")?;
         let request = command(&mut commands)?;
         assert_eq!(request.action, action);
@@ -568,17 +494,28 @@ fn market_anonymous_checkbox_is_retained_in_buy_and_sell_requests() -> TestResul
 }
 
 #[test]
-fn market_catalogue_controls_submit_all_supported_filters() -> TestResult {
-    let (mut app, mut commands, _, _) = setup()?;
+fn market_catalogue_controls_act_at_once_and_add_up() -> TestResult {
+    let (mut app, mut commands, outbox, _) = setup()?;
     assert!(find(&mut app, "market.filter.tier").is_err());
-    for (name, value) in [
-        ("vocation", "2"),
-        ("minimum", "10"),
-        ("maximum", "100"),
-        ("forge", "3"),
-    ] {
-        edit(&mut app, &format!("market.filter.{name}"), value)?;
-    }
+    let mut expected = Filter::default();
+    let class = find(&mut app, "market.filter.class")?;
+    app.world_mut().trigger(bevy::ui_widgets::ValueChange {
+        source: class,
+        value: 4_usize,
+        is_final: true,
+    });
+    expected.forge_class = Some(3);
+    let first = feature(&mut commands)?;
+    assert_eq!(
+        wire::decode_query(&first.payload).map_err(|e| format!("{e:?}"))?,
+        wire::Query::Catalogue {
+            filter: expected.clone(),
+            page: 0
+        }
+    );
+    // The next choice, made while the first answer is on its way, follows it with both filters.
+    app.add_systems(Update, super::super::driver::drive.after(project));
+    app.update();
     let depot = find(&mut app, "market.filter.depot")?;
     app.world_mut().trigger(bevy::ui_widgets::ValueChange {
         source: depot,
@@ -586,35 +523,18 @@ fn market_catalogue_controls_submit_all_supported_filters() -> TestResult {
         is_final: true,
     });
     app.update();
-    click(&mut app, "market.filter.apply")?;
-    let command = feature(&mut commands)?;
-    let wire::Query::Catalogue { filter, page } =
-        wire::decode_query(&command.payload).map_err(|e| format!("{e:?}"))?
-    else {
-        return Err("catalogue query".into());
-    };
-    assert_eq!(page, 0);
-    assert_eq!(filter.vocation, Some(2));
-    assert_eq!(filter.minimum_level, Some(10));
-    assert_eq!(filter.maximum_level, Some(100));
-    assert_eq!(filter.forge_class, Some(3));
-    assert_eq!(filter.forge_tier, None);
-    assert!(filter.depot_only);
-    Ok(())
-}
-
-#[test]
-fn market_catalogue_rejects_invalid_filter_fields() -> TestResult {
-    let (mut app, mut commands, _, _) = setup()?;
-    for value in ["0", "7", "bad"] {
-        edit(&mut app, "market.filter.vocation", value)?;
-        click(&mut app, "market.filter.apply")?;
-        assert!(commands.try_recv().is_err());
-    }
-    edit(&mut app, "market.filter.vocation", "")?;
-    edit(&mut app, "market.filter.minimum", "100")?;
-    edit(&mut app, "market.filter.maximum", "10")?;
-    click(&mut app, "market.filter.apply")?;
+    assert!(commands.try_recv().is_err());
+    outbox.bevy_market_reply(&first, &result(&catalogue())?);
+    app.update();
+    app.update();
+    expected.depot_only = true;
+    assert_eq!(
+        wire::decode_query(&feature(&mut commands)?.payload).map_err(|e| format!("{e:?}"))?,
+        wire::Query::Catalogue {
+            filter: expected,
+            page: 0
+        }
+    );
     assert!(commands.try_recv().is_err());
     Ok(())
 }
@@ -640,17 +560,18 @@ fn parity_a_market_preview_includes_placement_fee_and_debit() -> TestResult {
         })?,
     );
     app.update();
+    click(&mut app, "market.create.buy")?;
     edit(&mut app, "market.create.amount", "10")?;
     edit(&mut app, "market.create.price", "1000")?;
-    click(&mut app, "market.create.buy")?;
-    assert!(
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(
-                |text| text.0.contains("Fee: 250 gold") && text.0.contains("Debit now: 10250 gold")
-            )
-    );
+    for (name, value) in [
+        ("market.create.gross", "10,000"),
+        ("market.create.fee", "250"),
+        ("market.create.total", "10,250"),
+    ] {
+        let label = find(&mut app, name)?;
+        let text = app.world().get::<Text>(label).ok_or("sum")?;
+        assert_eq!(text.0, value, "{name}");
+    }
     Ok(())
 }
 /// An expired own offer gets no push from the server, so the shown My Offers list is
@@ -667,26 +588,12 @@ fn market_own_offers_requery_after_the_interval_and_on_reopen() -> TestResult {
     assert_eq!(command(&mut commands)?.action, 3);
     reply(&outbox, 3, vec![row()]);
     app.update();
-    let shown = |app: &mut App| {
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|text| text.0.contains("amount 5"))
-    };
-    assert!(shown(&mut app));
-    edit(&mut app, "market.filter.minimum", "017")?;
-    let search = app
-        .world_mut()
-        .query_filtered::<Entity, With<Search>>()
-        .single(app.world())?;
-    app.world_mut()
-        .get_mut::<EditableText>(search)
-        .ok_or("search")?
-        .editor_mut()
-        .set_text("draft");
+    let shown = |app: &App| !app.world().resource::<State>().personal.is_empty();
+    assert!(shown(&app));
+    let table = find(&mut app, "market.offers.sell")?;
     app.world_mut()
         .resource_mut::<InputFocus>()
-        .set(search, bevy::input_focus::FocusCause::Navigated);
+        .set(table, bevy::input_focus::FocusCause::Navigated);
     app.world_mut()
         .resource_mut::<Time>()
         .advance_by(super::super::refresh::INTERVAL - std::time::Duration::from_secs(1));
@@ -700,25 +607,9 @@ fn market_own_offers_requery_after_the_interval_and_on_reopen() -> TestResult {
     assert_eq!((refresh.action, refresh.page), (3, 0));
     reply(&outbox, 3, vec![]);
     app.update();
-    let minimum = find(&mut app, "market.filter.minimum")?;
-    assert_eq!(
-        app.world()
-            .get::<EditableText>(minimum)
-            .ok_or("minimum")?
-            .value()
-            .to_string(),
-        "017"
-    );
-    assert_eq!(
-        app.world()
-            .get::<EditableText>(search)
-            .ok_or("search editor replaced")?
-            .value()
-            .to_string(),
-        "draft"
-    );
-    assert_eq!(app.world().resource::<InputFocus>().get(), Some(search));
-    assert!(!shown(&mut app), "the expired offer leaves My Offers");
+    assert_eq!(find(&mut app, "market.offers.sell")?, table);
+    assert_eq!(app.world().resource::<InputFocus>().get(), Some(table));
+    assert!(!shown(&app), "the expired offer leaves My Offers");
     for open in [false, true] {
         app.world()
             .non_send::<HostOwner>()
@@ -778,6 +669,33 @@ fn character_level_button_requests_usable_market_wares() -> TestResult {
 fn potion_button_opens_a_filtered_store_catalogue() -> TestResult {
     let (mut app, mut commands, outbox, _) = setup()?;
     outbox.bevy_store_initialize();
+    // OTClient offers the way to the store only among the potions.
+    assert!(find(&mut app, "market.potions").is_err());
+    let potions = wire::Reply::Catalogue {
+        items: vec![],
+        categories: vec!["Potions".into()],
+        page: 0,
+        has_next: false,
+    };
+    let reads =
+        |app: &mut App, commands: &mut CommandsReceiver, query: MarketQuery| -> TestResult {
+            let owner = app.world().non_send::<HostOwner>();
+            assert!(owner.play.as_ref().ok_or("play")?.link.market_query(query));
+            outbox.bevy_market_reply(&feature(commands)?, &result(&potions)?);
+            app.update();
+            Ok(())
+        };
+    for category in [None, Some("Potions".into())] {
+        let filter = Filter {
+            category,
+            ..default()
+        };
+        reads(
+            &mut app,
+            &mut commands,
+            MarketQuery::Catalogue { filter, page: 0 },
+        )?;
+    }
     click(&mut app, "market.potions")?;
     let link = &app
         .world()
@@ -866,11 +784,14 @@ fn funds_button_requests_and_displays_bank_and_carried_gold() -> TestResult {
         payload: resources::encode_reply(&balances),
     });
     app.update();
-    assert!(
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|text| text.0 == "102 gold (19 carried, 83 bank)")
+    assert!(shows_text(&mut app, "Gold: 102"));
+    let gold = find(&mut app, "market.funds")?;
+    assert_eq!(
+        app.world()
+            .get::<super::super::super::parts::HoverText>(gold)
+            .ok_or("cash and bank")?
+            .0,
+        "Cash: 19\nBank: 83"
     );
     Ok(())
 }
@@ -963,12 +884,7 @@ fn hand_buttons_filter_catalogue_rows_by_inspected_body_position() -> TestResult
         },
     );
     app.update();
-    let visible = |app: &mut App| {
-        app.world_mut()
-            .query::<&Action>()
-            .iter(app.world())
-            .any(|a| matches!(a.kind, Kind::Item(0)))
-    };
+    let visible = |app: &mut App| !app.world().resource::<State>().listed.is_empty();
     assert!(visible(&mut app));
     click(&mut app, "market.filter.one_handed")?;
     assert!(!visible(&mut app));

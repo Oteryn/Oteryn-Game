@@ -110,8 +110,7 @@ fn dragged_market_frame_and_caption_survive_book_statistics_and_replies() -> Tes
         Val2::px(45., 25.),
         "real pointer drag must move the source frame"
     );
-    let select = current_action(&mut app, |kind| matches!(kind, Kind::Item(0)))?;
-    app.world_mut().trigger(Activate { entity: select });
+    choose_row(&mut app, "market.items", 0)?;
     let book = feature(&mut commands)?;
     app.update();
     assert_eq!(

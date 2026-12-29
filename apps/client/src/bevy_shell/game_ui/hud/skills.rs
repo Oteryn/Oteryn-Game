@@ -388,7 +388,7 @@ fn progress(commands: &mut Commands) -> (Entity, Entity) {
 /// Tibia Global skill row height.
 const ROW_HEIGHT: f32 = 15.;
 /// Thousands separators, as the Tibia client shows experience.
-fn grouped(value: u64) -> String {
+pub(in crate::bevy_shell::game_ui) fn grouped(value: u64) -> String {
     let digits = value.to_string();
     let mut out = String::new();
     for (index, digit) in digits.chars().enumerate() {

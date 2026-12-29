@@ -1,8 +1,8 @@
 //! The Details page of the market by the pointer over a real session: the page asks for its own
 //! statistics, shows the newer reply and keeps its numbers when the server refuses the next one.
-use super::super::{Action, Kind};
+use super::list_row;
 use crate::bevy_shell::{
-    click_harness::{Client, SIZES, TestResult, scenario},
+    click_harness::{SIZES, TestResult, options_page::named, scenario},
     game_ui::live_client_tests::{
         Live,
         batch23_answers::{Answered, join, text_where, toolbar},
@@ -103,24 +103,34 @@ fn serve(query: Query, statistics_read: &mut u32) -> Option<Vec<u8>> {
     encode_reply(&reply).ok()
 }
 
-fn click(client: &mut Client, what: &str, wanted: impl Fn(&Kind) -> bool) -> TestResult {
-    client.click_scrolled(what, |app| {
-        let world = app.world_mut();
-        world
-            .query::<(Entity, &Action)>()
-            .iter(world)
-            .find_map(|(entity, action)| wanted(&action.kind).then_some(entity))
-    })
-}
-
 /// The market has no query under way.
 fn settled(app: &App) -> bool {
     Live::play(app).is_some_and(|play| play.link.market_panel().details.pending.is_none())
 }
 
-/// Both side rows of the Details page.
-fn rows(app: &mut App, buy: &str, sell: &str) -> bool {
-    text_where(app, |text| text == buy).is_some() && text_where(app, |text| text == sell).is_some()
+/// The numbers of the Details page: transactions, highest, average and lowest price of the buy
+/// side, then of the sell side.
+fn numbers(app: &mut App) -> Vec<String> {
+    let Some(page) = named(app, "market.details") else {
+        return Vec::new();
+    };
+    let world = app.world();
+    let children = |entity| {
+        world
+            .get::<Children>(entity)
+            .into_iter()
+            .flat_map(|c| c.iter())
+    };
+    let values: Vec<_> = children(page)
+        .filter_map(|line| children(line).nth(1))
+        .filter_map(|value| world.get::<Text>(value))
+        .map(|text| text.0.clone())
+        .collect();
+    values
+        .iter()
+        .skip(values.len().saturating_sub(8))
+        .cloned()
+        .collect()
 }
 
 /// The queries for the item, without the catalogue pages.
@@ -132,8 +142,8 @@ fn item_queries(live: &Answered) -> Vec<Vec<u8>> {
 
 #[test]
 fn the_market_details_show_the_newer_statistics_and_survive_a_refusal() -> TestResult {
-    const BUY: &str = "Buy offers: 90–311 gold · average 167 · 3 trades · 9 units";
-    const SELL: &str = "Sell offers: 400–400 gold · average 400 · 1 trades · 5 units";
+    const BOOK: [&str; 8] = ["1", "90", "90", "90", "0", "-", "-", "-"];
+    const NEWER: [&str; 8] = ["3", "311", "167", "90", "1", "400", "400", "400"];
     const REFUSED: &str = "Too many market statistics requests. Please wait and try again.";
     scenario(|| {
         for statistics in [earlier(), later()] {
@@ -159,54 +169,44 @@ fn the_market_details_show_the_newer_statistics_and_survive_a_refusal() -> TestR
             live.until("the catalogue", |app| {
                 settled(app) && text_where(app, |text| text == "Test blade").is_some()
             })?;
-            click(&mut live.client, "the item", |kind| {
-                matches!(kind, Kind::Item(0))
-            })?;
+            live.client
+                .click("the item", |app| list_row(app, "market.items", 0))?;
             live.until("the book of the item", |app| {
                 settled(app)
                     && Live::play(app)
                         .is_some_and(|play| play.link.market_panel().details.statistics.is_some())
             })?;
             assert!(
-                text_where(&mut live.client.app, |text| text.contains("· average ")).is_none(),
+                named(&mut live.client.app, "market.details").is_none(),
                 "the statistics are shown before the Details page is open"
             );
 
-            click(&mut live.client, "Details", |kind| {
-                matches!(kind, Kind::Statistics)
+            live.client
+                .click("Details", |app| named(app, "market.tab.details"))?;
+            // The page opens at once with the numbers of the book.
+            live.client.wait("the numbers of the book", |app| {
+                let shown = numbers(app);
+                shown == BOOK || shown == NEWER
             })?;
             live.until("the newer statistics", |app| {
-                settled(app) && rows(app, BUY, SELL)
+                settled(app) && numbers(app) == NEWER
             })?;
-            assert!(
-                text_where(&mut live.client.app, |text| {
-                    text.starts_with(
-                        "30-day completed trades (server snapshot): 4 · 14 units · min 90 · \
-                         max 400 · average 225",
-                    )
-                })
-                .is_some(),
-                "the totals of both sides are missing"
-            );
-
-            click(&mut live.client, "Details again", |kind| {
-                matches!(kind, Kind::Statistics)
-            })?;
+            live.client
+                .click("Details again", |app| named(app, "market.tab.details"))?;
             live.until("the refusal beside the kept numbers", |app| {
                 settled(app)
                     && text_where(app, |text| text == REFUSED).is_some()
-                    && rows(app, BUY, SELL)
+                    && numbers(app) == NEWER
             })?;
             assert_eq!(
                 item_queries(&live),
                 [book.clone(), statistics.clone(), statistics.clone()]
             );
 
-            click(&mut live.client, "Offers", |kind| {
-                matches!(kind, Kind::Browse)
-            })?;
+            live.client
+                .click("Offers", |app| named(app, "market.tab.browse"))?;
             live.until("the offers instead of the statistics", |app| {
-                !rows(app, BUY, SELL) && text_where(app, |text| text == "No offers").is_some()
+                numbers(app).is_empty() && named(app, "market.offers.sell").is_some()
             })?;
         }
         Ok(())

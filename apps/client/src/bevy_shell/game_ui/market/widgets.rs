@@ -1,11 +1,19 @@
-use super::offers::PendingFilter;
-use super::*;
-use bevy::{
-    input_focus::tab_navigation::{TabGroup, TabIndex},
-    text::TextCursorStyle,
-    ui_widgets::{ScrollArea, TextInput},
+//! The layout of OTClient's `game_market`: the catalogue on the left, the offers of the chosen
+//! item on the right, and the pages in the bottom row.
+use super::{
+    super::{
+        hud::grouped,
+        parts::{self, Combo, HoverText, SearchSpec},
+    },
+    tables::Table,
+    *,
 };
-use oteryn_client_ui::market::details::DepotCount;
+use bevy::{
+    input_focus::tab_navigation::TabGroup, ui::InteractionDisabled, ui_widgets::ValueChange,
+};
+use oteryn_client_ui::market::details::Filter;
+use std::time::Duration;
+
 pub(super) fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> Entity {
     let root = commands
         .spawn((
@@ -39,310 +47,51 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> En
     source::dialog_caption(commands, root, term("Market"), skin.font.clone());
     root
 }
-// The window projects its panel, item, offer selection and offer type together.
-#[allow(clippy::too_many_arguments)]
+
+/// Draws the window's body and returns it with the search field, if this page has one.
 pub(super) fn render(
     commands: &mut Commands,
     skin: &Skins,
     frame: Entity,
     key: Key,
     panel: &MarketPanel,
-    selected: Option<&Ware>,
-    selected_offer: Option<usize>,
-    details_tab: bool,
-    sell: bool,
+    state: &State,
     drafts: &mut Drafts,
-) -> Entity {
-    let root = commands
-        .spawn(Node {
-            width: percent(100.),
-            flex_grow: 1.,
-            min_height: px(0.),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(8.),
-            ..default()
-        })
-        .id();
-    commands.entity(frame).add_child(root);
-    let content = commands
-        .spawn(Node {
-            width: percent(100.),
-            flex_grow: 1.,
-            min_height: px(0.),
-            column_gap: px(10.),
-            ..default()
-        })
-        .id();
-    commands.entity(root).add_child(content);
-    let left = pane(commands, skin, content, px(160.));
-    label(commands, skin, left, "Categories");
-    let categories = scroll(commands, left, px(137.), 0);
-    commands
-        .entity(categories)
-        .try_insert(Name::new("market.categories"));
-    button(
-        commands,
-        skin,
-        categories,
-        key,
-        Kind::Category(0),
-        "All",
-        140.,
-    );
-    for (index, category) in panel.details.categories.iter().enumerate() {
-        category_button(commands, skin, categories, key, index + 1, category);
-    }
-    label(commands, skin, left, "Search catalogue");
-    let field = drafts.field(
-        commands,
-        DraftRole::Search,
-        &panel.details.filter.search,
-        |commands| {
-            let mut text = EditableText::new(&panel.details.filter.search);
-            text.max_characters = Some(80);
-            commands
-                .spawn((
-                    Search,
-                    TextInput,
-                    text,
-                    source::font(skin.font.clone(), false),
-                    TextColor(source::TEXT_COLOR),
-                    TextLayout::no_wrap(),
-                    TextCursorStyle::default(),
-                    TabIndex(0),
-                    Node {
-                        width: percent(100.),
-                        height: px(25.),
-                        flex_shrink: 0.,
-                        padding: px(4.).all(),
-                        ..default()
-                    },
-                    source::frame(skin.inset.clone(), [1.; 4]),
-                ))
-                .id()
-        },
-    );
-    commands.entity(left).add_child(field);
-    button(commands, skin, left, key, Kind::Search, "Search", 140.);
-    catalogue_filters(commands, skin, left, key, panel, drafts);
-    let items = scroll(commands, left, Val::Auto, 1);
-    for (index, ware) in panel.details.items.iter().enumerate() {
-        if !panel.matches_hand_filter(ware.definition) {
-            continue;
-        }
-        let control = button(
-            commands,
-            skin,
-            items,
-            key,
-            Kind::Item(index),
-            &ware.name,
-            140.,
-        );
-        if selected.is_some_and(|item| item.definition == ware.definition) {
-            commands.entity(control).try_insert(bevy::ui::Checked);
-        }
-        if let Some(icon) = artwork(commands, ware) {
-            commands.entity(control).insert_children(0, &[icon]);
-        }
-    }
-    if panel.hand_filter.is_some() && panel.hand_pending.is_some() {
-        label(commands, skin, items, "Checking weapon positions…");
-    } else if panel.hand_filter.is_some()
-        && !panel
-            .details
-            .items
-            .iter()
-            .any(|w| panel.matches_hand_filter(w.definition))
-    {
-        label(commands, skin, items, "No matching weapons on this page");
-    } else if panel.details.items.is_empty() {
-        if panel.details.filter.forge_tier.is_some()
-            && panel.details.pending.is_none()
-            && panel.details.feedback.is_none()
-        {
-            label(
-                commands,
-                skin,
-                items,
-                "No items match these catalogue filters",
-            );
-        } else {
-            label(commands, skin, items, "No catalogue items loaded");
-        }
-    }
-    label(
-        commands,
-        skin,
-        left,
-        &format!("{} {}", term("Catalogue page"), panel.details.page + 1),
-    );
-    let navigation = row(commands, left);
-    button(
-        commands,
-        skin,
-        navigation,
-        key,
-        Kind::Catalogue(-1),
-        "Previous",
-        72.,
-    );
-    button(
-        commands,
-        skin,
-        navigation,
-        key,
-        Kind::Catalogue(1),
-        "Next",
-        70.,
-    );
-    let right = pane(commands, skin, content, Val::Auto);
-    let right = scroll(commands, right, Val::Auto, 2);
-    let book_definition = selected
-        .map(|ware| ware.definition)
-        .or(shortcut_book(panel));
-    let caption = match (selected, book_definition) {
-        (Some(ware), _) => ware.name.clone(),
-        (None, Some(definition)) => format!("Item {definition}"),
-        (None, None) => "Select an item".into(),
-    };
-    let details_tab = details_tab && panel.view == MarketView::Browse && book_definition.is_some();
-    let heading = match panel.view {
-        MarketView::Own => "My Offers",
-        MarketView::History => "Offer History",
-        _ => &caption,
-    };
-    label(commands, skin, right, heading);
-    if panel.view != MarketView::Browse {
-        offers::list(commands, skin, right, key, panel);
-    }
-    if let Some(definition) = book_definition.filter(|_| panel.view == MarketView::Browse) {
-        if let Some(ware) = selected {
-            if let Some(icon) = artwork(commands, ware) {
-                commands.entity(right).add_child(icon);
-            } else {
-                label(commands, skin, right, "Item artwork unavailable");
-            }
-            label(
-                commands,
-                skin,
-                right,
-                &format!(
-                    "{}: {} · {}: {}",
-                    term("Required level"),
-                    ware.level
-                        .map_or_else(|| term("Unknown").to_owned(), |level| level.to_string()),
-                    term("Forge class"),
-                    ware.forge_class
-                        .map_or_else(|| term("Unknown").to_owned(), |class| class.to_string()),
-                ),
-            );
-        }
-        if panel.definition == definition {
-            let depot = match panel.details.depot_count(definition) {
-                DepotCount::Known(units) => units.to_string(),
-                DepotCount::Unknown => term("Unknown").into(),
-            };
-            label(
-                commands,
-                skin,
-                right,
-                &format!("{}: {depot}", term("In depot")),
-            );
-            let book = section(commands, right, "market.book", !details_tab);
-            for (side, title) in [(2, "Sell Offers"), (1, "Buy Offers")] {
-                label(commands, skin, book, title);
-                let table = pane(commands, skin, book, percent(100.));
-                let headings = table_row(
-                    commands,
-                    skin,
-                    table,
-                    ["Name", "Amount", "Piece Price", "Total Price", "Ends at"]
-                        .map(|v| term(v).to_owned()),
-                );
-                commands
-                    .entity(headings)
-                    .try_insert(BackgroundColor(Color::srgb_u8(35, 35, 35)));
-                let offers = scroll(commands, table, px(138.), 2 + u32::from(side));
-                let mut count = 0;
-                for (index, offer) in panel
-                    .rows
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, offer)| offer.definition == definition && offer.side == side)
-                {
-                    // MarketRow carries no trader name or expiry: those cells stay empty.
-                    let line = table_row(
-                        commands,
-                        skin,
-                        offers,
-                        [
-                            String::new(),
-                            offer.amount.to_string(),
-                            offer.price.to_string(),
-                            (u128::from(offer.amount) * u128::from(offer.price)).to_string(),
-                            String::new(),
-                        ],
-                    );
-                    let color = if selected_offer == Some(index) {
-                        Color::srgb_u8(82, 76, 55)
-                    } else if count % 2 == 0 {
-                        Color::srgb_u8(49, 49, 49)
-                    } else {
-                        Color::srgb_u8(57, 57, 57)
-                    };
-                    commands.entity(line).try_insert(BackgroundColor(color));
-                    let actions = row(commands, offers);
-                    offers::select_button(commands, skin, actions, key, index);
-                    if offer.side == 2 {
-                        purchase::row(commands, skin, actions, key, offer);
-                    }
-                    count += 1;
-                }
-                if count == 0 {
-                    label(commands, skin, offers, "No offers");
-                }
-            }
-            // The server pages each item's offers; the list scrolls within a page.
-            let navigation = row(commands, book);
-            button(
-                commands,
-                skin,
-                navigation,
-                key,
-                Kind::Book(-1),
-                "Previous",
-                75.,
-            );
-            button(commands, skin, navigation, key, Kind::Book(1), "Next", 75.);
-            let stats = section(commands, right, "market.details", details_tab);
-            label(commands, skin, stats, "Details");
-            statistics::render(commands, skin, stats, panel);
-            label(
-                commands,
-                skin,
-                stats,
-                &oteryn_client_ui::market::details::statistics_text(panel),
-            );
-        }
-    }
-    let right = section(commands, right, "market.editor", !details_tab);
+) -> (Entity, Option<Entity>) {
+    let root = column(commands, frame, percent(100.));
+    let mut search = None;
     if panel.view == MarketView::Browse {
-        offers::anonymity(commands, skin, right, key);
+        let content = commands
+            .spawn((
+                Node {
+                    width: percent(100.),
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_height: px(0.),
+                    column_gap: px(10.),
+                    ..default()
+                },
+                ChildOf(root),
+            ))
+            .id();
+        let left = column(commands, content, px(170.));
+        search = Some(catalogue(commands, skin, left, key, panel, state, drafts));
+        let right = column(commands, content, Val::Auto);
+        if state.details_tab && panel.book_definition().is_some() {
+            details(commands, skin, right, panel, state);
+        } else {
+            offers::browse(commands, skin, right, panel, state, drafts);
+        }
+    } else {
+        let content = column(commands, root, percent(100.));
+        offers::personal(commands, skin, content, panel, state, drafts);
     }
-    if panel.view != MarketView::History {
-        offers::editor(
-            commands,
-            skin,
-            right,
-            key,
-            panel,
-            book_definition.map(|definition| (definition, caption.as_str())),
-            selected_offer,
-            sell,
-            drafts,
-        );
-    }
+    messages(commands, skin, root, panel);
+    footer(commands, skin, root, key, panel, state, drafts);
+    (root, search)
+}
+
+fn messages(commands: &mut Commands, skin: &Skins, root: Entity, panel: &MarketPanel) {
     if !panel.selected {
         label(
             commands,
@@ -351,432 +100,691 @@ pub(super) fn render(
             "Market is unavailable in this session",
         );
     }
-    if panel.details.pending.is_some() || panel.pending.is_some() {
+    let mut shown = Vec::new();
+    for feedback in [panel.details.feedback, panel.feedback, panel.funds_feedback]
+        .into_iter()
+        .flatten()
+    {
+        if !shown.contains(&feedback) {
+            label(commands, skin, root, feedback);
+            shown.push(feedback);
+        }
+    }
+    if panel.trade_pending() && shown.is_empty() {
         label(commands, skin, root, "Waiting for the server…");
     }
-    if let Some(feedback) = panel.details.feedback {
-        label(commands, skin, root, feedback);
-    }
-    if let Some(feedback) = panel.feedback
-        && panel.details.feedback != Some(feedback)
-    {
-        label(commands, skin, root, feedback);
-    }
-    let services = row(commands, root);
-    button(
-        commands,
-        skin,
-        services,
-        key,
-        Kind::Funds,
-        "Check funds",
-        110.,
-    );
-    button(
-        commands,
-        skin,
-        services,
-        key,
-        Kind::Potions,
-        "Get potions",
-        110.,
-    );
-    if let Some(feedback) = panel.funds_feedback {
-        label(commands, skin, root, feedback);
-    } else if let Some((carried, bank)) = panel.funds {
-        label(
-            commands,
-            skin,
-            root,
-            &format!(
-                "{} gold ({carried} carried, {bank} bank)",
-                u128::from(carried) + u128::from(bank)
-            ),
-        );
-    }
-    // Tibia Global's bottom row: 75px buttons, Close last.
-    let footer = row(commands, root);
+}
+
+fn footer(
+    commands: &mut Commands,
+    skin: &Skins,
+    root: Entity,
+    key: Key,
+    panel: &MarketPanel,
+    state: &State,
+    drafts: &mut Drafts,
+) {
+    let footer = line(commands, root);
     commands
         .entity(footer)
         .try_insert(Name::new("market.footer"));
-    for (kind, title) in [
-        (Kind::Browse, "Offers"),
-        (Kind::Statistics, "Details"),
-        (Kind::Intent(Intent::OwnOffers), "My Offers"),
-        (Kind::Book(0), "Current Offers"),
-        (Kind::Intent(Intent::History), "Offer History"),
-        (Kind::Coins, "Coin Market"),
-        (Kind::Close, "Close"),
-    ] {
-        let selected = match kind {
-            Kind::Browse => !details_tab && panel.view == MarketView::Browse,
-            Kind::Statistics => details_tab,
-            Kind::Intent(Intent::OwnOffers) => panel.view == MarketView::Own,
+    let sum = state::gold(panel).map_or_else(|| "?".to_owned(), grouped);
+    let gold = button(
+        commands,
+        skin,
+        footer,
+        drafts,
+        key,
+        (Kind::Funds, "market.funds"),
+        "",
+        130.,
+    );
+    // The caption follows the sum, so it is drawn anew over the kept button.
+    commands.entity(gold).despawn_children();
+    commands.spawn((
+        source::button_caption(format!("{}: {sum}", term("Gold")), skin.font.clone()),
+        ChildOf(gold),
+    ));
+    if let Some((carried, bank)) = panel.funds {
+        commands.entity(gold).try_insert(HoverText(format!(
+            "{}: {}\n{}: {}",
+            term("Cash"),
+            grouped(carried),
+            term("Bank"),
+            grouped(bank)
+        )));
+    }
+    button(
+        commands,
+        skin,
+        footer,
+        drafts,
+        key,
+        (Kind::Coins, "market.operations.coins"),
+        "Coin Market",
+        90.,
+    );
+    gap(commands, footer);
+    let pages: &[(Kind, &'static str, &str)] = if panel.view == MarketView::Browse {
+        &[
+            (Kind::Browse, "market.tab.browse", "Offers"),
+            (Kind::Statistics, "market.tab.details", "Details"),
+            (
+                Kind::Intent(Intent::OwnOffers),
+                "market.tab.own",
+                "My Offers",
+            ),
+        ]
+    } else {
+        &[
+            (
+                Kind::Intent(Intent::OwnOffers),
+                "market.tab.own",
+                "Current Offers",
+            ),
+            (
+                Kind::Intent(Intent::History),
+                "market.tab.history",
+                "Offer History",
+            ),
+            (Kind::Browse, "market.tab.browse", "Market"),
+        ]
+    };
+    for (kind, name, title) in pages {
+        let checked = match kind {
+            Kind::Browse => panel.view == MarketView::Browse && !state.details_tab,
+            Kind::Statistics => state.details_tab,
             Kind::Intent(Intent::History) => panel.view == MarketView::History,
-            _ => false,
+            _ => panel.view == MarketView::Own,
         };
-        let control = button(commands, skin, footer, key, kind, title, 75.);
-        if selected {
-            commands.entity(control).try_insert(bevy::ui::Checked);
-        }
-        if matches!(kind, Kind::Close) {
-            commands
-                .entity(control)
-                .entry::<Node>()
-                .and_modify(|mut n| n.margin.left = Val::Auto);
-        }
+        let page = button(
+            commands,
+            skin,
+            footer,
+            drafts,
+            key,
+            (*kind, *name),
+            title,
+            90.,
+        );
+        check(commands, page, checked);
+        enable(
+            commands,
+            page,
+            !matches!(kind, Kind::Statistics) || panel.book_definition().is_some(),
+        );
     }
-    root
-}
-/// Offer table widths from Tibia Global: Name 244, Amount, Piece Price, Total Price 130, Ends 150.
-const OFFER_COLUMNS: [f32; 5] = [244., 130., 130., 130., 150.];
-fn table_row(commands: &mut Commands, skin: &Skins, parent: Entity, cells: [String; 5]) -> Entity {
-    let line = commands
-        .spawn((
-            Name::new("market.offer_row"),
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                column_gap: px(5.),
-                ..default()
-            },
-        ))
-        .id();
-    commands.entity(parent).add_child(line);
-    for (index, (value, width)) in cells.iter().zip(OFFER_COLUMNS).enumerate() {
-        // The first column fills the width the user gives the window.
-        let fill = index == 0;
-        let cell = commands
-            .spawn(source::text(value, source::font(skin.font.clone(), false)))
-            .try_insert((
-                TextLayout::justify(if index == 0 {
-                    Justify::Left
-                } else {
-                    Justify::Right
-                }),
-                crate::bevy_shell::ui::window_layout::Scaled {
-                    width: Some(width),
-                    ..default()
-                },
-                Node {
-                    width: px(width),
-                    padding: UiRect::axes(px(3.), px(2.)),
-                    flex_grow: if fill { 1. } else { 0. },
-                    flex_shrink: 1.,
-                    min_width: px(0.),
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-            ))
-            .id();
-        commands.entity(line).add_child(cell);
-    }
-    line
-}
-/// A category entry shows its Tibia Global icon; the name stays until the icon file loads.
-fn category_button(
-    commands: &mut Commands,
-    skin: &Skins,
-    parent: Entity,
-    key: Key,
-    index: usize,
-    category: &str,
-) {
-    let entity = commands
-        .spawn((
-            source::button(skin.buttons.clone(), 140.),
-            Action {
-                key,
-                kind: Kind::Category(index),
-            },
-            Name::new("market.category"),
-        ))
-        .try_insert(Node {
-            width: px(140.),
-            min_height: px(22.),
-            flex_shrink: 0.,
-            padding: px(3.).all(),
-            column_gap: px(4.),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            ..default()
-        })
-        .observe(activate)
-        .id();
-    let icon = commands
-        .spawn((
-            crate::bevy_shell::ui::ArtSlot::MarketCategory(category.to_owned()),
-            crate::bevy_shell::ui::window_layout::Scaled::square(32.),
-            Node {
-                width: px(32.),
-                height: px(32.),
-                flex_shrink: 0.,
-                display: Display::None,
-                ..default()
-            },
-            bevy::picking::Pickable::IGNORE,
-        ))
-        .id();
-    let text = commands
-        .spawn((
-            source::button_caption(category, skin.font.clone()),
-            crate::bevy_shell::ui::ArtFallback,
-        ))
-        .id();
-    commands.entity(entity).add_children(&[icon, text]);
-    commands.entity(parent).add_child(entity);
-}
-fn pane(commands: &mut Commands, skin: &Skins, parent: Entity, width: Val) -> Entity {
-    let entity = commands
-        .spawn((
-            source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                width,
-                flex_grow: if width == Val::Auto { 1. } else { 0. },
-                min_width: px(0.),
-                min_height: px(0.),
-                padding: px(5.).all(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                ..default()
-            },
-        ))
-        .id();
-    commands.entity(parent).add_child(entity);
-    entity
-}
-pub(super) fn row(commands: &mut Commands, parent: Entity) -> Entity {
-    let entity = commands
-        .spawn(Node {
-            width: percent(100.),
-            column_gap: px(5.),
-            row_gap: px(5.),
-            flex_wrap: FlexWrap::Wrap,
-            flex_shrink: 0.,
-            ..default()
-        })
-        .id();
-    commands.entity(parent).add_child(entity);
-    entity
-}
-pub(super) fn scroll(commands: &mut Commands, parent: Entity, height: Val, role: u32) -> Entity {
-    let entity = commands
-        .spawn((
-            ScrollArea,
-            crate::bevy_shell::game_ui::install::RememberScroll("market", role),
-            Node {
-                width: percent(100.),
-                height,
-                min_height: px(0.),
-                flex_grow: if height == Val::Auto { 1. } else { 0. },
-                flex_shrink: 1.,
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ))
-        .id();
-    commands.entity(parent).add_child(entity);
-    entity
-}
-pub(super) fn label(commands: &mut Commands, skin: &Skins, parent: Entity, value: &str) {
-    let entity = commands
-        .spawn(source::text(
-            term(value),
-            source::font(skin.font.clone(), false),
-        ))
-        .try_insert((
-            TextLayout::default(),
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
-        ))
-        .id();
-    commands.entity(parent).add_child(entity);
-}
-pub(super) fn button(
-    commands: &mut Commands,
-    skin: &Skins,
-    parent: Entity,
-    key: Key,
-    kind: Kind,
-    value: &str,
-    width: f32,
-) -> Entity {
-    let entity = commands
-        .spawn((
-            source::button(skin.buttons.clone(), width),
-            Action { key, kind },
-            Name::new(match kind {
-                Kind::Hands(1) => "market.filter.one_handed",
-                Kind::Hands(2) => "market.filter.two_handed",
-                Kind::Funds => "market.funds",
-                Kind::Potions => "market.potions",
-                Kind::MyLevel => "market.filter.my_level",
-                Kind::MyVocation => "market.filter.my_vocation",
-                Kind::Coins => "market.operations.coins",
-                Kind::Browse => "market.tab.browse",
-                Kind::Intent(Intent::OwnOffers) => "market.tab.own",
-                Kind::Intent(Intent::History) => "market.tab.history",
-                _ => "market.action",
-            }),
-        ))
-        .try_insert(Node {
-            width: px(width),
-            max_width: percent(100.),
-            min_height: px(22.),
-            height: Val::Auto,
-            flex_shrink: 0.,
-            padding: px(3.).all(),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            ..default()
-        })
-        .observe(activate)
-        .id();
-    let text = commands
-        .spawn(source::button_caption(
-            if matches!(kind, Kind::Item(_)) {
-                value
-            } else {
-                term(value)
-            },
-            skin.font.clone(),
-        ))
-        .try_insert((
-            TextLayout::default(),
-            Node {
-                width: percent(100.),
-                ..default()
-            },
-        ))
-        .id();
-    commands.entity(entity).add_child(text);
-    commands.entity(parent).add_child(entity);
-    entity
+    button(
+        commands,
+        skin,
+        footer,
+        drafts,
+        key,
+        (Kind::Close, "market.close"),
+        "Close",
+        75.,
+    );
 }
 
-// The offer editor stays mounted, preserving draft amounts across tab changes.
-fn section(commands: &mut Commands, parent: Entity, name: &'static str, visible: bool) -> Entity {
-    let id = commands
+fn catalogue(
+    commands: &mut Commands,
+    skin: &Skins,
+    left: Entity,
+    key: Key,
+    panel: &MarketPanel,
+    state: &State,
+    drafts: &mut Drafts,
+) -> Entity {
+    let filter = state.want.as_ref().unwrap_or(&panel.details.filter);
+    let categories = commands
         .spawn((
-            Name::new(name),
             Node {
-                display: if visible {
-                    Display::Flex
-                } else {
-                    Display::None
-                },
                 width: percent(100.),
+                height: px(137.),
                 flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+            ChildOf(left),
+        ))
+        .id();
+    // A search covers every category, so none is marked then.
+    let category = match &filter.category {
+        Some(name) => state
+            .categories
+            .iter()
+            .position(|category| category == name)
+            .map(|index| index + 1),
+        None => filter.search.is_empty().then_some(0),
+    };
+    tables::list(
+        commands,
+        drafts,
+        categories,
+        (Table::Categories, 0),
+        state.categories.len() + 1,
+        category,
+        &state.categories,
+    );
+    filters(commands, skin, left, key, panel, filter, drafts);
+    label(commands, skin, left, "Items:");
+    let open = state
+        .selected
+        .as_ref()
+        .map(|ware| ware.definition)
+        .or(panel.book_definition());
+    let selected = state.listed.iter().position(|index| {
+        state
+            .wares
+            .get(*index)
+            .is_some_and(|ware| Some(ware.definition) == open)
+    });
+    let listed: Vec<_> = state
+        .listed
+        .iter()
+        .filter_map(|index| state.wares.get(*index))
+        .map(|ware| (ware.definition, ware.depot_units))
+        .collect();
+    let items = column(commands, left, percent(100.));
+    tables::list(
+        commands,
+        drafts,
+        items,
+        (Table::Items, state.items_epoch),
+        listed.len(),
+        selected,
+        &listed,
+    );
+    if listed.is_empty() && panel.details.pending.is_none() && panel.hand_pending.is_none() {
+        label(commands, skin, left, "No items found");
+    }
+    let chosen = line(commands, left);
+    let ware = state.selected.as_ref();
+    parts::tile(
+        commands,
+        skin,
+        chosen,
+        parts::Tile {
+            picture: ware.map_or(parts::Picture::None, tables::picture),
+            count: ware.map_or(0, |ware| ware.depot_units),
+            ..default()
+        },
+    );
+    let name = match open {
+        Some(definition) => ware.map_or_else(|| state.name(definition), |ware| ware.name.as_str()),
+        None => term("Select an item"),
+    };
+    let title = tables::text(commands, skin, chosen, name, None);
+    commands.entity(title).try_insert((
+        Name::new("market.selected"),
+        TextLayout::default(),
+        tables::column(100., true),
+    ));
+    label(commands, skin, left, "Search:");
+    let row = line(commands, left);
+    let search = drafts.keep(
+        commands,
+        row,
+        DraftRole::Search(state.search_epoch),
+        |commands| {
+            let entity = parts::search(
+                commands,
+                skin,
+                row,
+                SearchSpec {
+                    text: &filter.search,
+                    width: px(148.),
+                    max: 80,
+                    // Each search asks the server; the typing rests a moment first.
+                    rest: Duration::from_millis(350),
+                },
+            );
+            commands
+                .entity(entity)
+                .try_insert((Search, Name::new("market.search")))
+                .observe(typed);
+            entity
+        },
+    );
+    button(
+        commands,
+        skin,
+        row,
+        drafts,
+        key,
+        (Kind::ClearSearch, "market.search.clear"),
+        "X",
+        18.,
+    );
+    search
+}
+
+fn filters(
+    commands: &mut Commands,
+    skin: &Skins,
+    left: Entity,
+    key: Key,
+    panel: &MarketPanel,
+    filter: &Filter,
+    drafts: &mut Drafts,
+) {
+    let toggles = line(commands, left);
+    let weapons = actions::weapons(filter.category.as_deref());
+    for (kind, name, title, checked, usable) in [
+        (
+            Kind::MyLevel,
+            "market.filter.my_level",
+            "Level",
+            filter.maximum_level.is_some(),
+            true,
+        ),
+        (
+            Kind::MyVocation,
+            "market.filter.my_vocation",
+            "Voc.",
+            filter.vocation.is_some(),
+            true,
+        ),
+        (
+            Kind::Hands(1),
+            "market.filter.one_handed",
+            "1H",
+            panel.hand_filter == Some(1),
+            weapons,
+        ),
+        (
+            Kind::Hands(2),
+            "market.filter.two_handed",
+            "2H",
+            panel.hand_filter == Some(2),
+            weapons,
+        ),
+    ] {
+        let toggle = button(
+            commands,
+            skin,
+            toggles,
+            drafts,
+            key,
+            (kind, name),
+            title,
+            38.,
+        );
+        check(commands, toggle, checked);
+        enable(commands, toggle, usable);
+    }
+    let boxes = line(commands, left);
+    let class = filter.forge_class.map_or(0, |class| usize::from(class) + 1);
+    let classes = ["All", "None"]
+        .into_iter()
+        .map(|name| term(name).to_owned())
+        .chain((1..=4).map(|class| format!("{} {class}", term("Class"))))
+        .collect();
+    let entity = drafts.keep(commands, boxes, DraftRole::Class, |commands| {
+        let entity = parts::combo(commands, skin, boxes, classes, class, 82.);
+        commands
+            .entity(entity)
+            .try_insert(Name::new("market.filter.class"))
+            .observe(class_picked);
+        entity
+    });
+    pick(commands, entity, class);
+    if panel.details.presentation_selected {
+        let tier = filter.forge_tier.map_or(0, |tier| usize::from(tier) + 1);
+        let tiers = std::iter::once(term("All").to_owned())
+            .chain((0..=10).map(|tier| format!("{} {tier}", term("Tier"))))
+            .collect();
+        let entity = drafts.keep(commands, boxes, DraftRole::Tier, |commands| {
+            let entity = parts::combo(commands, skin, boxes, tiers, tier, 82.);
+            commands
+                .entity(entity)
+                .try_insert(Name::new("market.filter.tier"))
+                .observe(tier_picked);
+            entity
+        });
+        pick(commands, entity, tier);
+    }
+    let entity = drafts.keep(commands, left, DraftRole::Depot, |commands| {
+        let entity = parts::check_box(
+            commands,
+            skin,
+            left,
+            term("Show Locker only"),
+            filter.depot_only,
+        );
+        commands
+            .entity(entity)
+            .try_insert(Name::new("market.filter.depot"))
+            .observe(depot_changed);
+        entity
+    });
+    check(commands, entity, filter.depot_only);
+    if filter
+        .category
+        .as_deref()
+        .is_some_and(|name| name.eq_ignore_ascii_case("potions"))
+    {
+        button(
+            commands,
+            skin,
+            left,
+            drafts,
+            key,
+            (Kind::Potions, "market.potions"),
+            "Get Potions",
+            108.,
+        );
+    }
+}
+
+fn pick(commands: &mut Commands, combo: Entity, option: usize) {
+    commands
+        .entity(combo)
+        .entry::<Combo>()
+        .and_modify(move |mut combo| combo.selected = option);
+}
+
+/// The choices of the check box, the combo boxes and the search act at once.
+fn act(owner: &HostOwner, state: &mut State, kind: Kind, search: &str) {
+    if let Some(key) = state.key
+        && !actions::perform(owner, state, Action { key, kind }, search)
+    {
+        state.dirty = true;
+    }
+}
+fn class_picked(
+    event: On<ValueChange<usize>>,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
+    guard: ModalGuard,
+) {
+    if guard.allows(event.source) {
+        act(&owner, &mut state, Kind::Class(event.value), "");
+    }
+}
+fn tier_picked(
+    event: On<ValueChange<usize>>,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
+    guard: ModalGuard,
+) {
+    if guard.allows(event.source) {
+        act(&owner, &mut state, Kind::Tier(event.value), "");
+    }
+}
+fn depot_changed(
+    event: On<ValueChange<bool>>,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
+    guard: ModalGuard,
+) {
+    if guard.allows(event.source) {
+        act(&owner, &mut state, Kind::Depot(event.value), "");
+    }
+}
+fn typed(
+    event: On<ValueChange<String>>,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
+    guard: ModalGuard,
+) {
+    let searched = state.want.as_ref().map_or_else(
+        || {
+            state
+                .seen
+                .as_ref()
+                .is_some_and(|panel| panel.details.filter.search == event.value)
+        },
+        |filter| filter.search == event.value,
+    );
+    // Enter has already sent the same text.
+    if !searched && guard.allows(event.source) {
+        act(&owner, &mut state, Kind::Search, &event.value);
+    }
+}
+
+/// OTClient's details page: what the item is, and the completed prices of both sides.
+fn details(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    panel: &MarketPanel,
+    state: &State,
+) {
+    let page = commands
+        .spawn((
+            Name::new("market.details"),
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                min_height: px(0.),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(3.),
+                overflow: Overflow::scroll_y(),
+                ..default()
+            },
+            bevy::ui_widgets::ScrollArea,
+            ChildOf(parent),
+        ))
+        .id();
+    label(commands, skin, page, "Details:");
+    let mut described = false;
+    if let Some(item) = panel.described.get(&panel.definition) {
+        for (name, value) in &item.attributes {
+            described = true;
+            pair(commands, skin, page, name, value);
+        }
+    }
+    if let Some(ware) = state.selected.as_ref().filter(|_| !described) {
+        if let Some(level) = ware.level {
+            pair(
+                commands,
+                skin,
+                page,
+                term("Required level"),
+                &level.to_string(),
+            );
+        }
+        if let Some(class) = ware.forge_class {
+            pair(
+                commands,
+                skin,
+                page,
+                term("Forge class"),
+                &class.to_string(),
+            );
+        }
+    }
+    label(commands, skin, page, "Statistics:");
+    let Some(stats) = panel
+        .details
+        .statistics
+        .as_ref()
+        .filter(|stats| stats.definition == panel.definition)
+    else {
+        return;
+    };
+    for (title, summary) in [("Buy Offers:", &stats.buy), ("Sell Offers:", &stats.sell)] {
+        label(commands, skin, page, title);
+        for (name, value) in [
+            ("Number of Transactions", Some(summary.trades)),
+            ("Highest Price", summary.maximum),
+            ("Average Price", summary.average),
+            ("Lowest Price", summary.minimum),
+        ] {
+            pair(
+                commands,
+                skin,
+                page,
+                term(name),
+                &value.map_or_else(|| "-".to_owned(), grouped),
+            );
+        }
+    }
+}
+
+fn pair(commands: &mut Commands, skin: &Skins, parent: Entity, name: &str, value: &str) {
+    let row = line(commands, parent);
+    let name = tables::text(commands, skin, row, name, None);
+    commands
+        .entity(name)
+        .try_insert(tables::column(220., false));
+    let value = tables::text(commands, skin, row, value, None);
+    commands
+        .entity(value)
+        .try_insert((TextLayout::default(), tables::column(300., true)));
+}
+
+/// A column that shares the height its parent has left.
+pub(super) fn column(commands: &mut Commands, parent: Entity, width: Val) -> Entity {
+    commands
+        .spawn((
+            Node {
+                width,
+                flex_grow: if matches!(width, Val::Px(_)) { 0. } else { 1. },
+                flex_basis: if matches!(width, Val::Percent(_)) {
+                    px(0.)
+                } else {
+                    Val::Auto
+                },
+                min_width: px(0.),
+                min_height: px(0.),
                 flex_direction: FlexDirection::Column,
                 row_gap: px(4.),
                 ..default()
             },
+            ChildOf(parent),
         ))
-        .id();
-    commands.entity(parent).add_child(id);
-    id
+        .id()
+}
+pub(super) fn line(commands: &mut Commands, parent: Entity) -> Entity {
+    commands
+        .spawn((
+            Node {
+                width: percent(100.),
+                column_gap: px(5.),
+                align_items: AlignItems::Center,
+                flex_shrink: 0.,
+                ..default()
+            },
+            ChildOf(parent),
+        ))
+        .id()
+}
+/// Pushes what follows in a line to its right end.
+pub(super) fn gap(commands: &mut Commands, parent: Entity) {
+    commands.spawn((
+        Node {
+            flex_grow: 1.,
+            ..default()
+        },
+        ChildOf(parent),
+    ));
+}
+pub(super) fn label(commands: &mut Commands, skin: &Skins, parent: Entity, value: &str) -> Entity {
+    tables::text(commands, skin, parent, term(value), None)
 }
 
-#[derive(Component, Clone, Copy, PartialEq, Eq)]
-pub(super) enum FilterKind {
-    Vocation,
-    Minimum,
-    Maximum,
-    Forge,
-    Tier,
-}
-#[derive(Component)]
-pub(super) struct FilterEditor {
-    pub key: Key,
-    pub kind: FilterKind,
-}
-#[derive(Component)]
-pub(super) struct FilterApply(pub Key);
-#[derive(Component)]
-pub(super) struct FilterDepot(pub Key);
-mod filters;
-use filters::catalogue_filters;
-
-// Only use the optional appearance issued with the catalogue by the server.
-// A definition or offer ID is never an atlas index.
-fn artwork(commands: &mut Commands, ware: &Ware) -> Option<Entity> {
-    let art = ware
-        .appearance
-        .as_ref()
-        .filter(|a| a.catalogue_digest != [0; 32])?;
-    Some(
+/// A button that keeps its press while the window is drawn again.
+// The parent, the action, its name, the caption and the width differ for every button.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn button(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    drafts: &mut Drafts,
+    key: Key,
+    (kind, name): (Kind, &'static str),
+    caption: &str,
+    width: f32,
+) -> Entity {
+    let entity = drafts.keep(commands, parent, DraftRole::Button(name), |commands| {
         commands
             .spawn((
-                super::super::projection::ItemArtwork {
-                    key: (art.object_appearance_id.get(), 1, 0),
-                    show_count: false,
-                },
-                ImageNode {
-                    color: Color::NONE,
-                    ..default()
-                },
-                Node {
-                    width: px(32.),
-                    height: px(32.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-                Pickable::IGNORE,
+                source::button(skin.buttons.clone(), width),
+                Name::new(name),
+                ChildOf(parent),
             ))
-            .id(),
-    )
+            .observe(activate)
+            .id()
+    });
+    commands
+        .entity(entity)
+        .try_insert(Action { key, kind })
+        .despawn_children();
+    commands.spawn((
+        source::button_caption(term(caption), skin.font.clone()),
+        ChildOf(entity),
+    ));
+    entity
+}
+fn check(commands: &mut Commands, entity: Entity, checked: bool) {
+    if checked {
+        commands.entity(entity).try_insert(bevy::ui::Checked);
+    } else {
+        commands.entity(entity).try_remove::<bevy::ui::Checked>();
+    }
+}
+fn enable(commands: &mut Commands, entity: Entity, enabled: bool) {
+    if enabled {
+        commands.entity(entity).try_remove::<InteractionDisabled>();
+    } else {
+        commands.entity(entity).try_insert(InteractionDisabled);
+    }
 }
 
-fn term(value: &str) -> &str {
+pub(super) fn term(value: &str) -> &str {
     use oteryn_client_ui::localization::{Language, current};
     if current() != Language::Pl {
         return value;
     }
     match value {
         "Required level" => "Wymagany poziom",
-        "Forge class" => "Klasa przedmiotu",
-        "Unknown" => "Brak danych",
-        "In depot" => "W depozycie",
-        "Catalogue page" => "Strona katalogu",
+        "Forge class" | "Class" => "Klasa",
+        "Tier" => "Stopień",
         "Market" => "Rynek",
-        "Categories" => "Kategorie",
         "All" => "Wszystkie",
-        "Search catalogue" => "Szukaj w katalogu",
-        "Search" => "Szukaj",
-        "My level" => "Mój poziom",
-        "My vocation" => "Moja profesja",
-        "One-handed" => "Jednoręczne",
-        "Two-handed" => "Dwuręczne",
-        "[x] One-handed" => "[x] Jednoręczne",
-        "[x] Two-handed" => "[x] Dwuręczne",
-        "Vocation (1–6; blank = any)" => "Profesja (1–6, puste = dowolna)",
-        "Minimum level" => "Poziom od",
-        "Maximum level" => "Poziom do",
-        "Forge class (0–4; blank = any)" => "Klasa (0–4, puste = dowolna)",
-        "Exact forge tier (0–255; blank = any)" => "Stopień (0–255, puste = dowolny)",
-        "Apply filters" => "Zastosuj filtry",
-        "[x] Depot only" => "[x] Tylko depozyt",
-        "[ ] Depot only" => "[ ] Tylko depozyt",
-        "No catalogue items loaded" => "Brak przedmiotów w katalogu",
-        "No items match these catalogue filters" => "Brak pasujących przedmiotów",
-        "Checking weapon positions…" => "Sprawdzanie broni…",
-        "No matching weapons on this page" => "Brak pasującej broni na tej stronie",
+        "None" => "Brak",
+        "Level" => "Poz.",
+        "Voc." => "Prof.",
+        "Show Locker only" => "Tylko depozyt",
+        "Items:" => "Przedmioty:",
+        "No items found" => "Brak przedmiotów",
+        "Unknown item" => "Nieznany przedmiot",
         "Select an item" => "Wybierz przedmiot",
-        "Item artwork unavailable" => "Brak grafiki przedmiotu",
-        "Previous" => "Wstecz",
-        "Next" => "Dalej",
-        "Name" => "Nazwa",
+        "Search:" => "Szukaj:",
+        "Item Name" => "Nazwa",
         "Amount" => "Ilość",
+        "Amount:" => "Ilość:",
         "Piece Price" => "Cena za szt.",
-        "Total Price" => "Łącznie",
-        "Ends at" => "Wygasa",
+        "Piece Price:" => "Cena za szt.:",
+        "Total" | "Total Price" => "Łącznie",
+        "Total Price:" => "Łącznie:",
+        "Price:" => "Cena:",
+        "Fee:" => "Opłata:",
+        "Gross Profit:" => "Przychód:",
+        "Total Profit:" => "Zysk:",
+        "Status" => "Stan",
+        "Active" => "Aktywna",
+        "Accepted" => "Przyjęta",
+        "Cancelled" => "Anulowana",
+        "Expired" => "Wygasła",
+        "Ended" => "Zakończona",
+        "Accept" => "Przyjmij",
+        "Create" => "Utwórz",
+        "Create Offer:" => "Nowa oferta:",
+        "Cancel Offer" => "Anuluj ofertę",
+        "Sell" => "Sprzedaż",
+        "Buy" => "Kupno",
+        "Anonymous" => "Anonimowo",
         "Offers" => "Oferty",
         "Details" => "Szczegóły",
+        "Details:" => "Szczegóły:",
+        "Statistics:" => "Statystyki:",
+        "Number of Transactions" => "Liczba transakcji",
+        "Highest Price" => "Najwyższa cena",
+        "Average Price" => "Średnia cena",
+        "Lowest Price" => "Najniższa cena",
         "My Offers" => "Moje oferty",
         "Current Offers" => "Bieżące oferty",
         "Offer History" => "Historia ofert",
@@ -784,12 +792,16 @@ fn term(value: &str) -> &str {
         "Close" => "Zamknij",
         "Sell Offers" => "Oferty sprzedaży",
         "Buy Offers" => "Oferty kupna",
-        "No offers" => "Brak ofert",
-        "Check funds" => "Sprawdź saldo",
-        "Get potions" => "Kup mikstury",
+        "Sell Offers:" => "Oferty sprzedaży:",
+        "Buy Offers:" => "Oferty kupna:",
+        "Gold" => "Złoto",
+        "Cash" => "Gotówka",
+        "Bank" => "Bank",
+        "Get Potions" => "Kup mikstury",
+        "Piece price is far from the market average." => "Cena odbiega od średniej rynkowej.",
+        "Counting the items in your depot…" => "Liczenie przedmiotów w depozycie…",
         "Market is unavailable in this session" => "Rynek niedostępny w tej sesji",
         "Waiting for the server…" => "Oczekiwanie na serwer…",
-        "No completed prices to chart" => "Brak transakcji do wyświetlenia",
         _ => value,
     }
 }

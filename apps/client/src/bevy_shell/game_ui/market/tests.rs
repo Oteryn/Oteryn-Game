@@ -66,13 +66,15 @@ fn app_with_catalogue(
         revision: 1,
     };
     let seen = host.play.as_ref().ok_or("play")?.link.market_panel();
+    let mut state = State {
+        key: Some(key),
+        ..default()
+    };
+    state.collect(&seen);
+    state.seen = Some(seen);
     let mut app = App::new();
     app.insert_non_send(host)
-        .insert_resource(State {
-            key: Some(key),
-            seen: Some(seen),
-            ..default()
-        })
+        .insert_resource(state)
         .add_systems(PostUpdate, actions::finish);
     let root = app
         .world_mut()
@@ -99,7 +101,9 @@ fn sync(app: &mut App) -> TestResult {
         .ok_or("play")?
         .link
         .market_panel();
-    app.world_mut().resource_mut::<State>().seen = Some(panel);
+    let mut state = app.world_mut().resource_mut::<State>();
+    state.collect(&panel);
+    state.seen = Some(panel);
     Ok(())
 }
 #[test]
@@ -331,6 +335,8 @@ fn production_projection_builds_named_source_dialog_and_activates_current_ware()
         .add_systems(Update, project);
     app.world_mut().resource_mut::<State>().seen = None;
     app.update();
+    show_rows(&mut app, "market.items", 1)?;
+    show_rows(&mut app, "market.categories", 2)?;
     let captions: Vec<String> = app
         .world_mut()
         .query::<&Text>()
@@ -340,13 +346,7 @@ fn production_projection_builds_named_source_dialog_and_activates_current_ware()
     assert!(captions.iter().any(|text| text == "Test blade"));
     assert!(captions.iter().any(|text| text == "Swords"));
     assert!(!captions.iter().any(|text| text.contains("Item 42")));
-    let select = app
-        .world_mut()
-        .query::<(Entity, &Action)>()
-        .iter(app.world())
-        .find_map(|(entity, action)| matches!(action.kind, Kind::Item(0)).then_some(entity))
-        .ok_or("projected ware button")?;
-    app.world_mut().trigger(Activate { entity: select });
+    choose_row(&mut app, "market.items", 0)?;
     let command = feature(&mut commands)?;
     assert_eq!(
         wire::decode_query(&command.payload).map_err(|e| format!("{e:?}"))?,
@@ -376,6 +376,194 @@ fn pending_search_is_cancelled_when_its_original_editor_is_removed() -> TestResu
     assert!(app.world().resource::<State>().pending.is_none());
     assert!(commands.try_recv().is_err());
     Ok(())
+}
+
+/// Draws the first rows of a list as `parts` does once the window has its layout.
+fn show_rows(app: &mut App, list: &str, count: usize) -> TestResult {
+    let list = find_named(app, list)?;
+    for index in 0..count {
+        let cell = app.world_mut().spawn(Node::default()).id();
+        app.world_mut()
+            .trigger(super::super::parts::FillCell { list, index, cell });
+    }
+    app.world_mut().flush();
+    Ok(())
+}
+/// The event `parts::list` sends for a press on a row.
+fn choose_row(app: &mut App, list: &str, index: usize) -> TestResult {
+    let source = find_named(app, list)?;
+    app.world_mut()
+        .trigger(bevy::ui_widgets::ValueChange::<usize> {
+            source,
+            value: index,
+            is_final: true,
+        });
+    Ok(())
+}
+/// The event `parts::amount` sends when the slider, a button or the field changes the amount.
+fn set_amount(app: &mut App, source: Entity, value: u32) {
+    if let Some(mut amount) = app
+        .world_mut()
+        .get_mut::<super::super::parts::Amount>(source)
+    {
+        amount.limit(
+            1,
+            value.max(64_000),
+            value,
+            std::sync::Arc::new(|_| String::new()),
+        );
+    }
+    app.world_mut()
+        .trigger(bevy::ui_widgets::ValueChange::<u32> {
+            source,
+            value,
+            is_final: true,
+        });
+}
+/// The option of a combo box, as `parts::combo` reports the player's choice.
+fn pick(app: &mut App, name: &str, option: usize) -> TestResult {
+    let source = find_named(app, name)?;
+    app.world_mut()
+        .trigger(bevy::ui_widgets::ValueChange::<usize> {
+            source,
+            value: option,
+            is_final: true,
+        });
+    app.update();
+    Ok(())
+}
+/// Asks for something the window reaches in more than one way, as its own buttons do.
+fn act(app: &mut App, kind: Kind) -> TestResult {
+    let root = app
+        .world_mut()
+        .query_filtered::<Entity, With<Overlay>>()
+        .single(app.world())?;
+    let entity = button(app, root, kind)?;
+    app.world_mut().trigger(Activate { entity });
+    app.update();
+    if let Ok(entity) = app.world_mut().get_entity_mut(entity) {
+        entity.despawn();
+    }
+    Ok(())
+}
+/// Types into the search field and asks for the text, as Enter does.
+fn search_for(app: &mut App, value: &str) -> TestResult {
+    let search = find_named(app, "market.search")?;
+    app.world_mut()
+        .entity_mut(search)
+        .insert(EditableText::new(value));
+    app.update();
+    act(app, Kind::Search)
+}
+fn find_named(app: &mut App, name: &str) -> Result<Entity, Box<dyn std::error::Error>> {
+    app.world_mut()
+        .query::<(Entity, &Name)>()
+        .iter(app.world())
+        .find_map(|(entity, candidate)| (candidate.as_str() == name).then_some(entity))
+        .ok_or_else(|| format!("{name} absent").into())
+}
+/// A click on a control by its name. An offer is chosen by its place in the server's page, and a
+/// step without a side goes to the table that has offers; sell offers come first.
+fn click_control(app: &mut App, name: &str) -> TestResult {
+    if let Some(index) = name.strip_prefix("market.offer.select.") {
+        let index: usize = index.parse()?;
+        let state = app.world().resource::<State>();
+        let panel = state.seen.as_ref().ok_or("panel")?;
+        let offer = panel.rows.get(index).ok_or("offer")?.offer;
+        let (side, row) = (0..2)
+            .find_map(|side| {
+                let rows = state.rows(panel, side);
+                let row = rows.iter().position(|row| row.offer == offer)?;
+                Some((side, row))
+            })
+            .ok_or("shown offer")?;
+        let list = ["market.offers.sell", "market.offers.buy"][side];
+        choose_row(app, list, row)?;
+    } else {
+        let entity = match find_named(app, &with_side(app, name)) {
+            // The history is a page of the own offers.
+            Err(_) if name == "market.tab.history" => {
+                return act(app, Kind::Intent(Intent::History));
+            }
+            found => found?,
+        };
+        app.world_mut().trigger(Activate { entity });
+    }
+    app.update();
+    Ok(())
+}
+fn with_side(app: &App, name: &str) -> String {
+    if !matches!(
+        name,
+        "market.offer.accept" | "market.offer.cancel" | "market.offer.quantity"
+    ) {
+        return name.into();
+    }
+    let state = app.world().resource::<State>();
+    let sells = state
+        .seen
+        .as_ref()
+        .is_some_and(|panel| !state.rows(panel, 0).is_empty());
+    format!("{name}.{}", if sells { "sell" } else { "buy" })
+}
+/// Sets an amount through the event of its control, or types into a text field.
+fn edit_control(app: &mut App, name: &str, value: &str) -> TestResult {
+    let entity = find_named(app, &with_side(app, name))?;
+    if name == "market.offer.quantity" || name == "market.create.amount" {
+        // The control lets digits through only.
+        if let Ok(value) = value.parse() {
+            set_amount(app, entity, value);
+        }
+    } else {
+        app.world_mut()
+            .entity_mut(entity)
+            .insert(EditableText::new(value));
+    }
+    app.update();
+    Ok(())
+}
+/// The drawn row of a list, for a click by the pointer.
+fn list_row(app: &mut App, list: &str, index: usize) -> Option<Entity> {
+    let list = crate::bevy_shell::click_harness::options_page::named(app, list)?;
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &super::super::parts::Cell)>()
+        .iter(world)
+        .find_map(|(entity, cell)| {
+            (cell.list() == list && cell.index() == Some(index)).then_some(entity)
+        })
+}
+/// The field an amount control types into.
+fn amount_field(app: &mut App, name: &str) -> Option<Entity> {
+    let mut open = vec![crate::bevy_shell::click_harness::options_page::named(
+        app, name,
+    )?];
+    let world = app.world();
+    while let Some(entity) = open.pop() {
+        if world.get::<EditableText>(entity).is_some() {
+            return Some(entity);
+        }
+        open.extend(
+            world
+                .get::<Children>(entity)
+                .into_iter()
+                .flat_map(|c| c.iter()),
+        );
+    }
+    None
+}
+/// Whether something in the window says this under the pointer.
+fn hovers(app: &mut App, text: &str) -> bool {
+    app.world_mut()
+        .query::<&super::super::parts::HoverText>()
+        .iter(app.world())
+        .any(|hover| hover.0 == text)
+}
+fn shows_text(app: &mut App, text: &str) -> bool {
+    app.world_mut()
+        .query::<&Text>()
+        .iter(app.world())
+        .any(|shown| shown.0 == text)
 }
 
 mod batch16_clicks;
@@ -438,37 +626,33 @@ fn market_window_has_global_geometry_bottom_row_and_category_icon_slots() -> Tes
     assert_eq!(
         buttons,
         [
-            "Offers",
-            "Details",
-            "My Offers",
-            "Current Offers",
-            "Offer History",
-            "Coin Market",
-            "Close"
+            ("Gold: ?", 130.),
+            ("Coin Market", 90.),
+            ("Offers", 90.),
+            ("Details", 90.),
+            ("My Offers", 90.),
+            ("Close", 75.),
         ]
-        .map(|caption| (caption.to_owned(), px(75.)))
+        .map(|(caption, width)| (caption.to_owned(), px(width)))
     );
-    let (categories, list) = named(&mut app, "market.categories")?;
-    assert_eq!(list.height, px(137.));
-    let world = app.world();
-    let slot = world
-        .get::<Children>(categories)
-        .ok_or("categories")?
-        .iter()
-        .flat_map(|button| world.get::<Children>(button).into_iter().flatten())
-        .find_map(|child| world.get::<crate::bevy_shell::ui::ArtSlot>(*child))
-        .ok_or("category icon slot")?;
+    show_rows(&mut app, "market.categories", 2)?;
+    let slots: Vec<_> = app
+        .world_mut()
+        .query::<&crate::bevy_shell::ui::ArtSlot>()
+        .iter(app.world())
+        .map(|slot| slot.path().to_string())
+        .collect();
     assert_eq!(
-        slot.path(),
-        "images/market/category-swords.png",
+        slots,
+        ["images/market/category-swords.png"],
         "the Swords category loads its own icon"
     );
     assert!(
         app.world_mut()
-            .query_filtered::<&Text, With<crate::bevy_shell::ui::ArtFallback>>()
+            .query::<&Text>()
             .iter(app.world())
             .any(|text| text.0 == "Swords"),
-        "the name shows until the icon file exists"
+        "the name shows beside the icon"
     );
     Ok(())
 }

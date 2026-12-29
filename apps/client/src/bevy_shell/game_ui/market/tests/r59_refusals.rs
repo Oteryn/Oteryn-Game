@@ -1,32 +1,9 @@
 use super::{
-    r59_navigation::{book, click, link, projected, query},
+    r59_navigation::{book, link, projected, query},
     *,
 };
 use oteryn_client_runtime::market::market::MarketRow;
 use oteryn_client_ui::market::details::DepotCount;
-
-fn named(app: &mut App, name: &str) -> Option<Entity> {
-    app.world_mut()
-        .query::<(Entity, &Name)>()
-        .iter(app.world())
-        .find_map(|(id, n)| (n.as_str() == name).then_some(id))
-}
-
-fn press(app: &mut App, name: &str) -> TestResult {
-    let entity = named(app, name).ok_or_else(|| name.to_owned())?;
-    app.world_mut().trigger(Activate { entity });
-    app.update();
-    Ok(())
-}
-
-fn edit(app: &mut App, name: &str, value: &str) -> TestResult {
-    let entity = named(app, name).ok_or_else(|| name.to_owned())?;
-    app.world_mut()
-        .entity_mut(entity)
-        .insert(EditableText::new(value));
-    app.update();
-    Ok(())
-}
 
 #[test]
 fn market_code_six_sale_refreshes_the_live_remainder() -> TestResult {
@@ -39,7 +16,7 @@ fn market_code_six_accept_purchase_refreshes_the_live_remainder() -> TestResult 
 }
 
 #[test]
-fn market_code_six_confirmed_purchase_refreshes_the_live_remainder() -> TestResult {
+fn market_code_six_preselected_purchase_refreshes_the_live_remainder() -> TestResult {
     refused_accept(2, true, Reopen::None)
 }
 
@@ -78,7 +55,7 @@ fn open_offer_book(
     outbox: &Outbox,
     side: u8,
 ) -> Result<MarketRow, Box<dyn std::error::Error>> {
-    click(app, |kind| matches!(kind, Kind::Item(0)))?;
+    act(app, Kind::Item(0))?;
     let mut offer = [7; 16];
     offer[6] = 0x70;
     offer[8] = 0x80;
@@ -96,7 +73,7 @@ fn open_offer_book(
     Ok(row)
 }
 
-fn refused_accept(side: u8, confirm: bool, reopen: Reopen) -> TestResult {
+fn refused_accept(side: u8, preselected: bool, reopen: Reopen) -> TestResult {
     let mut catalogue = catalogue();
     if let wire::Reply::Catalogue { items, .. } = &mut catalogue {
         items[0].depot_units = 5;
@@ -109,16 +86,12 @@ fn refused_accept(side: u8, confirm: bool, reopen: Reopen) -> TestResult {
         link(&app)?.market_panel().details.depot_count(42),
         DepotCount::Known(5)
     );
-    if confirm {
-        press(&mut app, "market.purchase.row")?;
-        edit(&mut app, "market.purchase.quantity", "5")?;
-        press(&mut app, "market.purchase.review")?;
-        press(&mut app, "market.purchase.confirm")?;
-    } else {
-        press(&mut app, "market.offer.select.0")?;
-        edit(&mut app, "market.offer.quantity", "5")?;
-        press(&mut app, "market.offer.accept")?;
+    // The first offer is chosen from the start; a press on its row chooses it as well.
+    if !preselected {
+        click_control(&mut app, "market.offer.select.0")?;
     }
+    edit_control(&mut app, "market.offer.quantity", "5")?;
+    click_control(&mut app, "market.offer.accept")?;
     let PlayCommand::Market(command) = commands.try_recv()? else {
         return Err("missing Accept".into());
     };
@@ -129,7 +102,7 @@ fn refused_accept(side: u8, confirm: bool, reopen: Reopen) -> TestResult {
     let remainder = MarketRow { amount: 1, ..row };
     if reopen != Reopen::None {
         app.update();
-        click(&mut app, |kind| matches!(kind, Kind::Close))?;
+        act(&mut app, Kind::Close)?;
     }
     let refreshed = outbox
         .bevy_execute_refused_market_trade(&command, remainder.clone())
@@ -203,20 +176,13 @@ fn refused_accept(side: u8, confirm: bool, reopen: Reopen) -> TestResult {
     assert_eq!(panel.rows, vec![remainder]);
     assert!(panel.pending.is_none());
     assert!(panel.selected_offer.is_none());
-    assert!(app.world().resource::<State>().offer.is_none());
     assert_eq!(panel.amount, 1);
-    assert!(named(&mut app, "market.purchase.confirm").is_none());
-    if let Some(entity) = named(&mut app, "market.offer.accept") {
-        app.world_mut().trigger(Activate { entity });
-        app.update();
-    }
     assert!(
         commands.try_recv().is_err(),
-        "stale consent must not resubmit five"
+        "the refused Accept was sent again"
     );
-    press(&mut app, "market.offer.select.0")?;
-    edit(&mut app, "market.offer.quantity", "1")?;
-    press(&mut app, "market.offer.accept")?;
+    // Five were asked for, one is left: the next Accept takes no more than that.
+    click_control(&mut app, "market.offer.accept")?;
     assert!(matches!(commands.try_recv()?, PlayCommand::Market(command)
         if command.0.offer == offer && command.0.amount == 1));
     Ok(())
@@ -227,8 +193,8 @@ fn market_pending_purchase_keeps_its_book_during_another_statistics_read() -> Te
     let (mut app, mut commands, outbox, _) = app()?;
     projected(&mut app);
     let row = open_offer_book(&mut app, &mut commands, &outbox, 2)?;
-    press(&mut app, "market.offer.select.0")?;
-    press(&mut app, "market.offer.accept")?;
+    click_control(&mut app, "market.offer.select.0")?;
+    click_control(&mut app, "market.offer.accept")?;
     let PlayCommand::Market(command) = commands.try_recv()? else {
         return Err("missing Accept".into());
     };
@@ -363,20 +329,17 @@ fn reopen_refusal(kind: Kind) -> TestResult {
     let (mut app, mut commands, outbox, _) = app()?;
     projected(&mut app);
     if matches!(kind, Kind::Statistics) {
-        click(&mut app, |kind| matches!(kind, Kind::Item(0)))?;
+        act(&mut app, Kind::Item(0))?;
         outbox.bevy_market_reply(&feature(&mut commands)?, &result(&book(vec![]))?);
         app.update();
     }
-    click(&mut app, |action| {
-        matches!(
-            (action, kind),
-            (Kind::Item(0), Kind::Item(0))
-                | (Kind::Catalogue(1), Kind::Catalogue(1))
-                | (Kind::Statistics, Kind::Statistics)
-        )
-    })?;
+    if matches!(kind, Kind::Statistics) {
+        click_control(&mut app, "market.tab.details")?;
+    } else {
+        act(&mut app, kind)?;
+    }
     let refused = feature(&mut commands)?;
-    click(&mut app, |kind| matches!(kind, Kind::Close))?;
+    act(&mut app, Kind::Close)?;
     outbox.bevy_market_reply(&refused, &result(&wire::Reply::Refused { code: 15 })?);
     open(&mut app.world_mut().non_send_mut::<HostOwner>());
     app.update();
@@ -402,9 +365,7 @@ fn market_automatic_personal_refresh_preserves_read_refusal() -> TestResult {
             rows: vec![],
         }),
     };
-    click(&mut app, |kind| {
-        matches!(kind, Kind::Intent(Intent::OwnOffers))
-    })?;
+    act(&mut app, Kind::Intent(Intent::OwnOffers))?;
     assert!(matches!(commands.try_recv()?, PlayCommand::Market(command) if command.0.action == 3));
     outbox.bevy_market_response(&personal_reply);
     let query = MarketQuery::Catalogue {
@@ -426,9 +387,7 @@ fn market_automatic_personal_refresh_preserves_read_refusal() -> TestResult {
     app.update();
     assert_feedback(&mut app, BUSY);
 
-    click(&mut app, |kind| {
-        matches!(kind, Kind::Intent(Intent::History))
-    })?;
+    act(&mut app, Kind::Intent(Intent::History))?;
     assert!(matches!(commands.try_recv()?, PlayCommand::Market(command) if command.0.action == 4));
     assert!(link(&app)?.market_panel().details.feedback.is_none());
     Ok(())
@@ -450,9 +409,7 @@ fn market_automatic_personal_refresh_preserves_legacy_refusal() -> TestResult {
         }),
     };
     for code in [1, 12] {
-        click(&mut app, |kind| {
-            matches!(kind, Kind::Intent(Intent::OwnOffers))
-        })?;
+        act(&mut app, Kind::Intent(Intent::OwnOffers))?;
         assert!(
             matches!(commands.try_recv()?, PlayCommand::Market(command) if command.0.action == 3)
         );

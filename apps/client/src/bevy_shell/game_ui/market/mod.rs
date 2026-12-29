@@ -1,16 +1,20 @@
-//! Named catalogue, offer books and confirmed purchases over the retained MARKET_V1 owner.
+//! The market of OTClient's `game_market` over the retained MARKET_V1 owner.
 mod actions;
 mod drafts;
+mod driver;
 mod offers;
-mod purchase;
 mod refresh;
 pub(super) mod shortcut;
-mod statistics;
+mod state;
+mod tables;
 #[cfg(test)]
 mod tests;
 mod widgets;
 use super::{
-    super::{owner::HostOwner, ui::Skins},
+    super::{
+        owner::{ActivePlay, HostOwner},
+        ui::Skins,
+    },
     GameModal,
     modal::ModalGuard,
 };
@@ -22,7 +26,7 @@ use bevy::{
 };
 use oteryn_client_ui::market::{
     Intent, MarketPanel, MarketView,
-    details::{Query as MarketQuery, Ware, shortcut_book},
+    details::{Query as MarketQuery, Ware},
 };
 use oteryn_client_ui_bevy as source;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,38 +41,22 @@ struct Action {
 }
 use actions::{Kind, activate};
 use drafts::{Draft, DraftRole, Drafts};
+use state::State;
 #[derive(Component)]
 struct Overlay;
 #[derive(Component)]
 struct Search;
-type Editors = Or<(
-    With<Search>,
-    With<offers::Field>,
-    With<widgets::FilterEditor>,
-)>;
+type Editors = Or<(With<Search>, With<offers::Price>)>;
 
-#[derive(Resource, Default)]
-struct State {
-    key: Option<Key>,
-    seen: Option<MarketPanel>,
-    selected: Option<Ware>,
-    offer: Option<usize>,
-    sell: Option<bool>,
-    dirty: bool,
-    details_tab: bool,
-    bootstrap_catalogue: bool,
-    root: Option<Entity>,
-    body: Option<Entity>,
-    pending: Option<(Action, Entity, Entity)>,
-    character_filter: Option<Action>,
-}
 pub(super) fn install(app: &mut App) {
     offers::install(app);
-    purchase::install(app);
     app.init_resource::<State>()
         .init_resource::<refresh::Refresh>()
         .add_systems(Startup, setup.after(super::setup))
-        .add_systems(Update, (keyboard, refresh::own, project).chain())
+        .add_systems(
+            Update,
+            (keyboard, refresh::own, project, driver::drive).chain(),
+        )
         .add_systems(
             PostUpdate,
             actions::finish.after(bevy::text::EditableTextSystems),
@@ -116,6 +104,7 @@ fn project(
         return;
     };
     let generation = owner.generation();
+    let mut arrived = false;
     let panel = owner.play.as_ref().and_then(|play| {
         play.link.market_request_hand();
         if let Some(present) =
@@ -123,6 +112,7 @@ fn project(
             && play.link.market_finish_open_book(present)
         {
             focus.set(overlay, FocusCause::Navigated);
+            arrived = true;
         }
         let panel = play.link.market_panel();
         panel.open.then_some(panel)
@@ -147,56 +137,51 @@ fn project(
     let same_session = state.key.is_some_and(|key| key.generation == generation);
     if !same_session {
         state.bootstrap_catalogue = true;
+        state.funds_due = true;
     }
     if !panel.trade_pending()
         && panel.details.pending.is_none()
         && let Some(play) = &owner.play
         && !play.link.market_shortcut_busy()
     {
-        if play.link.market_refresh_stock(state.bootstrap_catalogue) {
-            panel = play.link.market_panel();
+        // A newly opened window starts with the whole catalogue and without filters.
+        let opened = std::mem::take(&mut state.bootstrap_catalogue);
+        if opened && let Some(hand) = panel.hand_filter {
+            play.link.market_toggle_hands(hand);
         }
-        state.bootstrap_catalogue = false;
+        let restart =
+            opened && (panel.details.page > 0 || panel.details.filter != Default::default());
+        if !restart || !play.link.market_restart_catalogue() {
+            play.link.market_refresh_stock(opened);
+        }
+        panel = play.link.market_panel();
     }
     if same_session && state.seen.as_ref() == Some(&panel) && !state.dirty {
         return;
     }
     let mut drafts = Drafts(previous.iter().filter(|_| same_session).collect());
-    if state.seen.as_ref() != Some(&panel) {
-        // Only the unchanged offer in the same listing stays selected; its index may move.
-        state.offer = state.offer.and_then(|index| {
-            let old = state.seen.as_ref().filter(|_| same_session)?;
-            if old.view != panel.view || old.definition != panel.definition {
-                return None;
-            }
-            let row = old.rows.get(index)?;
-            panel.rows.iter().position(|next| next == row)
-        });
-    }
     state.dirty = false;
     let revision = state.key.map_or(0, |key| key.revision.wrapping_add(1));
     if state.key.is_none_or(|key| key.generation != generation) {
         if let Some(root) = state.root.take() {
             commands.entity(root).despawn();
         }
-        state.body = None;
-        state.selected = None;
-        state.details_tab = false;
+        // Another session starts with a blank window.
+        *state = State {
+            bootstrap_catalogue: state.bootstrap_catalogue,
+            funds_due: true,
+            create_amount: 1,
+            amounts: [1; 2],
+            ..default()
+        };
     }
-    if !matches!(panel.details.pending, Some(MarketQuery::Book { .. })) {
+    state.collect(&panel);
+    if state.next.is_none() && !matches!(panel.details.pending, Some(MarketQuery::Book { .. })) {
         let definition = panel.book_definition();
-        state.selected = panel
-            .details
-            .items
-            .iter()
-            .find(|ware| Some(ware.definition) == definition)
-            .cloned()
-            .or_else(|| {
-                state
-                    .selected
-                    .take()
-                    .filter(|ware| Some(ware.definition) == definition)
-            });
+        let open = |ware: &Ware| Some(ware.definition) == definition;
+        let listed = state.wares.iter().find(|ware| open(ware)).cloned();
+        let kept = state.selected.take().filter(open);
+        state.selected = listed.or(kept);
     }
     let key = Key {
         generation,
@@ -204,9 +189,12 @@ fn project(
     };
     state.key = Some(key);
     state.pending = None;
-    let root = *state
-        .root
-        .get_or_insert_with(|| widgets::build(&mut commands, &skin, overlay));
+    let opened = state.root.is_none();
+    let root = match state.root {
+        Some(root) => root,
+        None => widgets::build(&mut commands, &skin, overlay),
+    };
+    state.root = Some(root);
     if let Some(body) = state.body.take() {
         // Retain live editors while the old scroll areas publish their final offsets.
         for (field, _) in &drafts.0 {
@@ -214,18 +202,12 @@ fn project(
         }
         commands.entity(body).despawn();
     }
-    state.body = Some(widgets::render(
-        &mut commands,
-        &skin,
-        root,
-        key,
-        &panel,
-        state.selected.as_ref(),
-        state.offer,
-        state.details_tab,
-        state.sell.unwrap_or(panel.sell),
-        &mut drafts,
-    ));
+    let (body, search) =
+        widgets::render(&mut commands, &skin, root, key, &panel, &state, &mut drafts);
+    state.body = Some(body);
+    if let Some(search) = search.filter(|_| opened && !arrived) {
+        focus.set(search, FocusCause::Navigated);
+    }
     for (obsolete, _) in drafts.0 {
         commands.entity(obsolete).despawn();
     }

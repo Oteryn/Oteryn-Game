@@ -9,12 +9,24 @@ use tokio::sync::mpsc::UnboundedSender;
 impl PlayLink {
     #[cfg(bevy_shell)]
     pub(crate) fn market_request_funds(&self) -> bool {
+        self.count_funds(false)
+    }
+    /// Counts the gold again without the player's request; the last sum stays until the answer.
+    #[cfg(bevy_shell)]
+    pub(crate) fn market_refresh_funds(&self) -> bool {
+        self.count_funds(true)
+    }
+    #[cfg(bevy_shell)]
+    fn count_funds(&self, automatic: bool) -> bool {
         use oteryn_client_runtime::npc_shop::resources;
         let mut mailbox = lock(&self.mailbox);
         if mailbox.market.funds_pending {
             return false;
         }
         if !mailbox.npc_shop.live.resources_selected {
+            if automatic {
+                return false;
+            }
             mailbox.market.funds_feedback =
                 Some(tr!("Checking funds is unavailable in this session."));
             return false;
@@ -25,14 +37,28 @@ impl PlayLink {
             payload: resources::encode_query(),
         };
         mailbox.market.funds_pending = self.commands.send(PlayCommand::Feature(query)).is_ok();
-        mailbox.market.funds = None;
+        if !automatic {
+            mailbox.market.funds = None;
+        }
         mailbox.market.funds_feedback =
             (!mailbox.market.funds_pending).then(|| tr!("The session has ended"));
         mailbox.market.funds_pending
     }
+    /// Reads the whole catalogue again for a newly opened window; an earlier refusal stays.
     #[cfg(bevy_shell)]
-    pub(crate) fn market_filter_error(&self, feedback: &'static str) {
-        lock(&self.mailbox).market.details.feedback = Some(feedback);
+    pub(crate) fn market_restart_catalogue(&self) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.market_shutdown || mailbox.market_shortcut.is_busy() {
+            return false;
+        }
+        let query = Query::Catalogue {
+            filter: Default::default(),
+            page: 0,
+        };
+        let Some(command) = details::request_automatic(&mut mailbox.market, query) else {
+            return false;
+        };
+        send(&mut mailbox, &self.commands, command)
     }
 
     pub fn market_query(&self, query: Query) -> bool {

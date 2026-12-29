@@ -1,8 +1,7 @@
 //! Trading in the Market with the pointer and the keyboard, on a real session.
+use super::{amount_field, hovers, list_row};
 use crate::bevy_shell::{
-    click_harness::{
-        SIZES, TestResult, options_page::named, player_keys::button_captioned, scenario,
-    },
+    click_harness::{SIZES, TestResult, options_page::named, scenario},
     game_ui::live_client_tests::Live,
     owner::HostOwner,
 };
@@ -61,24 +60,13 @@ fn window(app: &mut App) -> Option<Entity> {
     named(app, "market.window")
 }
 
-/// The "Buy…" button beside the selection button of this offer.
-fn buy_button(app: &mut App, index: usize) -> Option<Entity> {
-    let select = named(app, &format!("market.offer.select.{index}"))?;
-    let world = app.world();
-    let actions = world.get::<ChildOf>(select)?.parent();
-    world.get::<Children>(actions)?.iter().find(|entity| {
-        world
-            .get::<Name>(*entity)
-            .is_some_and(|name| name.as_str() == "market.purchase.row")
-    })
-}
-
 fn press(live: &mut Live, name: &str) -> TestResult {
     live.client.option_press(name, |app| named(app, name))
 }
 
 fn write(live: &mut Live, name: &str, text: &str) -> TestResult {
-    live.client.option_type(name, |app| named(app, name), text)
+    live.client
+        .option_type(name, |app| amount_field(app, name), text)
 }
 
 fn intent(action: u8) -> MarketRequest {
@@ -185,24 +173,21 @@ fn offers(size: [u32; 2]) -> TestResult<Live> {
     };
     read(&mut live, &query, &reply)?;
     live.client
-        .click_scrolled("the item", |app| button_captioned(app, "Test blade"))?;
+        .click_scrolled("the item", |app| list_row(app, "market.items", 0))?;
     read_book(&mut live, book(5, 8))?;
     // Five pieces at 777 gold.
-    live.reads("3885", window)?;
+    live.reads("3,885", window)?;
     Ok(live)
 }
 
 /// Buys three of the five pieces of the second sell offer and returns the request's number.
 fn buy_three(live: &mut Live) -> TestResult<u64> {
-    live.client
-        .click_scrolled("the second sell offer", |app| buy_button(app, 1))?;
-    write(live, "market.purchase.quantity", "3")?;
-    press(live, "market.purchase.review")?;
-    live.reads(
-        "Buy 3 × Test blade at 777 gold each (total 2331 gold)?",
-        |app| named(app, "market.purchase.confirmation"),
-    )?;
-    press(live, "market.purchase.confirm")?;
+    live.client.click_scrolled("the second sell offer", |app| {
+        list_row(app, "market.offers.sell", 1)
+    })?;
+    write(live, "market.offer.quantity.sell", "3")?;
+    live.reads("Total: 2,331", window)?;
+    press(live, "market.offer.accept.sell")?;
     let accept = MarketRequest {
         offer: FROM_SELLER,
         amount: 3,
@@ -224,7 +209,7 @@ fn three_pieces_are_bought_once_from_the_chosen_sell_offer() -> TestResult {
             read_book(&mut live, book(2, 8))?;
             live.reads("The server confirmed the market request", window)?;
             // Two pieces at 777 gold are left.
-            live.reads("1554", window)?;
+            live.reads("1,554", window)?;
         }
         Ok(())
     })
@@ -252,16 +237,15 @@ fn three_pieces_are_sold_once_to_the_chosen_buy_offer() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let mut live = offers(size)?;
-            // The page shows the list of the buy offers before the list shows its second row.
-            let first = |app: &mut App| named(app, "market.offer.select.2");
-            live.client.option_reach("the buy offers", first)?;
             live.client.click_scrolled("the second buy offer", |app| {
-                named(app, "market.offer.select.3")
+                list_row(app, "market.offers.buy", 1)
             })?;
             // The buyer wants eight pieces, the depot holds five.
-            live.reads("Accept quantity: 1–5", window)?;
-            write(&mut live, "market.offer.quantity", "3")?;
-            press(&mut live, "market.offer.accept")?;
+            write(&mut live, "market.offer.quantity.buy", "5")?;
+            live.reads("Total: 2,500", window)?;
+            write(&mut live, "market.offer.quantity.buy", "3")?;
+            live.reads("Total: 1,500", window)?;
+            press(&mut live, "market.offer.accept.buy")?;
             let accept = MarketRequest {
                 offer: TO_BUYER,
                 amount: 3,
@@ -272,9 +256,10 @@ fn three_pieces_are_sold_once_to_the_chosen_buy_offer() -> TestResult {
             // The next command reads the book again: the sale itself was sent once.
             read_book(&mut live, book(5, 5))?;
             live.reads("The server confirmed the market request", window)?;
-            live.reads("In depot: 2", window)?;
+            live.client
+                .wait("the lower stock", |app| hovers(app, "2x Test blade"))?;
             // Five pieces at 500 gold are still wanted.
-            live.reads("2500", window)?;
+            live.reads("2,500", window)?;
         }
         Ok(())
     })
@@ -283,7 +268,6 @@ fn three_pieces_are_sold_once_to_the_chosen_buy_offer() -> TestResult {
 /// Offers to buy three pieces at 550 gold without a name and returns the request's number.
 fn offer_to_buy(live: &mut Live) -> TestResult<u64> {
     press(live, "market.create.buy")?;
-    live.reads("Buy offer · Item value: 1 gold", window)?;
     write(live, "market.create.amount", "3")?;
     write(live, "market.create.price", "550")?;
     press(live, "market.create.anonymous")?;
@@ -292,10 +276,9 @@ fn offer_to_buy(live: &mut Live) -> TestResult<u64> {
             .is_some_and(|entity| app.world().get::<bevy::ui::Checked>(entity).is_some())
     })?;
     // `placement_fee` of `crates/gameplay/economy`: 2.5 % of 1650 gold, rounded down.
-    live.reads(
-        "Buy offer · Item value: 1650 gold · Fee: 41 gold · Debit now: 1691 gold",
-        window,
-    )?;
+    for sum in ["1,650", "41", "1,691"] {
+        live.reads(sum, window)?;
+    }
     press(live, "market.create.confirm")?;
     let create = MarketRequest {
         definition: BLADE,
@@ -320,8 +303,12 @@ fn an_anonymous_buy_offer_is_placed_once_for_the_shown_fee() -> TestResult {
             rows.insert(3, row(PLACED, BUY, 3, 550));
             read_book(&mut live, rows)?;
             live.reads("The server confirmed the market request", window)?;
-            live.client.wait("the placed offer in the book", |app| {
-                named(app, "market.offer.select.4").is_some()
+            // The form is blank again, so only the row of the new offer shows the sum.
+            live.reads("1,650", window)?;
+            live.client.wait("the blank form", |app| {
+                amount_field(app, "market.create.price")
+                    .and_then(|field| app.world().get::<bevy::text::EditableText>(field))
+                    .is_some_and(|field| field.value() == "")
             })?;
         }
         Ok(())

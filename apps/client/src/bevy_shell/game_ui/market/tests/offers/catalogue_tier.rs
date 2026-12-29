@@ -8,8 +8,7 @@ fn market_catalogue_applies_exact_tier_independently_of_class() -> TestResult {
     let (mut app, mut commands, outbox, _) = setup()?;
     outbox.market_catalogue_presentation_initialize(true);
     app.update();
-    edit(&mut app, "market.filter.tier", "1")?;
-    click(&mut app, "market.filter.apply")?;
+    pick(&mut app, "market.filter.tier", 2)?;
     let command = feature(&mut commands)?;
     assert_eq!(command.capability, 63);
     assert_eq!(command.kind, 6126);
@@ -37,7 +36,7 @@ fn market_catalogue_applies_exact_tier_independently_of_class() -> TestResult {
         app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .any(|text| text.0 == "No items match these catalogue filters")
+            .any(|text| text.0 == "No items found")
     );
     Ok(())
 }
@@ -47,23 +46,29 @@ fn market_catalogue_tier_displays_specific_refusals() -> TestResult {
     let (mut app, mut commands, outbox, _) = setup()?;
     outbox.market_catalogue_presentation_initialize(true);
     app.update();
-    edit(&mut app, "market.filter.tier", "256")?;
-    click(&mut app, "market.filter.apply")?;
-    assert!(commands.try_recv().is_err());
-    app.update();
-    assert_market_text(
-        &mut app,
-        "Enter a forge tier from 0 to 255 or leave it blank.",
+    let both = |forge_tier| wire::Query::Catalogue {
+        filter: Filter {
+            forge_tier,
+            forge_class: Some(3),
+            ..Filter::default()
+        },
+        page: 0,
+    };
+    pick(&mut app, "market.filter.class", 4)?;
+    let class = feature(&mut commands)?;
+    assert_eq!(
+        wire::decode_query(&class.payload).map_err(|e| format!("{e:?}"))?,
+        both(None)
     );
-    edit(&mut app, "market.filter.tier", "0")?;
-    edit(&mut app, "market.filter.forge", "3")?;
+    outbox.bevy_market_reply(&class, &result(&wire::Reply::Refused { code: 15 })?);
+    app.update();
     for (code, text) in [
         (2, "Market refused: insufficient funds"),
         (3, "Market refused: insufficient items"),
         (4, "Market refused: inbox full"),
         (5, "Market refused: offer limit reached"),
         (6, "Market refused: offer is no longer available"),
-        (7, "Market refused: this is your offer"),
+        (7, "You cannot accept your own offer."),
         (8, "Market refused: touched-item limit reached"),
         (
             9,
@@ -76,35 +81,21 @@ fn market_catalogue_tier_displays_specific_refusals() -> TestResult {
         (14, "Market refused: item is not marketable"),
         (15, "Market refused: order book busy"),
     ] {
-        click(&mut app, "market.filter.apply")?;
+        pick(&mut app, "market.filter.tier", 1)?;
         let command = feature(&mut commands)?;
         assert_eq!(
             wire::decode_query(&command.payload).map_err(|e| format!("{e:?}"))?,
-            wire::Query::Catalogue {
-                filter: Filter {
-                    forge_tier: Some(0),
-                    forge_class: Some(3),
-                    ..Filter::default()
-                },
-                page: 0,
-            }
+            both(Some(0))
         );
         outbox.bevy_market_reply(&command, &result(&wire::Reply::Refused { code })?);
         app.update();
         assert_market_text(&mut app, text);
     }
-    edit(&mut app, "market.filter.tier", "")?;
-    click(&mut app, "market.filter.apply")?;
+    pick(&mut app, "market.filter.tier", 0)?;
     let command = feature(&mut commands)?;
     assert_eq!(
         wire::decode_query(&command.payload).map_err(|e| format!("{e:?}"))?,
-        wire::Query::Catalogue {
-            filter: Filter {
-                forge_class: Some(3),
-                ..Filter::default()
-            },
-            page: 0,
-        }
+        both(None)
     );
     Ok(())
 }
@@ -134,22 +125,9 @@ fn market_catalogue_tier_trade_refusal_hides_unfiltered_page() -> TestResult {
 
 fn assert_tier_refusal(code: u8, feedback: &str) -> TestResult {
     let (mut app, mut commands, outbox, _) = setup()?;
-    let next = |app: &mut App| -> TestResult {
-        let entity = app
-            .world_mut()
-            .query::<(Entity, &Action)>()
-            .iter(app.world())
-            .find_map(|(entity, action)| {
-                matches!(action.kind, Kind::Catalogue(1)).then_some(entity)
-            })
-            .ok_or("next catalogue button")?;
-        app.world_mut().trigger(Activate { entity });
-        app.update();
-        Ok(())
-    };
     outbox.market_catalogue_presentation_initialize(true);
     app.update();
-    next(&mut app)?;
+    act(&mut app, Kind::Catalogue(1))?;
     let command = feature(&mut commands)?;
     let wire::Reply::Catalogue {
         mut items,
@@ -175,11 +153,11 @@ fn assert_tier_refusal(code: u8, feedback: &str) -> TestResult {
         })?,
     );
     app.update();
+    let listed = app.world().resource::<State>().listed.len();
+    show_rows(&mut app, "market.items", listed)?;
     assert_market_text(&mut app, "Tier one blade");
     assert_market_text(&mut app, "Tier two blade");
-    assert_market_text(&mut app, "Catalogue page 2");
-    edit(&mut app, "market.filter.tier", "1")?;
-    click(&mut app, "market.filter.apply")?;
+    pick(&mut app, "market.filter.tier", 2)?;
     let command = feature(&mut commands)?;
     assert_eq!(
         wire::decode_query(&command.payload).map_err(|e| format!("{e:?}"))?,
@@ -191,17 +169,14 @@ fn assert_tier_refusal(code: u8, feedback: &str) -> TestResult {
             page: 0,
         }
     );
-    // Apply queues the query in PostUpdate. Render it before delivering the reply.
-    app.update();
-    let pending = unconfirmed_tier_page(&mut app)?;
     outbox.bevy_market_reply(&command, &result(&wire::Reply::Refused { code })?);
     app.update();
     let refused = unconfirmed_tier_page(&mut app)?;
     assert_market_text(&mut app, feedback);
-    next(&mut app)?;
+    act(&mut app, Kind::Catalogue(1))?;
     assert!(
-        pending && refused && commands.try_recv().is_err(),
-        "old catalogue kept under tier 1 (pending consistent: {pending}, refusal consistent: {refused})"
+        refused && commands.try_recv().is_err(),
+        "old catalogue kept under tier 1"
     );
     Ok(())
 }
@@ -210,27 +185,17 @@ fn unconfirmed_tier_page(app: &mut App) -> Result<bool, Box<dyn std::error::Erro
     let tier = find(app, "market.filter.tier")?;
     let tier_one = app
         .world()
-        .get::<EditableText>(tier)
-        .ok_or("tier selector")?
-        .value()
-        == "1";
-    let details = &app
-        .world()
-        .resource::<State>()
-        .seen
-        .as_ref()
-        .ok_or("market panel")?
-        .details;
+        .get::<super::super::super::super::parts::Combo>(tier)
+        .ok_or("tier box")?
+        .selected
+        == 2;
+    let state = app.world().resource::<State>();
+    let details = &state.seen.as_ref().ok_or("market panel")?.details;
     let empty_first_page = details.items.is_empty()
         && details.categories.is_empty()
         && details.page == 0
         && !details.has_next;
-    let stale_button = app
-        .world_mut()
-        .query::<&Action>()
-        .iter(app.world())
-        .any(|action| matches!(action.kind, Kind::Item(_) | Kind::Category(1..)));
-    Ok(tier_one && empty_first_page && !stale_button)
+    Ok(tier_one && empty_first_page && state.listed.is_empty())
 }
 
 #[test]
@@ -300,7 +265,7 @@ fn sell_without_catalogue_entry(shortcut: bool) -> TestResult {
     assert_eq!(live_market(&app)?.1.details.items[0].definition, 43);
     click(&mut app, "market.offer.select.0")?;
     edit(&mut app, "market.offer.quantity", "3")?;
-    let accept = find(&mut app, "market.offer.accept")?;
+    let accept = accept_button(&mut app)?;
     assert!(
         app.world()
             .get::<bevy::ui::InteractionDisabled>(accept)
@@ -344,19 +309,18 @@ fn market_refused_filter_disables_unconfirmed_buy_order() -> TestResult {
     );
     app.update();
     click(&mut app, "market.offer.select.0")?;
-    let accept = find(&mut app, "market.offer.accept")?;
+    let accept = accept_button(&mut app)?;
     assert!(
         app.world()
             .get::<bevy::ui::InteractionDisabled>(accept)
             .is_some()
     );
 
-    edit(&mut app, "market.filter.minimum", "10")?;
-    click(&mut app, "market.filter.apply")?;
+    pick(&mut app, "market.filter.class", 2)?;
     let filter = feature(&mut commands)?;
     assert!(matches!(
         wire::decode_query(&filter.payload).map_err(|err| format!("{err:?}"))?,
-        MarketQuery::Catalogue { filter, page: 0 } if filter.minimum_level == Some(10)
+        MarketQuery::Catalogue { filter, page: 0 } if filter.forge_class == Some(1)
     ));
     outbox.bevy_market_reply(&filter, &result(&wire::Reply::Refused { code: 15 })?);
     app.update();
@@ -371,10 +335,10 @@ fn market_refused_filter_disables_unconfirmed_buy_order() -> TestResult {
         commands.try_recv().is_err(),
         "zero-stock sale reached the session"
     );
-    let select = find(&mut app, "market.offer.select.0")?;
+    let accept = accept_button(&mut app)?;
     assert!(
         app.world()
-            .get::<bevy::ui::InteractionDisabled>(select)
+            .get::<bevy::ui::InteractionDisabled>(accept)
             .is_some()
     );
     Ok(())
@@ -413,6 +377,11 @@ fn buy_order_reply(outbox: &Outbox, book: &FeatureCommand) -> TestResult {
     Ok(())
 }
 
+fn accept_button(app: &mut App) -> Result<Entity, Box<dyn std::error::Error>> {
+    let name = with_side(app, "market.offer.accept");
+    find(app, &name)
+}
+
 fn assert_zero_stock_blocks_sale(app: &mut App, commands: &mut CommandsReceiver) -> TestResult {
     click(app, "market.offer.select.0")?;
     click(app, "market.offer.accept")?;
@@ -423,20 +392,11 @@ fn assert_zero_stock_blocks_sale(app: &mut App, commands: &mut CommandsReceiver)
         }
         _ => return Err("expected an empty command queue".into()),
     }
-    for name in ["market.offer.select.0", "market.offer.accept"] {
-        let entity = find(app, name)?;
-        assert!(
-            app.world()
-                .get::<bevy::ui::InteractionDisabled>(entity)
-                .is_some(),
-            "{name}"
-        );
-    }
+    let accept = accept_button(app)?;
     assert!(
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|text| text.0.ends_with("In depot: 0"))
+        app.world()
+            .get::<bevy::ui::InteractionDisabled>(accept)
+            .is_some()
     );
     Ok(())
 }
@@ -444,14 +404,7 @@ fn assert_zero_stock_blocks_sale(app: &mut App, commands: &mut CommandsReceiver)
 #[test]
 fn market_search_without_open_item_keeps_known_zero() -> TestResult {
     let (mut app, mut commands, outbox, _) = buy_order_book(0)?;
-    let search = app
-        .world_mut()
-        .query_filtered::<Entity, With<Search>>()
-        .single(app.world())?;
-    app.world_mut()
-        .entity_mut(search)
-        .insert(EditableText::new("Other blade"));
-    click(&mut app, "market.filter.apply")?;
+    search_for(&mut app, "Other blade")?;
     let query = feature(&mut commands)?;
     assert!(matches!(
         wire::decode_query(&query.payload).map_err(|err| format!("{err:?}"))?,
@@ -477,7 +430,7 @@ fn market_complete_empty_depot_catalogue_sets_known_zero() -> TestResult {
         value: true,
         is_final: true,
     });
-    click(&mut app, "market.filter.apply")?;
+    app.update();
     let query = feature(&mut commands)?;
     assert!(matches!(
         wire::decode_query(&query.payload).map_err(|err| format!("{err:?}"))?,
@@ -499,8 +452,7 @@ fn market_complete_empty_depot_catalogue_sets_known_zero() -> TestResult {
 #[test]
 fn market_confirmed_sale_keeps_zero_through_book_refresh() -> TestResult {
     let (mut app, mut commands, outbox, _) = buy_order_book(1)?;
-    edit(&mut app, "market.filter.minimum", "10")?;
-    click(&mut app, "market.filter.apply")?;
+    pick(&mut app, "market.filter.class", 2)?;
     let filter = feature(&mut commands)?;
     outbox.bevy_market_reply(&filter, &result(&wire::Reply::Refused { code: 15 })?);
     app.update();
@@ -551,17 +503,7 @@ fn apply_depot_filter(app: &mut App) -> TestResult {
         value: true,
         is_final: true,
     });
-    click(app, "market.filter.apply")
-}
-
-fn edit_search(app: &mut App, value: &str) -> TestResult {
-    let search = app
-        .world_mut()
-        .query_filtered::<Entity, With<Search>>()
-        .single(app.world())?;
-    app.world_mut()
-        .entity_mut(search)
-        .insert(EditableText::new(value));
+    app.update();
     Ok(())
 }
 
@@ -591,15 +533,9 @@ fn assert_buy_order_sale(
     let panel = live_market(app)?.1;
     let order = panel.rows.first().ok_or("buy order")?;
     assert_eq!(order.side, 1);
-    let select = find(app, "market.offer.select.0")?;
-    assert!(
-        app.world()
-            .get::<bevy::ui::InteractionDisabled>(select)
-            .is_none()
-    );
     click(app, "market.offer.select.0")?;
     edit(app, "market.offer.quantity", &quantity.to_string())?;
-    let accept = find(app, "market.offer.accept")?;
+    let accept = accept_button(app)?;
     assert!(
         app.world()
             .get::<bevy::ui::InteractionDisabled>(accept)
@@ -731,16 +667,13 @@ fn market_depot_count_r58f_toolbar_reopen_reads_stock_before_sale() -> TestResul
         }
     );
     assert_depot_count(&app, DepotCount::Unknown)?;
-    for name in ["market.offer.select.0", "market.offer.accept"] {
-        let entity = find(&mut app, name)?;
-        assert!(
-            app.world()
-                .get::<bevy::ui::InteractionDisabled>(entity)
-                .is_some(),
-            "{name}"
-        );
-        click(&mut app, name)?;
-    }
+    let accept = accept_button(&mut app)?;
+    assert!(
+        app.world()
+            .get::<bevy::ui::InteractionDisabled>(accept)
+            .is_some()
+    );
+    click(&mut app, "market.offer.accept")?;
     assert!(commands.try_recv().is_err());
 
     let mut catalogue = catalogue();
@@ -785,7 +718,13 @@ fn market_depot_count_r58e_confirmed_depot_moves_invalidate_open_book() -> TestR
         depot_move(&app, &mut commands, &outbox, withdraw)?;
         app.update();
         assert_depot_count(&app, DepotCount::Unknown)?;
-        assert_market_text(&mut app, "In depot: Unknown");
+        let accept = accept_button(&mut app)?;
+        assert!(
+            app.world()
+                .get::<bevy::ui::InteractionDisabled>(accept)
+                .is_some(),
+            "a sale needs a known stock"
+        );
     }
     Ok(())
 }
@@ -852,7 +791,14 @@ fn market_depot_count_r58e_catalogue_only_refreshes_from_current_reply() -> Test
     outbox.bevy_market_reply(&fresh_query, &result(&catalogue())?);
     app.update();
     assert_depot_count(&app, DepotCount::Known(4))?;
-    assert_market_text(&mut app, "In depot: 4");
+    show_rows(&mut app, "market.items", 1)?;
+    assert!(
+        app.world_mut()
+            .query::<&super::super::super::super::parts::HoverText>()
+            .iter(app.world())
+            .any(|text| text.0 == "4x Test blade"),
+        "the row tells the stock"
+    );
 
     live_market(&app)?.0.market_request(Intent::Wares);
     assert_eq!(command(&mut commands)?.action, 1);

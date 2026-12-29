@@ -22,6 +22,7 @@ pub(super) struct EquipmentWidget {
 }
 #[path = "hud/skills.rs"]
 mod skills;
+pub(super) use skills::grouped;
 #[path = "hud/status_icons.rs"]
 mod status_icons;
 #[path = "hud/top_bar.rs"]
