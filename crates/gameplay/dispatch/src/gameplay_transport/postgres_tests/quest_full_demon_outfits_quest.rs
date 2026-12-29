@@ -348,7 +348,12 @@ async fn play(h: &Harness) -> TestResult {
         use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
         if id == 2605 {
             assert_eq!(reply.disposition, NpcIntentDisposition::Ok);
-            assert_eq!(reply.conversation.ok_or("base response")?.lines, base.reply);
+            let said = base
+                .reply
+                .iter()
+                .map(|line| line.replace("|PLAYERNAME|", "Quest witness"));
+            let lines = reply.conversation.ok_or("base response")?.lines;
+            assert_eq!(lines, said.collect::<Vec<_>>());
         } else {
             assert_eq!(
                 reply.disposition,

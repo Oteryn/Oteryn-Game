@@ -2,6 +2,7 @@ use super::*;
 use crate::foundation::{ChannelRuntimeV1, MovementPositionSnapshot, NodeId};
 use crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
 use oteryn_protocol_oteryn::tutorial_notices::{TutorialNotice, decode_tutorial_notice};
+use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use oteryn_protocol_oteryn::{decode_state_delta, decode_wire_envelope};
 use std::cell::Cell;
 use tokio::io::AsyncReadExt;
