@@ -42,21 +42,12 @@ impl PlayLink {
             mailbox: self.mailbox.clone(),
         }
     }
-    #[cfg(bevy_shell)]
-    pub(crate) fn item_catalogue_projected_text(
-        &self,
-        panel: &oteryn_client_ui::inspection::Panel,
-    ) -> String {
-        projected_text(&lock(&self.mailbox), panel)
-    }
     pub fn item_catalogue_text(&self) -> String {
         text(&lock(&self.mailbox))
     }
 }
 fn text(mailbox: &Mailbox) -> String {
-    projected_text(mailbox, &mailbox.discovery.inspection)
-}
-fn projected_text(mailbox: &Mailbox, panel: &oteryn_client_ui::inspection::Panel) -> String {
+    let panel = &mailbox.discovery.inspection;
     let mut text = oteryn_client_ui::inspection::catalogue_text(panel);
     if let Ok(definition) = panel.catalogue_definition.parse::<u32>()
         && panel.catalogue.contains_key(&definition)
@@ -95,9 +86,17 @@ fn projected_text(mailbox: &Mailbox, panel: &oteryn_client_ui::inspection::Panel
 
 impl crate::play::PlayView {
     #[cfg(bevy_shell)]
-    pub(crate) fn inspection_requester_name(&self, requester: oteryn_session::EntityRef) -> Option<&str> {
-        self.entities.iter().find(|entity| entity.entity == requester)?
-            .display_name.as_ref()?.as_str().ok()
+    pub(crate) fn inspection_requester_name(
+        &self,
+        requester: oteryn_session::EntityRef,
+    ) -> Option<&str> {
+        self.entities
+            .iter()
+            .find(|entity| entity.entity == requester)?
+            .display_name
+            .as_ref()?
+            .as_str()
+            .ok()
     }
 
     #[cfg(bevy_shell)]

@@ -1,7 +1,10 @@
 //! The magical archives searched by text with the mouse and keyboard in the whole client.
+use super::archive::tests::{details, lists, spell};
 use super::*;
 use crate::bevy_shell::{
-    click_harness::{Client, SIZES, TestResult, player_keys::button_captioned, scenario},
+    click_harness::{
+        Client, SIZES, TestResult, options_page::named, player_keys::button_captioned, scenario,
+    },
     ui::toolbar::grid::ControlButton,
 };
 
@@ -12,22 +15,6 @@ const RUNES: [(u32, &str, &str, u32, u32, u32); 3] = [
     (8, "Heavy Magic Missile Rune", "adori vis", 25, 350, 2),
     (21, "Sudden Death Rune", "adori gran mort", 45, 985, 5),
 ];
-
-fn control(app: &mut App, wanted: impl Fn(Kind) -> bool) -> Option<Entity> {
-    let world = app.world_mut();
-    world
-        .query::<(Entity, &Action)>()
-        .iter(world)
-        .find_map(|(entity, action)| wanted(action.kind).then_some(entity))
-}
-
-fn search_field(app: &mut App) -> Option<Entity> {
-    let world = app.world_mut();
-    world
-        .query::<(Entity, &Field)>()
-        .iter(world)
-        .find_map(|(entity, field)| (*field == Field::Search).then_some(entity))
-}
 
 /// The next request for a page of spells, with its exact bytes.
 fn request(client: &mut Client) -> TestResult<Vec<u8>> {
@@ -86,60 +73,28 @@ fn answer(client: &Client, search: &str) -> TestResult {
     Ok(())
 }
 
-fn listed(app: &mut App) -> Vec<u32> {
-    let world = app.world_mut();
-    let mut ids: Vec<_> = world
-        .query::<&Action>()
-        .iter(world)
-        .filter_map(|action| match action.kind {
-            Kind::Spell(id) => Some(id),
-            _ => None,
-        })
-        .collect();
-    ids.sort_unstable();
-    ids
-}
-
-fn lists(client: &mut Client, wanted: &[u32]) -> TestResult {
-    let mut ids = Vec::new();
-    client
-        .wait("the listed spells", |app| {
-            ids = listed(app);
-            ids == wanted
-        })
-        .map_err(|error| format!("{error}: {ids:?}, not {wanted:?}").into())
-}
-
-/// Types the text, clicks Search and returns the bytes sent for it.
+/// Types the text and returns the bytes sent for it, once the typing rests.
 fn search(client: &mut Client, text: &str) -> TestResult<Vec<u8>> {
-    client.option_type("the search field", search_field, text)?;
-    client.option_press("Search", |app| {
-        control(app, |kind| matches!(kind, Kind::Search))
-    })?;
-    request(client)
+    client.option_type("the search field", |app| named(app, "archive.search"), text)?;
+    loop {
+        let sent = request(client)?;
+        // A slow machine may rest in the middle of the word.
+        let part = SpellQuery::decode(&sent).ok_or("no query")?.search;
+        if part == text {
+            return Ok(sent);
+        }
+        assert!(
+            text.starts_with(&part),
+            "{part:?} is not a part of {text:?}"
+        );
+        answer(client, &part)?;
+    }
 }
 
-/// Clicks the spell; its text must then have all of the first parts and none of the others.
-fn chosen(client: &mut Client, id: u32, has: &[&str], lacks: &[&str]) -> TestResult {
-    client.option_press("the rune", |app| {
-        control(
-            app,
-            |kind| matches!(kind, Kind::Spell(found) if found == id),
-        )
-    })?;
-    let mut shown = String::new();
-    client
-        .wait("the chosen rune", |app| {
-            let world = app.world_mut();
-            shown = world
-                .query_filtered::<&Text, With<Detail>>()
-                .iter(world)
-                .map(|text| text.0.as_str())
-                .collect();
-            has.iter().all(|part| shown.contains(part))
-                && !lacks.iter().any(|part| shown.contains(part))
-        })
-        .map_err(|error| format!("{error}: {shown:?}").into())
+/// Clicks the spell; its details must then have all of the first texts and none of the others.
+fn chosen(client: &mut Client, name: &str, has: &[&str], lacks: &[&str]) -> TestResult {
+    client.option_press(name, |app| spell(app, name))?;
+    details(client, has, lacks)
 }
 
 #[test]
@@ -173,23 +128,24 @@ fn a_searched_rune_shows_its_own_words_and_mana() -> TestResult {
             client.click("the window button", window)?;
             request(&mut client)?;
             answer(&client, "")?;
-            lists(&mut client, &[7, 8, 21])?;
+            let missiles = ["Heavy Magic Missile Rune", "Light Magic Missile Rune"];
+            lists(
+                &mut client,
+                &[missiles[0], missiles[1], "Sudden Death Rune"],
+            )?;
 
             assert_eq!(search(&mut client, "missile")?, searched("missile"));
             answer(&client, "missile")?;
-            lists(&mut client, &[7, 8])?;
-            let heavy = [
-                "Heavy Magic Missile Rune / adori vis",
-                "Level 25",
-                "Mana 350",
-            ];
+            lists(&mut client, &missiles)?;
+            let heavy = ["Heavy Magic Missile Rune", "'adori vis'", "25", "350 / 2"];
             let light = [
-                "Light Magic Missile Rune / adori min vis",
-                "Level 15",
-                "Mana 120",
+                "Light Magic Missile Rune",
+                "'adori min vis'",
+                "15",
+                "120 / 1",
             ];
-            chosen(&mut client, 8, &heavy, &light)?;
-            chosen(&mut client, 7, &light, &heavy)?;
+            chosen(&mut client, missiles[0], &heavy, &light)?;
+            chosen(&mut client, missiles[1], &light, &heavy)?;
 
             // The server refuses a query it cannot answer; the confirmed runes stay.
             assert_eq!(search(&mut client, "death")?, searched("death"));
@@ -213,7 +169,7 @@ fn a_searched_rune_shows_its_own_words_and_mana() -> TestResult {
                     status.contains("The spellbook query failed")
                 })
                 .map_err(|error| format!("{error}: {status:?}"))?;
-            lists(&mut client, &[7, 8])?;
+            lists(&mut client, &missiles)?;
         }
         Ok(())
     })

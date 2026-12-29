@@ -1,7 +1,9 @@
-use super::*;
-use crate::bevy_shell::gameplay_dialogs::popup::context_caption as localized;
+use super::{
+    draw::{Draw, value_ink},
+    *,
+};
+pub(super) use crate::bevy_shell::gameplay_dialogs::popup::context_caption as localized;
 use bevy::{
-    input_focus::tab_navigation::TabGroup,
     ui::{Checked, InteractionDisabled},
     ui_widgets::ScrollArea,
 };
@@ -14,55 +16,18 @@ pub(super) struct Widgets {
     pub panel: Entity,
     pub content: Option<Entity>,
 }
-pub(super) fn build(commands: &mut Commands, skin: &Skins) -> Widgets {
-    let overlay = commands
-        .spawn((
-            GameModal,
-            crate::bevy_shell::ui::window_layout::WindowLayer("cyclopedia"),
-            GlobalZIndex(165),
-            TabGroup {
-                order: 2,
-                modal: true,
-            },
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-        ))
-        .id();
-    let panel = commands
-        .spawn((
-            crate::bevy_shell::window_drag::DraggableDialog,
-            Name::new("cyclopedia.window"),
-            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
-            // The tab grid takes its intrinsic height; the page below can shrink.
-            crate::bevy_shell::ui::window_layout::window(
-                "cyclopedia",
-                Node {
-                    max_width: percent(96.),
-                    max_height: percent(94.),
-                    padding: UiRect {
-                        top: px(34.),
-                        bottom: px(10.),
-                        left: px(14.),
-                        right: px(14.),
-                    },
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-        ))
-        .id();
-    commands.entity(overlay).add_child(panel);
-    crate::bevy_shell::game_ui::cyclopedia_navigation::skin_window(commands, panel);
-    source::dialog_caption(commands, panel, "Cyclopedia", skin.font.clone());
+pub(super) fn build(commands: &mut Commands, skin: &Skins, generation: u64) -> Widgets {
+    use crate::bevy_shell::game_ui::{cyclopedia_frame::frame, cyclopedia_navigation::Subject};
+    let shown = frame(
+        commands,
+        skin,
+        "cyclopedia",
+        generation,
+        (Subject::Character, None),
+    );
     Widgets {
-        overlay,
-        panel,
+        overlay: shown.overlay,
+        panel: shown.body,
         content: None,
     }
 }
@@ -84,41 +49,26 @@ fn rows_key(tab: Tab, panel: &CyclopediaCharacterPanel) -> u32 {
     (tab << 20) | (page & 0xf_ffff)
 }
 
-pub(super) fn holdings_editor(commands: &mut Commands, skin: &Skins, search: &str) -> Entity {
-    let mut text = bevy::text::EditableText::new(search);
-    text.max_characters =
-        Some(oteryn_client_runtime::cyclopedia_character::items::filtered::MAX_SEARCH_BYTES);
-    commands
-        .spawn((
-            HoldingsSearch,
-            bevy::ui_widgets::TextInput,
-            bevy::input_focus::tab_navigation::TabIndex(0),
-            text,
-            source::font(skin.font.clone(), false),
-            TextColor(source::TEXT_COLOR),
-            Node {
-                width: px(240.),
-                min_height: px(24.),
-                ..default()
-            },
-        ))
-        .id()
-}
-
-// Keep all 14 tabs and the optional kill credits visible in three rows.
-// The page heading retains the full label.
-fn tab_caption(tab: Tab) -> &'static str {
+/// The caption of a tab in the category column.
+pub(super) fn tab_caption(tab: Tab) -> &'static str {
     match tab {
-        Tab::General => localized("General", "Ogólne"),
-        Tab::Character(CharacterTab::Misc) => localized("Miscellaneous", "Pozostałe"),
-        Tab::Character(CharacterTab::RecentPvpKills) => localized("PvP kills", "Zabójstwa PvP"),
-        Tab::Character(CharacterTab::Appearances) => localized("Appearances", "Wyglądy"),
-        Tab::Character(CharacterTab::StoreSummary) => localized("Store", "Sklep"),
+        Tab::General | Tab::Character(CharacterTab::GeneralStats) => {
+            localized("Character Stats", "Postać")
+        }
+        Tab::Character(CharacterTab::Offence) => localized("Offence Stats", "Atak"),
+        Tab::Character(CharacterTab::Defence) => localized("Defence Stats", "Obrona"),
+        Tab::Character(CharacterTab::Misc) => localized("Misc. Stats", "Pozostałe"),
+        Tab::Character(CharacterTab::RecentDeaths) => localized("Recent Deaths", "Ostatnie zgony"),
+        Tab::Character(CharacterTab::RecentPvpKills) => {
+            localized("Recent PvP Kills", "Zabójstwa PvP")
+        }
+        Tab::Character(CharacterTab::Appearances) => localized("All Appearances", "Wszystkie"),
+        Tab::Character(CharacterTab::StoreSummary) => localized("Store Summary", "Sklep"),
         Tab::Character(CharacterTab::Inspection) => localized("Profile", "Profil"),
-        Tab::Items => localized("Items", "Przedmioty"),
+        Tab::Items => localized("Item Summary", "Przedmioty"),
         Tab::KillCredits => localized("Kill credits", "Punkty za zabójstwa"),
-        Tab::Familiars => localized("Familiars", "Chowańce"),
-        _ => tab.label(),
+        Tab::Titles => localized("Character Titles", "Tytuły"),
+        Tab::Character(CharacterTab::Achievements) | Tab::Familiars | Tab::Badges => tab.label(),
     }
 }
 
@@ -139,126 +89,77 @@ fn gallery_caption(name: &str) -> String {
     format!("Źródło: {source}")
 }
 
+/// What a page shows besides the panel.
+pub(super) struct Scene<'a> {
+    pub tab: Tab,
+    pub grid: bool,
+    pub group: Group,
+    /// The outfit takes the place of the equipment.
+    pub outfit: bool,
+    /// The marked check boxes, and the places whose amounts are added up.
+    pub checked: Places,
+    pub counted: Places,
+    pub facts: &'a stats::Facts,
+    pub icons: Option<&'a crate::bevy_shell::game_ui::art::LocalIcons>,
+    pub editor: Option<Entity>,
+    /// A sentence above the page.
+    pub notice: Option<&'static str>,
+}
+
 pub(super) fn render(
     commands: &mut Commands,
     skin: &Skins,
     parent: Entity,
     control: Control,
-    (tab, grid): (Tab, bool),
     panel: &CyclopediaCharacterPanel,
-    holdings_editor: Option<(
-        Entity,
-        Option<oteryn_client_runtime::cyclopedia_character::items::Location>,
-    )>,
+    scene: &Scene,
 ) -> Entity {
-    let content = commands
-        .spawn(Node {
-            width: percent(100.),
-            flex_grow: 1.,
-            min_height: px(0.),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(6.),
-            ..default()
-        })
-        .id();
-    commands.entity(parent).add_child(content);
-    use crate::bevy_shell::game_ui::cyclopedia_navigation::{Subject, bar};
-    bar(
-        commands,
-        skin,
-        content,
-        control.generation,
-        Subject::Character,
-    );
-    let tabs = commands
+    let tab = scene.tab;
+    let body = commands
         .spawn((
-            Name::new("cyclopedia.tabs"),
-            ScrollArea,
-            crate::bevy_shell::game_ui::install::RememberScroll("cyclopedia", 1),
             Node {
-                display: Display::Grid,
-                grid_template_columns: vec![RepeatedGridTrack::flex(5, 1.)],
                 width: percent(100.),
-                flex_shrink: 0.,
-                column_gap: px(4.),
-                row_gap: px(3.),
-                overflow: Overflow::scroll_x(),
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_height: px(0.),
+                column_gap: px(10.),
                 ..default()
             },
+            ChildOf(parent),
         ))
         .id();
-    commands.entity(content).add_child(tabs);
-    let page = commands
+    side::column(
+        &mut Draw {
+            commands: &mut *commands,
+            skins: skin,
+        },
+        body,
+        control,
+        panel,
+        scene,
+    );
+    let content = commands
         .spawn((
             Name::new("cyclopedia.page"),
             Node {
-                width: percent(100.),
-                height: px(420.),
-                // The page takes what the user gives the window and scrolls below.
                 flex_grow: 1.,
-                flex_shrink: 1.,
-                min_height: px(0.),
+                flex_basis: px(0.),
+                min_width: px(0.),
+                height: percent(100.),
                 flex_direction: FlexDirection::Column,
-                row_gap: px(6.),
+                row_gap: px(5.),
                 overflow: Overflow::clip(),
                 ..default()
             },
+            ChildOf(body),
         ))
         .id();
-    commands.entity(content).add_child(page);
-    let (body, content) = (content, page);
-    let credits = panel.kill_credits.selected.then_some(Tab::KillCredits);
-    for choice in Tab::ALL.into_iter().chain(credits) {
-        let button = sized_button(
-            commands,
-            skin,
-            tabs,
-            Control {
-                kind: Kind::Tab(choice),
-                ..control
-            },
-            tab_caption(choice),
-            !panel.selected,
-            100.,
-        );
-        commands
-            .entity(button)
-            .try_insert(crate::bevy_shell::ui::window_layout::Scaled {
-                height: Some(20.),
-                ..default()
-            });
-        commands.queue(move |world: &mut World| {
-            if let Some(mut node) = world.get_mut::<Node>(button) {
-                node.width = percent(100.);
-                node.min_width = px(0.);
-            }
-        });
-        if choice == tab {
-            commands.entity(button).try_insert(Checked);
-        }
-    }
     if tab == Tab::Titles {
         commands
             .entity(content)
             .try_insert(super::super::feature_forms::TitlesHost);
-        button(commands, skin, body, control, tr!("Close"), false);
         return body;
     }
-    text(
-        commands,
-        skin,
-        content,
-        if panel.request_pending() {
-            localized("Waiting for the server", "Oczekiwanie na serwer")
-        } else if !panel.selected {
-            localized(
-                "Feature unavailable in this session",
-                "Opcja niedostępna w tej sesji",
-            )
-        } else {
-            tab.label()
-        },
-    );
     let feedback = if tab == Tab::Items {
         panel.items.refusal_message()
     } else if panel
@@ -269,8 +170,12 @@ pub(super) fn render(
     } else {
         None
     };
-    if let Some(feedback) = feedback {
-        text(commands, skin, content, feedback);
+    for line in feedback.into_iter().chain(scene.notice) {
+        let draw = &mut Draw {
+            commands: &mut *commands,
+            skins: skin,
+        };
+        draw.cell(content, line, percent(100.), value_ink());
     }
     if tab == Tab::Character(CharacterTab::Achievements) {
         if let Some(completion) = panel.achievement_completion {
@@ -292,35 +197,10 @@ pub(super) fn render(
             text(commands, skin, content, error);
         }
     }
-    if tab == Tab::General {
-        button(
-            commands,
-            skin,
-            content,
-            Control {
-                kind: Kind::XpBoost,
-                ..control
-            },
-            localized("XP boost shop", "Sklep z premiami PD"),
-            !panel.selected,
-        );
-    }
     let shortcut = match tab {
-        Tab::General => Some((
-            Kind::Wheel,
-            localized("Wheel of Destiny", "Koło Przeznaczenia"),
-        )),
         Tab::Character(CharacterTab::Defence | CharacterTab::Offence) => {
             Some((Kind::Blessings, localized("Blessings", "Błogosławieństwa")))
         }
-        Tab::Items => Some((
-            Kind::HoldingsLayout,
-            if grid {
-                localized("List view", "Widok listy")
-            } else {
-                localized("Grid view", "Widok siatki")
-            },
-        )),
         _ => None,
     };
     if let Some((kind, label)) = shortcut {
@@ -347,80 +227,11 @@ pub(super) fn render(
         );
     }
     if tab == Tab::Items {
-        use oteryn_client_runtime::cyclopedia_character::items::Location;
-        let filters = commands
-            .spawn(Node {
-                width: percent(100.),
-                column_gap: px(4.),
-                flex_wrap: FlexWrap::Wrap,
-                ..default()
-            })
-            .id();
-        commands.entity(content).add_child(filters);
-        if let Some((search, _)) = holdings_editor {
-            if !panel.holdings_selected || panel.target.is_some() {
-                commands.entity(search).try_insert(InteractionDisabled);
-            } else {
-                commands.entity(search).remove::<InteractionDisabled>();
-            }
-            commands.entity(filters).add_child(search);
-        }
-        button(
-            commands,
-            skin,
-            filters,
-            Control {
-                kind: Kind::HoldingsFilter,
-                ..control
-            },
-            localized("Search holdings", "Szukaj przedmiotów"),
-            !panel.holdings_selected || panel.target.is_some(),
-        );
-        for (location, label) in [
-            (None, localized("All locations", "Wszystkie miejsca")),
-            (
-                Some(Location::Inventory),
-                localized("Inventory", "Ekwipunek"),
-            ),
-            (Some(Location::Depot), localized("Depot", "Depozyt")),
-            (Some(Location::Stash), localized("Stash", "Schowek")),
-            (
-                Some(Location::Inbox),
-                localized("Inbox", "Skrzynka odbiorcza"),
-            ),
-        ] {
-            let choice = button(
-                commands,
-                skin,
-                filters,
-                Control {
-                    kind: Kind::HoldingsLocation(location),
-                    ..control
-                },
-                label,
-                !panel.holdings_selected || panel.target.is_some(),
-            );
-            if holdings_editor.and_then(|(_, selected)| selected) == location {
-                commands.entity(choice).try_insert(Checked);
-            }
-        }
-        if let Some(page) = &panel.items.page {
-            text(commands, skin, content, {
-                let number = usize::from(page.offset) / 24 + 1;
-                let count = usize::from(page.total).div_ceil(24).max(1);
-                if current() == Language::Pl {
-                    format!(
-                        "Strona {number} z {count} — pasujące przedmioty: {}",
-                        page.total
-                    )
-                } else {
-                    format!(
-                        "Page {number} of {count} — {} matching holdings",
-                        page.total
-                    )
-                }
-            });
-        }
+        let draw = &mut Draw {
+            commands: &mut *commands,
+            skins: skin,
+        };
+        holdings::filters(draw, content, control, panel, scene);
     }
     if tab == Tab::Badges && panel.badges.is_some() {
         badge_filters(commands, skin, content, control, panel);
@@ -443,19 +254,6 @@ pub(super) fn render(
         ))
         .id();
     commands.entity(content).add_child(rows);
-    if matches!(
-        tab,
-        Tab::Character(CharacterTab::RecentDeaths | CharacterTab::RecentPvpKills)
-    ) {
-        text(
-            commands,
-            skin,
-            rows,
-            oteryn_client_ui::cyclopedia_death_details::history_columns(
-                panel.extensions.death_details && tab == Tab::Character(CharacterTab::RecentDeaths),
-            ),
-        );
-    }
     if matches!(
         tab,
         Tab::Familiars | Tab::Character(CharacterTab::Appearances)
@@ -529,9 +327,7 @@ pub(super) fn render(
             );
         }
     }
-    let gallery = rows::gallery_entries(tab, panel);
-    let projected = rows::project(tab, panel);
-    if projected.is_empty() {
+    if !page_rows(commands, skin, rows, control, panel, scene) {
         text(
             commands,
             skin,
@@ -550,53 +346,6 @@ pub(super) fn render(
                 localized("No confirmed rows", "Brak potwierdzonych danych")
             },
         );
-    }
-    let rows = if grid && tab == Tab::Items {
-        let grid = commands
-            .spawn((
-                Name::new("cyclopedia.holdings"),
-                Node {
-                    display: Display::Grid,
-                    grid_template_columns: vec![RepeatedGridTrack::flex(3, 1.)],
-                    column_gap: px(6.),
-                    row_gap: px(6.),
-                    ..default()
-                },
-            ))
-            .id();
-        commands.entity(rows).add_child(grid);
-        grid
-    } else {
-        rows
-    };
-    for (index, row) in projected.into_iter().enumerate() {
-        let parent = if let Some(entry) = gallery.get(index) {
-            let card = commands
-                .spawn(Node {
-                    column_gap: px(8.),
-                    align_items: AlignItems::Center,
-                    flex_shrink: 0.,
-                    ..default()
-                })
-                .id();
-            let portrait = commands
-                .spawn((
-                    artwork::Portrait(entry.look_type),
-                    Node {
-                        width: px(96.),
-                        height: px(96.),
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ))
-                .id();
-            commands.entity(card).add_child(portrait);
-            commands.entity(rows).add_child(card);
-            card
-        } else {
-            rows
-        };
-        text(commands, skin, parent, row);
     }
     if tab == Tab::Badges && panel.target.is_none() && panel.badge_visibility_known {
         let toggles = commands
@@ -641,37 +390,154 @@ pub(super) fn render(
             column_gap: px(6.),
             row_gap: px(4.),
             flex_wrap: FlexWrap::Wrap,
+            flex_shrink: 0.,
+            align_items: AlignItems::Center,
             ..default()
         })
         .id();
-    commands.entity(body).add_child(footer);
-    for (kind, label) in [
-        (Kind::Encyclopedia, tr!("Item encyclopedia")),
-        (Kind::Refresh, tr!("Refresh")),
-        (Kind::Previous, tr!("Previous")),
-        (Kind::Next, tr!("Next")),
-        (Kind::Close, tr!("Close")),
-    ] {
-        if tab == Tab::Character(CharacterTab::Achievements)
-            && panel.achievement_completion.is_some()
-            && matches!(kind, Kind::Previous | Kind::Next)
-        {
-            continue;
-        }
-        let disabled = !matches!(kind, Kind::Close | Kind::Encyclopedia)
-            && (!panel.selected
-                || (matches!(kind, Kind::Previous | Kind::Next)
-                    && !tab.can_page(kind == Kind::Next, panel)));
-        button(
-            commands,
-            skin,
-            footer,
-            Control { kind, ..control },
-            label,
-            disabled,
+    commands.entity(content).add_child(footer);
+    button(
+        commands,
+        skin,
+        footer,
+        Control {
+            kind: Kind::Refresh,
+            ..control
+        },
+        tr!("Refresh"),
+        !panel.selected,
+    );
+    let paged = match tab {
+        Tab::Items
+        | Tab::Familiars
+        | Tab::KillCredits
+        | Tab::Character(
+            CharacterTab::Appearances | CharacterTab::RecentDeaths | CharacterTab::RecentPvpKills,
+        ) => true,
+        Tab::Character(CharacterTab::Offence) => panel.augments.open,
+        Tab::Character(CharacterTab::Achievements) => panel.achievement_completion.is_none(),
+        _ => false,
+    };
+    if paged {
+        let draw = &mut Draw {
+            commands: &mut *commands,
+            skins: skin,
+        };
+        inspect::pager(draw, footer, control, panel, tab);
+    }
+    // The state stands beside the buttons, so that the page does not move when it changes.
+    if panel.request_pending() {
+        let waiting = localized("Waiting for the server", "Oczekiwanie na serwer");
+        text(commands, skin, footer, waiting);
+    } else if !panel.selected {
+        let unavailable = localized(
+            "Feature unavailable in this session",
+            "Opcja niedostępna w tej sesji",
         );
+        text(commands, skin, footer, unavailable);
     }
     body
+}
+
+/// The rows of the open page. Returns whether there is one.
+fn page_rows(
+    commands: &mut Commands,
+    skin: &Skins,
+    rows: Entity,
+    control: Control,
+    panel: &CyclopediaCharacterPanel,
+    scene: &Scene,
+) -> bool {
+    let tab = scene.tab;
+    let draw = &mut Draw {
+        commands,
+        skins: skin,
+    };
+    match tab {
+        Tab::General | Tab::Character(CharacterTab::GeneralStats) => {
+            stats::general(draw, rows, control, panel, scene)
+        }
+        Tab::Character(
+            CharacterTab::Offence
+            | CharacterTab::Defence
+            | CharacterTab::Misc
+            | CharacterTab::StoreSummary,
+        ) => {
+            let pairs = rows::pairs(tab, panel);
+            for (label, value, bonus) in &pairs {
+                if value.is_empty() {
+                    draw.cell(rows, label.as_str(), percent(100.), value_ink());
+                    continue;
+                }
+                let ink = if *bonus {
+                    Color::srgb_u8(68, 173, 37)
+                } else {
+                    value_ink()
+                };
+                draw.pair(rows, label.as_str(), value.as_str(), ink);
+            }
+            !pairs.is_empty()
+        }
+        Tab::Character(CharacterTab::RecentDeaths | CharacterTab::RecentPvpKills)
+        | Tab::KillCredits => inspect::fights(draw, rows, tab, panel),
+        Tab::Character(CharacterTab::Inspection) => {
+            inspect::profile(draw, rows, control, panel, scene);
+            true
+        }
+        Tab::Items => holdings::rows(draw, rows, panel, scene),
+        Tab::Familiars | Tab::Character(CharacterTab::Appearances) => looks(draw, rows, tab, panel),
+        Tab::Character(CharacterTab::Achievements) | Tab::Badges | Tab::Titles => {
+            let lines = rows::project(tab, panel);
+            for line in &lines {
+                draw.cell(rows, line.as_str(), percent(100.), value_ink());
+            }
+            !lines.is_empty()
+        }
+    }
+}
+
+/// The appearances as cards of a picture and a name, three beside each other.
+fn looks(draw: &mut Draw, rows: Entity, tab: Tab, panel: &CyclopediaCharacterPanel) -> bool {
+    let entries = rows::gallery_entries(tab, panel);
+    let grid = draw.node(
+        rows,
+        Node {
+            display: Display::Grid,
+            width: percent(100.),
+            grid_template_columns: vec![RepeatedGridTrack::flex(3, 1.)],
+            column_gap: px(6.),
+            row_gap: px(6.),
+            flex_shrink: 0.,
+            ..default()
+        },
+    );
+    for (entry, name) in entries.iter().zip(rows::project(tab, panel)) {
+        let card = draw.node(
+            grid,
+            Node {
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                min_width: px(0.),
+                padding: px(3.).all(),
+                ..default()
+            },
+        );
+        draw.commands
+            .entity(card)
+            .try_insert(source::frame(draw.skins.inset.clone(), [1.; 4]));
+        draw.commands.spawn((
+            artwork::Portrait(entry.look_type),
+            Node {
+                width: px(96.),
+                height: px(96.),
+                flex_shrink: 0.,
+                ..default()
+            },
+            ChildOf(card),
+        ));
+        draw.cell(card, name, percent(100.), value_ink());
+    }
+    !entries.is_empty()
 }
 pub(super) fn text(
     commands: &mut Commands,
@@ -683,9 +549,13 @@ pub(super) fn text(
         .spawn((
             source::text(value, source::font(skin.font.clone(), false)),
             Node {
+                max_width: percent(100.),
                 flex_shrink: 0.,
                 ..default()
             },
+        ))
+        .try_insert(TextLayout::linebreak(
+            bevy::text::LineBreak::WordOrCharacter,
         ))
         .id();
     commands.entity(parent).add_child(row);
@@ -795,7 +665,7 @@ fn activate_achievement(
     }
 }
 
-fn sized_button(
+pub(super) fn sized_button(
     commands: &mut Commands,
     skin: &Skins,
     parent: Entity,

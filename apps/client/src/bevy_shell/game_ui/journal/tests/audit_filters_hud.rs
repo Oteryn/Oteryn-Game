@@ -251,19 +251,30 @@ fn check_blocked_holdings(replace: bool) -> Result {
             .set_text(value);
         Ok(())
     };
+    // The search is sent as it is typed.
     set_search(&mut app, "first search")?;
-    click(&mut app, CharacterControl::HoldingsFilter)?;
     app.world_mut().run_schedule(PostUpdate);
     let expected = if replace {
         set_search(&mut app, "latest search")?;
-        click(
-            &mut app,
-            CharacterControl::HoldingsLocation(Some(Location::Stash)),
-        )?;
+        let stash = app
+            .world_mut()
+            .query::<(Entity, &Control)>()
+            .iter(app.world())
+            .find_map(|(entity, control)| {
+                (control.kind == CharacterControl::HoldingsLocation(Location::Stash))
+                    .then_some(entity)
+            })
+            .ok_or("stash check box")?;
+        app.world_mut().trigger(bevy::ui_widgets::ValueChange {
+            source: stash,
+            value: true,
+            is_final: true,
+        });
         app.world_mut().run_schedule(PostUpdate);
-        ("latest search", Some(Location::Stash))
+        // The inventory and the stash together have no single place to ask for.
+        ("latest search", None)
     } else {
-        ("first search", None)
+        ("first search", Some(Location::Inventory))
     };
     assert!(commands.try_recv().is_err());
     blessings_reply(&outbox)?;

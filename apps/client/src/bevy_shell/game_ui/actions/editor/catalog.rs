@@ -17,7 +17,7 @@ pub(super) struct ParameterControl;
 #[derive(Component)]
 pub(super) struct CatalogRoot;
 #[derive(Component, Clone)]
-struct Choice {
+pub(super) struct Choice {
     slot: usize,
     generation: u64,
     cast_index: u32,

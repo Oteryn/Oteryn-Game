@@ -14,14 +14,18 @@ pub(super) use book::open as open_book;
 mod book_detail;
 #[path = "preferences.rs"]
 mod preferences;
+use crate::play::{PlayLink, mailbox::lock};
 #[cfg(bevy_shell)]
 pub use book::{GROUPS as SPELLBOOK_GROUPS, VOCATIONS as SPELLBOOK_VOCATIONS};
 pub use book::{SpellbookFilter, SpellbookState};
-use crate::play::{PlayLink, mailbox::lock};
 impl PlayLink {
     /// Current actor level from the confirmed skills snapshot.
     pub fn spellbook_actor_level(&self) -> Option<u32> {
-        lock(&self.mailbox).skill_progress.complete.as_ref().map(|snapshot| snapshot.level)
+        lock(&self.mailbox)
+            .skill_progress
+            .complete
+            .as_ref()
+            .map(|snapshot| snapshot.level)
     }
 
     #[must_use]
@@ -69,41 +73,10 @@ impl PlayLink {
         );
     }
 
-    #[cfg(bevy_shell)]
-    pub(crate) fn spell_catalog_page(
-        &self,
-        displayed: &oteryn_client_ui::spell_catalog::Panel,
-        next: bool,
-    ) -> bool {
-        let mut mailbox = lock(&self.mailbox);
-        if mailbox.world_input_blocked() || mailbox.scope_initialize || mailbox.activity_reset_commands {
-            return false;
-        }
-        let panel = &mut mailbox.spell_catalog;
-        if !panel.selected
-            || !(panel.open || panel.archive_open)
-            || panel.filter_error
-            || displayed.filter_error
-            || panel.catalog.revision() != displayed.catalog.revision()
-            || panel.page != displayed.page
-            || panel.filter != displayed.filter
-            || panel.max_level != displayed.max_level
-            || panel.group != displayed.group
-            || panel.vocation != displayed.vocation
-            || panel.learned_only != displayed.learned_only
-        {
-            return false;
-        }
-        let filter = panel.filter.clone();
-        oteryn_client_ui::spell_catalog::protocol::navigate(panel, &filter, if next { 2 } else { 1 });
-        true
-    }
-
     pub fn spell_catalog_panel(&self) -> oteryn_client_ui::spell_catalog::Panel {
         lock(&self.mailbox).spell_catalog.clone()
     }
 }
-
 
 #[cfg(test)]
 #[path = "archive_tests.rs"]
@@ -112,7 +85,9 @@ mod archive_tests;
 #[cfg(all(test, bevy_shell))]
 impl crate::play::Outbox {
     pub(crate) fn bevy_journal_view_other_character(&self) {
-        crate::play::mailbox::lock(&self.0).cyclopedia_character.change_target(Some([42; 16]));
+        crate::play::mailbox::lock(&self.0)
+            .cyclopedia_character
+            .change_target(Some([42; 16]));
     }
     pub(crate) fn bevy_journal_spellbook_select(&self) {
         self.spellbook_details_initialize(true);

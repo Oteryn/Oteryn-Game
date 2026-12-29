@@ -1,24 +1,16 @@
 use super::*;
-use crate::play::feature_0287_actor_spell_catalog::view::{
-    SPELLBOOK_GROUPS, SPELLBOOK_VOCATIONS, SpellbookFilter,
-};
 use oteryn_client_ui::quest_log::{self, QuestLogQuery};
 
 #[derive(Default)]
 pub(super) struct Values {
     pub search: String,
-    pub minimum: String,
-    pub maximum: String,
 }
 pub(super) fn values(fields: &Query<(Entity, &Field, &EditableText)>) -> Values {
     let mut values = Values::default();
     for (_, field, text) in fields {
-        let target = match field {
-            Field::Search => &mut values.search,
-            Field::Minimum => &mut values.minimum,
-            Field::Maximum => &mut values.maximum,
-        };
-        *target = text.value().to_string();
+        match field {
+            Field::Search => values.search = text.value().to_string(),
+        }
     }
     values
 }
@@ -49,10 +41,19 @@ pub(super) fn perform(
         return false;
     }
     state.validation_error = None;
-    let displayed_spell = |id| {
-        book.visible_entries()
-            .any(|(_, entry)| entry.spell.cast_index == id)
+    // A spell of an earlier page stays in the list while the next one arrives.
+    let archived = &state.archive;
+    let listed = |id| {
+        archived.lists(id)
+            || book
+                .visible_entries()
+                .any(|(_, entry)| entry.spell.cast_index == id)
+            || !book.selected
+                && catalogue
+                    .visible_spells()
+                    .any(|spell| spell.cast_index == id)
     };
+    let selected_spell = state.selected_spell.filter(|id| listed(*id));
     match action.kind {
         Kind::Quests => {
             open_quests(owner);
@@ -75,18 +76,8 @@ pub(super) fn perform(
         }
         Kind::Mission(quest, mission) => return link.quest_select_mission(quest, mission),
         Kind::Spell(id) => {
-            if book.selected {
-                if !displayed_spell(id) {
-                    return false;
-                }
-            } else if !link.spell_catalog_select(id) {
-                return false;
-            }
-            state.selected_spell = Some(id);
-            return true;
-        }
-        Kind::LearnedOnly => {
-            return action.key.tab == Tab::Spells && link.spellbook_toggle_learned_only();
+            let listed = listed(id);
+            return archive::select(link, &book, state, id, listed);
         }
         Kind::Track => {
             return link
@@ -97,46 +88,14 @@ pub(super) fn perform(
             if action.key.tab != Tab::Spells {
                 return false;
             }
-            let id = if book.selected {
-                state
-                    .selected_spell
-                    .or_else(|| {
-                        book.visible_entries()
-                            .next()
-                            .map(|(_, entry)| entry.spell.cast_index)
-                    })
-                    .filter(|id| displayed_spell(*id))
-            } else {
-                catalogue.selected_spell().map(|spell| spell.cast_index)
-            };
-            let Some(id) = id.and_then(std::num::NonZeroU32::new) else {
+            let Some(id) = selected_spell.and_then(std::num::NonZeroU32::new) else {
                 return false;
             };
             link.request_combat(crate::combat_input::CombatCommand::Cast(id));
             return true;
         }
         Kind::Assign(slot) => {
-            let id = if book.selected {
-                state.selected_spell.filter(|id| displayed_spell(*id))
-            } else {
-                catalogue.selected_spell().map(|spell| spell.cast_index)
-            };
-            return id.is_some_and(|id| link.assign_spell_slot(slot, Some(id)));
-        }
-        Kind::Previous | Kind::Next => {
-            let next = matches!(action.kind, Kind::Next);
-            if action.key.tab == Tab::Quests {
-                return false;
-            }
-            if book.selected {
-                return state.displayed_spellbook_page.as_ref().is_some_and(
-                    |(filter, page, total)| link.spellbook_page(filter, *page, *total, next),
-                );
-            }
-            return state
-                .displayed_catalogue
-                .as_ref()
-                .is_some_and(|displayed| link.spell_catalog_page(displayed, next));
+            return selected_spell.is_some_and(|id| link.assign_spell_slot(slot, Some(id)));
         }
         _ => {}
     }
@@ -174,136 +133,13 @@ pub(super) fn perform(
         }
         return true;
     }
-    let own_vocation = if matches!(action.kind, Kind::MyVocation) {
-        let panel = link.cyclopedia_character_panel();
-        if !panel.selected || !panel.extensions.vocation {
-            state.validation_error = Some(ValidationError::VocationUnavailable);
-            return false;
-        }
-        let Some(id) = panel.own_vocation_id else {
-            link.cyclopedia_character_request(
-                oteryn_client_ui::cyclopedia_character::Intent::OwnVocation,
-            );
-            return false;
-        };
-        Some(id)
-    } else {
-        None
-    };
-    if !book.selected {
-        if !matches!(
-            action.kind,
-            Kind::Search
-                | Kind::Refresh
-                | Kind::MyVocation
-                | Kind::Vocation
-                | Kind::Group
-                | Kind::Premium
-        ) {
-            return false;
-        }
-        let mut vocation = catalogue.vocation.clone();
-        let mut group = catalogue.group;
-        let mut learned = catalogue.learned_only;
-        if let Some(id) = own_vocation {
-            let Some(name) = id.checked_sub(1).and_then(|index| {
-                oteryn_client_ui::spell_catalog::VOCATIONS.get(usize::from(index))
-            }) else {
-                return false;
-            };
-            vocation = (vocation.as_deref() != Some(*name)).then(|| (*name).to_owned());
-        } else if matches!(action.kind, Kind::Vocation) {
-            let choices = oteryn_client_ui::spell_catalog::VOCATIONS;
-            vocation = match vocation
-                .as_deref()
-                .and_then(|v| choices.iter().position(|c| *c == v))
-            {
-                Some(index) => choices.get(index + 1).map(|v| (*v).to_owned()),
-                None => Some(choices[0].to_owned()),
-            };
-        } else if matches!(action.kind, Kind::Group) {
-            let mut groups: Vec<_> = catalogue
-                .catalog
-                .entries()
-                .iter()
-                .flat_map(|entry| entry.cooldown_groups.iter().copied())
-                .collect();
-            groups.sort_unstable();
-            groups.dedup();
-            group = match group.and_then(|g| groups.iter().position(|candidate| *candidate == g)) {
-                Some(index) => groups.get(index + 1).copied(),
-                None => groups.first().copied(),
-            };
-        } else if matches!(action.kind, Kind::Premium) {
-            learned = !learned;
-        }
-        return link.spell_catalog_search(
-            &values.search,
-            &values.maximum,
-            &group.map(|g| g.to_string()).unwrap_or_default(),
-            learned,
-            vocation.as_deref().unwrap_or(""),
-        );
-    }
-    let Some(minimum) = number(&values.minimum) else {
-        state.validation_error = Some(ValidationError::MinimumLevel);
-        return false;
-    };
-    let Some(maximum) = number(&values.maximum) else {
-        state.validation_error = Some(ValidationError::MaximumLevel);
-        return false;
-    };
-    let mut filter = SpellbookFilter {
-        search: values.search.clone(),
-        min_level: minimum,
-        max_level: maximum,
-        ..book.filter
-    };
-    match action.kind {
-        Kind::Castable => {
-            let Some(level) = link.spellbook_actor_level() else {
-                state.validation_error = Some(ValidationError::ActorLevelUnavailable);
-                return false;
-            };
-            filter.min_level = 0;
-            filter.max_level = if book.filter.max_level == level {
-                0
-            } else {
-                level
-            };
-        }
-        Kind::MyVocation => {
-            let Some(vocation) = own_vocation else {
-                return false;
-            };
-            filter.vocation = if filter.vocation == vocation {
-                0
-            } else {
-                vocation
-            };
-        }
-        Kind::Vocation => {
-            filter.vocation = ((usize::from(filter.vocation) + 1) % SPELLBOOK_VOCATIONS.len()) as u8
-        }
-        Kind::Premium => filter.premium = (filter.premium + 1) % 3,
-        Kind::Group => {
-            filter.group = ((usize::from(filter.group) + 1) % SPELLBOOK_GROUPS.len()) as u8
-        }
-        Kind::Search | Kind::Refresh => {}
-        _ => return false,
-    }
-    if !filter.valid() {
-        state.validation_error = Some(ValidationError::InvalidSpellFilter);
-        return false;
-    }
-    link.spellbook_request(filter, 0)
-}
-fn number(value: &str) -> Option<u32> {
-    if value.trim().is_empty() {
-        Some(0)
-    } else {
-        value.trim().parse().ok()
-    }
+    archive::filter(
+        link,
+        (&book, &catalogue),
+        state,
+        action.kind,
+        &values.search,
+    )
 }
 
 #[cfg(test)]

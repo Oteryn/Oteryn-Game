@@ -179,16 +179,18 @@ fn stroke(icon: Icon, x: i32, y: i32) -> bool {
         _ => false,
     }
 }
+/// The clock, the scale and the pictures of the client.
+type Look<'w> = (
+    Res<'w, Time<Real>>,
+    Res<'w, UiScale>,
+    Option<ResMut<'w, LocalArt>>,
+    Option<ResMut<'w, Assets<Image>>>,
+);
 pub(super) fn present(
     owner: NonSend<super::HostOwner>,
     state: Res<super::HintState>,
     images: Res<CursorImages>,
-    (time, scale, mut local, mut pictures): (
-        Res<Time<Real>>,
-        Res<UiScale>,
-        Option<ResMut<LocalArt>>,
-        Option<ResMut<Assets<Image>>>,
-    ),
+    (time, scale, mut local, mut pictures): Look<'_>,
     mut windows: Query<
         (&Window, &mut bevy::window::CursorOptions),
         With<bevy::window::PrimaryWindow>,

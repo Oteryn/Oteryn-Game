@@ -12,7 +12,9 @@ fn next_command(
     receiver: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
     outbox: &crate::play::mailbox::Outbox,
 ) -> Result<oteryn_client_runtime::raw_feature::FeatureCommand, Box<dyn std::error::Error>> {
-    Ok(outbox.fixture_feature_command(receiver.try_recv()?).ok_or("atlas marker")?)
+    Ok(outbox
+        .fixture_feature_command(receiver.try_recv()?)
+        .ok_or("atlas marker")?)
 }
 
 #[test]
@@ -45,7 +47,10 @@ fn atlas_geometry_pages_layers_and_floor_filters_use_real_queue()
     let command = next_command(&mut receiver, &outbox)?;
     assert_eq!((command.capability, command.kind), (57, 72));
     let request = wire::decode_request(&command.payload).map_err(|e| format!("{e:?}"))?;
-    assert_eq!((request.area, request.floor, request.after), (0, wire::AREA_LIST, 0));
+    assert_eq!(
+        (request.area, request.floor, request.after),
+        (0, wire::AREA_LIST, 0)
+    );
     let names = wire::Reply::Areas(wire::AreaPage {
         parent: 0,
         after: 0,
@@ -152,7 +157,10 @@ fn atlas_geometry_pages_layers_and_floor_filters_use_real_queue()
     );
 
     if let Some(speed) = outbox.fixture_next_feature() {
-        assert_eq!(speed.kind, cyclopedia_map::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY);
+        assert_eq!(
+            speed.kind,
+            cyclopedia_map::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY
+        );
         outbox.properties_result(
             &speed,
             &GatedCommandResult {

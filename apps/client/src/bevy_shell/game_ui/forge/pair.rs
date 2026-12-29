@@ -62,8 +62,7 @@ fn offered(state: &State, panel: &Panel, role: Role) -> Vec<Stack> {
     let items = state.items.iter();
     match role {
         Role::Fuse => {
-            let mut all =
-                stacks(items.filter(|item| class(*item) && item.tier < item.maximum_tier));
+            let mut all = stacks(items.filter(|item| class(item) && item.tier < item.maximum_tier));
             if converging {
                 // Any other class 4 item of the tier can be the second one.
                 let count = |tier: u8| {
@@ -95,7 +94,7 @@ fn offered(state: &State, panel: &Panel, role: Role) -> Vec<Stack> {
             .unwrap_or_default(),
         Role::Donor => {
             let lowest = if converging { 1 } else { 2 };
-            stacks(items.filter(|item| class(*item) && item.tier >= lowest))
+            stacks(items.filter(|item| class(item) && item.tier >= lowest))
         }
         Role::Receiver => state
             .item(panel.second_item)

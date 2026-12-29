@@ -373,21 +373,21 @@ pub(in crate::bevy_shell) fn spawn(
     }
 }
 
+/// What lights up while the mouse is over an entry.
+type EntryLook = (
+    &'static Hovered,
+    &'static mut BackgroundColor,
+    Has<InteractionDisabled>,
+    Option<&'static Children>,
+);
+
 /// Keeps every open menu inside the window once its size is known, and lights the hovered
 /// entry.
 pub(in crate::bevy_shell) fn layout(
     windows: Query<&Window>,
     scale: Option<Res<UiScale>>,
     mut menus: Query<(&PopupMenu, &ComputedNode, &mut Node)>,
-    mut entries: Query<
-        (
-            &Hovered,
-            &mut BackgroundColor,
-            Has<InteractionDisabled>,
-            Option<&Children>,
-        ),
-        With<PopupEntry>,
-    >,
+    mut entries: Query<EntryLook, With<PopupEntry>>,
     mut captions: Query<&mut TextColor>,
 ) {
     if let Ok(window) = windows.single() {

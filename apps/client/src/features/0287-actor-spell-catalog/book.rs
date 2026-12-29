@@ -1,6 +1,8 @@
 pub use super::preferences::SpellbookFilter;
 use crate::play::{Outbox, PlayLink, mailbox::lock};
-use oteryn_client_runtime::spell_catalog::spellbook_details::{DetailedSpell, PAGE_SIZE, Page, Query};
+use oteryn_client_runtime::spell_catalog::spellbook_details::{
+    DetailedSpell, PAGE_SIZE, Page, Query,
+};
 #[derive(Debug, Clone, Default)]
 pub struct SpellbookState {
     pub info: std::collections::BTreeMap<u32, oteryn_session::server_info::SpellInfo>,
@@ -177,11 +179,16 @@ impl PlayLink {
         next: bool,
     ) -> bool {
         let mut mailbox = lock(&self.mailbox);
-        if mailbox.world_input_blocked() || mailbox.scope_initialize || mailbox.activity_reset_commands {
+        if mailbox.world_input_blocked()
+            || mailbox.scope_initialize
+            || mailbox.activity_reset_commands
+        {
             return false;
         }
         let state = &mut mailbox.spellbook_details;
-        let Some(current) = &state.page else { return false; };
+        let Some(current) = &state.page else {
+            return false;
+        };
         if !state.open
             || &state.filter != filter
             || state.confirmed_filter.as_ref() != Some(filter)
@@ -229,7 +236,12 @@ pub(in crate::play) fn open(
     }
     mailbox.spellbook_details.open = true;
     mailbox.request_panel_read(PanelRead::Spellbook, commands, |mailbox, commands| {
-        request_locked(commands, mailbox, mailbox.spellbook_details.filter.clone(), 0);
+        request_locked(
+            commands,
+            mailbox,
+            mailbox.spellbook_details.filter.clone(),
+            0,
+        );
     });
     true
 }
@@ -253,13 +265,18 @@ fn request_locked(
     let Some(command) = oteryn_client_ui::spellbook_details::protocol::command(&query) else {
         return false;
     };
-    mailbox.register_fifo_exchange(commands, ExchangeRequest {
-        kind: ExchangeKind::Read,
-        command,
-        stamp: None,
-        recovery: None,
-        projection: Box::new(SpellbookExchange { filter, query }),
-    }).is_some()
+    mailbox
+        .register_fifo_exchange(
+            commands,
+            ExchangeRequest {
+                kind: ExchangeKind::Read,
+                command,
+                stamp: None,
+                recovery: None,
+                projection: Box::new(SpellbookExchange { filter, query }),
+            },
+        )
+        .is_some()
 }
 
 use crate::play::activity_scope::PanelRead;
@@ -305,8 +322,15 @@ impl ExchangeProjection for SpellbookExchange {
 
     fn revoke_action(&mut self, _: &mut Mailbox, _: ExchangeId) {}
 
-    fn reduce(&mut self, mailbox: &mut Mailbox, reply: ExchangeReply, _: bool) -> ExchangeReduction {
-        let ExchangeReply::Feature(reply) = reply else { return ExchangeReduction::Applied };
+    fn reduce(
+        &mut self,
+        mailbox: &mut Mailbox,
+        reply: ExchangeReply,
+        _: bool,
+    ) -> ExchangeReduction {
+        let ExchangeReply::Feature(reply) = reply else {
+            return ExchangeReduction::Applied;
+        };
         let accepted = crate::play::feature_0115_mail::protocol::accepted(&reply);
         if mailbox.spellbook_details.finish(accepted, &reply.payload) {
             ExchangeReduction::ReadContinuations(
@@ -317,8 +341,17 @@ impl ExchangeProjection for SpellbookExchange {
         }
     }
 
-    fn resolved(&mut self, mailbox: &mut Mailbox, _: ExchangeId, outcome: ExchangeOutcome, _: bool) {
-        if matches!(outcome, ExchangeOutcome::Rearmed(_) | ExchangeOutcome::Transferred(_)) {
+    fn resolved(
+        &mut self,
+        mailbox: &mut Mailbox,
+        _: ExchangeId,
+        outcome: ExchangeOutcome,
+        _: bool,
+    ) {
+        if matches!(
+            outcome,
+            ExchangeOutcome::Rearmed(_) | ExchangeOutcome::Transferred(_)
+        ) {
             return;
         }
         let panel = &mut mailbox.spellbook_details;
@@ -330,7 +363,8 @@ impl ExchangeProjection for SpellbookExchange {
                 panel.feedback = "The session has ended".into();
             }
             ExchangeOutcome::Released(Release::Unavailable) => {
-                panel.feedback = "The spellbook query failed; the last confirmed page is retained.".into();
+                panel.feedback =
+                    "The spellbook query failed; the last confirmed page is retained.".into();
             }
             _ => {}
         }
@@ -354,7 +388,9 @@ impl Outbox {
         &self,
         result: &oteryn_session::GatedCommandResult,
     ) {
-        if self.settle_fixture_feature(|command| command.capability == 449, result) { return; }
+        if self.settle_fixture_feature(|command| command.capability == 449, result) {
+            return;
+        }
         let accepted = matches!(
             result.status,
             oteryn_session::CommandStatus::Accepted

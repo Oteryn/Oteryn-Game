@@ -344,6 +344,8 @@ fn activate(
         perform(&owner, &mut state, &mut clipboard, *control);
     }
 }
+// The keys act on the focused control or on the whole window.
+#[allow(clippy::too_many_arguments)]
 fn keyboard(
     mut events: MessageReader<bevy::input::keyboard::KeyboardInput>,
     guard: ModalGuard,

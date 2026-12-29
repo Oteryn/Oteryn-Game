@@ -7,24 +7,57 @@ fn delayed_assignment_reply_does_not_restore_a_removed_archive_spell()
 -> Result<(), Box<dyn std::error::Error>> {
     // audit row L12-226
     let (link, mut commands, outbox) = play_channel();
-    let spell = SpellCatalogEntry { cast_index: 71, name: "Mending".into(), words: "mend".into(),
-        level: 20, mana: 15, mana_percent: false, soul: 0, learned: true, available: true,
-        cooldown_groups: vec![2], rune_item: None, needs_direction: None,
-        target_or_direction: None };
+    let spell = SpellCatalogEntry {
+        cast_index: 71,
+        name: "Mending".into(),
+        words: "mend".into(),
+        level: 20,
+        mana: 15,
+        mana_percent: false,
+        soul: 0,
+        learned: true,
+        available: true,
+        cooldown_groups: vec![2],
+        rune_item: None,
+        needs_direction: None,
+        target_or_direction: None,
+    };
     outbox.spellbook_details_initialize(true);
-    outbox.spell_catalog_initialize(true, Some(oteryn_session::spell_catalog::encode_catalog(std::slice::from_ref(&spell)).map_err(|_| "catalog")?))?;
+    outbox.spell_catalog_initialize(
+        true,
+        Some(
+            oteryn_session::spell_catalog::encode_catalog(std::slice::from_ref(&spell))
+                .map_err(|_| "catalog")?,
+        ),
+    )?;
     assert!(link.spellbook_request(Default::default(), 0));
-    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else { return Err("detail command".into()) };
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
+        return Err("detail command".into());
+    };
     assert_eq!(command.capability, 449);
-    outbox.spell_catalog_initialize(true, Some(oteryn_session::spell_catalog::encode_catalog(&[]).map_err(|_| "empty catalog")?))?;
-    outbox.spellbook_details_result(&GatedCommandResult { command_id: 1, server_sequence: 1,
-        status: CommandStatus::Accepted, payload: Page { page: 0, total: 1,
-            entries: vec![DetailedSpell { spell: spell.clone(), vocations: 1, premium: false, magic_level: 0 }] }.encode().ok_or("page")? });
+    outbox.spell_catalog_initialize(
+        true,
+        Some(oteryn_session::spell_catalog::encode_catalog(&[]).map_err(|_| "empty catalog")?),
+    )?;
+    outbox.spellbook_details_result(&GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: CommandStatus::Accepted,
+        payload: Page {
+            page: 0,
+            total: 1,
+            entries: vec![DetailedSpell {
+                spell: spell.clone(),
+                vocations: 1,
+                premium: false,
+                magic_level: 0,
+            }],
+        }
+        .encode()
+        .ok_or("page")?,
+    });
     assert!(link.archive_assign(0, 0));
-    crate::play::feature_local_spell_action_bar::input::send_cast(
-        &link,
-        std::num::NonZeroU32::MIN,
-    );
+    crate::play::feature_local_spell_action_bar::input::send_cast(&link, std::num::NonZeroU32::MIN);
     assert!(commands.try_recv().is_err());
     Ok(())
 }
@@ -434,7 +467,10 @@ fn archive_replacement_fields(
             settings.sync_archive_bindings(&link);
             replace(&mut settings, fixture.path())?;
             settings.sync_archive_bindings(&link);
-            Ok(crate::play::mailbox::lock(&link.mailbox).spell_bar.bar.fields())
+            Ok(crate::play::mailbox::lock(&link.mailbox)
+                .spell_bar
+                .bar
+                .fields())
         })?
         .join()
         .unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
@@ -442,10 +478,14 @@ fn archive_replacement_fields(
 }
 
 #[test]
-fn resetting_archive_bindings_keeps_extended_slots_empty() -> Result<(), Box<dyn std::error::Error>> {
+fn resetting_archive_bindings_keeps_extended_slots_empty() -> Result<(), Box<dyn std::error::Error>>
+{
     let fields = archive_replacement_fields(|settings, _| settings.reset_defaults())?;
     assert_eq!(fields[11], "");
-    assert_eq!(fields[oteryn_client_runtime::spell::ACTION_BAR_SLOTS - 1], "");
+    assert_eq!(
+        fields[oteryn_client_runtime::spell::ACTION_BAR_SLOTS - 1],
+        ""
+    );
     assert_eq!(fields[0], "1");
     assert_eq!(fields[3], "4");
     Ok(())

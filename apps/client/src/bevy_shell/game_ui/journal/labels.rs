@@ -10,7 +10,6 @@ pub(super) fn caption(label: &str) -> &str {
     }
     match label {
         "Quest Log" => "Dziennik zadań",
-        "Spellbook — Magical Archive" => "Księga zaklęć — Archiwum magii",
         "Spells" => "Zaklęcia",
         "Quest Lines" => "Zadania",
         "Missions" => "Misje",
@@ -57,20 +56,33 @@ pub(super) fn caption(label: &str) -> &str {
         "Search is too long." => "Tekst wyszukiwania jest za długi.",
         "No tracked entries" => "Brak śledzonych wpisów",
         "My vocation" => "Moja profesja",
-        "Any vocation" => "Dowolna profesja",
         "All accounts" => "Wszystkie konta",
         "Free spells" => "Zaklęcia darmowe",
         "Premium spells" => "Zaklęcia premium",
+        "All Vocations" => "Wszystkie profesje",
+        "All groups" => "Wszystkie grupy",
+        "Learned only" => "Tylko poznane",
+        "Loading spells…" => "Wczytywanie zaklęć…",
+        "Spell / Rune Information" => "Informacje o zaklęciu / runie",
+        "select a spell to view detailed information." => {
+            "wybierz zaklęcie, aby zobaczyć szczegóły."
+        }
+        "Vocation" => "Profesja",
+        "Group" => "Grupa",
+        "Other" => "Inna",
+        "Type" => "Rodzaj",
+        "Rune" => "Runa",
+        "Cooldown" => "Odnowienie",
+        "Level" => "Poziom",
+        "Mana / Soul" => "Mana / Dusza",
+        "Magic level" => "Poziom magii",
+        "Premium" => "Premium",
+        "Learned" => "Poznane",
+        "Available now" => "Dostępne teraz",
+        "yes" => "tak",
+        "no" => "nie",
         "Only castable level" => "Dostępne na moim poziomie",
         "Any recovery category" => "Wszystkie grupy odnowienia",
-        "Learned only: on" => "Tylko poznane: tak",
-        "Learned only: off" => "Tylko poznane: nie",
-        "Level range (0 = any)" => "Zakres poziomów (0 = dowolny)",
-        "Maximum level (blank = any)" => "Poziom maksymalny (puste = dowolny)",
-        "Loading spells; the last confirmed page is retained." => {
-            "Wczytywanie zaklęć. Wyświetlam ostatnią potwierdzoną stronę."
-        }
-        "No spellbook page received." => "Nie otrzymano jeszcze strony księgi zaklęć.",
         "Spell catalogue unavailable in this session." => {
             "Katalog zaklęć jest niedostępny w tej sesji."
         }
@@ -139,91 +151,4 @@ pub(super) fn tracker_text(panel: &oteryn_client_ui::quest_log::QuestPanel) -> S
 #[test]
 fn journal_server_titles_remain_intact() {
     assert_eq!(caption("The First Dragon"), "The First Dragon");
-}
-
-pub(super) fn yes_no(flag: bool) -> &'static str {
-    if flag { "tak" } else { "nie" }
-}
-
-pub(super) fn spell_info(info: &oteryn_client_ui::server_info::SpellInfo) -> String {
-    if !polish() {
-        return oteryn_client_ui::server_info::spell_text(info);
-    }
-    use std::fmt::Write;
-    let mut text = format!(
-        "\n{}\nBazowy czas odnowienia: {} ms",
-        info.description.as_deref().unwrap_or("Brak opisu."),
-        info.cooldown_ms
-    );
-    for (group, duration) in &info.group_cooldowns_ms {
-        let _ = write!(text, "\nCzas odnowienia grupy {group}: {duration} ms");
-    }
-    text
-}
-
-pub(super) fn spell_detail(
-    book: &crate::play::feature_0287_actor_spell_catalog::view::SpellbookState,
-    selected: Option<(
-        usize,
-        &oteryn_client_runtime::spell_catalog::spellbook_details::DetailedSpell,
-    )>,
-    status: &str,
-) -> String {
-    use crate::play::feature_0287_actor_spell_catalog::view::{
-        SPELLBOOK_GROUPS, SPELLBOOK_VOCATIONS,
-    };
-    use std::fmt::Write;
-    if !polish() {
-        return book.text(selected.map_or(0, |(row, _)| row));
-    }
-    let mut text = status.to_owned();
-    if book.pending.is_some() && !book.feedback.is_empty() {
-        let _ = write!(text, "\n{}", caption(&book.feedback));
-    }
-    if book.page.is_some() && book.confirmed_filter.as_ref() != Some(&book.filter) {
-        text.push_str("\nWyniki dotyczą poprzednich filtrów.");
-    }
-    let Some((_, entry)) = selected else {
-        return text;
-    };
-    let spell = &entry.spell;
-    if let Some(info) = book.info.get(&spell.cast_index) {
-        text.push_str(&spell_info(info));
-    }
-    let groups = spell
-        .cooldown_groups
-        .iter()
-        .map(|&g| {
-            usize::try_from(g)
-                .ok()
-                .and_then(|i| SPELLBOOK_GROUPS.get(i))
-                .map_or("Inna grupa", |label| caption(label))
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    let vocations = SPELLBOOK_VOCATIONS
-        .iter()
-        .skip(1)
-        .enumerate()
-        .filter(|&(i, _)| entry.vocations & (1 << i) != 0)
-        .map(|(_, label)| caption(label))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let _ = write!(
-        text,
-        "\n\n{} / {}\nPoziom {} · Mana {}{} · Dusza {} · Poziom magii runy {}\nWymaga premium: {} · Poznane: {} · Dostępne: {}\nGrupy odnowienia: {}\nProfesje: {}\nSprawdź cel i czas odnowienia przed rzuceniem zaklęcia.",
-        spell.name,
-        spell.words,
-        spell.level,
-        spell.mana,
-        if spell.mana_percent { "%" } else { "" },
-        spell.soul,
-        entry.magic_level,
-        yes_no(entry.premium),
-        yes_no(spell.learned),
-        yes_no(spell.available),
-        groups,
-        vocations
-    );
-    text
 }

@@ -1,495 +1,518 @@
-//! Public item encyclopedia; inventory/player inspection remains a separate window.
+//! The Items tab of the Cyclopedia (`tab/items/items.otui`): categories, filters, the item list
+//! with its live search, and the details and loot value of the chosen item.
+mod captions;
+mod drive;
 mod equipment;
+mod show;
 mod widgets;
 use super::{
     super::{
         owner::{HostOwner, Phase},
         ui::Skins,
     },
-    GameModal,
     modal::ModalGuard,
+    parts::{FillCell, List, Picture, picture},
 };
 use bevy::{
-    input_focus::InputFocus,
+    input_focus::{FocusCause, InputFocus},
     prelude::*,
     text::EditableText,
-    ui::InteractionDisabled,
-    ui_widgets::{Activate, ScrollArea, TextInput},
+    ui_widgets::{Activate, ValueChange},
 };
+use captions::caption;
 use equipment::Filters;
-use oteryn_client_ui::inspection::{Panel, Request, catalogue};
+use oteryn_client_ui::{
+    analyser::PriceSource,
+    inspection::{InspectedItem, Panel, Request, catalogue},
+    quick_loot::{Action as LootAction, QuickLootFilterMode as Mode},
+};
 use oteryn_client_ui_bevy as source;
-use widgets::build;
+use std::collections::BTreeSet;
+use widgets::{View, build};
 
-use oteryn_client_ui::quick_loot::{Action as LootAction, QuickLootFilterMode as Mode};
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Action {
-    Track,
-    ExcludeSale,
-    OwnValue,
-    MarketValue,
-    MerchantValue,
-    Hands,
-    Class,
-    Level,
-    Vocation,
-    ManageLoot,
-    LootFilter(Mode),
-    Browse,
-    Next,
-    Category(bool),
-    Select(u32),
-    Details,
-    DropSources,
-    NextDropSources,
-    Prices,
-    Close,
+/// OTClient stops an own value at nine digits.
+const MAX_VALUE: u64 = 999_999_999;
+
+/// What the player asked the list to show: a category, or a name in all of them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Want {
+    category: String,
+    search: String,
 }
-#[derive(Component, Clone, Copy)]
-struct Control {
-    generation: u64,
-    serial: u64,
-    action: Action,
-}
-#[derive(Copy, Clone, Default, PartialEq, Eq)]
-struct LootControls {
-    analyser: bool,
-    tracked: bool,
-    market: Option<u64>,
-    merchant: Option<u64>,
-    value: Option<u64>,
-    source: Option<oteryn_client_ui::analyser::PriceSource>,
-    excluded: bool,
-    available: bool,
-    ready: bool,
-    skipped: bool,
-    accepted: bool,
-}
-impl LootControls {
-    fn read(link: &crate::play::PlayLink, panel: &Panel) -> Self {
-        let loot = link.quick_loot_panel();
-        let id = panel.catalogue_definition.parse::<u32>().ok();
-        let (analyser, tracked, excluded) = link.catalogue_loot_options(id);
-        let (market, merchant, value, source) =
-            id.map(|id| link.catalogue_price(id)).unwrap_or_default();
-        Self {
-            market,
-            merchant,
-            value,
-            source,
-            analyser,
-            tracked,
-            excluded,
-            available: loot.selected,
-            ready: loot.selected && loot.pending.is_none(),
-            skipped: id.is_some_and(|id| loot.skipped.contains(&id)),
-            accepted: id.is_some_and(|id| loot.accepted.contains(&id)),
-        }
+impl Want {
+    fn is_empty(&self) -> bool {
+        self.category.is_empty() && self.search.is_empty()
     }
 }
-#[derive(Component)]
-struct Search;
-#[derive(Component)]
-struct OwnPrice;
-/// Why the typed search or price was not used.
-#[derive(Component)]
-struct Notice;
+
+/// The item whose details are on the right.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Chosen {
+    id: u32,
+    /// The details the server sent.
+    item: Option<InspectedItem>,
+    /// The details, the market average and the first drop sources are asked for once.
+    asked: bool,
+    priced: bool,
+    traced: bool,
+    /// The creatures that drop it, and the cursor of the page on its way.
+    drops: Vec<String>,
+    drops_after: Option<u16>,
+}
+
+#[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
+enum Toggle {
+    Level,
+    Vocation,
+    OneHand,
+    TwoHands,
+}
+
+#[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
+enum Check {
+    Npc,
+    Market,
+    Track,
+    Sale,
+    Loot,
+}
+
 #[derive(Resource, Default)]
 struct State {
-    overlay: Option<Entity>,
-    snapshot: Option<(u64, Panel, String, LootControls)>,
-    serial: u64,
+    view: Option<View>,
+    generation: u64,
+    categories: Vec<String>,
+    /// The definitions of the listed rows, with their names.
+    rows: Vec<(u32, String)>,
+    want: Want,
+    /// The last request for a list, so that a refused one is not repeated by itself.
+    asked: Option<Want>,
+    asked_categories: bool,
+    /// A search chooses its first result, as OTClient does.
+    choose_first: bool,
+    /// The end of the loaded rows is in view.
+    at_end: bool,
+    /// The drop tracker's orange names changed.
+    repaint: bool,
     filters: Filters,
-    drop_owner: Option<(u64, u32)>,
-    pending: Option<(Entity, Control)>,
+    chosen: Option<Chosen>,
+    /// Items valued by the market average instead of what a merchant pays.
+    market: BTreeSet<u32>,
+    notice: String,
 }
+
 pub(super) fn install(app: &mut App) {
     app.init_resource::<State>()
         .init_resource::<ButtonInput<KeyCode>>()
-        .add_message::<bevy::input::keyboard::KeyboardInput>()
+        .init_resource::<InputFocus>()
         .add_systems(
             Update,
-            (
-                keyboard,
-                finish.after(bevy::text::EditableTextSystems),
-                project,
-            )
-                .chain(),
+            (window, keyboard, drive::drive, show::show, show::values).chain(),
         );
 }
+
+/// Opens and closes the window with the client's state.
+fn window(
+    mut commands: Commands,
+    owner: NonSend<HostOwner>,
+    skins: Res<Skins>,
+    mut state: ResMut<State>,
+    mut focus: ResMut<InputFocus>,
+    parents: Query<&ChildOf>,
+) {
+    let generation = owner.generation();
+    let panel = owner
+        .play
+        .as_ref()
+        .filter(|_| owner.phase == Phase::Playing)
+        .map(|play| play.link.inspection_panel())
+        .filter(|panel| panel.catalogue_open);
+    if let Some(view) = &state.view
+        && (panel.is_none() || state.generation != generation)
+    {
+        let overlay = view.overlay;
+        if focus
+            .get()
+            .is_some_and(|focused| parents.iter_ancestors(focused).any(|root| root == overlay))
+        {
+            focus.clear();
+        }
+        commands.entity(overlay).try_despawn();
+        state.view = None;
+    }
+    let Some(panel) = panel.filter(|_| state.view.is_none()) else {
+        return;
+    };
+    let market = if state.generation == generation {
+        std::mem::take(&mut state.market)
+    } else {
+        BTreeSet::new()
+    };
+    let view = build(&mut commands, &skins, generation);
+    focus.set(view.categories, FocusCause::Navigated);
+    *state = State {
+        view: Some(view),
+        generation,
+        // Another window opened the tab for one item.
+        chosen: match panel.last_request {
+            Some(Request::Catalogue(id)) if panel.pending => Some(Chosen {
+                id,
+                asked: true,
+                ..default()
+            }),
+            _ => None,
+        },
+        market,
+        ..default()
+    };
+}
+
 fn keyboard(
     keys: Res<ButtonInput<KeyCode>>,
     owner: NonSend<HostOwner>,
     state: Res<State>,
     guard: ModalGuard,
 ) {
-    if owner.phase != Phase::Playing || owner.modal_active() {
-        return;
-    }
-    let Some(play) = &owner.play else {
-        return;
-    };
-    if let Some(overlay) = state.overlay
-        && guard.allows(overlay)
+    if owner.phase == Phase::Playing
+        && !owner.modal_active()
+        && let Some(play) = &owner.play
+        && let Some(view) = &state.view
+        && guard.allows(view.overlay)
         && keys.just_pressed(KeyCode::Escape)
     {
         play.link.item_catalogue_set_open(false);
     }
 }
-type ItemEditors<'w, 's> = (
-    Query<'w, 's, &'static EditableText, With<Search>>,
-    Query<'w, 's, &'static EditableText, With<OwnPrice>>,
-);
-fn project(
+
+fn fill_category(
+    event: On<FillCell>,
+    state: Res<State>,
+    skins: Res<Skins>,
     mut commands: Commands,
-    owner: NonSend<HostOwner>,
-    skin: Res<Skins>,
-    mut state: ResMut<State>,
-    mut focus: ResMut<InputFocus>,
-    parents: Query<&ChildOf>,
-    editors: ItemEditors,
 ) {
-    let (search, own_price) = editors;
-    let generation = owner.generation();
-    let snapshot = owner
-        .play
-        .as_ref()
-        .filter(|_| owner.phase == Phase::Playing)
-        .and_then(|play| {
-            let mut panel = play.link.inspection_panel();
-            if state
-                .snapshot
-                .as_ref()
-                .is_none_or(|(old, ..)| *old != generation)
-            {
-                state.filters = Default::default();
-            }
-            state.filters.project(&mut panel, &play.link);
-            if let Some(Request::CatalogueQuery(catalogue::Query::Drops { reference, .. })) =
-                panel.last_request
-            {
-                state.drop_owner = Some((generation, reference));
-            } else if panel.catalogue_drop_next.is_none() {
-                state.drop_owner = None;
-            }
-            panel.catalogue_open.then(|| {
-                let loot = LootControls::read(&play.link, &panel);
-                {
-                    let details = play.link.item_catalogue_projected_text(&panel);
-                    (generation, panel, details, loot)
-                }
-            })
-        });
-    if state.snapshot == snapshot {
-        return;
+    if let Some(name) = state.categories.get(event.index) {
+        commands.spawn((
+            source::text(name.clone(), source::font(skins.font.clone(), false)),
+            Node {
+                margin: UiRect::left(px(3.)),
+                ..default()
+            },
+            ChildOf(event.cell),
+        ));
     }
-    if let Some(overlay) = state.overlay.take() {
-        let mut current = focus.get();
-        while let Some(entity) = current {
-            if entity == overlay {
-                focus.clear();
-                break;
-            }
-            current = parents.get(entity).ok().map(ChildOf::parent);
-        }
-        commands.entity(overlay).despawn();
-    }
-    let search_value = snapshot
-        .as_ref()
-        .map(|(generation, panel, _, _)| {
-            if state
-                .snapshot
-                .as_ref()
-                .is_some_and(|(previous, _, _, _)| previous == generation)
-            {
-                search
-                    .single()
-                    .map(|text| text.value().to_string())
-                    .unwrap_or_else(|_| panel.search.clone())
-            } else {
-                panel.search.clone()
-            }
-        })
-        .unwrap_or_default();
-    let own_draft = state.snapshot.as_ref().zip(snapshot.as_ref()).and_then(
-        |((old_gen, old, _, old_loot), (generation, panel, _, _))| {
-            if old_gen != generation || old.catalogue_definition != panel.catalogue_definition {
-                return None;
-            }
-            let text = own_price.single().ok()?.value().to_string();
-            (text != old_loot.value.map(|v| v.to_string()).unwrap_or_default()).then_some(text)
-        },
-    );
-    state.snapshot = snapshot;
-    let Some((generation, panel, text, loot)) = &state.snapshot else {
-        return;
-    };
-    let Some(serial) = state.serial.checked_add(1) else {
-        return;
-    };
-    let control = Control {
-        generation: *generation,
-        serial,
-        action: Action::Close,
-    };
-    let continuation = drop_query(panel, *generation, state.drop_owner);
-    let overlay = build(
-        &mut commands,
-        &skin,
-        panel,
-        text,
-        (&search_value, own_draft.as_deref()),
-        control,
-        (continuation.is_some(), *loot, state.filters),
-    );
-    state.serial = serial;
-    state.overlay = Some(overlay);
-}
-fn activate(
-    event: On<Activate>,
-    guard: ModalGuard,
-    controls: Query<&Control>,
-    mut state: ResMut<State>,
-) {
-    if guard.allows(event.entity)
-        && let Ok(control) = controls.get(event.entity)
-    {
-        state.pending = Some((event.entity, *control));
-    }
-}
-fn drop_query(
-    panel: &Panel,
-    generation: u64,
-    owner: Option<(u64, u32)>,
-) -> Option<catalogue::Query> {
-    let reference = panel.catalogue_definition.parse().ok()?;
-    let after = panel.catalogue_drop_next?;
-    (owner == Some((generation, reference)) && panel.catalogue.contains_key(&reference))
-        .then_some(catalogue::Query::Drops { reference, after })
 }
 
-fn finish(
+/// An item the drop tracker follows has an orange name.
+const TRACKED: Color = Color::srgb_u8(255, 152, 84);
+
+fn fill_item(
+    event: On<FillCell>,
+    owner: NonSend<HostOwner>,
+    skins: Res<Skins>,
+    mut state: ResMut<State>,
+    mut commands: Commands,
+) {
+    if event.index + 2 >= state.rows.len() {
+        state.at_end = true;
+    }
+    let Some((id, name)) = state.rows.get(event.index) else {
+        return;
+    };
+    // The catalogue names an item by its definition only, so there is no picture to draw.
+    picture(&mut commands, &skins, event.cell, &Picture::Unknown, 32.);
+    let tracked = owner
+        .play
+        .as_ref()
+        .is_some_and(|play| play.link.catalogue_loot_options(Some(*id)).1);
+    commands
+        .spawn((
+            source::text(name.clone(), source::font(skins.font.clone(), false)),
+            Node {
+                margin: UiRect::left(px(4.)),
+                ..default()
+            },
+            ChildOf(event.cell),
+        ))
+        .try_insert(TextColor(if tracked {
+            TRACKED
+        } else {
+            source::TEXT_COLOR
+        }));
+}
+
+/// A category starts over: no search and no filters (`selectItemCategory`).
+fn category_chosen(
+    event: On<ValueChange<usize>>,
     guard: ModalGuard,
-    own: Query<&EditableText, With<OwnPrice>>,
-    search: Query<&EditableText, With<Search>>,
-    mut notice: Query<&mut Text, With<Notice>>,
+    mut state: ResMut<State>,
+    mut fields: Query<&mut EditableText>,
+) {
+    if !guard.allows(event.source) {
+        return;
+    }
+    let Some(category) = state.categories.get(event.value).cloned() else {
+        return;
+    };
+    state.want = Want {
+        category,
+        search: String::new(),
+    };
+    state.asked = None;
+    state.filters = Filters::default();
+    state.choose_first = false;
+    state.notice.clear();
+    if let Some(view) = &state.view
+        && let Ok(mut field) = fields.get_mut(view.search)
+    {
+        field.editor_mut().set_text("");
+    }
+}
+
+/// A search looks in every category (`ItemSearch`).
+fn searched(event: On<ValueChange<String>>, guard: ModalGuard, mut state: ResMut<State>) {
+    if !guard.allows(event.source) {
+        return;
+    }
+    let search = event.value.trim();
+    let too_long = tr!("Search text is too long");
+    if catalogue::items(0, 0, search).is_err() {
+        state.notice = too_long.into();
+        return;
+    }
+    if state.notice == too_long {
+        state.notice.clear();
+    }
+    if search == state.want.search {
+        return;
+    }
+    state.want = Want {
+        category: String::new(),
+        search: search.into(),
+    };
+    state.asked = None;
+    state.choose_first = !search.is_empty();
+    state.notice.clear();
+}
+
+fn cleared(
+    event: On<Activate>,
+    guard: ModalGuard,
+    state: Res<State>,
+    mut fields: Query<&mut EditableText>,
+) {
+    if guard.allows(event.entity)
+        && let Some(view) = &state.view
+        && let Ok(mut field) = fields.get_mut(view.search)
+    {
+        field.editor_mut().set_text("");
+    }
+}
+
+fn item_chosen(event: On<ValueChange<usize>>, guard: ModalGuard, mut state: ResMut<State>) {
+    if guard.allows(event.source)
+        && let Some((id, _)) = state.rows.get(event.value)
+    {
+        let id = *id;
+        state.choose(id);
+    }
+}
+
+impl State {
+    fn choose(&mut self, id: u32) {
+        self.choose_first = false;
+        if self.chosen.as_ref().is_none_or(|chosen| chosen.id != id) {
+            self.notice.clear();
+            self.chosen = Some(Chosen { id, ..default() });
+        }
+    }
+}
+
+fn class_chosen(event: On<ValueChange<usize>>, guard: ModalGuard, mut state: ResMut<State>) {
+    if guard.allows(event.source) {
+        state.filters.class = event.value.checked_sub(1).map(|class| class as u8);
+    }
+}
+
+fn toggled(
+    event: On<Activate>,
+    guard: ModalGuard,
+    toggles: Query<&Toggle>,
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
 ) {
-    let Some((entity, control)) = state.pending.take() else {
+    let Ok(toggle) = toggles.get(event.entity) else {
         return;
     };
-    if !guard.allows(entity) || owner.modal_active() || owner.phase != Phase::Playing {
+    if !guard.allows(event.entity) || owner.phase != Phase::Playing {
         return;
     }
-    if control.generation != owner.generation() || control.serial != state.serial {
-        return;
+    let filters = &mut state.filters;
+    match toggle {
+        Toggle::Level => filters.level = !filters.level,
+        Toggle::Vocation => filters.vocation = !filters.vocation,
+        // One kind of weapon switches the other off.
+        Toggle::OneHand => filters.hands = u8::from(filters.hands != 1),
+        Toggle::TwoHands => filters.hands = if filters.hands == 2 { 0 } else { 2 },
     }
+    let filters = state.filters;
     let Some(play) = &owner.play else {
         return;
     };
-    let mut panel = play.link.inspection_panel();
-    state.filters.project(&mut panel, &play.link);
-    if !panel.catalogue_open
-        || state
-            .snapshot
-            .as_ref()
-            .is_none_or(|(_, previous, _, _)| previous != &panel)
+    let character = play.link.cyclopedia_character_panel();
+    // A level-up leaves the retained level stale, so it is read again on every use.
+    if filters.level && (*toggle == Toggle::Level || character.general.is_none())
+        || filters.vocation && character.vocation_id.is_none()
     {
-        return;
-    }
-    if control.action == Action::Close {
-        play.link.item_catalogue_set_open(false);
-        return;
-    }
-    if panel.pending || !panel.selected || play.view.gameplay_input_blocked(&play.link) {
-        return;
-    }
-    match control.action {
-        Action::OwnValue | Action::MarketValue | Action::MerchantValue => {
-            use oteryn_client_ui::analyser::PriceSource;
-            let Ok(id) = panel.catalogue_definition.parse() else {
-                return;
-            };
-            let Some((_, _, _, shown)) = &state.snapshot else {
-                return;
-            };
-            let (source, price) = match control.action {
-                Action::MarketValue => (PriceSource::Market, shown.market),
-                Action::MerchantValue => (PriceSource::Merchant, shown.merchant),
-                Action::OwnValue => {
-                    let Ok(editor) = own.single() else { return };
-                    if editor.pending_paste.is_some()
-                        || editor
-                            .pending_edits
-                            .iter()
-                            .any(bevy::text::TextEdit::is_destructive)
-                    {
-                        state.pending = Some((entity, control));
-                        return;
-                    }
-                    (
-                        PriceSource::Own,
-                        editor.value().to_string().trim().parse().ok(),
-                    )
-                }
-                _ => return,
-            };
-            if let Some(price) = price {
-                if let Ok(mut text) = notice.single_mut() {
-                    text.0.clear();
-                }
-                play.link.catalogue_choose_price(id, source, price);
-            } else if control.action == Action::OwnValue
-                && let Ok(mut text) = notice.single_mut()
-            {
-                text.0 = tr!("Enter a price as a whole number").into();
-            }
-        }
-        Action::Track | Action::ExcludeSale => {
-            let Ok(id) = panel.catalogue_definition.parse::<u32>() else {
-                return;
-            };
-            let loot = LootControls::read(&play.link, &panel);
-            if state
-                .snapshot
-                .as_ref()
-                .is_none_or(|(_, _, _, shown)| shown != &loot)
-            {
-                return;
-            }
-            let tracking = control.action == Action::Track;
-            play.link.catalogue_loot_preference(
-                id,
-                tracking,
-                if tracking {
-                    !loot.tracked
-                } else {
-                    !loot.excluded
-                },
-            );
-        }
-        Action::Hands | Action::Class | Action::Level | Action::Vocation => {
-            match control.action {
-                Action::Hands => state.filters.hands = (state.filters.hands + 1) % 3,
-                Action::Class => {
-                    state.filters.class = match state.filters.class {
-                        None => Some(0),
-                        Some(4) => None,
-                        Some(c) => Some(c + 1),
-                    }
-                }
-                Action::Level => state.filters.level = !state.filters.level,
-                Action::Vocation => state.filters.vocation = !state.filters.vocation,
-                _ => return,
-            }
-            let character = play.link.cyclopedia_character_panel();
-            // A level-up leaves the retained level stale, so reread it on every use.
-            if state.filters.level
-                && (control.action == Action::Level || character.general.is_none())
-                || state.filters.vocation && character.vocation_id.is_none()
-            {
-                play.link.catalogue_character_request(
-                    oteryn_client_ui::cyclopedia_character::Intent::SelectTab(
-                        oteryn_client_runtime::cyclopedia_character::CharacterTab::GeneralStats,
-                    ),
-                );
-            }
-            if let Some(snapshot) = &mut state.snapshot {
-                snapshot.2.clear();
-            }
-        }
-        Action::ManageLoot | Action::LootFilter(_) => {
-            let Ok(definition) = panel.catalogue_definition.parse::<u32>() else {
-                return;
-            };
-            if !panel.catalogue.contains_key(&definition) {
-                return;
-            }
-            let loot = LootControls::read(&play.link, &panel);
-            if !loot.available {
-                return;
-            }
-            if let Action::LootFilter(mode) = control.action {
-                if !loot.ready
-                    || state
-                        .snapshot
-                        .as_ref()
-                        .is_none_or(|(_, _, _, shown)| shown != &loot)
-                {
-                    return;
-                }
-                let listed = match mode {
-                    Mode::Skip => loot.skipped,
-                    Mode::Accept => loot.accepted,
-                };
-                play.link.quick_loot_action(if listed {
-                    LootAction::Remove { mode, definition }
-                } else {
-                    LootAction::Add { mode, definition }
-                });
-            } else {
-                play.link.item_catalogue_set_open(false);
-                play.link.discovery_open(98);
-            }
-        }
-        Action::Select(id) => {
-            play.link.item_catalogue_select(id);
-        }
-        Action::Details => play.link.item_catalogue_request(6),
-        Action::DropSources => play.link.item_catalogue_request(7),
-        Action::NextDropSources => {
-            if let Some(catalogue::Query::Drops { reference, after }) =
-                drop_query(&panel, control.generation, state.drop_owner)
-            {
-                play.link.item_catalogue_continue_drops(reference, after);
-            }
-        }
-        Action::Prices => {
-            play.link.item_catalogue_request(9);
-            if let Ok(definition) = panel.catalogue_definition.parse() {
-                play.link
-                    .market_query(oteryn_client_ui::market::details::Query::Statistics {
-                        definition,
-                    });
-            }
-        }
-        Action::Browse | Action::Next | Action::Category(_) => {
-            let mut changed = false;
-            if let Ok(search) = search.single() {
-                if search.pending_paste.is_some()
-                    || search
-                        .pending_edits
-                        .iter()
-                        .any(bevy::text::TextEdit::is_destructive)
-                {
-                    state.pending = Some((entity, control));
-                    return;
-                }
-                let value = search.value().to_string();
-                let value = value.trim();
-                if catalogue::items(0, 0, value).is_err() {
-                    if let Ok(mut text) = notice.single_mut() {
-                        text.0 = tr!("Search text is too long").into();
-                    }
-                    return;
-                }
-                if let Ok(mut text) = notice.single_mut() {
-                    text.0.clear();
-                }
-                changed = value != panel.search.trim();
-                play.link.item_catalogue_filter(value, &panel.category);
-            }
-            let action = match control.action {
-                Action::Next if !changed => 1,
-                Action::Category(true) => 2,
-                Action::Category(false) => 3,
-                _ => 0,
-            };
-            play.link.item_catalogue_request(action);
-        }
-        Action::Close => {}
+        play.link.catalogue_character_request(
+            oteryn_client_ui::cyclopedia_character::Intent::SelectTab(
+                oteryn_client_runtime::cyclopedia_character::CharacterTab::GeneralStats,
+            ),
+        );
     }
 }
+
+fn checked(
+    event: On<ValueChange<bool>>,
+    guard: ModalGuard,
+    checks: Query<&Check>,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
+) {
+    if !guard.allows(event.source) || owner.phase != Phase::Playing {
+        return;
+    }
+    let (Ok(check), Some(play), Some(id)) = (
+        checks.get(event.source),
+        &owner.play,
+        state.chosen.as_ref().map(|chosen| chosen.id),
+    ) else {
+        return;
+    };
+    match check {
+        // One of the two sources is always on.
+        Check::Npc | Check::Market => {
+            if !event.value {
+                return;
+            }
+            if *check == Check::Market {
+                state.market.insert(id);
+            } else {
+                state.market.remove(&id);
+            }
+            let prices = Prices::read(&play.link, id, *check == Check::Market);
+            if prices.own.is_none() {
+                play.link
+                    .catalogue_choose_price(id, prices.source, prices.result());
+            }
+        }
+        Check::Track => {
+            play.link.catalogue_loot_preference(id, true, event.value);
+            state.repaint = true;
+        }
+        Check::Sale => play.link.catalogue_loot_preference(id, false, event.value),
+        Check::Loot => {
+            let mode = loot_mode(&play.link.quick_loot_panel());
+            play.link.quick_loot_action(if event.value {
+                LootAction::Add {
+                    mode,
+                    definition: id,
+                }
+            } else {
+                LootAction::Remove {
+                    mode,
+                    definition: id,
+                }
+            });
+        }
+    }
+}
+
+fn loot_mode(loot: &oteryn_client_ui::quick_loot::Panel) -> Mode {
+    loot.active_filter_mode.unwrap_or(Mode::Skip)
+}
+
+/// What the chosen item is worth, and why.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Prices {
+    market: Option<u64>,
+    merchant: Option<u64>,
+    own: Option<u64>,
+    source: PriceSource,
+}
+impl Prices {
+    fn read(link: &crate::play::PlayLink, id: u32, by_market: bool) -> Self {
+        let (market, merchant, value, source) = link.catalogue_price(id);
+        Self {
+            market,
+            merchant,
+            own: value.filter(|_| source == Some(PriceSource::Own)),
+            source: if by_market {
+                PriceSource::Market
+            } else {
+                PriceSource::Merchant
+            },
+        }
+    }
+    /// The own value first, then the chosen source, then the other one (`showItemPrice`).
+    fn result(&self) -> Option<u64> {
+        self.own.or(if self.source == PriceSource::Market {
+            self.market.filter(|price| *price > 0).or(self.merchant)
+        } else {
+            self.merchant.filter(|price| *price > 0).or(self.market)
+        })
+    }
+}
+
+/// The own value counts while it is typed; an empty field returns to the chosen source.
+fn valued(
+    event: On<ValueChange<String>>,
+    guard: ModalGuard,
+    owner: NonSend<HostOwner>,
+    state: Res<State>,
+    mut fields: Query<&mut EditableText>,
+) {
+    let (Some(play), Some(chosen)) = (&owner.play, &state.chosen) else {
+        return;
+    };
+    if !guard.allows(event.source) || owner.phase != Phase::Playing {
+        return;
+    }
+    let prices = Prices::read(&play.link, chosen.id, state.market.contains(&chosen.id));
+    let digits: String = event.value.chars().filter(char::is_ascii_digit).collect();
+    if digits.is_empty() {
+        if prices.own.is_some() {
+            let default = Prices {
+                own: None,
+                ..prices
+            };
+            play.link
+                .catalogue_choose_price(chosen.id, prices.source, default.result());
+        }
+        return;
+    }
+    let value = digits.parse().unwrap_or(MAX_VALUE).min(MAX_VALUE);
+    if value.to_string() != event.value
+        && let Ok(mut field) = fields.get_mut(event.source)
+    {
+        field.editor_mut().set_text(&value.to_string());
+    }
+    if prices.own != Some(value) {
+        play.link
+            .catalogue_choose_price(chosen.id, PriceSource::Own, Some(value));
+    }
+}
+
+/// Closes the Cyclopedia and opens the quick loot containers.
+fn manage_containers(event: On<Activate>, guard: ModalGuard, owner: NonSend<HostOwner>) {
+    if guard.allows(event.entity)
+        && owner.phase == Phase::Playing
+        && let Some(play) = &owner.play
+        && play.link.quick_loot_panel().selected
+    {
+        play.link.item_catalogue_set_open(false);
+        play.link.discovery_open(98);
+    }
+}
+
 #[cfg(test)]
 mod tests;

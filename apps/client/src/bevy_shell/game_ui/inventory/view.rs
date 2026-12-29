@@ -76,7 +76,7 @@ impl Panes<'_, '_> {
         }
     }
     /// Another container or page is another list and starts at the top.
-    fn to_top(&mut self, view: u8) {
+    fn scroll_up(&mut self, view: u8) {
         if let Some(entity) = self.part(view, Part::Body)
             && let Ok(mut scroll) = self.scrolls.get_mut(entity)
         {
@@ -259,7 +259,7 @@ pub(super) fn project(
                     })
             });
         if !same {
-            panes.to_top(view.view_id);
+            panes.scroll_up(view.view_id);
         }
     }
     for entity in &roots {

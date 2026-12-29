@@ -608,7 +608,7 @@ fn cyclo3_stale_holdings_page_click_cannot_restore_the_previous_filter() -> Test
     app.update();
 
     super::set_holdings_search(&mut app, "new")?;
-    click(&mut app, Kind::HoldingsFilter)?;
+    app.update();
     let changed = command(&outbox, &mut commands)?;
     assert_eq!(
         filtered::Query::decode(&changed.payload)

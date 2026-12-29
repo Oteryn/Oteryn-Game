@@ -50,10 +50,10 @@ Rules:
   is No; no answer comes when the owner is gone. Combo and question results arrive in `Last`, when
   `ModalGuard` allows the window again.
 - `ValueChange<u32>` with `is_final: false` comes while the slider moves; ask the server on the final one.
-- There is no picture for a bare item definition id: the client has no such list. Use `Picture::Item`
-  with the appearance the server sent, else `Picture::Unknown`.
-- `Picture::item_key(key, count)` is the picture of a content key such as `oteryn:item.tibia.i3447`,
-  whose number is the appearance; any other key is `Picture::Unknown`.
+- `Picture::item_key(key, count)` is the picture of an item key: `PlayLink` looks the key up in the
+  client's item catalogue, and the number of `oteryn:item.tibia.i3447` is its appearance. An
+  Oteryn-only key is `Picture::Unknown`. For a numeric definition use
+  `PlayLink::definition_appearance`, better the appearance the server sent.
 - `Picture::Shadow` draws the black outline of a creature the player has not met.
 - Layers: window at most 300, question 320, combo menu 330, hover text 340.
 

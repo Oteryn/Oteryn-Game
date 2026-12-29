@@ -117,10 +117,10 @@ fn the_words_of_a_spell_stand_over_its_caster_for_three_seconds() -> TestResult 
     )?;
     cast(&mut app, &outbox, 1, HEALING)?;
     let words = ("exura".to_owned(), [254, 101, 0]);
-    assert_eq!(over_the_map(&app), [words.clone()]);
+    assert_eq!(over_the_map(&app), std::slice::from_ref(&words));
     // The catalog of the server does not have this one.
     cast(&mut app, &outbox, 2, HEALING + 1)?;
-    assert_eq!(over_the_map(&app), [words.clone()]);
+    assert_eq!(over_the_map(&app), std::slice::from_ref(&words));
     wait(&mut app, 2999);
     assert_eq!(over_the_map(&app), [words]);
     wait(&mut app, 1);

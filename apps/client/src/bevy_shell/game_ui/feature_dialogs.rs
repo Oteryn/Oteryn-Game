@@ -282,14 +282,16 @@ fn read_only_button(panel: &oteryn_client_ui::server_modal::Panel) -> Option<u8>
         _ => None,
     }
 }
+/// The focus and the controls that take their own keys.
+type Focused<'w, 's> = (
+    Res<'w, InputFocus>,
+    Query<'w, 's, (), With<bevy::ui_widgets::Checkbox>>,
+    Query<'w, 's, (), With<Action>>,
+);
 fn keyboard(
     guard: ModalGuard,
     overlays: Query<Entity, With<Overlay>>,
-    focused: (
-        Res<InputFocus>,
-        Query<(), With<bevy::ui_widgets::Checkbox>>,
-        Query<(), With<Action>>,
-    ),
+    focused: Focused<'_, '_>,
     mut keys: MessageReader<bevy::input::keyboard::KeyboardInput>,
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,

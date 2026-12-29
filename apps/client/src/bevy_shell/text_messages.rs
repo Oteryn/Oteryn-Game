@@ -280,10 +280,11 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<GameRegions>) {
     }
 }
 
+/// A line over the map.
+type Line = Or<(With<ScreenArea>, With<TrackedDropAlert>)>;
+
 /// An empty line takes no room, so the other lines of its column stay in the middle.
-fn hide_empty(
-    mut lines: Query<(&Text, &mut Node), Or<(With<ScreenArea>, With<TrackedDropAlert>)>>,
-) {
+fn hide_empty(mut lines: Query<(&Text, &mut Node), Line>) {
     for (text, mut node) in &mut lines {
         let display = if text.0.is_empty() {
             Display::None

@@ -432,3 +432,46 @@ fn compact_drop_sources_preserve_inspected_attributes() -> Result<(), Box<dyn st
     }
     Ok(())
 }
+
+/// A later page joins the rows; a new search starts the list over.
+#[test]
+fn a_following_page_joins_the_list_until_the_next_search() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut panel = Panel {
+        selected: true,
+        ..Default::default()
+    };
+    for (after, search, id, rows) in [
+        (0, "", 11, vec![11]),
+        (11, "", 12, vec![11, 12]),
+        (0, "axe", 30, vec![30]),
+    ] {
+        let query = catalogue::items(after, 0, search).map_err(|_| "query")?;
+        request(&mut panel, Request::CatalogueQuery(query)).ok_or("command")?;
+        let reply = Reply {
+            status: 1,
+            requests: vec![],
+            items: vec![InspectedItem {
+                slot: 0,
+                definition_ref: id,
+                count: 1,
+                tier: 0,
+                name: format!("Item {id}"),
+                attributes: vec![],
+            }],
+            catalogue: None,
+        };
+        apply_result(
+            &mut panel,
+            &ServerMechanicResponse {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Accepted,
+                payload: encode_reply(&reply).map_err(|_| "reply")?,
+            },
+        );
+        assert_eq!(panel.catalogue.keys().copied().collect::<Vec<_>>(), rows);
+        assert_eq!(panel.catalogue_definition, rows[0].to_string());
+    }
+    Ok(())
+}

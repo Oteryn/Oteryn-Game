@@ -196,7 +196,9 @@ impl PlayLink {
             state.archive = bindings.clone();
             for (slot, (old, new)) in previous.slots.iter().zip(&bindings.slots).enumerate() {
                 if !matches!(old, ArchiveSlot::Unmanaged) && matches!(new, ArchiveSlot::Unmanaged) {
-                    let default = (slot < 4).then_some(slot as u32 + 1).and_then(NonZeroU32::new);
+                    let default = (slot < 4)
+                        .then_some(slot as u32 + 1)
+                        .and_then(NonZeroU32::new);
                     mailbox.spell_bar.bar.bind(slot, default);
                 }
             }

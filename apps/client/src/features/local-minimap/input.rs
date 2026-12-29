@@ -22,21 +22,24 @@ impl PlayView {
             map.marker_at_pixel(x as i32, y as i32)
                 .or_else(|| map.position(x as i32, y as i32))
         };
-        if let Some((x, y, _)) = goal
-            && self.out_of_walk_range(x, y)
-        {
+        if let Some(goal) = goal {
+            self.map_walk(goal);
+        }
+        true
+    }
+
+    /// Walks to a tile or mark clicked on a map, which must be near enough and on this floor.
+    pub(crate) fn map_walk(&mut self, (x, y, floor): (i32, i32, i16)) {
+        if self.out_of_walk_range(x, y) {
             super::state::lock(&self.minimap).feedback = tr!("Destination is out of range.").into();
-        } else if let Some((x, y, floor)) = goal {
-            if floor != self.floor {
-                super::state::lock(&self.minimap).feedback = tr!("There is no way.").into();
-                return true;
-            }
+        } else if floor != self.floor {
+            super::state::lock(&self.minimap).feedback = tr!("There is no way.").into();
+        } else {
             let tile = oteryn_renderer::TileCoord::new(x, y);
             if tile != self.own {
                 self.walk_to(tile);
             }
         }
-        true
     }
 
     fn out_of_walk_range(&self, x: i32, y: i32) -> bool {
@@ -301,12 +304,24 @@ impl PlayView {
     }
 
     #[cfg(bevy_shell)]
-    pub(crate) fn remembered_minimap_mark(&self, at: (i32, i32, i16)) -> Option<&super::view::MinimapMark> {
-        self.scene.minimap_memory.marks.iter().find(|mark| (mark.x, mark.y, mark.floor) == at)
+    pub(crate) fn remembered_minimap_mark(
+        &self,
+        at: (i32, i32, i16),
+    ) -> Option<&super::view::MinimapMark> {
+        self.scene
+            .minimap_memory
+            .marks
+            .iter()
+            .find(|mark| (mark.x, mark.y, mark.floor) == at)
     }
 
     #[cfg(bevy_shell)]
-    pub(crate) fn edit_minimap_marker(&mut self, at: (i32, i32, i16), label: String, color: u8) -> std::io::Result<()> {
+    pub(crate) fn edit_minimap_marker(
+        &mut self,
+        at: (i32, i32, i16),
+        label: String,
+        color: u8,
+    ) -> std::io::Result<()> {
         let edited = super::state::lock(&self.minimap).edit_marker(at.0, at.1, at.2, label, color);
         edited
             .and_then(|()| self.rebuild().map_err(std::io::Error::other))

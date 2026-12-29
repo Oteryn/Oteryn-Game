@@ -49,8 +49,7 @@ fn delivery_market(
     owner: NonSend<HostOwner>,
     state: Res<State>,
     guard: ModalGuard,
-    skins: Res<Skins>,
-    scale: Option<Res<UiScale>>,
+    (skins, scale): (Res<Skins>, Option<Res<UiScale>>),
     mut commands: Commands,
 ) {
     if event.button != PointerButton::Secondary

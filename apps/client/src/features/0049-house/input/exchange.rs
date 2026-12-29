@@ -3,9 +3,14 @@ use crate::play::mailbox::logout::{
     ExchangeId, ExchangeKind, ExchangeOutcome, ExchangeProjection, ExchangeReduction,
     ExchangeReply, ExchangeRequest, ExchangeSlot, Release,
 };
-use oteryn_client_runtime::{house::{self as house_wire, house_sale}, raw_feature::{CommandStatus, FeatureCommand, GatedCommandResult}};
-use oteryn_session::property_services::house::{COMMAND_TYPE_HOUSE_GUILD_ACL, COMMAND_TYPE_HOUSE_INTENT};
 use crate::play::mailbox::outcome_notices::Family;
+use oteryn_client_runtime::{
+    house::{self as house_wire, house_sale},
+    raw_feature::{CommandStatus, FeatureCommand, GatedCommandResult},
+};
+use oteryn_session::property_services::house::{
+    COMMAND_TYPE_HOUSE_GUILD_ACL, COMMAND_TYPE_HOUSE_INTENT,
+};
 
 #[derive(Debug)]
 pub(in crate::play) enum Reservation {
@@ -38,26 +43,40 @@ pub(in crate::play) fn enqueue(
         reservation: Some(reservation),
         rollback: None,
     };
-    let kind = if mutation { ExchangeKind::Mutation } else { ExchangeKind::Read };
-    mailbox.register_fifo_exchange(commands, ExchangeRequest {
-        kind,
-        command,
-        stamp: None,
-        recovery: None,
-        projection: Box::new(projection),
-    }).is_some()
+    let kind = if mutation {
+        ExchangeKind::Mutation
+    } else {
+        ExchangeKind::Read
+    };
+    mailbox
+        .register_fifo_exchange(
+            commands,
+            ExchangeRequest {
+                kind,
+                command,
+                stamp: None,
+                recovery: None,
+                projection: Box::new(projection),
+            },
+        )
+        .is_some()
 }
 
 impl HouseExchange {
     fn terminal_feedback(&self, reply: &GatedCommandResult) -> &'static str {
-        if !matches!(reply.status, CommandStatus::Accepted | CommandStatus::DuplicateReplay) {
+        if !matches!(
+            reply.status,
+            CommandStatus::Accepted | CommandStatus::DuplicateReplay
+        ) {
             return tr!("The server refused the request");
         }
         if self.ownership {
             return tr!("House updated");
         }
         match house_wire::result_with_refusal(&reply.payload) {
-            Ok((_, _, Some(detail))) => oteryn_client_ui::localization::tr(detail.reference_message()),
+            Ok((_, _, Some(detail))) => {
+                oteryn_client_ui::localization::tr(detail.reference_message())
+            }
             Ok((1, _, None)) => tr!("House updated"),
             Ok((11, _, None)) => "No changes were made to your guildhall bid",
             _ => tr!("The server refused the action"),
@@ -83,7 +102,10 @@ impl ExchangeProjection for HouseExchange {
                 self.rollback = Some(Reservation::Catalogue(Box::new(before)));
             }
             Some(Reservation::Ownership(prepared)) if !house.ownership.model.pending() => {
-                self.rollback = Some(Reservation::Ownership(Box::new(std::mem::replace(&mut house.ownership, *prepared))));
+                self.rollback = Some(Reservation::Ownership(Box::new(std::mem::replace(
+                    &mut house.ownership,
+                    *prepared,
+                ))));
             }
             _ => return false,
         }
@@ -102,7 +124,12 @@ impl ExchangeProjection for HouseExchange {
 
     fn revoke_action(&mut self, _: &mut Mailbox, _: ExchangeId) {}
 
-    fn reduce(&mut self, mailbox: &mut Mailbox, reply: ExchangeReply, current: bool) -> ExchangeReduction {
+    fn reduce(
+        &mut self,
+        mailbox: &mut Mailbox,
+        reply: ExchangeReply,
+        current: bool,
+    ) -> ExchangeReduction {
         let ExchangeReply::Feature(reply) = reply else {
             return ExchangeReduction::Applied;
         };
@@ -119,14 +146,28 @@ impl ExchangeProjection for HouseExchange {
             } else {
                 self.terminal_feedback(&reply)
             };
-            mailbox.connection.notices.confirm(ExchangeSlot::House, feedback);
+            mailbox
+                .connection
+                .notices
+                .confirm(ExchangeSlot::House, feedback);
         }
         ExchangeReduction::Applied
     }
 
-    fn resolved(&mut self, mailbox: &mut Mailbox, id: ExchangeId, outcome: ExchangeOutcome, sent: bool) {
-        if self.mutation && sent && outcome == ExchangeOutcome::Released(Release::Uncertain)
-            && matches!(self.command.kind, COMMAND_TYPE_HOUSE_INTENT | COMMAND_TYPE_HOUSE_GUILD_ACL | house_sale::COMMAND)
+    fn resolved(
+        &mut self,
+        mailbox: &mut Mailbox,
+        id: ExchangeId,
+        outcome: ExchangeOutcome,
+        sent: bool,
+    ) {
+        if self.mutation
+            && sent
+            && outcome == ExchangeOutcome::Released(Release::Uncertain)
+            && matches!(
+                self.command.kind,
+                COMMAND_TYPE_HOUSE_INTENT | COMMAND_TYPE_HOUSE_GUILD_ACL | house_sale::COMMAND
+            )
         {
             mailbox.connection.notices.record(Family::House, id, None);
         }
@@ -134,8 +175,11 @@ impl ExchangeProjection for HouseExchange {
         let reason = match outcome {
             ExchangeOutcome::Released(reason) => reason,
             // A typed refusal can settle without a feature body for Panel::apply.
-            ExchangeOutcome::Applied if !self.ownership
-                && house.model.pending.as_ref() == Some(&self.command) => Release::Retired,
+            ExchangeOutcome::Applied
+                if !self.ownership && house.model.pending.as_ref() == Some(&self.command) =>
+            {
+                Release::Retired
+            }
             _ => return,
         };
         if house.activity_revision != self.revision
@@ -167,7 +211,11 @@ impl ExchangeProjection for HouseExchange {
             _ => None,
         };
         if self.ownership {
-            if reason == Release::Unavailable { house.ownership.model.ended(); } else { house.ownership.model.request_dropped(); }
+            if reason == Release::Unavailable {
+                house.ownership.model.ended();
+            } else {
+                house.ownership.model.request_dropped();
+            }
             house.ownership.navigation = None;
             if let Some(feedback) = feedback {
                 house.ownership.model.feedback = feedback.into();

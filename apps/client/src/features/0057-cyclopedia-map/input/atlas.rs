@@ -2,8 +2,8 @@ use crate::{
     combat_input::PlayCommand,
     play::{
         PlayLink,
-        mailbox::{Mailbox, lock},
         activity_scope::PanelRead,
+        mailbox::{Mailbox, lock},
     },
 };
 use oteryn_client_runtime::{
@@ -23,18 +23,47 @@ impl PlayLink {
     pub fn cyclopedia_atlas_action(&self, action: usize) {
         submit(&mut lock(&self.mailbox), &self.commands, action);
     }
+    /// Asks for the areas under `parent` after the cursor, 0 for the regions.
     #[cfg(bevy_shell)]
-    pub(crate) fn cyclopedia_atlas_page(&self, displayed: &Panel, next: bool) {
+    pub(crate) fn cyclopedia_atlas_areas(&self, parent: u32, after: u16) -> bool {
+        self.cyclopedia_atlas_browse(wire::Request {
+            area: parent,
+            floor: wire::AREA_LIST,
+            after,
+        })
+    }
+    /// Asks for the tiles of an area on a floor; `cyclopedia_atlas_pump` loads the later pages.
+    #[cfg(bevy_shell)]
+    pub(crate) fn cyclopedia_atlas_footprint(&self, area: u32, floor: i8) -> bool {
+        self.cyclopedia_atlas_browse(wire::Request {
+            area,
+            floor,
+            after: 0,
+        })
+    }
+    /// False while another answer is on its way; nothing changes then.
+    #[cfg(bevy_shell)]
+    fn cyclopedia_atlas_browse(&self, request: wire::Request) -> bool {
         let mut mailbox = lock(&self.mailbox);
-        let live = &mailbox.properties.cyclopedia_map.geometry;
-        if !mailbox.world_input_blocked() && !mailbox.scope_initialize && !mailbox.activity_reset_commands
-            && live.open
-            && live.parent == displayed.geometry.parent
-            && live.after == displayed.geometry.after
-            && (!next || live.next_areas == displayed.geometry.next_areas)
+        if mailbox.world_input_blocked()
+            || mailbox.scope_initialize
+            || mailbox.activity_reset_commands
         {
-            submit(&mut mailbox, &self.commands, if next { 12 } else { 13 });
+            return false;
         }
+        let panel = &mut mailbox.properties.cyclopedia_map;
+        if !panel.selected || !panel.geometry.open || panel.pending || panel.speed_pending {
+            return false;
+        }
+        panel.geometry.auto_load = request.floor != wire::AREA_LIST;
+        if panel.geometry.auto_load {
+            panel.geometry.selected = Some(request.area);
+            panel.geometry.floor = request.floor;
+            panel.geometry.clear_geometry();
+            panel.geometry.auto_load = true;
+        }
+        send(&mut mailbox, &self.commands, request);
+        true
     }
 
     pub fn cyclopedia_atlas_pump(&self) {
@@ -50,7 +79,11 @@ impl PlayLink {
             return;
         };
         let floor = panel.geometry.floor;
-        send(&mut mailbox, &self.commands, wire::Request { area, floor, after });
+        send(
+            &mut mailbox,
+            &self.commands,
+            wire::Request { area, floor, after },
+        );
     }
     pub fn cyclopedia_atlas_input(
         &self,
@@ -75,11 +108,18 @@ fn send(mailbox: &mut Mailbox, commands: &UnboundedSender<PlayCommand>, request:
     } else {
         crate::play::mailbox::logout::ExchangeKind::Read
     };
-    super::exchange::register(mailbox, commands, FeatureCommand {
-        capability: 57,
-        kind: 72,
-        payload,
-    }, kind, false, Some(request));
+    super::exchange::register(
+        mailbox,
+        commands,
+        FeatureCommand {
+            capability: 57,
+            kind: 72,
+            payload,
+        },
+        kind,
+        false,
+        Some(request),
+    );
 }
 pub(in crate::play) fn submit(
     mailbox: &mut Mailbox,
@@ -228,7 +268,9 @@ pub(in crate::play) fn apply(
     let a = &mut panel.geometry;
     match reply {
         wire::Reply::Areas(page)
-            if request.floor == wire::AREA_LIST && page.parent == request.area && page.after == request.after =>
+            if request.floor == wire::AREA_LIST
+                && page.parent == request.area
+                && page.after == request.after =>
         {
             a.clear_geometry();
             a.parent = page.parent;

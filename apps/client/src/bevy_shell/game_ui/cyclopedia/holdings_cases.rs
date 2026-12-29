@@ -27,8 +27,14 @@ fn cyclopedia_profile_shows_confirmed_identity_equipment_and_badges_together() -
     );
     app.update();
     let rows = texts(&mut app);
-    assert!(rows.iter().any(|row| row.contains("Explorer")));
-    assert!(rows.iter().any(|row| row.contains("oteryn:item/sword")));
+    assert!(rows.iter().any(|row| row == "You are inspecting: Explorer"));
+    assert!(!rows.iter().any(|row| row.contains("oteryn:item/sword")));
+    assert!(
+        app.world_mut()
+            .query::<&super::parts::HoverText>()
+            .iter(app.world())
+            .any(|hover| hover.0 == "sword")
+    );
     assert!(
         rows.iter()
             .any(|row| row == &format!("Earned badge: {}", Badge::FledgelingHero.name()))
@@ -253,7 +259,7 @@ fn srvcat_holdings_search_location_and_pages_use_named_server_results() -> TestR
     assert_eq!(next.offset, 24);
     let row = Row {
         definition: "oteryn:item.tibia.i3031".into(),
-        quantities: [0, 0, 7, 0],
+        quantities: [7, 0, 5, 0],
     };
     response(
         &outbox,
@@ -269,34 +275,35 @@ fn srvcat_holdings_search_location_and_pages_use_named_server_results() -> TestR
         .map_err(|e| format!("{e:?}"))?,
     );
     app.update();
-    assert!(
-        texts(&mut app)
-            .iter()
-            .any(|text| text.contains("gold coin | Inventory: 0"))
-    );
-    set_holdings_search(&mut app, "GoLd")?;
-    click(&mut app, Kind::HoldingsFilter)?;
+    assert!(texts(&mut app).iter().any(|text| text == "gold coin: 7"));
+    type_holdings_search(&mut app, "GoLd")?;
     let query =
         filtered::Query::decode(&command(&outbox, &mut commands)?.payload).map_err(|e| format!("{e:?}"))?;
     assert_eq!(
         (query.offset, query.search.as_str(), query.location),
-        (0, "GoLd", None)
+        (0, "GoLd", Some(Location::Inventory))
     );
-    response(
-        &outbox,
-        filtered::Page {
-            holdings: Page {
-                offset: 0,
-                total: 1,
-                rows: vec![row],
-            },
-            names: vec!["gold coin".into()],
-        }
-        .encode()
-        .map_err(|e| format!("{e:?}"))?,
-    );
+    let found = filtered::Page {
+        holdings: Page {
+            offset: 0,
+            total: 1,
+            rows: vec![row],
+        },
+        names: vec!["gold coin".into()],
+    }
+    .encode()
+    .map_err(|e| format!("{e:?}"))?;
+    response(&outbox, found.clone());
     app.update();
-    click(&mut app, Kind::HoldingsLocation(Some(Location::Stash)))?;
+    // Two places are asked for together and added up here.
+    click(&mut app, Kind::HoldingsLocation(Location::Stash))?;
+    let query =
+        filtered::Query::decode(&command(&outbox, &mut commands)?.payload).map_err(|e| format!("{e:?}"))?;
+    assert_eq!((query.search.as_str(), query.location), ("GoLd", None));
+    response(&outbox, found);
+    app.update();
+    assert!(texts(&mut app).iter().any(|text| text == "gold coin: 12"));
+    click(&mut app, Kind::HoldingsLocation(Location::Inventory))?;
     let query =
         filtered::Query::decode(&command(&outbox, &mut commands)?.payload).map_err(|e| format!("{e:?}"))?;
     assert_eq!(
@@ -448,35 +455,34 @@ async fn holdings_scenario(edit_back: bool) -> TestResult {
         .encode()
         .map_err(|error| format!("{error:?}"))
     };
+    let inventory = Some(Location::Inventory);
     if edit_back {
         click(&mut app, Kind::Tab(Tab::Items))?;
         holdings_exchange(
             &mut app,
             &mut peer,
-            &query(0, "", None)?,
+            &query(0, "", inventory)?,
             CommandStatus::Accepted,
             &page(0)?,
         )
         .await?;
-        set_holdings_search(&mut app, "shield")?;
-        click(&mut app, Kind::HoldingsFilter)?;
+        type_holdings_search(&mut app, "shield")?;
         holdings_exchange(
             &mut app,
             &mut peer,
-            &query(0, "shield", None)?,
+            &query(0, "shield", inventory)?,
             CommandStatus::Accepted,
             &page(0)?,
         )
         .await?;
 
-        set_holdings_search(&mut app, "sword")?;
-        click(&mut app, Kind::HoldingsFilter)?;
+        type_holdings_search(&mut app, "sword")?;
         set_holdings_search(&mut app, "shield")?;
         app.update();
         holdings_exchange(
             &mut app,
             &mut peer,
-            &query(0, "sword", None)?,
+            &query(0, "sword", inventory)?,
             CommandStatus::Accepted,
             &page(0)?,
         )
@@ -490,11 +496,11 @@ async fn holdings_scenario(edit_back: bool) -> TestResult {
             "shield",
             "the reply must preserve the edit made after submission"
         );
-        click(&mut app, Kind::HoldingsFilter)?;
+        // The newer text followed by itself after the reply.
         holdings_exchange(
             &mut app,
             &mut peer,
-            &query(0, "shield", None)?,
+            &query(0, "shield", inventory)?,
             CommandStatus::Accepted,
             &page(0)?,
         )
@@ -505,8 +511,9 @@ async fn holdings_scenario(edit_back: bool) -> TestResult {
     }
     let stash = Some(Location::Stash);
     for (action, offset, search, location) in [
-        (Kind::Tab(Tab::Items), 0, "", None),
-        (Kind::HoldingsLocation(stash), 0, "gold", stash),
+        (Kind::Tab(Tab::Items), 0, "", inventory),
+        (Kind::HoldingsLocation(Location::Stash), 0, "gold", None),
+        (Kind::HoldingsLocation(Location::Inventory), 0, "gold", stash),
         (Kind::Next, page_size, "gold", stash),
     ] {
         if matches!(action, Kind::HoldingsLocation(_)) {
@@ -523,16 +530,15 @@ async fn holdings_scenario(edit_back: bool) -> TestResult {
         .await?;
     }
 
-    for (action, search, location) in [
-        (Kind::HoldingsFilter, "silver", stash),
-        (
-            Kind::HoldingsLocation(Some(Location::Depot)),
-            "gold",
-            Some(Location::Depot),
-        ),
+    for (place, search, location) in [
+        (None, "silver", stash),
+        (Some(Location::Depot), "gold", None),
     ] {
         set_holdings_search(&mut app, search)?;
-        click(&mut app, action)?;
+        match place {
+            Some(place) => click(&mut app, Kind::HoldingsLocation(place))?,
+            None => app.update(),
+        }
         holdings_exchange(
             &mut app,
             &mut peer,
@@ -546,21 +552,22 @@ async fn holdings_scenario(edit_back: bool) -> TestResult {
             .query_filtered::<&bevy::text::EditableText, With<cyclopedia::HoldingsSearch>>()
             .single(app.world())?;
         assert_eq!(field.value().to_string(), search);
-        let checked = app
+        let checked: Vec<_> = app
             .world_mut()
             .query_filtered::<&Control, With<bevy::ui::Checked>>()
             .iter(app.world())
-            .find_map(|control| match control.kind {
+            .filter_map(|control| match control.kind {
                 Kind::HoldingsLocation(location) => Some(location),
                 _ => None,
-            });
-        assert_eq!(checked, Some(stash));
+            })
+            .collect();
+        assert_eq!(checked, [Location::Stash]);
         let visible = texts(&mut app);
-        assert!(visible.contains(&format!("Page 2 of 3 — {total} matching holdings")));
+        assert!(visible.iter().any(|text| text == "Page 2 / 3"));
         assert!(
             visible
                 .iter()
-                .any(|text| text.starts_with(&format!("Gold coin {page_size} |")))
+                .any(|text| *text == format!("Gold coin {page_size}: 1"))
         );
         assert!(visible.iter().any(|text| text.contains("server refused")));
     }
@@ -574,9 +581,16 @@ async fn holdings_scenario(edit_back: bool) -> TestResult {
         &page(last_offset)?,
     )
     .await?;
-    assert!(texts(&mut app).contains(&format!("Page 3 of 3 — {total} matching holdings")));
+    assert!(texts(&mut app).iter().any(|text| text == "Page 3 / 3"));
     drop(app);
     task.await?;
+    Ok(())
+}
+
+/// Types a search; it is sent without a button.
+fn type_holdings_search(app: &mut App, value: &str) -> TestResult {
+    set_holdings_search(app, value)?;
+    app.update();
     Ok(())
 }
 
@@ -628,18 +642,22 @@ fn cyclopedia_window_uses_global_geometry_and_caption() -> TestResult {
     let (mut app, _, _) = fixture()?;
     let (_, window) = named_node(&mut app, "cyclopedia.window")?;
     assert_eq!((window.width, window.height), (px(700.), px(560.)));
-    let (tabs, bar) = named_node(&mut app, "cyclopedia.tabs")?;
-    assert_eq!(bar.display, Display::Grid);
+    let (tabs, column) = named_node(&mut app, "cyclopedia.tabs")?;
+    assert_eq!(column.width, px(170.));
+    assert_eq!(column.flex_direction, FlexDirection::Column);
     let (_, page) = named_node(&mut app, "cyclopedia.page")?;
-    assert_eq!(page.height, px(420.));
+    assert_eq!(page.flex_grow, 1.);
     assert!(texts(&mut app).iter().any(|text| text == "Cyclopedia"));
     let active = app
         .world_mut()
-        .query_filtered::<(&Node, &ChildOf), With<bevy::ui::Checked>>()
+        .query_filtered::<(Entity, &Control), With<bevy::ui::Checked>>()
         .iter(app.world())
-        .find_map(|(node, parent)| (parent.parent() == tabs).then_some(node.width))
+        .find_map(|(entity, control)| (control.kind == Kind::Tab(Tab::General)).then_some(entity))
         .ok_or("active tab absent")?;
-    assert_eq!(active, percent(100.));
+    let mut ancestors = std::iter::successors(Some(active), |entity| {
+        app.world().get::<ChildOf>(*entity).map(ChildOf::parent)
+    });
+    assert!(ancestors.any(|entity| entity == tabs));
     Ok(())
 }
 
@@ -761,8 +779,7 @@ fn queued_cyclopedia_holdings_reply_preserves_new_editor_draft() -> TestResult {
     response(&outbox, empty.clone());
     app.update();
 
-    set_holdings_search(&mut app, "sword")?;
-    click(&mut app, Kind::HoldingsFilter)?;
+    type_holdings_search(&mut app, "sword")?;
     let sent = filtered::Query::decode(&command(&outbox, &mut commands)?.payload)
         .map_err(|_| "sword query")?;
     assert_eq!(sent.search, "sword");
@@ -776,7 +793,6 @@ fn queued_cyclopedia_holdings_reply_preserves_new_editor_draft() -> TestResult {
         .single(app.world())?;
     assert_eq!(field.value().to_string(), "shield");
 
-    click(&mut app, Kind::HoldingsFilter)?;
     let sent = filtered::Query::decode(&command(&outbox, &mut commands)?.payload)
         .map_err(|_| "shield query")?;
     assert_eq!(sent.search, "shield");
@@ -802,15 +818,13 @@ fn reply_bound_refused_search_keeps_submitted_draft_for_retry() -> TestResult {
     response(&outbox, empty.clone());
     app.update();
 
-    set_holdings_search(&mut app, "sword")?;
-    click(&mut app, Kind::HoldingsFilter)?;
+    type_holdings_search(&mut app, "sword")?;
     let sent = filtered::Query::decode(&command(&outbox, &mut commands)?.payload)
         .map_err(|_| "sword query")?;
     assert_eq!(sent.search, "sword");
     response(&outbox, empty);
     app.update();
-    set_holdings_search(&mut app, "shield")?;
-    click(&mut app, Kind::HoldingsFilter)?;
+    type_holdings_search(&mut app, "shield")?;
     let sent = filtered::Query::decode(&command(&outbox, &mut commands)?.payload)
         .map_err(|_| "submitted shield query")?;
     assert_eq!(sent.search, "shield");
@@ -827,7 +841,23 @@ fn reply_bound_refused_search_keeps_submitted_draft_for_retry() -> TestResult {
         .single(app.world())?;
     assert_eq!(field.value().to_string(), "shield");
 
-    click(&mut app, Kind::HoldingsFilter)?;
+    // The text did not change, so Enter asks for it again.
+    let world = app.world_mut();
+    let field = world
+        .query_filtered::<Entity, With<cyclopedia::HoldingsSearch>>()
+        .single(world)?;
+    world
+        .resource_mut::<InputFocus>()
+        .set(field, bevy::input_focus::FocusCause::Navigated);
+    world.write_message(bevy::input::keyboard::KeyboardInput {
+        key_code: KeyCode::Enter,
+        logical_key: bevy::input::keyboard::Key::Enter,
+        state: bevy::input::ButtonState::Pressed,
+        text: None,
+        repeat: false,
+        window: Entity::PLACEHOLDER,
+    });
+    app.update();
     let sent = filtered::Query::decode(&command(&outbox, &mut commands)?.payload)
         .map_err(|_| "shield query")?;
     assert_eq!(sent.search, "shield");

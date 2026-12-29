@@ -1,5 +1,7 @@
 use super::{InspectedItem, Panel, Reply, Request};
 use oteryn_client_runtime::discovery::inspection::catalogue::Query;
+/// Items one browse keeps while the player scrolls; the server sends them ten at a time.
+const MAX_ITEMS: usize = 2048;
 fn value<'a>(item: Option<&'a InspectedItem>, key: &str) -> Result<Option<&'a str>, &'static str> {
     let mut values = item
         .into_iter()
@@ -58,15 +60,18 @@ pub(super) fn apply(panel: &mut Panel, reply: &mut Reply) -> Result<(), &'static
             }
             panel.catalogue_items_query = Some(query);
             panel.catalogue_loaded = true;
-            panel.catalogue.clear();
             panel.catalogue_query_categories = categories;
             panel.catalogue_next = next;
-            panel.catalogue_drop_next = None;
-            panel.catalogue_market = None;
-            panel.catalogue_definition = reply
-                .items
-                .first()
-                .map_or_else(String::new, |item| item.definition_ref.to_string());
+            // A later page joins the rows the player has scrolled through.
+            if after == 0 {
+                panel.catalogue.clear();
+                panel.catalogue_drop_next = None;
+                panel.catalogue_market = None;
+                panel.catalogue_definition = reply
+                    .items
+                    .first()
+                    .map_or_else(String::new, |item| item.definition_ref.to_string());
+            }
         }
         Some(Request::CatalogueQuery(Query::Drops { reference, after })) => {
             if reply.items.len() != 1 || reply.items[0].definition_ref != reference {
@@ -127,7 +132,7 @@ pub(super) fn apply(panel: &mut Panel, reply: &mut Reply) -> Result<(), &'static
                 "Catalogue next" | "Catalogue categories" | "Catalogue drop next"
             )
         });
-        if panel.catalogue.contains_key(&item.definition_ref) || panel.catalogue.len() < 512 {
+        if panel.catalogue.contains_key(&item.definition_ref) || panel.catalogue.len() < MAX_ITEMS {
             if matches!(
                 panel.last_request,
                 Some(Request::CatalogueQuery(Query::Drops { .. }))

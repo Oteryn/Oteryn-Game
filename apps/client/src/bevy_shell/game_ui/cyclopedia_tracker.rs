@@ -432,7 +432,10 @@ fn fill_status(commands: &mut Commands, skins: &Skins, parent: Entity, lines: &[
     }
 }
 
-fn hover(mut rows: Query<(&Hovered, &mut BorderColor), (With<Row>, Changed<Hovered>)>) {
+/// The rows the mouse has just entered or left.
+type Crossed = (With<Row>, Changed<Hovered>);
+
+fn hover(mut rows: Query<(&Hovered, &mut BorderColor), Crossed>) {
     for (hovered, mut border) in &mut rows {
         *border = BorderColor::all(if hovered.get() {
             Color::WHITE

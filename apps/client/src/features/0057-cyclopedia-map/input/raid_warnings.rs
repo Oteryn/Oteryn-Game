@@ -1,12 +1,13 @@
-#[cfg(bevy_shell)]
-use crate::{
-    combat_input::PlayCommand,
-    play::PlayLink,
-};
 use crate::play::{Outbox, mailbox::lock};
 #[cfg(bevy_shell)]
-use oteryn_client_runtime::{cyclopedia_map::COMMAND_TYPE_CYCLOPEDIA_QUERY, raw_feature::FeatureCommand};
-use oteryn_client_runtime::{cyclopedia_map::raid_warnings as wire, raw_feature::GatedCommandResult};
+use crate::{combat_input::PlayCommand, play::PlayLink};
+#[cfg(bevy_shell)]
+use oteryn_client_runtime::{
+    cyclopedia_map::COMMAND_TYPE_CYCLOPEDIA_QUERY, raw_feature::FeatureCommand,
+};
+use oteryn_client_runtime::{
+    cyclopedia_map::raid_warnings as wire, raw_feature::GatedCommandResult,
+};
 use oteryn_client_ui::cyclopedia_map::RaidWarnings;
 #[cfg(bevy_shell)]
 use std::time::{Duration, Instant};

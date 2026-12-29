@@ -186,6 +186,13 @@ fn clear_message(fields: &mut Query<(Entity, &Field, &mut EditableText), Without
     }
 }
 
+/// The held keys, the menus of the shared popup and what closes them.
+type MenuKeys<'w, 's> = (
+    Option<Res<'w, ButtonInput<KeyCode>>>,
+    Query<'w, 's, (), With<super::hud_panes::context_menu::CursorAnchor>>,
+    Commands<'w, 's>,
+);
+
 fn keyboard(
     mut keys: MessageReader<bevy::input::keyboard::KeyboardInput>,
     mut focus: ResMut<InputFocus>,
@@ -193,11 +200,7 @@ fn keyboard(
     owner: NonSend<HostOwner>,
     mut state: ResMut<ChatState>,
     guard: ModalGuard,
-    (pressed, layers, mut commands): (
-        Option<Res<ButtonInput<KeyCode>>>,
-        Query<(), With<super::hud_panes::context_menu::CursorAnchor>>,
-        Commands,
-    ),
+    (pressed, layers, mut commands): MenuKeys<'_, '_>,
 ) {
     // A menu that the shared popup closed gives the keyboard back.
     if state.menu.is_some_and(|menu| !layers.contains(menu)) {

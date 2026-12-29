@@ -1,5 +1,5 @@
 //! Footer fit, scroll memory and short history pages.
-use super::*;
+use super::{cyclopedia::Group, *};
 use crate::bevy_shell::game_ui::install::{RememberScroll, install_scroll_memory};
 
 fn scroll_fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
@@ -30,13 +30,17 @@ fn switch(app: &mut App, outbox: &Outbox, tab: Tab) -> TestResult {
 #[test]
 fn footer_buttons_wrap_inside_the_window() -> TestResult {
     let (mut app, _commands, _outbox) = fixture()?;
-    let close = app
+    let refresh = app
         .world_mut()
         .query::<(Entity, &Control)>()
         .iter(app.world())
-        .find_map(|(entity, control)| (control.kind == Kind::Close).then_some(entity))
-        .ok_or("close")?;
-    let footer = app.world().get::<ChildOf>(close).ok_or("footer")?.parent();
+        .find_map(|(entity, control)| (control.kind == Kind::Refresh).then_some(entity))
+        .ok_or("refresh")?;
+    let footer = app
+        .world()
+        .get::<ChildOf>(refresh)
+        .ok_or("footer")?
+        .parent();
     let node = app.world().get::<Node>(footer).ok_or("footer node")?;
     assert_eq!(node.flex_wrap, FlexWrap::Wrap);
     Ok(())
@@ -48,43 +52,56 @@ fn character_tabs_fit_three_rows_without_a_wider_active_button() -> TestResult {
     switch(&mut app, &outbox, Tab::Badges)?;
     let tabs = viewport(&mut app, true)?;
     let world = app.world_mut();
-    let node = world.get::<Node>(tabs).ok_or("tabs")?;
-    assert_eq!(
-        node.grid_template_columns,
-        vec![RepeatedGridTrack::flex(5, 1.)]
-    );
-    assert_eq!(node.height, Val::Auto);
+    let mut widths = Vec::new();
     let mut choices = Vec::new();
-    for (parent, control, node) in world.query::<(&ChildOf, &Control, &Node)>().iter(world) {
-        if parent.parent() == tabs {
-            assert_eq!(node.width, percent(100.));
-            if let Kind::Tab(tab) = control.kind {
-                choices.push(tab);
+    let mut controls = world.query::<(Entity, &Control, &Node)>();
+    for (entity, control, node) in controls.iter(world) {
+        let mut ancestors = std::iter::successors(Some(entity), |entity| {
+            world.get::<ChildOf>(*entity).map(ChildOf::parent)
+        });
+        if let Kind::Tab(tab) = control.kind
+            && ancestors.any(|entity| entity == tabs)
+        {
+            choices.push(tab);
+            // The header opens the profile; it is no line of the categories.
+            if tab != Tab::Character(CharacterTab::Inspection) {
+                widths.push((world.get::<bevy::ui::Checked>(entity).is_some(), node.width));
             }
         }
     }
     assert!(Tab::ALL.iter().all(|tab| choices.contains(tab)));
-    assert!(choices.len() <= 15);
+    // Categories are 148 px wide and subcategories 138 px, the open one too.
+    assert!(
+        widths
+            .iter()
+            .all(|(_, width)| [px(148.), px(138.)].contains(width)),
+        "{widths:?}"
+    );
+    assert!(widths.contains(&(true, px(138.))), "{widths:?}");
     Ok(())
 }
 
 #[test]
 fn tab_strip_keeps_its_offset_across_a_rebuild() -> TestResult {
     let (mut app, _commands, outbox) = scroll_fixture()?;
-    let strip = viewport(&mut app, true)?;
-    app.world_mut()
-        .get_mut::<ScrollPosition>(strip)
-        .ok_or("strip position")?
-        .x = 120.;
-    switch(&mut app, &outbox, Tab::Badges)?;
-    let strip = viewport(&mut app, true)?;
-    assert_eq!(
-        app.world()
-            .get::<ScrollPosition>(strip)
-            .ok_or("strip position")?
-            .x,
-        120.
-    );
+    click(&mut app, Kind::Group(Group::Battle))?;
+    let line = |app: &mut App| {
+        app.world_mut()
+            .query::<(&Control, &ChildOf)>()
+            .iter(app.world())
+            .find_map(|(control, parent)| {
+                (control.kind == Kind::Tab(Tab::Character(CharacterTab::RecentDeaths)))
+                    .then_some(parent.parent())
+            })
+            .and_then(|frame| app.world().get::<ChildOf>(frame))
+            .and_then(|list| app.world().get::<Node>(list.parent()))
+            .map(|list| list.display)
+    };
+    assert_eq!(line(&mut app), Some(Display::Flex));
+    // A reply draws the column again; the opened group stays open.
+    response(&outbox, vec![]);
+    app.update();
+    assert_eq!(line(&mut app), Some(Display::Flex));
     Ok(())
 }
 
@@ -229,7 +246,7 @@ fn a_holdings_search_over_the_byte_limit_explains_itself() -> TestResult {
         .single_mut(world)?
         .editor_mut()
         .set_text(&"é".repeat(60));
-    click(&mut app, Kind::HoldingsFilter)?;
+    app.update();
     app.update();
     assert!(
         texts(&mut app)

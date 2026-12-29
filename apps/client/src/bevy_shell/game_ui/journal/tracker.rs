@@ -36,8 +36,11 @@ pub(super) fn install(app: &mut App) {
         .add_systems(Update, (remember, automate, project).chain());
 }
 
+/// The generation and, once the tracker was restored, its settings.
+type Kept = Option<(u64, Option<(bool, bool, bool)>)>;
+
 /// The tracker opens again with its settings at the next login of the character.
-fn remember(owner: NonSend<HostOwner>, mut last: Local<Option<(u64, Option<(bool, bool, bool)>)>>) {
+fn remember(owner: NonSend<HostOwner>, mut last: Local<Kept>) {
     let Some(play) = &owner.play else {
         *last = None;
         return;

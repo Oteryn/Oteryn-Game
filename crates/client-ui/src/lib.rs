@@ -160,7 +160,7 @@ pub mod combat_occurrences;
 #[path = "features/0199-cyclopedia-character/mod.rs"]
 pub mod cyclopedia_character;
 #[path = "features/0487-cyclopedia-character-vocation/protocol.rs"]
-mod cyclopedia_character_vocation;
+pub mod cyclopedia_character_vocation;
 #[path = "features/0488-cyclopedia-death-details/protocol.rs"]
 pub mod cyclopedia_death_details;
 #[path = "features/0603-cyclopedia-movement-speed/protocol.rs"]

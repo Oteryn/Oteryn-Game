@@ -86,17 +86,20 @@ fn rows(row: Choice, state: &State, owner: &HostOwner) -> Vec<(Item, Option<Choi
     rows
 }
 
+/// The held keys and what draws the menu.
+type Look<'w> = (
+    Option<Res<'w, ButtonInput<KeyCode>>>,
+    Res<'w, Skins>,
+    Option<Res<'w, UiScale>>,
+);
+
 pub(super) fn open(
     mut event: On<PointerClick>,
     clicked: Query<(&Row, &Control)>,
     guard: ModalGuard,
     owner: NonSend<HostOwner>,
     state: Res<State>,
-    (keys, skins, scale): (
-        Option<Res<ButtonInput<KeyCode>>>,
-        Res<Skins>,
-        Option<Res<UiScale>>,
-    ),
+    (keys, skins, scale): Look<'_>,
     mut commands: Commands,
 ) {
     let wanted = event.button == PointerButton::Secondary

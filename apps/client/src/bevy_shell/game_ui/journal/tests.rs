@@ -112,15 +112,9 @@ fn journal_quest_launcher_selection_and_tracking_reach_existing_owner() -> Resul
     let link = &host.play.as_ref().ok_or("play")?.link;
     assert_eq!(link.quest_panel().mission, Some(1));
     assert!(
-        model::project(
-            Tab::Quests,
-            &link.quest_panel(),
-            &link.spellbook_state(),
-            &link.spell_catalog_panel(),
-            None
-        )
-        .detail
-        .contains("Return to the island guide.")
+        model::quests(&link.quest_panel(), false)
+            .detail
+            .contains("Return to the island guide.")
     );
     assert!(actions::perform(
         &mut host,
@@ -215,8 +209,6 @@ fn spell_list_filters() -> Result {
     };
     let values = actions::Values {
         search: "mend".into(),
-        minimum: "20".into(),
-        maximum: "200".into(),
     };
     assert!(actions::perform(
         &mut host,
@@ -232,8 +224,7 @@ fn spell_list_filters() -> Result {
     };
     let query = SpellQuery::decode(&command.payload).ok_or("query")?;
     assert_eq!(query.search, "mend");
-    assert_eq!(query.min_level, 20);
-    assert_eq!(query.max_level, 200);
+    assert_eq!((query.min_level, query.max_level), (0, 0));
     assert_eq!(
         host.play
             .as_ref()
@@ -244,40 +235,28 @@ fn spell_list_filters() -> Result {
         Some(page.clone())
     );
     let link = &host.play.as_ref().ok_or("play")?.link;
-    let projection = model::project(
-        Tab::Spells,
-        &link.quest_panel(),
-        &link.spellbook_state(),
-        &link.spell_catalog_panel(),
-        None,
-    );
-    assert!(projection.rows[0].label.contains("Mending"));
-    assert!(projection.detail.contains("mend"));
+    let (names, detail) = archive::read(&link.spellbook_state(), &link.spell_catalog_panel(), 19);
+    assert_eq!(names, ["Mending"]);
+    assert!(detail.contains("'mend'"));
     oteryn_client_ui::localization::with_language(
         oteryn_client_ui::localization::Language::Pl,
         || {
-            let detail = model::project(
-                Tab::Spells,
-                &link.quest_panel(),
-                &link.spellbook_state(),
-                &link.spell_catalog_panel(),
-                None,
-            )
-            .detail;
-            assert!(detail.contains("Mending / mend"));
-            assert!(detail.contains("Wymaga premium: tak"));
-            assert!(detail.contains("Grupy odnowienia: Leczenie"));
-            assert!(detail.contains("Profesje: Mnich"));
-            assert!(!detail.contains("Eligible now"));
+            let (_, detail) =
+                archive::read(&link.spellbook_state(), &link.spell_catalog_panel(), 19);
+            assert!(detail.contains("Mending\n'mend'"));
+            assert!(detail.contains("Premium: tak"));
+            assert!(detail.contains("Grupa: Leczenie"));
+            assert!(detail.contains("Profesja: Mnich"));
+            assert!(!detail.contains("Available now"));
         },
     );
     let mut refusal = result(Vec::new());
     refusal.status = CommandStatus::Rejected;
     outbox.bevy_journal_spellbook_result(&refusal);
     for (kind, vocation, premium, group) in [
-        (Kind::Vocation, 1, 0, 0),
-        (Kind::Premium, 1, 1, 0),
-        (Kind::Group, 1, 1, 1),
+        (Kind::Vocation(5), 5, 0, 0),
+        (Kind::Premium(1), 5, 1, 0),
+        (Kind::Group(1), 5, 1, 1),
     ] {
         assert!(actions::perform(
             &mut host,
@@ -360,13 +339,7 @@ fn a_long_quest_list_is_one_scrolling_list() -> Result {
         .collect();
     outbox.bevy_journal_quest_state(quests);
     let link = &host.play.as_ref().ok_or("play")?.link;
-    let projection = model::project(
-        Tab::Quests,
-        &link.quest_panel(),
-        &link.spellbook_state(),
-        &link.spell_catalog_panel(),
-        None,
-    );
+    let projection = model::quests(&link.quest_panel(), false);
     assert_eq!(projection.rows.len(), 1024);
     assert_eq!(projection.rows[0].id, model::RowId::Quest(1));
     assert_eq!(projection.rows[1].id, model::RowId::Quest(10));
@@ -463,13 +436,7 @@ fn journal_refusal_keeps_the_error_footer_bounded() -> Result {
         ..result(vec![])
     });
     let link = &host.play.as_ref().ok_or("play")?.link;
-    let projection = model::project(
-        Tab::Quests,
-        &link.quest_panel(),
-        &link.spellbook_state(),
-        &link.spell_catalog_panel(),
-        None,
-    );
+    let projection = model::quests(&link.quest_panel(), false);
     assert_eq!(
         projection.status.lines().count(),
         1,
@@ -509,15 +476,12 @@ fn journal_builds_both_source_shaped_windows_with_real_text_controls() -> Result
         let mut queue = bevy::ecs::world::CommandQueue::default();
         let mut commands = Commands::new(&mut queue, &world);
         let overlay = commands.spawn_empty().id();
-        let built = widgets::build(
-            &mut commands,
-            &skin,
-            overlay,
-            Key { generation: 1, tab },
-            &quest,
-            &book,
-            &catalogue,
-        );
+        let key = Key { generation: 1, tab };
+        let built = if tab == Tab::Quests {
+            widgets::build(&mut commands, &skin, overlay, key, &quest)
+        } else {
+            archive::build(&mut commands, &skin, overlay, key, &book, &catalogue)
+        };
         queue.apply(&mut world);
         if tab == Tab::Quests {
             assert!(
@@ -610,8 +574,6 @@ fn spell_list_cast_sends_intent() -> Result {
     };
     let values = actions::Values {
         search: "mend".into(),
-        minimum: "20".into(),
-        maximum: "200".into(),
     };
     assert!(actions::perform(
         &mut host,
@@ -627,8 +589,7 @@ fn spell_list_cast_sends_intent() -> Result {
     };
     let query = SpellQuery::decode(&command.payload).ok_or("query")?;
     assert_eq!(query.search, "mend");
-    assert_eq!(query.min_level, 20);
-    assert_eq!(query.max_level, 200);
+    assert_eq!((query.min_level, query.max_level), (0, 0));
     assert_eq!(
         host.play
             .as_ref()
@@ -639,15 +600,9 @@ fn spell_list_cast_sends_intent() -> Result {
         Some(page.clone())
     );
     let link = &host.play.as_ref().ok_or("play")?.link;
-    let projection = model::project(
-        Tab::Spells,
-        &link.quest_panel(),
-        &link.spellbook_state(),
-        &link.spell_catalog_panel(),
-        None,
-    );
-    assert!(projection.rows[0].label.contains("Mending"));
-    assert!(projection.detail.contains("mend"));
+    let (names, detail) = archive::read(&link.spellbook_state(), &link.spell_catalog_panel(), 19);
+    assert_eq!(names, ["Mending"]);
+    assert!(detail.contains("'mend'"));
     state.selected_spell = Some(19);
     assert!(actions::perform(
         &mut host,
@@ -727,8 +682,6 @@ fn spell_detail_fields() -> Result {
     };
     let values = actions::Values {
         search: "mend".into(),
-        minimum: "20".into(),
-        maximum: "200".into(),
     };
     assert!(actions::perform(
         &mut host,
@@ -744,8 +697,7 @@ fn spell_detail_fields() -> Result {
     };
     let query = SpellQuery::decode(&command.payload).ok_or("query")?;
     assert_eq!(query.search, "mend");
-    assert_eq!(query.min_level, 20);
-    assert_eq!(query.max_level, 200);
+    assert_eq!((query.min_level, query.max_level), (0, 0));
     assert_eq!(
         host.play
             .as_ref()
@@ -756,28 +708,18 @@ fn spell_detail_fields() -> Result {
         Some(page.clone())
     );
     let link = &host.play.as_ref().ok_or("play")?.link;
-    let projection = model::project(
-        Tab::Spells,
-        &link.quest_panel(),
-        &link.spellbook_state(),
-        &link.spell_catalog_panel(),
-        None,
-    );
-    assert!(projection.rows[0].label.contains("Mending"));
-    assert!(projection.detail.contains("mend"));
+    let (names, detail) = archive::read(&link.spellbook_state(), &link.spell_catalog_panel(), 19);
+    assert_eq!(names, ["Mending"]);
+    assert!(detail.contains("'mend'"));
     for field in [
         "mend",
-        "Level 20",
-        "Mana 15",
-        "Soul 0",
-        "Premium required: true",
-        "Healing",
+        "Level: 20",
+        "Mana / Soul: 15 / 0",
+        "Premium: yes",
+        "Group: Healing",
+        "Vocation: Monk",
     ] {
-        assert!(
-            projection.detail.contains(field),
-            "missing {field}: {}",
-            projection.detail
-        );
+        assert!(detail.contains(field), "missing {field}: {detail}");
     }
     Ok(())
 }

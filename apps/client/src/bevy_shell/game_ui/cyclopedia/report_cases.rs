@@ -490,11 +490,7 @@ fn cyclopedia_gap_0595_renders_occurrence_and_pages_kill_credits() -> TestResult
             app.update();
             activate_label(app, "Kill credits")?;
             rendered(app, "Victim").await?;
-            assert!(
-                texts(app)
-                    .iter()
-                    .any(|text| text.contains("| Final blow |"))
-            );
+            assert!(texts(app).iter().any(|text| text == "Final blow"));
             click(app, Kind::Next)?;
             rendered(app, "Assist").await?;
             Ok(())

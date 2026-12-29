@@ -385,18 +385,21 @@ fn can_add_vip(
     vip.selected && !vip.pending && !lists.vip_names.contains(&name.trim().to_lowercase())
 }
 
+/// What draws a menu: skins, scale, the fields and the one with the focus.
+type MenuLook<'w, 's> = (
+    Res<'w, Skins>,
+    Option<Res<'w, UiScale>>,
+    Query<'w, 's, &'static EditableText>,
+    Res<'w, InputFocus>,
+);
+
 pub(super) fn message_menu(
     event: On<PointerClick>,
     rows: Query<&MessageRow, Without<MirrorRow>>,
     owner: NonSend<HostOwner>,
     guard: ModalGuard,
     mut commands: Commands,
-    (skins, scale, texts, focus): (
-        Res<Skins>,
-        Option<Res<UiScale>>,
-        Query<&EditableText>,
-        Res<InputFocus>,
-    ),
+    (skins, scale, texts, focus): MenuLook<'_, '_>,
     mut state: ResMut<ChatState>,
 ) {
     if event.button != bevy::picking::pointer::PointerButton::Secondary

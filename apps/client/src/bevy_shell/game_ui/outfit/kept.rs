@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 const NAME: &str = "outfit";
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
-struct Kept {
+pub(super) struct Kept {
     floor: bool,
     still: bool,
     no_character: bool,

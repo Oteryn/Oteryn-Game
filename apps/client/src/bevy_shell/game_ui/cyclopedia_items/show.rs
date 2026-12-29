@@ -1,0 +1,333 @@
+//! Writes the client's state into the widgets of the open tab.
+use super::*;
+use crate::bevy_shell::game_ui::{cyclopedia_frame::comma, parts::Combo};
+use bevy::{
+    ecs::system::SystemParam,
+    text::LineBreak,
+    ui::{Checked, InteractionDisabled},
+};
+use oteryn_client_ui::npc_shop::NpcTradeSide;
+
+/// OTClient's classes of an item; the first two are not numbered.
+pub(super) const CLASSES: [&str; 6] = ["All", "None", "Class 1", "Class 2", "Class 3", "Class 4"];
+
+/// Categories whose items are held in one hand or two (`hasHandedFilter`).
+fn weapons(category: &str) -> bool {
+    let name = category.to_lowercase();
+    ["weapon", "wands", "rods", "axes", "clubs", "swords"]
+        .iter()
+        .any(|part| name.contains(part))
+}
+/// Categories whose items have a class (`hasClassificationFilter`).
+fn classed(category: &str) -> bool {
+    let name = category.to_lowercase();
+    weapons(category)
+        || [
+            "armors",
+            "creature products",
+            "helmets",
+            "valuables",
+            "legs",
+            "boots",
+            "shields",
+        ]
+        .iter()
+        .any(|part| name.contains(part))
+}
+
+#[derive(SystemParam)]
+pub(super) struct Widgets<'w, 's> {
+    commands: Commands<'w, 's>,
+    nodes: Query<'w, 's, &'static mut Node>,
+    texts: Query<'w, 's, &'static mut Text>,
+    marks: Query<'w, 's, (Has<Checked>, Has<InteractionDisabled>)>,
+    lists: Query<'w, 's, &'static mut List>,
+    combos: Query<'w, 's, &'static mut Combo>,
+    children: Query<'w, 's, &'static Children>,
+}
+impl Widgets<'_, '_> {
+    fn display(&mut self, entity: Entity, shown: bool) {
+        let display = if shown { Display::Flex } else { Display::None };
+        if let Ok(mut node) = self.nodes.get_mut(entity)
+            && node.display != display
+        {
+            node.display = display;
+        }
+    }
+    fn text(&mut self, entity: Entity, value: &str) {
+        if let Ok(mut text) = self.texts.get_mut(entity)
+            && text.0 != value
+        {
+            value.clone_into(&mut text.0);
+        }
+    }
+    fn mark(&mut self, entity: Entity, checked: bool, enabled: bool) {
+        let Ok((was_checked, _)) = self.marks.get(entity) else {
+            return;
+        };
+        if was_checked != checked {
+            if checked {
+                self.commands.entity(entity).try_insert(Checked);
+            } else {
+                self.commands.entity(entity).try_remove::<Checked>();
+            }
+        }
+        self.enable(entity, enabled);
+    }
+    fn enable(&mut self, entity: Entity, enabled: bool) {
+        if let Ok((_, was_disabled)) = self.marks.get(entity)
+            && was_disabled == enabled
+        {
+            if enabled {
+                self.commands
+                    .entity(entity)
+                    .try_remove::<InteractionDisabled>();
+            } else {
+                self.commands.entity(entity).try_insert(InteractionDisabled);
+            }
+        }
+    }
+    /// The caption of a check box is the text beside its mark.
+    fn relabel(&mut self, row: Entity, value: &str) {
+        let children: Vec<Entity> = self
+            .children
+            .get(row)
+            .map(|children| children.iter().collect())
+            .unwrap_or_default();
+        for child in children {
+            self.text(child, value);
+        }
+    }
+}
+
+pub(super) fn show(owner: NonSend<HostOwner>, mut state: ResMut<State>, mut widgets: Widgets) {
+    let (Some(view), Some(play)) = (state.view, &owner.play) else {
+        return;
+    };
+    let state = &mut *state;
+    let mut panel = play.link.inspection_panel();
+    let current = drive::loaded(&panel).filter(|loaded| *loaded == state.want);
+    if state.categories != panel.catalogue_query_categories {
+        state
+            .categories
+            .clone_from(&panel.catalogue_query_categories);
+        if let Ok(mut list) = widgets.lists.get_mut(view.categories) {
+            list.show(state.categories.len(), None);
+        }
+    }
+    let category = state
+        .categories
+        .iter()
+        .position(|name| *name == state.want.category);
+    if let Ok(mut list) = widgets.lists.get_mut(view.categories)
+        && list.selected() != category
+    {
+        list.select(category);
+    }
+    state.filters.project(&mut panel, &play.link);
+    let rows: Vec<(u32, String)> = if current.is_some() && !state.want.is_empty() {
+        panel
+            .catalogue
+            .values()
+            .map(|item| (item.definition_ref, item.name.clone()))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let changed = rows != state.rows || std::mem::take(&mut state.repaint);
+    state.rows = rows;
+    if changed {
+        // The cells tell again which rows are in view.
+        state.at_end = false;
+    }
+    if state.choose_first
+        && let Some((id, _)) = state.rows.first()
+    {
+        let id = *id;
+        state.choose(id);
+    }
+    let chosen = state
+        .chosen
+        .as_ref()
+        .and_then(|chosen| state.rows.iter().position(|(id, _)| *id == chosen.id));
+    if let Ok(mut list) = widgets.lists.get_mut(view.items) {
+        if changed {
+            list.show(state.rows.len(), chosen);
+        } else if list.selected() != chosen {
+            list.select(chosen);
+        }
+    }
+    let waiting = !state.want.is_empty() && (current.is_none() || panel.pending);
+    widgets.text(
+        view.notice,
+        if !state.notice.is_empty() {
+            state.notice.as_str()
+        } else if state.rows.is_empty() && !state.want.is_empty() {
+            if waiting {
+                caption("Waiting for the server")
+            } else {
+                caption("No items found")
+            }
+        } else {
+            ""
+        },
+    );
+    let filters = state.filters;
+    let handed = weapons(&state.want.category);
+    for (entity, checked, enabled) in [
+        (view.level, filters.level, true),
+        (view.vocation, filters.vocation, true),
+        (view.one_hand, filters.hands == 1, handed),
+        (view.two_hands, filters.hands == 2, handed),
+    ] {
+        widgets.mark(entity, checked, enabled);
+    }
+    widgets.enable(view.class, classed(&state.want.category));
+    let class = filters.class.map_or(0, |class| usize::from(class) + 1);
+    if let Ok(mut combo) = widgets.combos.get_mut(view.class)
+        && combo.selected != class
+    {
+        combo.selected = class;
+    }
+}
+
+/// The right side: the details, prices and check boxes of the chosen item.
+pub(super) fn values(
+    owner: NonSend<HostOwner>,
+    skins: Res<Skins>,
+    mut state: ResMut<State>,
+    mut widgets: Widgets,
+    mut fields: Query<&mut EditableText>,
+    mut shown: Local<Option<(Entity, u32, usize, bool)>>,
+) {
+    let (Some(view), Some(play)) = (state.view, &owner.play) else {
+        return;
+    };
+    let link = &play.link;
+    let Some(chosen) = state.chosen.clone() else {
+        return;
+    };
+    widgets.display(view.empty, false);
+    widgets.display(view.info, true);
+    widgets.display(view.source, true);
+    widgets.display(view.picture, true);
+    let details = chosen.item.as_ref();
+    let wanted = Some((
+        view.overlay,
+        chosen.id,
+        chosen.drops.len(),
+        details.is_some(),
+    ));
+    if *shown != wanted {
+        let other =
+            shown.is_none_or(|(overlay, id, ..)| overlay != view.overlay || id != chosen.id);
+        *shown = wanted;
+        let mut lines: Vec<String> = details.map_or_else(
+            || vec![caption("Status: Loading, please wait...").to_owned()],
+            |item| {
+                let facts = item
+                    .attributes
+                    .iter()
+                    .filter(|(key, _)| {
+                        !key.eq_ignore_ascii_case("category") && key != "Drop sources"
+                    })
+                    .map(|(key, value)| format!("{}: {value}", caption(key)));
+                std::iter::once(item.name.clone()).chain(facts).collect()
+            },
+        );
+        if !chosen.drops.is_empty() {
+            lines.push(format!(
+                "{}: {}",
+                caption("Dropped by"),
+                chosen.drops.join(", ")
+            ));
+        }
+        rows(&mut widgets.commands, &skins, view.details, &lines);
+        if other && let Ok(mut field) = fields.get_mut(view.own) {
+            let own = Prices::read(link, chosen.id, false).own;
+            field
+                .editor_mut()
+                .set_text(&own.map(|value| value.to_string()).unwrap_or_default());
+        }
+    }
+    let market = state.market.contains(&chosen.id);
+    let prices = Prices::read(link, chosen.id, market);
+    widgets.text(view.market, &comma(prices.market.unwrap_or(0)));
+    widgets.text(view.result, &comma(prices.result().unwrap_or(0)));
+    let shop = link.npc_shop_panel();
+    for (area, side) in [
+        (view.sell, NpcTradeSide::Sell),
+        (view.buy, NpcTradeSide::Buy),
+    ] {
+        // The server names the offers of the merchant the player talks to, no others.
+        let offers: Vec<String> = shop
+            .live
+            .quotes()
+            .into_iter()
+            .filter(|quote| quote.item == chosen.id && quote.side == side)
+            .map(|quote| {
+                format!(
+                    "{} {}, {}",
+                    comma(u64::from(quote.price)),
+                    caption("gold"),
+                    play.view
+                        .inspection_requester_name(quote.npc)
+                        .unwrap_or_else(|| caption("this merchant"))
+                )
+            })
+            .collect();
+        let text = offers.join("\n");
+        widgets.text(area, &text);
+    }
+    let (analyser, tracked, excluded) = link.catalogue_loot_options(Some(chosen.id));
+    let loot = link.quick_loot_panel();
+    let mode = loot_mode(&loot);
+    let listed = match &loot.pending {
+        Some(LootAction::Add { definition, .. }) if *definition == chosen.id => true,
+        Some(LootAction::Remove { definition, .. }) if *definition == chosen.id => false,
+        _ => match mode {
+            Mode::Skip => loot.skipped.contains(&chosen.id),
+            Mode::Accept => loot.accepted.contains(&chosen.id),
+        },
+    };
+    widgets.mark(view.npc, !market, analyser);
+    widgets.mark(view.average, market, analyser);
+    widgets.mark(view.track, tracked, analyser);
+    widgets.mark(view.sale, excluded, true);
+    widgets.mark(view.loot, listed, loot.selected && loot.pending.is_none());
+    widgets.enable(view.manage, loot.selected);
+    widgets.relabel(
+        view.loot,
+        caption(match mode {
+            Mode::Skip => "Skip when Quick Looting",
+            Mode::Accept => "Loot when Quick Looting",
+        }),
+    );
+    // A refused price or edit says why.
+    if state.notice.is_empty() && prices.market.is_none() && chosen.priced {
+        let details = link.market_panel().details;
+        if details.pending.is_none()
+            && let Some(feedback) = details.feedback
+        {
+            state.notice = feedback.into();
+        }
+    }
+}
+
+fn rows(commands: &mut Commands, skins: &Skins, area: Entity, lines: &[String]) {
+    commands.entity(area).despawn_children();
+    for line in lines {
+        commands
+            .spawn((
+                source::text(line.clone(), source::font(skins.font.clone(), false)),
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    padding: UiRect::axes(px(3.), px(4.)),
+                    ..default()
+                },
+                ChildOf(area),
+            ))
+            .try_insert(TextLayout::linebreak(LineBreak::WordOrCharacter));
+    }
+}

@@ -1,12 +1,12 @@
+use super::exchange::{Reservation, enqueue};
 use crate::combat_input::PlayCommand;
 use crate::play::{
     PlayLink,
-    mailbox::{Mailbox, lock},
     activity_scope::PanelRead,
+    mailbox::{Mailbox, lock},
 };
 use oteryn_client_ui::house::{parse_ownership_date, sale::Confirmation};
 use tokio::sync::mpsc::UnboundedSender;
-use super::exchange::{Reservation, enqueue};
 /// The House sale actions that carry terms.
 const SCHEDULE_MOVE_OUT: u8 = 1;
 const OFFER_TRANSFER: u8 = 3;
@@ -18,7 +18,13 @@ pub(in crate::play) fn page(
     let mut prepared = mailbox.properties.house.ownership.clone();
     match prepared.page(direction) {
         Ok(command) => {
-            enqueue(mailbox, commands, command, Reservation::Ownership(Box::new(prepared)), false);
+            enqueue(
+                mailbox,
+                commands,
+                command,
+                Reservation::Ownership(Box::new(prepared)),
+                false,
+            );
         }
         Err(error) => mailbox.properties.house.ownership.model.feedback = error.into(),
     }
@@ -83,7 +89,13 @@ pub(in crate::play) fn confirm(
     let mut prepared = mailbox.properties.house.ownership.clone();
     match prepared.model.confirm(review, accepted) {
         Ok(Some(command)) => {
-            enqueue(mailbox, commands, command, Reservation::Ownership(Box::new(prepared)), true);
+            enqueue(
+                mailbox,
+                commands,
+                command,
+                Reservation::Ownership(Box::new(prepared)),
+                true,
+            );
         }
         Ok(None) => mailbox.properties.house.ownership = prepared,
         Err(error) => mailbox.properties.house.ownership.model.feedback = error.into(),
@@ -124,11 +136,16 @@ impl PlayLink {
         let house = &mailbox.properties.house;
         let live = &house.ownership;
         let cursor = displayed.page_cursor(direction);
-        if !mailbox.world_input_blocked() && !mailbox.scope_initialize && !mailbox.activity_reset_commands
+        if !mailbox.world_input_blocked()
+            && !mailbox.scope_initialize
+            && !mailbox.activity_reset_commands
             && house.activity_revision == revision
-            && live.open && live.model.available() && !live.model.pending()
+            && live.open
+            && live.model.available()
+            && !live.model.pending()
             && live.current_cursor() == displayed.current_cursor()
-            && cursor.is_some() && live.page_cursor(direction) == cursor
+            && cursor.is_some()
+            && live.page_cursor(direction) == cursor
         {
             page(&mut mailbox, &self.commands, direction);
             return mailbox.properties.house.ownership.model.pending();

@@ -5,8 +5,8 @@ use bevy::{
     ui_widgets::Button,
 };
 
-/// What a picture shows. There is no variant for a bare item definition: the client has no list
-/// from definition to appearance, so the server's message must carry the appearance.
+/// What a picture shows. The client has no list from a numeric item definition to an appearance,
+/// so the server's message must carry the appearance or the item's key.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub(in crate::bevy_shell::game_ui) enum Picture {
     /// Nothing, for a tab without an icon or an empty slot.
@@ -38,12 +38,11 @@ pub(in crate::bevy_shell::game_ui) enum Picture {
 }
 
 impl Picture {
-    /// The item behind a content key such as `oteryn:item.tibia.i3447`: the number is the item's
-    /// appearance. Any other key has no picture.
+    /// The item of a content key such as `oteryn:item.tibia.i3447`, looked up in the client's item
+    /// catalogue. A key without a Tibia number, or an unknown one, has no picture.
     pub(in crate::bevy_shell::game_ui) fn item_key(key: &str, count: u32) -> Self {
-        key.strip_prefix("oteryn:item.tibia.i")
-            .filter(|id| id.bytes().all(|byte| byte.is_ascii_digit()))
-            .and_then(|id| id.parse().ok())
+        crate::play::PlayLink::key_definition(key)
+            .and_then(crate::play::PlayLink::definition_appearance)
             .map_or(Self::Unknown, |appearance| Self::Item { appearance, count })
     }
 }

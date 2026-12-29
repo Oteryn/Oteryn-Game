@@ -89,23 +89,56 @@ fn achievement_response(
     )?;
     Ok(())
 }
+/// Clicks a control. Closing goes through the frame's button and a place through its check box.
 fn click(app: &mut App, kind: Kind) -> TestResult {
-    let entity = app
+    if kind == Kind::Close {
+        let entity = app
+            .world_mut()
+            .query_filtered::<Entity, With<super::cyclopedia_frame::Close>>()
+            .iter(app.world())
+            .next()
+            .ok_or("frame close button absent")?;
+        app.world_mut().trigger(Activate { entity });
+        app.update();
+        return Ok(());
+    }
+    let (entity, checked) = app
         .world_mut()
-        .query::<(Entity, &Control)>()
+        .query::<(Entity, &Control, Has<bevy::ui::Checked>)>()
         .iter(app.world())
-        .find_map(|(entity, control)| (control.kind == kind).then_some(entity))
+        .find_map(|(entity, control, checked)| (control.kind == kind).then_some((entity, checked)))
         .ok_or("control absent")?;
-    app.world_mut().trigger(Activate { entity });
+    if matches!(kind, Kind::HoldingsLocation(_)) {
+        app.world_mut().trigger(bevy::ui_widgets::ValueChange {
+            source: entity,
+            value: !checked,
+            is_final: true,
+        });
+    } else {
+        app.world_mut().trigger(Activate { entity });
+    }
     app.update();
     Ok(())
 }
+/// Every text; a line of a label and its value also as "label: value".
 fn texts(app: &mut App) -> Vec<String> {
-    app.world_mut()
+    let mut texts: Vec<String> = app
+        .world_mut()
         .query::<&Text>()
         .iter(app.world())
         .map(|t| t.0.clone())
-        .collect()
+        .collect();
+    let lines: Vec<String> = app
+        .world_mut()
+        .query::<&Children>()
+        .iter(app.world())
+        .filter_map(|children| {
+            let mut cells = children.iter().filter_map(|c| app.world().get::<Text>(c));
+            Some(format!("{}: {}", cells.next()?.0, cells.next()?.0))
+        })
+        .collect();
+    texts.extend(lines);
+    texts
 }
 #[test]
 fn cyclopedia_tab_requests_data() -> TestResult {
@@ -162,7 +195,7 @@ fn parent_of_caption(app: &mut App, caption: &str) -> Option<Entity> {
 #[test]
 fn cyclopedia_character_tabs_include_titles() -> TestResult {
     let (mut app, _, _) = fixture()?;
-    let button = parent_of_caption(&mut app, "Titles").ok_or("Titles tab missing")?;
+    let button = parent_of_caption(&mut app, "Character Titles").ok_or("Titles tab missing")?;
     assert!(app.world().get::<Control>(button).is_some());
     Ok(())
 }
@@ -179,7 +212,7 @@ fn cyclopedia_titles_tab_shows_form_and_sends_select_request() -> TestResult {
     response(&outbox, vec![]);
     app.update();
 
-    let button = parent_of_caption(&mut app, "Titles").ok_or("Titles tab missing")?;
+    let button = parent_of_caption(&mut app, "Character Titles").ok_or("Titles tab missing")?;
     app.world_mut().trigger(Activate { entity: button });
     app.update();
     assert!(texts(&mut app).iter().any(|text| text == "Search"));
@@ -273,7 +306,7 @@ fn cyclopedia_renders_general_stats() -> TestResult {
     let rows = texts(&mut app);
     for expected in [
         "Level: 42",
-        "Experience: 987654",
+        "Experience: 987,654",
         "Health (last saved): 444",
         "Mana (last saved): 222",
         "Stamina: 2:05",
@@ -314,10 +347,8 @@ fn cyclopedia_death_rows() -> TestResult {
     app.update();
     let rows = texts(&mut app);
     assert!(
-        rows.iter().any(|row| row.contains("1700000000123")
-            && row.contains("Died by a dragon")
-            && row.contains("dragon")
-            && row.contains("41")),
+        rows.iter()
+            .any(|row| row == "2023-11-14 22:13:20 UTC: Died by a dragon"),
         "{rows:?}"
     );
     Ok(())
@@ -373,13 +404,7 @@ fn cyclopedia_renders_item_and_appearance_names_from_replies() -> TestResult {
         .map_err(|_| "encode items")?,
     );
     app.update();
-    assert!(
-        texts(&mut app)
-            .iter()
-            .any(|row| row.contains("oteryn:item/sword")
-                && row.contains("Inventory: 1")
-                && row.contains("Inbox: 4"))
-    );
+    assert!(texts(&mut app).iter().any(|row| row == "sword: 10"));
     click(&mut app, Kind::HoldingsLayout)?;
     assert!(
         app.world_mut()
@@ -389,9 +414,10 @@ fn cyclopedia_renders_item_and_appearance_names_from_replies() -> TestResult {
                 && node.display == Display::Grid)
     );
     assert!(
-        texts(&mut app)
-            .iter()
-            .any(|row| row.contains("oteryn:item/sword"))
+        app.world_mut()
+            .query::<&super::parts::HoverText>()
+            .iter(app.world())
+            .any(|hover| hover.0 == "sword\n10")
     );
     click(&mut app, Kind::HoldingsLayout)?;
     assert!(commands.try_recv().is_err());
@@ -745,25 +771,6 @@ fn subject_navigation_opens_items_and_returns_to_character() -> TestResult {
             from == Subject::Items
         );
     }
-    click(&mut app, Kind::Encyclopedia)?;
-    let back = app
-        .world_mut()
-        .query::<(Entity, &SubjectButton)>()
-        .iter(app.world())
-        .find_map(|(e, b)| (b.from == Subject::Items && b.to == Destination::Back).then_some(e))
-        .ok_or("previous subject")?;
-    app.world_mut().trigger(Activate { entity: back });
-    app.update();
-    assert!(
-        app.world()
-            .non_send::<HostOwner>()
-            .play
-            .as_ref()
-            .ok_or("play")?
-            .link
-            .cyclopedia_character_panel()
-            .open
-    );
     Ok(())
 }
 
@@ -813,7 +820,7 @@ fn magical_archive_subject_opens_the_spellbook_and_returns_to_character() -> Tes
             assert!(
                 texts(&mut app)
                     .iter()
-                    .any(|text| text == "Spellbook — Magical Archive")
+                    .any(|text| text == "Spell / Rune Information")
             );
         }
     }
@@ -828,6 +835,9 @@ mod batch33_filters;
 
 #[path = "layout_scroll_cases.rs"]
 mod layout_scroll_cases;
+
+#[path = "character_cases.rs"]
+mod character_cases;
 
 #[path = "opening_cases.rs"]
 mod opening_cases;

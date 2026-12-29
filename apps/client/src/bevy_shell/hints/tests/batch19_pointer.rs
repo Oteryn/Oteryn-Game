@@ -18,6 +18,9 @@ const RAT: [i32; 2] = [102, 99];
 const WOLF: [i32; 2] = [98, 101];
 const EMPTY: [i32; 2] = [102, 101];
 
+/// Finds a mark in the client.
+type Find = fn(&mut App) -> Option<Entity>;
+
 fn at([x, y]: [i32; 2]) -> TileCoord {
     TileCoord::new(x, y)
 }
@@ -97,7 +100,7 @@ fn the_hovered_thing_lights_up_and_its_tile_has_a_crosshair_while_the_options_ar
                     let play = owner.play.as_ref().ok_or("play")?;
                     play.view.scene().view().tile_px() as f32
                 };
-                let marks: [(_, fn(&mut App) -> Option<Entity>); 2] = [
+                let marks: [(&str, Find); 2] = [
                     ("the lit creature", mark::<marks::TargetHighlight>),
                     ("the crosshair", mark::<marks::TileCrosshair>),
                 ];

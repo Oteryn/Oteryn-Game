@@ -1,16 +1,16 @@
 use super::otui;
 use crate::bevy_shell::owner::BossTab;
 // Shared subject selector for the live Cyclopedia windows.
-use super::{feature_dialogs::houses::HouseWindow, modal::ModalGuard};
+use super::{feature_dialogs::houses::HouseWindow, modal::ModalGuard, parts::HoverText};
 use crate::bevy_shell::{
     owner::{HostOwner, Phase},
     ui::{Control, Skins, toolbar::open_toolbar},
 };
-use bevy::{prelude::*, ui_widgets::Activate};
+use bevy::{prelude::*, ui::InteractionDisabled, ui_widgets::Activate};
 use oteryn_client_ui::localization::{Language, current, translate};
 use oteryn_client_ui_bevy as source;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Subject {
     Charms,
     Bestiary,
@@ -204,28 +204,8 @@ fn activate(
         page.0 = to == Subject::Charms;
     }
     let same_book = book(button.from) && book(to);
-    match button.from {
-        Subject::Character => {
-            play.link
-                .window_toggle("0199-cyclopedia-character-open", &[]);
-        }
-        Subject::Items => play.link.item_catalogue_set_open(false),
-        Subject::Bestiary | Subject::Charms => {
-            if !same_book {
-                play.link.bestiary_close()
-            }
-        }
-        Subject::MagicalArchive => play.link.spellbook_set_open(false),
-        Subject::Map => play.link.cyclopedia_atlas_close(),
-        Subject::Bosstiary => {
-            open_toolbar(&mut owner, Control::Panel("bosstiary"));
-        }
-        Subject::Houses => {
-            if let Some(h) = houses.as_mut() {
-                h.navigate(false, button.generation);
-                play.link.cancel_house_ownership_open_read();
-            }
-        }
+    if !same_book {
+        close_tab(&mut owner, houses.as_deref_mut(), button.from);
     }
     let Some(play) = &owner.play else { return };
     match to {
@@ -270,6 +250,31 @@ fn activate(
     }
 }
 
+/// Closes the open tab, as the footer's Close button and a change of the tab do.
+pub(super) fn close_tab(owner: &mut HostOwner, houses: Option<&mut HouseWindow>, from: Subject) {
+    let generation = owner.generation();
+    let Some(play) = &owner.play else { return };
+    match from {
+        Subject::Character => {
+            play.link
+                .window_toggle("0199-cyclopedia-character-open", &[]);
+        }
+        Subject::Items => play.link.item_catalogue_set_open(false),
+        Subject::Bestiary | Subject::Charms => play.link.bestiary_close(),
+        Subject::MagicalArchive => play.link.spellbook_set_open(false),
+        Subject::Map => play.link.cyclopedia_atlas_close(),
+        Subject::Bosstiary => {
+            open_toolbar(owner, Control::Panel("bosstiary"));
+        }
+        Subject::Houses => {
+            if let Some(houses) = houses {
+                houses.navigate(false, generation);
+                play.link.cancel_house_ownership_open_read();
+            }
+        }
+    }
+}
+
 impl Subject {
     fn is_open(self, owner: &HostOwner, houses: Option<&HouseWindow>) -> bool {
         let Some(play) = &owner.play else {
@@ -288,15 +293,44 @@ impl Subject {
         }
     }
 }
+#[allow(clippy::too_many_arguments)] // The tabs, their buttons and the history live apart.
 pub(super) fn update_history(
-    owner: NonSend<HostOwner>,
-    houses: Option<Res<HouseWindow>>,
+    mut owner: NonSendMut<HostOwner>,
+    mut houses: Option<ResMut<HouseWindow>>,
     mut history: ResMut<History>,
     mut charms: Option<ResMut<CharmPage>>,
-    mut buttons: Query<(&SubjectButton, &mut Node)>,
+    buttons: Query<(Entity, &SubjectButton, Has<InteractionDisabled>)>,
+    mut commands: Commands,
     mut captions: Query<(&Destination, &mut Text)>,
     mut previous_language: Local<Option<Language>>,
+    mut shown: Local<Vec<Subject>>,
 ) {
+    // One window shows one tab: a tab opened from outside it replaces the open one.
+    let tabs = [
+        Subject::Character,
+        Subject::Items,
+        Subject::Bestiary,
+        Subject::MagicalArchive,
+        Subject::Map,
+        Subject::Houses,
+        Subject::Bosstiary,
+    ];
+    shown.retain(|tab| tab.is_open(&owner, houses.as_deref()));
+    if let Some(opened) = tabs
+        .into_iter()
+        .find(|tab| !shown.contains(tab) && tab.is_open(&owner, houses.as_deref()))
+    {
+        for old in shown.drain(..) {
+            close_tab(&mut owner, houses.as_deref_mut(), old);
+            let old = if old == Subject::Bestiary && charms.as_ref().is_some_and(|page| page.0) {
+                Subject::Charms
+            } else {
+                old
+            };
+            history.visit(owner.generation(), old, opened);
+        }
+        shown.push(opened);
+    }
     if let Some(page) = charms.as_mut()
         && page.0
         && !Subject::Charms.is_open(&owner, houses.as_deref())
@@ -321,15 +355,13 @@ pub(super) fn update_history(
     {
         *history = History::default();
     }
-    for (button, mut node) in &mut buttons {
+    for (entity, button, disabled) in &buttons {
         if button.to == Destination::Back {
-            let display = if history.current == Some(button.from) && !history.previous.is_empty() {
-                Display::Flex
-            } else {
-                Display::None
-            };
-            if node.display != display {
-                node.display = display;
+            let empty = history.current != Some(button.from) || history.previous.is_empty();
+            if empty && !disabled {
+                commands.entity(entity).try_insert(InteractionDisabled);
+            } else if !empty && disabled {
+                commands.entity(entity).try_remove::<InteractionDisabled>();
             }
         }
     }
@@ -455,6 +487,32 @@ pub(super) fn icon_bar(
     from: Subject,
     boss: Option<BossTab>,
 ) {
+    tab_icons(commands, skin, parent, generation, from, boss);
+    commands.spawn((
+        ChildOf(parent),
+        StripLabel(Hint::Local("", "")),
+        source::text("", source::font(skin.font.clone(), false)),
+        Node {
+            flex_grow: 1.,
+            min_width: px(0.),
+            height: px(16.),
+            overflow: Overflow::clip(),
+            margin: UiRect::left(px(4.)),
+            ..default()
+        },
+    ));
+    spawn_back(commands, skin, parent, generation, from);
+}
+
+/// The nine tab icons in OTClient's order; the open tab is wide and shows its name.
+pub(super) fn tab_icons(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    generation: u64,
+    from: Subject,
+    boss: Option<BossTab>,
+) {
     use Subject::*;
     // The local encounter action follows the nine source tabs.
     for id in otui::CYCLO_ROUTES
@@ -477,6 +535,9 @@ pub(super) fn icon_bar(
                 }];
                 let button =
                     strip_icon(commands, parent, skin, key, short, hint, boss == Some(tab));
+                commands
+                    .entity(button)
+                    .try_insert(HoverText(hint.caption(current()).into()));
                 if boss.is_some() {
                     super::bosstiary::bind_tab(commands, button, generation, tab);
                 } else {
@@ -506,6 +567,9 @@ pub(super) fn icon_bar(
             Hint::Page(to),
             from == subject,
         );
+        commands
+            .entity(button)
+            .try_insert(HoverText(to.caption(current()).into()));
         if from == subject {
             commands
                 .entity(button)
@@ -521,23 +585,21 @@ pub(super) fn icon_bar(
                 .observe(activate);
         }
     }
-    commands.spawn((
-        ChildOf(parent),
-        StripLabel(Hint::Local("", "")),
-        source::text("", source::font(skin.font.clone(), false)),
-        Node {
-            flex_grow: 1.,
-            min_width: px(0.),
-            height: px(16.),
-            overflow: Overflow::clip(),
-            margin: UiRect::left(px(4.)),
-            ..default()
-        },
-    ));
+}
+
+/// The Back button; it is disabled while no tab was left in this window.
+pub(super) fn spawn_back(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    generation: u64,
+    from: Subject,
+) -> Entity {
     let back = commands
         .spawn((
             ChildOf(parent),
-            source::button(skin.buttons.clone(), 72.),
+            source::button(skin.buttons.clone(), 46.),
+            InteractionDisabled,
             SubjectButton {
                 generation,
                 from,
@@ -551,6 +613,7 @@ pub(super) fn icon_bar(
         Destination::Back,
         source::button_caption(Destination::Back.caption(current()), skin.font.clone()),
     ));
+    back
 }
 /// Navigation strip icons with their interaction state.
 type StripIcons<'w, 's> = Query<

@@ -1,13 +1,17 @@
 //! Character Cyclopedia over the retained capability-199 owner and confirmed rows.
 pub(super) mod artwork;
+mod draw;
+mod holdings;
+mod inspect;
 mod rows;
+mod side;
+mod stats;
 mod widgets;
 use super::{
     super::{
         owner::{HostOwner, Phase},
         ui::Skins,
     },
-    GameModal,
     modal::ModalGuard,
 };
 use bevy::{input_focus::InputFocus, prelude::*, ui_widgets::Activate};
@@ -204,10 +208,13 @@ pub(super) struct Control {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
+    /// Opens or closes a group of the category column.
+    Group(Group),
+    /// Shows the outfit in place of the equipment, or the equipment again.
+    Outfit,
     /// Toggles the public visibility of one of the player's own earned badges.
     BadgeVisibility(u8),
     BadgeFilter(BadgeFilter),
-    Encyclopedia,
     Wheel,
     XpBoost,
     Blessings,
@@ -215,15 +222,70 @@ pub(super) enum Kind {
     GallerySource(Option<oteryn_client_runtime::cyclopedia_character::gallery::owned::Source>),
     HoldingsLayout,
     HoldingsFilter,
-    HoldingsLocation(Option<Location>),
+    HoldingsLocation(Location),
     Tab(Tab),
     Refresh,
     Previous,
     Next,
     Close,
 }
+/// A category with subcategories; one is open at a time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Group {
+    #[default]
+    General,
+    Battle,
+    Appearances,
+    /// None is open.
+    Closed,
+}
+impl Group {
+    pub(super) fn of(tab: Tab) -> Self {
+        match tab {
+            Tab::General
+            | Tab::Badges
+            | Tab::Character(
+                CharacterTab::GeneralStats
+                | CharacterTab::Offence
+                | CharacterTab::Defence
+                | CharacterTab::Misc,
+            ) => Self::General,
+            Tab::KillCredits
+            | Tab::Character(CharacterTab::RecentDeaths | CharacterTab::RecentPvpKills) => {
+                Self::Battle
+            }
+            Tab::Familiars | Tab::Character(CharacterTab::Appearances) => Self::Appearances,
+            Tab::Items
+            | Tab::Titles
+            | Tab::Character(
+                CharacterTab::Achievements | CharacterTab::StoreSummary | CharacterTab::Inspection,
+            ) => Self::Closed,
+        }
+    }
+}
 #[derive(Component)]
 pub(super) struct HoldingsSearch;
+
+/// The places of the item summary, in the order of their check boxes and of a row's quantities.
+type Places = [bool; 4];
+/// `selectItems` of the reference opens the summary with the inventory alone.
+const INVENTORY: Places = [true, false, false, false];
+/// The server filters by one place or by none; the rows of several places are added up here.
+fn server_place(places: Places) -> Option<Location> {
+    let mut checked = holdings::PLACES
+        .into_iter()
+        .zip(places)
+        .filter_map(|(place, checked)| checked.then_some(place));
+    checked.next().filter(|_| checked.next().is_none())
+}
+/// A change of the check boxes or of the search whose answer is still on its way.
+#[derive(Clone, Copy)]
+struct Asked {
+    edit_generation: u64,
+    places: Places,
+    /// The refusal known before the question.
+    refused: Option<u64>,
+}
 #[derive(Resource, Default)]
 struct State {
     generation: u64,
@@ -234,6 +296,13 @@ struct State {
     displayed_tab: Tab,
     initial_request_pending: bool,
     grid: bool,
+    group: Group,
+    outfit: bool,
+    /// The places whose amounts the rows add up.
+    places: Places,
+    asked: Option<Asked>,
+    /// The search text sent last; another text in the field is sent by itself.
+    submitted: String,
     projection_dirty: bool,
     language: Option<oteryn_client_ui::localization::Language>,
     snapshot: Option<CyclopediaCharacterPanel>,
@@ -281,11 +350,7 @@ fn track_holdings_edits(
 }
 
 fn has_pending_edit(editor: &bevy::text::EditableText) -> bool {
-    editor.pending_paste.is_some()
-        || editor
-            .pending_edits
-            .iter()
-            .any(bevy::text::TextEdit::is_destructive)
+    crate::bevy_shell::pending_text::editing(editor)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SystemSet)]
@@ -296,6 +361,7 @@ pub(super) fn install(app: &mut App) {
     app.init_resource::<super::cyclopedia_navigation::CharmPage>()
         .init_resource::<super::cyclopedia_navigation::History>()
         .add_systems(Last, super::cyclopedia_navigation::update_history)
+        .add_systems(Update, super::cyclopedia_frame::balances)
         .init_resource::<State>()
         .add_message::<bevy::input::keyboard::KeyboardInput>()
         .add_systems(
@@ -330,7 +396,7 @@ fn project(
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,
     mut state: ResMut<State>,
-    mut focus: ResMut<InputFocus>,
+    (mut focus, icons): (ResMut<InputFocus>, Option<Res<super::art::LocalIcons>>),
     parents: Query<&ChildOf>,
     mut search: Query<(Entity, &mut bevy::text::EditableText), With<HoldingsSearch>>,
 ) {
@@ -385,6 +451,8 @@ fn project(
         state.pending_filter = None;
         state.generation = owner.generation();
         state.tab = Tab::default();
+        state.group = Group::default();
+        state.outfit = false;
         state.grid = false;
         state.xp_unavailable = false;
     }
@@ -396,6 +464,10 @@ fn project(
     };
     if state.widgets.is_none() {
         state.initial_request_pending = true;
+        state.places = INVENTORY;
+        state.asked = None;
+        state.submitted.clear();
+        state.draft.text = Some(String::new());
     }
     if state.initial_request_pending
         && panel.selected
@@ -404,6 +476,18 @@ fn project(
         play.link.cyclopedia_visible_tab(state.tab.feedback_tab());
         state.initial_request_pending = !play.link.cyclopedia_project_initial_read(intent);
         (panel, holdings_input) = play.link.cyclopedia_character_with_holdings_input();
+    }
+    if let Some(asked) = state.asked {
+        if panel.items.confirmed_edit_generation == Some(asked.edit_generation) {
+            state.places = asked.places;
+            state.asked = None;
+            state.projection_dirty = true;
+        } else if panel.items.refused_request.is_some()
+            && panel.items.refused_request != asked.refused
+        {
+            state.asked = None;
+            state.projection_dirty = true;
+        }
     }
     // A PostUpdate submission still needs the editor and control from this projection.
     if state.pending_filter.is_some() {
@@ -429,6 +513,14 @@ fn project(
         kind: Kind::Close,
     };
     let xp_unavailable = state.xp_unavailable && tab == Tab::General;
+    let (group, outfit) = (state.group, state.outfit);
+    let own_holdings = panel.holdings_selected && panel.target.is_none();
+    let counted = if own_holdings {
+        state.places
+    } else {
+        [true; 4]
+    };
+    let checked = state.asked.map_or(counted, |asked| asked.places);
     let editor = (tab == Tab::Items).then(|| {
         let confirmed = panel.items.confirmed_edit_generation;
         let new_confirmation = confirmed.is_some()
@@ -443,6 +535,7 @@ fn project(
             if submitted_draft && !has_pending_edit(&editor) {
                 editor.editor_mut().set_text(&panel.items.search);
                 state.draft.text = Some(panel.items.search.clone());
+                state.submitted.clone_from(&panel.items.search);
             }
             commands.entity(entity).remove::<ChildOf>();
             entity
@@ -450,19 +543,21 @@ fn project(
             if submitted_draft || state.draft.text.is_none() {
                 state.draft.text = Some(panel.items.search.clone());
             }
-            let draft = state.draft.text.as_deref().unwrap_or_default();
-            widgets::holdings_editor(&mut commands, &skins, draft)
+            let draft = state.draft.text.clone().unwrap_or_default();
+            state.submitted.clone_from(&draft);
+            holdings::editor(&mut commands, &skins, &draft)
         }
     });
     let widgets = state
         .widgets
-        .get_or_insert_with(|| widgets::build(&mut commands, &skins));
+        .get_or_insert_with(|| widgets::build(&mut commands, &skins, owner.generation()));
     if let Some(content) = widgets.content.take() {
         if focus.get() != editor && inside(focus.get(), content, &parents) {
             focus.clear();
         }
         commands.entity(content).despawn();
     }
+    let facts = stats::Facts::read(&play.link, &panel);
     // Row builders compare reply ownership against the tab being rendered.
     let reserved_tab = panel.tab;
     if let FeedbackTab::Character(tab) = tab.feedback_tab() {
@@ -473,22 +568,26 @@ fn project(
         &skins,
         widgets.panel,
         control,
-        (tab, grid),
         &panel,
-        editor.map(|editor| (editor, holdings_input.1)),
+        &widgets::Scene {
+            tab,
+            grid,
+            group,
+            outfit,
+            checked,
+            counted,
+            facts: &facts,
+            icons: icons.as_deref(),
+            editor,
+            notice: xp_unavailable.then(|| {
+                widgets::localized(
+                    "XP boosts are unavailable in the current Store catalogue.",
+                    "Premie PD są niedostępne w bieżącej ofercie sklepu.",
+                )
+            }),
+        },
     ));
     panel.tab = reserved_tab;
-    if xp_unavailable && let Some(content) = widgets.content {
-        widgets::text(
-            &mut commands,
-            &skins,
-            content,
-            crate::bevy_shell::gameplay_dialogs::popup::context_caption(
-                "XP boosts are unavailable in the current Store catalogue.",
-                "Premie PD są niedostępne w bieżącej ofercie sklepu.",
-            ),
-        );
-    }
     state.language = Some(language);
     state.snapshot = Some(panel);
     state.displayed_tab = tab;
@@ -519,14 +618,26 @@ fn perform(
     {
         return;
     }
-    if control.kind == Kind::Encyclopedia {
-        play.link.window_toggle(WINDOW, &[]);
-        play.link.item_catalogue_open();
-        return;
-    }
-    if control.kind == Kind::Close {
-        play.link.window_toggle(WINDOW, &[]);
-        return;
+    match control.kind {
+        Kind::Close => {
+            play.link.window_toggle(WINDOW, &[]);
+            return;
+        }
+        Kind::Group(group) => {
+            state.group = if state.group == group {
+                Group::Closed
+            } else {
+                group
+            };
+            state.projection_dirty = true;
+            return;
+        }
+        Kind::Outfit => {
+            state.outfit = !state.outfit;
+            state.projection_dirty = true;
+            return;
+        }
+        _ => {}
     }
     let summary_click = control.kind == Kind::Tab(Tab::Items)
         || (control.kind == Kind::Refresh && state.tab == Tab::Items);
@@ -565,9 +676,20 @@ fn perform(
             let entering_titles = tab == Tab::Titles && state.tab != Tab::Titles;
             state.initial_request_pending = false;
             state.tab = tab;
+            state.group = Group::of(tab);
             play.link.cyclopedia_visible_tab(tab.feedback_tab());
             if entering_titles {
                 play.link.request_own_character_title();
+            }
+            if tab == Tab::Items
+                && panel.selected
+                && panel.holdings_selected
+                && panel.target.is_none()
+            {
+                let search = state.draft.text.clone().unwrap_or_default();
+                let places = state.asked.map_or(state.places, |asked| asked.places);
+                submit_holdings(play, state, search, places);
+                return;
             }
             let Some(intent) = tab.intent() else {
                 state.pending_filter = None;
@@ -589,7 +711,12 @@ fn perform(
             }
             return;
         }
-        Kind::Wheel if state.tab == Tab::General => {
+        Kind::Wheel
+            if matches!(
+                state.tab,
+                Tab::General | Tab::Character(CharacterTab::Inspection)
+            ) =>
+        {
             play.link.window_toggle(WINDOW, &[]);
             play.link.open_wheel();
             return;
@@ -655,7 +782,8 @@ fn perform(
         | Kind::Blessings
         | Kind::SpellModifiers
         | Kind::HoldingsLayout
-        | Kind::Encyclopedia
+        | Kind::Group(_)
+        | Kind::Outfit
         | Kind::HoldingsFilter
         | Kind::HoldingsLocation(_) => {
             return;
@@ -673,78 +801,113 @@ fn activate(
     controls: Query<&Control>,
     guard: ModalGuard,
     owner: NonSend<HostOwner>,
-    mut history: ResMut<super::cyclopedia_navigation::History>,
     mut widget: Option<ResMut<super::hud::EquipmentWidget>>,
     mut state: ResMut<State>,
 ) {
     if guard.allows(event.entity)
         && let Ok(control) = controls.get(event.entity)
     {
-        if matches!(
-            control.kind,
-            Kind::HoldingsFilter | Kind::HoldingsLocation(_)
-        ) {
-            state.pending_filter = Some((*control, event.entity));
-        } else {
-            perform(&owner, &mut state, *control, widget.as_deref_mut());
-            if control.kind == Kind::Encyclopedia
-                && let Some(play) = &owner.play
-                && !play.link.cyclopedia_character_panel().open
-                && play.link.inspection_panel().catalogue_open
-            {
-                use super::cyclopedia_navigation::Subject;
-                history.visit(control.generation, Subject::Character, Subject::Items);
-            }
-        }
+        perform(&owner, &mut state, *control, widget.as_deref_mut());
     }
 }
+/// A check box of the item summary was switched.
+fn place_switched(
+    event: On<bevy::ui_widgets::ValueChange<bool>>,
+    controls: Query<&Control>,
+    guard: ModalGuard,
+    mut state: ResMut<State>,
+) {
+    if guard.allows(event.source)
+        && let Ok(control) = controls.get(event.source)
+    {
+        // The search field may still hold edits that Bevy applies in PostUpdate.
+        state.pending_filter = Some((*control, event.source));
+    }
+}
+/// Asks for the summary of `places`, or changes the shown places where the rows already do.
+fn submit_holdings(
+    play: &super::super::owner::ActivePlay,
+    state: &mut State,
+    search: String,
+    places: Places,
+) {
+    let refused = play.link.cyclopedia_character_panel().items.refused_request;
+    state.draft.edit_generation = state.draft.edit_generation.wrapping_add(1);
+    let edit_generation = state.draft.edit_generation;
+    if play
+        .link
+        .cyclopedia_submit_holdings(&search, server_place(places), edit_generation)
+    {
+        state.asked = Some(Asked {
+            edit_generation,
+            places,
+            refused,
+        });
+    }
+    state.submitted = search;
+    state.projection_dirty = true;
+}
+/// Sends the search as the player types, and the check boxes with the text of the field.
 fn finish_filter(
     guard: ModalGuard,
     search: Query<(Entity, &bevy::text::EditableText), With<HoldingsSearch>>,
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
 ) {
-    let Some((control, source)) = state.pending_filter.take() else {
-        return;
-    };
+    let pending = state.pending_filter.take();
     let Some(play) = &owner.play else {
         return;
     };
+    let Ok((field, search)) = search.single() else {
+        return;
+    };
     let panel = play.link.cyclopedia_character_panel();
-    if control.generation != owner.generation()
-        || control.serial != state.serial
+    if state.generation != owner.generation()
+        || pending.is_some_and(|(control, source)| {
+            control.generation != owner.generation()
+                || control.serial != state.serial
+                || !guard.allows(source)
+        })
         || owner.modal_active()
         || !panel.open
         || state.tab != Tab::Items
         || !panel.holdings_selected
         || panel.target.is_some()
-        || !guard.allows(source)
+        || !guard.allows(field)
     {
-        return;
-    }
-    let Ok((field, search)) = search.single() else {
-        return;
-    };
-    if !guard.allows(field) {
         return;
     }
     if has_pending_edit(search) {
-        state.pending_filter = Some((control, source));
+        state.pending_filter = pending;
         return;
     }
-    let location = if let Kind::HoldingsLocation(location) = control.kind {
-        location
-    } else {
-        play.link.cyclopedia_holdings_input().1
+    let text = search.value().to_string();
+    let shown = state.asked.map_or(state.places, |asked| asked.places);
+    let Some((control, _)) = pending else {
+        if text != state.submitted && panel.items.pending_offset.is_none() {
+            state.draft.observe(search);
+            submit_holdings(play, &mut state, text, shown);
+        }
+        return;
     };
     state.draft.observe(search);
-    let draft = state.draft.text.as_deref().unwrap_or_default();
-    if play
-        .link
-        .cyclopedia_submit_holdings(draft, location, state.draft.edit_generation)
-    {
-        state.projection_dirty = true;
+    let mut places = shown;
+    if let Kind::HoldingsLocation(place) = control.kind {
+        places[place as usize] = !places[place as usize];
+        // Another set of several places holds the same rows of the server.
+        if panel.items.page.is_some()
+            && (text.clone(), server_place(places)) == play.link.cyclopedia_holdings_input()
+        {
+            if let Some(asked) = &mut state.asked {
+                asked.places = places;
+            } else {
+                state.places = places;
+            }
+            state.projection_dirty = true;
+            return;
+        }
     }
+    submit_holdings(play, &mut state, text, places);
 }
 fn keyboard(
     mut events: MessageReader<bevy::input::keyboard::KeyboardInput>,

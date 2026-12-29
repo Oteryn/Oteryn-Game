@@ -114,14 +114,23 @@ impl ExchangeProjection for MapExchange {
             &self.command,
             &reply,
         );
-        if matches!(reply.status, oteryn_session::CommandStatus::Accepted | oteryn_session::CommandStatus::DuplicateReplay)
-            && wire::decode_request(self.command.kind, &self.command.payload)
-                .is_ok_and(|intent| matches!(intent.operation, 1..=4))
+        if matches!(
+            reply.status,
+            oteryn_session::CommandStatus::Accepted
+                | oteryn_session::CommandStatus::DuplicateReplay
+        ) && wire::decode_request(self.command.kind, &self.command.payload)
+            .is_ok_and(|intent| matches!(intent.operation, 1..=4))
             && wire::decode_result(&reply.payload).is_ok_and(|result| result.code == 0)
         {
-            let feedback = if current { mailbox.properties.cyclopedia_map.feedback.as_str() }
-                else { tr!("Cyclopedia map updated") };
-            mailbox.connection.notices.confirm(ExchangeSlot::CyclopediaMap, feedback);
+            let feedback = if current {
+                mailbox.properties.cyclopedia_map.feedback.as_str()
+            } else {
+                tr!("Cyclopedia map updated")
+            };
+            mailbox
+                .connection
+                .notices
+                .confirm(ExchangeSlot::CyclopediaMap, feedback);
         }
         if self.speed_after {
             let next = Self {

@@ -1,7 +1,7 @@
-#[path = "input/exchange.rs"]
-mod exchange;
 #[path = "input/atlas.rs"]
 pub(in crate::play) mod atlas;
+#[path = "input/exchange.rs"]
+mod exchange;
 #[path = "input/raid_warnings.rs"]
 mod raid_warnings;
 use crate::combat_input::PlayCommand;
@@ -31,10 +31,17 @@ pub(in crate::play) fn submit(
         Ok(command) => {
             use crate::play::mailbox::logout::ExchangeKind;
             let kind = match intent {
-                Intent::Query | Intent::Atlas | Intent::RegionAtlas | Intent::AtlasNext => ExchangeKind::Read,
-                Intent::Start | Intent::Shuffle | Intent::Find | Intent::Donate => ExchangeKind::Mutation,
+                Intent::Query | Intent::Atlas | Intent::RegionAtlas | Intent::AtlasNext => {
+                    ExchangeKind::Read
+                }
+                Intent::Start | Intent::Shuffle | Intent::Find | Intent::Donate => {
+                    ExchangeKind::Mutation
+                }
             };
-            let speed_after = matches!(intent, Intent::Query | Intent::Start | Intent::Shuffle | Intent::Find | Intent::Atlas);
+            let speed_after = matches!(
+                intent,
+                Intent::Query | Intent::Start | Intent::Shuffle | Intent::Find | Intent::Atlas
+            );
             exchange::register(mailbox, commands, command, kind, speed_after, None);
         }
         Err(message) => panel.feedback = message,
@@ -50,27 +57,6 @@ impl PlayLink {
     }
     pub fn cyclopedia_map_request(&self, intent: Intent) {
         submit(&mut lock(&self.mailbox), &self.commands, intent);
-    }
-    #[cfg(bevy_shell)]
-    pub(crate) fn cyclopedia_map_atlas_next(&self, displayed: &oteryn_client_ui::cyclopedia_map::Panel) {
-        let mut mailbox = lock(&self.mailbox);
-        let live = &mailbox.properties.cyclopedia_map;
-        let shown = displayed.region_atlas.as_ref().and_then(|page| page.next);
-        if !mailbox.world_input_blocked() && !mailbox.scope_initialize && !mailbox.activity_reset_commands
-            && live.geometry.open
-            && shown.is_some()
-            && live.region_atlas.as_ref().and_then(|page| page.next) == shown
-        {
-            submit(&mut mailbox, &self.commands, Intent::AtlasNext);
-        }
-    }
-
-    /// Shows the previous or next floor of the confirmed exploration result and region atlas.
-    pub fn cyclopedia_map_floor(&self, previous: bool) {
-        lock(&self.mailbox)
-            .properties
-            .cyclopedia_map
-            .select_floor(previous);
     }
     pub fn cyclopedia_map_open(&self) {
         lock(&self.mailbox).properties.cyclopedia_map.open = true;

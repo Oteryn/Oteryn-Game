@@ -9,6 +9,9 @@ use super::{
 /// `SlotBossSlots`.
 const SLOT: Vec2 = Vec2::new(222., 360.);
 
+/// The rows of the three boss lists and the picked row of each.
+type Lists = [(Vec<Row>, Option<usize>); 3];
+
 /// Draws the page and returns the search fields of the two slots.
 pub(super) fn page(
     commands: &mut Commands,
@@ -16,7 +19,7 @@ pub(super) fn page(
     main: Entity,
     generation: u64,
     slots: Option<&Slots>,
-    (view, rows): (&View, &[(Vec<Row>, Option<usize>); 3]),
+    (view, rows): (&View, &Lists),
 ) -> [Option<Entity>; SLOT_LISTS] {
     let mut fields = [None; SLOT_LISTS];
     let Some(slots) = slots else {

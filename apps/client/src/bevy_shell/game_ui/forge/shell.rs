@@ -18,7 +18,7 @@ pub(super) const GOOD: Color = Color::srgb_u8(68, 173, 37);
 
 enum Body {
     Pair(Box<pair::View>),
-    Conversion(conversion::View),
+    Conversion(Box<conversion::View>),
     History(history::View),
 }
 #[derive(PartialEq)]
@@ -206,7 +206,7 @@ impl Window {
                 Tab::Fusion | Tab::Transfer => {
                     Body::Pair(Box::new(pair::build(commands, draw, page, key.1)))
                 }
-                Tab::Conversion => Body::Conversion(conversion::build(commands, page)),
+                Tab::Conversion => Body::Conversion(Box::new(conversion::build(commands, page))),
                 Tab::History => Body::History(history::build(page)),
             };
             self.body = Some((key, body));

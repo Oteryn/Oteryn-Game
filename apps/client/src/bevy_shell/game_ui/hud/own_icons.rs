@@ -261,10 +261,10 @@ pub(super) fn fill(
         (SIDEBAR, [9, 27], 10),
     ] {
         for (key, [up, down]) in pairs {
-            let sheet = local.made(images, *key, |art| {
+            let sheet = local.made(images, key, |art| {
                 art.sheet(
                     [2 * w, h],
-                    &[part(*up, w, h, [0, 0]), part(*down, w, h, [w, 0])],
+                    &[part(up, w, h, [0, 0]), part(down, w, h, [w, 0])],
                 )
             });
             if let Some(sheet) = sheet {
@@ -278,7 +278,7 @@ pub(super) fn fill(
         }
     }
     for (key, size, parts) in SHEETS {
-        if let Some(sheet) = local.made(images, *key, |art| art.sheet(*size, parts)) {
+        if let Some(sheet) = local.made(images, key, |art| art.sheet(*size, parts)) {
             icons.set(key, sheet, 0);
         }
     }
