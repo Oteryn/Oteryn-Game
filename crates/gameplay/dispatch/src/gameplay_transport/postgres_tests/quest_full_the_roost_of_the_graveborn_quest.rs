@@ -153,9 +153,9 @@ fn journey() -> TestResult {
                 )
                 .await?;
                 let greet = talk(owner, a, ancestor, 608, "hi").await?;
-                assert!(
-                    greet.iter().any(|line| line.contains("spirit world")),
-                    "{greet:?}"
+                assert_eq!(
+                    greet,
+                    ["This one knows you came here for the disturbance of the {spirit} world!"]
                 );
                 talk(owner, a, ancestor, 609, "spirit").await?;
                 assert_eq!(progress(h).await?, Some(3));
