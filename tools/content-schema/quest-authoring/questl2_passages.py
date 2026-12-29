@@ -23,10 +23,11 @@ def append(add, state, callbacks, offers, inputs, pin):
         take=[(3205, 1)], topic=2)
     callbacks[-1].update(sources=[witness('dalbrect', '61-98')],
         reply=['Thank you! I shall consider you my friend from now on! Just let me know if you {need} something!'])
+    # https://tibia.fandom.com/wiki/The_White_Raven_Monastery_Quest/Spoiler (Transcripts)
     pending = [state(root + 'passage', 0, 0, 1, preserve=True)]
     offer('dalbrect', ['brooch'], 0, 1, pending, 'What? You want me to examine a brooch?')
     offer('dalbrect', ['yes'], 1, 2, pending,
-          "Can it be? I recognize my family's arms! Please give that brooch to me.")
+          "Can it be? I recognise my family's arms! You have found a treasure indeed! I am poor and all I can offer you is my friendship, but ... please ... give that brooch to me.")
 
     # The current Dalbrect source writes WhiteRaven QuestLog, while Costello
     # still names the obsolete FamilyBrooch flag. Use the atomic completion
@@ -39,7 +40,7 @@ def append(add, state, callbacks, offers, inputs, pin):
         reply=['Thank you very much! From now on you may open the warded doors to the catacombs.'])
     offer('costello', ['fugio'], 0, 1,
           [state(root + 'diary', 0, 0, preserve=True)],
-          'Perhaps you are willing to investigate this matter?', friendship)
+          'To be honest, I fear the omen in my dreams may be true. Perhaps Fugio is unable to see the danger down there. Perhaps ... you are willing to investigate this matter?', friendship)
     diary = [state(root + 'diary', 1, 2)]
     add('l2-white-raven-diary', quest, 'costello', ['yes'], diary,
         take=[(3212, 1)], give=(3214, 1), topic=2, requires=friendship)
