@@ -1936,8 +1936,8 @@ async fn place(
     }
     // A login puts the character beside a saved tile that a creature stands on. That creature
     // can be gone before this client sees the tile, as the body of an earlier session is.
-    let beside = entered.floor == at.floor
-        && entered.x.abs_diff(at.x).max(entered.y.abs_diff(at.y)) == 1;
+    let beside =
+        entered.floor == at.floor && entered.x.abs_diff(at.x).max(entered.y.abs_diff(at.y)) == 1;
     if entered != at && !beside {
         return Err(format!(
             "{} admission did not restore fixture tile {at:?}: entered={entered:?} purpose={purpose} vitals-at-logout={left:?}",
