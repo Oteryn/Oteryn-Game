@@ -1,35 +1,36 @@
-//! Foreign missions start at their report stages, as in M39. Fixture portals
-//! replace travel. Only rice, lantern, cloth and the extra traded book are supplied.
+//! Prepare Premium, the other quests' mission gates, starter backpack and travel.
+//! Only rice, lantern, cloth and a traded thirteenth book come from outside.
 use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult,
-    classic_quests_fixtures::install_with_offsets,
+    classic_quests_fixtures::{install_with_offsets, travel},
     fixture::{Harness, debug, id, run},
-    m39_bone_journey_fixtures::{grant, stage, use_at},
-    m39_tomes_journey_fixtures::world,
+    m39_bone_journey_fixtures::{carried, grant, stage, use_at},
+    m39_tomes_journey_fixtures::{FRONTIER, world},
     prepare_current_session,
-    qengine_outfit_stories_fixtures::{commit_fixture, quantity},
+    qengine_outfit_stories_fixtures::commit_fixture,
     qengine_rewards_fixtures::wire_conversation,
-    quest_world_callbacks_fixtures::{input_item, local, wire},
+    quest_world_callbacks_fixtures::{callback, input_item, local},
+    rottin_rewards_fixtures::experience,
 };
-use crate::foundation::{ChannelContentPin, ChannelRuntimeV1};
+use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, CommandId, CommandRef};
+
 use crate::gameplay_transport::{
     connection::{FirstEntryOutcome, FreshAdmissionAuthority},
     spell_premium_coordinator::{SpellPremiumCoordinator, purchase_fixture},
 };
 use oteryn_gameplay_quests::quest::{
     QuestComparison, QuestEffect, QuestEffectKind, QuestTransition, loader,
-    reward_callbacks::{self, RewardCallback},
-    world_callbacks::{self, Offering},
+    reward_callbacks::{self, RewardCallback, StateCondition},
+    world_callbacks::{Offering, Position},
 };
-use oteryn_protocol_oteryn::{
-    npc_service::NpcIntentDisposition,
-    world_object::UseDisposition,
-    world_spatial::{self, StepDirection, StepDisposition},
-};
+use oteryn_protocol_oteryn::{npc_service::NpcIntentDisposition, world_object::UseDisposition};
 use std::time::Instant;
 
+#[path = "support/m39_tomes_journey/prerequisites.rs"]
+mod prerequisites;
+
 #[test]
-fn twelve_sources_timed_handins_and_exchanges() -> TestResult {
+fn tomes_sources_handins_and_exchanges() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -51,52 +52,10 @@ fn twelve_sources_timed_handins_and_exchanges() -> TestResult {
 fn scenario() -> TestResult {
     let callbacks = reward_callbacks::load()?;
     let trigger = world::start()?;
-    let source = loader::load_embedded_quest_state("content-1").map_err(debug)?;
-    let canonical = source.catalogue();
-    // Keep the production transitions intact. Only the three other quests'
-    // entry conditions are prepared. Their authored routes own those writes
-    // in the full catalogue, so use the M39 callback catalogue here.
-    let mut tracks: std::collections::BTreeMap<_, _> = canonical
-        .declared_tracks()
-        .map(|t| (t.key.clone(), t.clone()))
-        .collect();
-    for key in ["l2-alliance-finish", "l2-zalamon-tome"] {
-        for state in &step(&callbacks, key)?.storage {
-            tracks.get_mut(&state.track).ok_or("mission track")?.initial = state.minimum;
-        }
-    }
-    let worlds = world_callbacks::load()?;
-    let mut transitions = callbacks
-        .iter()
-        .map(|row| &row.key)
-        .chain(worlds.iter().map(|row| &row.key))
-        .filter_map(|key| canonical.transition(key).cloned())
-        .collect::<Vec<_>>();
-    for (name, key) in [
-        ("frontier-eight", "l2-cael-tome-1"),
-        ("frontier-end", "l2-cael-tome-7"),
-    ] {
-        let row = step(&callbacks, key)?;
-        let req = row.requires.last().ok_or("Frontier prerequisite")?;
-        transitions.push(QuestTransition {
-            key: format!("oteryn:quest-transition/tomes-fixture/{name}"),
-            quest: row.quest.clone(),
-            world_change: None,
-            completes: false,
-            experience: None,
-            effects: vec![QuestEffect {
-                track: req.track.clone(),
-                from: QuestComparison::Any,
-                effect: QuestEffectKind::Set(req.minimum),
-            }],
-        });
-    }
-    let catalogue = oteryn_gameplay_quests::quest::QuestStateCatalogue::new(
-        canonical.content_revision(),
-        tracks.into_values().collect(),
-        transitions,
-    )
-    .map_err(debug)?;
+    let catalogue = loader::load_embedded_quest_state("content-1")
+        .map_err(debug)?
+        .catalogue()
+        .clone();
     run(async |admin| {
         let h = Harness::create_quest_reward(admin, "tomes_of_knowledge", false).await?;
         {
@@ -252,7 +211,6 @@ async fn play(
     h: &Harness,
     rows: &[RewardCallback],
 ) -> TestResult {
-    use NpcIntentDisposition::{Ok as Accepted, Rejected};
     let version: String = sqlx::query_scalar("SELECT current_setting('server_version')")
         .fetch_one(&h.pool)
         .await?;
@@ -268,9 +226,38 @@ async fn play(
     a.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(&offered, &selected)
             .ok_or("Tomes capabilities")?;
+
+    let start = world::start()?;
     let first = step(rows, "l2-cael-tome-1")?;
-    let book = &first.take[0].item;
-    let counter = &first.storage[0].track;
+    prerequisites::install(owner, a, h, true, false).await?;
+    // PostgreSQL checks set_now against transaction time. Like Beggar Outfits,
+    // age only the two saved timestamps through fenced fixture transitions.
+    let mut catalogue = owner.quest_catalogue.as_deref().ok_or("catalogue")?.clone();
+    for (suffix, row, interval) in [
+        ("book", first, 72000),
+        ("throne", step(rows, "l2-tomes-cloth")?, 35 * 86400),
+    ] {
+        let op = &row.state_ops[0];
+        let StateCondition::ElapsedAtLeast { seconds } = op.from else {
+            return Err("missing timer".into());
+        };
+        assert_eq!(seconds, interval);
+        catalogue = catalogue
+            .with_fixture_transition(QuestTransition {
+                key: format!("oteryn:quest-transition/tomes-age-{suffix}"),
+                quest: row.quest.clone(),
+                world_change: None,
+                completes: false,
+                experience: None,
+                effects: vec![QuestEffect {
+                    track: op.track.clone(),
+                    from: QuestComparison::Gt(i64::from(seconds)),
+                    effect: QuestEffectKind::Add(-i64::from(seconds)),
+                }],
+            })
+            .map_err(debug)?;
+    }
+    owner.quest_catalogue = Some(std::sync::Arc::new(catalogue));
     let [cael, curos, zalamon, swolt] = install_with_offsets(
         owner,
         a,
@@ -283,236 +270,229 @@ async fn play(
         Some([(0, -1), (1, -1), (2, -1), (-1, -1)]),
     )
     .await?;
+    let counter = &first.storage[0].track;
+    check_shops(counter, 0)?;
     assert_eq!(stage(h, counter).await?, None);
-    assert_eq!(quantity(h, book).await?, 0);
-    commit_fixture(
-        owner,
-        a,
-        "oteryn:quest-transition/tomes-fixture/frontier-eight",
-        18000,
-    )
-    .await
-    .map_err(|e| format!("Frontier mission eight: {e}"))?;
-    owner.refresh_quest_session(a.game_session_id, false).await;
-    assert_eq!(grant(owner, a, cael, "l2-cael-tome-1").await?.0, Rejected);
-    for (npc, key) in [(curos, "l2-alliance-finish"), (zalamon, "l2-zalamon-tome")] {
-        println!("TOMES report {key}");
-        let before = quantity(h, book).await?;
-        assert_eq!(grant(owner, a, npc, key).await?.0, Accepted, "{key}");
-        assert_eq!(quantity(h, book).await?, before + 1);
-    }
-    let mut books = world_callbacks::load()?
-        .into_iter()
-        .filter(|c| c.key.contains("/l2-tome-"))
-        .map(|c| Ok((c.selector.position.ok_or("position")?, c.key)))
-        .collect::<TestResult<Vec<_>>>()?;
-    books.sort_by_key(|(p, _)| (p.floor, p.x, p.y));
-    assert_eq!(books.len(), 10);
-    h.root
-        .set_test_quest_clock(h.root.read_quest_clock().await?)?;
-    // The fixture portal ring returns to Cael after each circuit. Leave
-    // Corruption Hole and the palace until their respective access flags.
-    let unlocks = [
-        (7, "snake_head_teleport"),
-        (8, "corruption_hole"),
-        (10, "zao_palace_doors"),
+    assert_eq!(carried(h, 10217).await?, 0);
+    prerequisites::frontier_ready(owner, a, h, false).await?;
+    assert_eq!(
+        grant(owner, a, cael, "l2-cael-tome-1").await?.0,
+        NpcIntentDisposition::Rejected
+    );
+    assert_eq!(stage(h, counter).await?, None);
+
+    let before = experience(h).await?;
+    let sources = [
+        "knowledge-1",
+        "top-tower",
+        "frontier-1",
+        "curos",
+        "children-1",
+        "frontier-2",
+        "knowledge-2",
+        "zalamon",
+        "children-2",
+        "knowledge-3",
+        "container",
+        "knowledge-4",
+        "traded",
     ];
-    for (low, high) in [(1, 8), (9, 10), (11, 12)] {
-        for (p, key) in &books {
-            let circuit = if key.ends_with("knowledge-4") {
-                11
-            } else if key.ends_with("knowledge-3") {
-                9
-            } else {
-                1
-            };
-            if low == circuit {
-                println!("TOMES source {key}");
-                let before = quantity(h, book).await?;
+    for (index, source) in sources.into_iter().enumerate() {
+        let n = i64::try_from(index)? + 1;
+        match source {
+            "curos" | "zalamon" => {
+                let (npc, key) = if source == "curos" {
+                    (curos, "l2-alliance-finish")
+                } else {
+                    (zalamon, "l2-zalamon-tome")
+                };
+                assert_eq!(grant(owner, a, npc, key).await?.0, NpcIntentDisposition::Ok);
+            }
+            "traded" => supply(owner, a, start, 10217, 19000).await?,
+            name => {
+                let book = callback(&format!("l2-tome-{name}"))?;
+                let p = book.selector.position.ok_or("book")?;
+                if p.x != start.x + 1 || p.y != start.y || p.floor != start.floor {
+                    travel(owner, a, Position { x: p.x - 1, ..p }).await?;
+                }
                 assert_eq!(
-                    use_at(owner, a, *p).await?.0,
+                    use_at(owner, a, p).await?.0,
                     UseDisposition::Committed,
-                    "{key}"
+                    "{name}"
                 );
                 assert_eq!(
-                    use_at(owner, a, *p).await?.0,
+                    use_at(owner, a, p).await?.0,
                     UseDisposition::Rejected,
-                    "{key} replay"
+                    "duplicate {name}"
                 );
-                assert_eq!(quantity(h, book).await?, before + 1);
+                if p.x != start.x + 1 || p.y != start.y || p.floor != start.floor {
+                    travel(owner, a, start).await?;
+                }
             }
-            owner.clock_origin -= std::time::Duration::from_secs(2);
-            let command = a.continuity.next_command_id;
-            let result = wire(
-                owner,
-                a,
-                command,
-                1,
-                world_spatial::encode_step_intent(StepDirection::South),
-            )
-            .await?;
-            assert_eq!(
-                world_spatial::decode_step_result_paced(&result, true).map_err(debug)?,
-                StepDisposition::Moved
-            );
         }
-        for n in low..=high {
-            println!("TOMES hand-in {n}");
-            let key = format!("l2-cael-tome-{n}");
-            let row = step(rows, &key)?;
-            let before = quantity(h, book).await?;
-            if n == 2 {
-                assert_eq!(grant(owner, a, cael, &key).await?.0, Rejected);
-                assert_eq!(quantity(h, book).await?, before);
-            }
-            if n > 1 {
-                h.root.advance_test_quest_clock(20 * 3600)?;
-            }
-            if n == 7 {
-                assert_eq!(
-                    wire_conversation(owner, a, cael, row, false, vec!["hi", "tome"])
-                        .await?
-                        .0,
-                    Rejected
-                );
-                assert_eq!(quantity(h, book).await?, before);
-                commit_fixture(
-                    owner,
-                    a,
-                    "oteryn:quest-transition/tomes-fixture/frontier-end",
-                    18005,
-                )
-                .await?;
-                owner.refresh_quest_session(a.game_session_id, false).await;
-            }
-            let topic = [
-                "lizard",
-                "minotaur",
-                "draken",
-                "food",
-                "zzaion",
-                "human",
-                "steppe",
-                "corruption",
-                "origin",
-                "founder",
-                "dragons",
-                "thrones",
-            ][usize::try_from(n - 1)?];
+        assert_eq!(carried(h, 10217).await?, 1, "{source}");
+        let key = format!("l2-cael-tome-{n}");
+
+        let row = step(rows, &key)?;
+        if n == 7 {
             assert_eq!(
-                wire_conversation(
-                    owner,
-                    a,
-                    cael,
-                    row,
-                    false,
-                    vec!["hi", "tome of knowledge", "yes", "zao", topic]
-                )
+                wire_conversation(owner, a, cael, row, false, vec!["hi", "tome"])
+                    .await?
+                    .0,
+                NpcIntentDisposition::Rejected
+            );
+            assert_eq!(carried(h, 10217).await?, 1);
+            prerequisites::frontier_finished(owner, a, h, false).await?;
+        }
+        if n > 1 {
+            let stamp = stage(h, &first.state_ops[0].track).await?;
+            assert_eq!(
+                grant(owner, a, cael, &key).await?.0,
+                NpcIntentDisposition::Rejected
+            );
+            assert_eq!(carried(h, 10217).await?, 1);
+            assert_eq!(stage(h, counter).await?, Some(n - 1));
+            assert_eq!(stage(h, &first.state_ops[0].track).await?, stamp);
+            age(owner, a, "book", 20000 + u64::try_from(n)?).await?;
+        }
+        let keywords = [
+            "lizard",
+            "minotaur",
+            "draken",
+            "food",
+            "zzaion",
+            "human",
+            "steppe",
+            "corruption",
+            "origin",
+            "founder",
+            "dragons",
+            "thrones",
+        ];
+        let mut words = vec!["hi", "tome of knowledge", "yes", "zao"];
+        if let Some(word) = keywords.get(index) {
+            words.push(word);
+        }
+        let now = h.root.read_quest_clock().await?;
+        assert_eq!(
+            wire_conversation(owner, a, cael, row, false, words)
                 .await?
                 .0,
-                Accepted,
-                "{key}"
+            NpcIntentDisposition::Ok,
+            "{source}"
+        );
+        let stamp = stage(h, &first.state_ops[0].track)
+            .await?
+            .ok_or("delivery")?;
+        assert!((now..=h.root.read_quest_clock().await?).contains(&stamp));
+        check_shops(counter, n.min(12))?;
+        println!("POSTGRES_TOMES delivery {n} from {source}");
+        assert_eq!(stage(h, counter).await?, Some(n.min(12)));
+        assert_eq!(carried(h, 10217).await?, 0);
+        assert_eq!(
+            experience(h).await? - before,
+            if n == 13 { 5000 } else { 0 }
+        );
+        for (at, flag) in [
+            (7, "snake_head_teleport"),
+            (8, "corruption_hole"),
+            (10, "zao_palace_doors"),
+        ] {
+            assert_eq!(
+                stage(h, &format!("{FRONTIER}{flag}")).await? == Some(1),
+                n >= at
             );
-            let delivered = stage(h, counter).await?.ok_or("delivery counter")?;
-            assert_eq!(delivered, n);
-            check_shops(counter, delivered)?;
-            assert_eq!(quantity(h, book).await?, before - 1);
-            for (threshold, name) in unlocks {
-                let track = format!("{}{name}", super::m39_tomes_journey_fixtures::FRONTIER);
-                assert_eq!(
-                    stage(h, &track).await? == Some(1),
-                    n >= threshold,
-                    "{name} at {n}"
-                );
-            }
-            let (npc, word, item, count) = match n {
-                4 => (swolt, "rice", 10329, 10),
-                11 => (cael, "lantern", 10216, 1),
-                12 => (cael, "cloth", 10288, 1),
-                _ => continue,
-            };
-            let exchange = step(rows, &format!("l2-tomes-{word}"))?;
-            let output = format!("oteryn:item.tibia.i{item}");
-            let cost = &exchange.take[0].item;
-            for attempt in 0..=i64::from(n == 12) {
-                if attempt == 1 {
-                    h.root.advance_test_quest_clock(35 * 86400 - 1)?;
-                }
-                supply(owner, a, cost, 19000 + u64::try_from(n + attempt)?).await?;
-                let result =
-                    wire_conversation(owner, a, npc, exchange, false, vec!["hi", word, "yes"])
-                        .await?
-                        .0;
-                assert_eq!(
-                    result,
-                    if attempt == 0 { Accepted } else { Rejected },
-                    "{word}"
-                );
-                assert_eq!(quantity(h, &output).await?, count);
-                assert_eq!(quantity(h, cost).await?, attempt);
-                if attempt == 1 {
-                    h.root.advance_test_quest_clock(1)?;
-                    assert_eq!(
-                        wire_conversation(owner, a, npc, exchange, false, vec!["hi", word, "yes"])
-                            .await?
-                            .0,
-                        Accepted
-                    );
-                    assert_eq!(quantity(h, &output).await?, 2);
-                    assert_eq!(quantity(h, cost).await?, 0);
-                }
-            }
+        }
+        let (npc, keyword, payment, item, count) = match n {
+            4 => (swolt, "rice", 10328, 10329, 10),
+            11 => (cael, "lantern", 10289, 10216, 1),
+            12 => (cael, "cloth", 5911, 10288, 1),
+            _ => continue,
+        };
+        let row = step(rows, &format!("l2-tomes-{keyword}"))?;
+        supply(owner, a, start, payment, 19100 + u64::try_from(n)?).await?;
+        assert_eq!(carried(h, item).await?, 0);
+        let words = vec!["hi", keyword, "yes"];
+        assert_eq!(
+            wire_conversation(owner, a, npc, row, false, words.clone())
+                .await?
+                .0,
+            NpcIntentDisposition::Ok,
+            "{keyword}"
+        );
+        assert_eq!(carried(h, payment).await?, 0);
+        assert_eq!(carried(h, item).await?, count);
+        if n == 12 {
+            supply(owner, a, start, payment, 19200).await?;
+
+            assert_eq!(
+                wire_conversation(owner, a, npc, row, false, words.clone())
+                    .await?
+                    .0,
+                NpcIntentDisposition::Rejected
+            );
+            assert_eq!(carried(h, payment).await?, 1);
+            assert_eq!(carried(h, item).await?, 1);
+            age(owner, a, "throne", 20100).await?;
+            assert_eq!(
+                wire_conversation(owner, a, npc, row, false, words).await?.0,
+                NpcIntentDisposition::Ok
+            );
+            assert_eq!(carried(h, payment).await?, 0);
+            assert_eq!(carried(h, item).await?, 2);
         }
     }
-    assert_eq!(quantity(h, book).await?, 0);
-    supply(owner, a, book, 19014).await?;
-    h.root.advance_test_quest_clock(20 * 3600)?;
-    let xp = async || -> TestResult<i64> {
-        Ok(sqlx::query_scalar(
-            "SELECT total_experience::bigint FROM game_character_progression_state",
-        )
-        .fetch_one(&h.pool)
-        .await?)
-    };
-    let before = xp().await?;
-    assert_eq!(grant(owner, a, cael, "l2-cael-tome-13").await?.0, Accepted);
-    assert_eq!(quantity(h, book).await?, 0);
-    assert_eq!(stage(h, counter).await?, Some(12));
-    assert_eq!(xp().await?, before + 5000);
-    h.root.advance_test_quest_clock(20 * 3600)?;
-    assert_eq!(grant(owner, a, cael, "l2-cael-tome-13").await?.0, Rejected);
-    assert_eq!(xp().await?, before + 5000, "no XP without another book");
-    assert_eq!(stage(h, counter).await?, Some(12));
+    age(owner, a, "book", 20101).await?;
+    assert_eq!(
+        grant(owner, a, cael, "l2-cael-tome-13").await?.0,
+        NpcIntentDisposition::Rejected
+    );
+    assert_eq!(experience(h).await? - before, 5000);
     Ok(())
 }
 
 async fn supply(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     a: &AdmittedSession,
-    item: &str,
-    id: u64,
+    position: Position,
+    id: u32,
+    ordinal: u64,
 ) -> TestResult {
     let fence = owner
         .current_quest_fence(a.game_session_id)
         .await
         .map_err(|()| "fence")?
-        .ok_or("fence")?;
+        .ok_or("item fence")?;
     input_item(
         owner,
         fence.item_fence(),
         &Offering {
-            position: world::start()?,
-            item: item.into(),
+            position,
+            item: format!("oteryn:item.tibia.i{id}"),
             count: 1,
         },
-        id,
+        ordinal,
         true,
     )
     .await
 }
 
-// The reward is eligibility. Consult the production trade price predicate
-// with the persisted count on both sides of every unlock.
+async fn age(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &AdmittedSession,
+    suffix: &str,
+    id: u64,
+) -> TestResult {
+    commit_fixture(
+        owner,
+        a,
+        &format!("oteryn:quest-transition/tomes-age-{suffix}"),
+        id,
+    )
+    .await?;
+    owner.refresh_quest_session(a.game_session_id, false).await;
+    Ok(())
+}
 fn check_shops(counter: &str, delivered: i64) -> TestResult {
     use crate::content::ProjectV2ServiceOfferDirection::{BuyFromPlayer, SellToPlayer};
     use crate::content::npc_catalogue::quest_shops;
