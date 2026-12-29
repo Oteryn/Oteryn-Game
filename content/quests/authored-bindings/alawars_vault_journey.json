@@ -21,6 +21,12 @@
           "initial": 0,
           "minimum": 0,
           "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/alawars-vault/storage-key",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
         }
       ],
       "stages": [
@@ -200,6 +206,57 @@
                 "selected_instance": true,
                 "replacement": null,
                 "target_replacement": null
+              }
+            }
+          }
+        },
+        {
+          "key": "s2-storage-key",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/alawars-vault-storage-key",
+              "quest": "oteryn:quest.alawar_s_vault_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32172,
+                  "y": 31602,
+                  "floor": -10
+                },
+                "unique": null,
+                "action": null,
+                "appearance": 2472,
+                "ordinal": 1
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/alawars-vault/storage-key",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "https://tibia.fandom.com/wiki/Alawar%27s_Vault_Quest/Spoiler",
+                "https://tibia.fandom.com/wiki/Key_4501",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:609-613"
+              ],
+              "requires_world_admission": true,
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i2970",
+                  "count": 1,
+                  "key_number": 4501
+                }
               }
             }
           }
