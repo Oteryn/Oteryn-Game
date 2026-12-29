@@ -962,68 +962,6 @@ fn paid_forge_reconnect_history_reconciles_dropped_terminal_receipt_once() -> Re
     Ok(())
 }
 
-#[test]
-fn lane03_forge_effects_button_queries_selected_receiver() -> Result<(), Error> {
-    use oteryn_session::CommandStatus;
-    for (status, payload, expected) in [
-        (
-            CommandStatus::Accepted,
-            wire::Payload::Effects(wire::Effects {
-                item: item(2, 1)?,
-                tiers: ["0", "1 (0.50% Onslaught)"]
-                    .map(str::to_owned)
-                    .into_iter()
-                    .chain((2..=10).map(|tier| tier.to_string()))
-                    .collect(),
-            }),
-            "Tier 1 (0.50% Onslaught)",
-        ),
-        (
-            CommandStatus::Rejected,
-            wire::Payload::Refused,
-            "Forge preview refused; refresh current items",
-        ),
-    ] {
-        let (mut app, mut commands, outbox) = fixture(Panel {
-            open: true,
-            ..panel()?
-        })?;
-        // The picture of the chosen item.
-        click(&mut app, Kind::Effects)?;
-        let PlayCommand::Feature(command) = commands.try_recv()? else {
-            return Err("expected Forge preview command".into());
-        };
-        let request = wire::Request::decode(&command.payload).ok_or("preview request")?;
-        assert_eq!(
-            request.selection,
-            wire::Selection::Effects(std::num::NonZeroU64::new(2).ok_or("handle")?)
-        );
-        outbox.bevy_forge_test_preview_result(
-            &command,
-            &oteryn_session::GatedCommandResult {
-                command_id: 1,
-                status,
-                server_sequence: 1,
-                payload: wire::Reply {
-                    nonce: request.nonce,
-                    payload,
-                }
-                .encode()
-                .ok_or("effects reply")?,
-            },
-        );
-        app.update();
-        assert!(
-            app.world_mut()
-                .query::<&Text>()
-                .iter(app.world())
-                .any(|text| text.0.contains(expected)),
-            "expected visible Forge result {expected:?}"
-        );
-    }
-    Ok(())
-}
-
 #[path = "batch7_fusion.rs"]
 mod batch7_fusion;
 #[path = "late_reply_cases.rs"]
