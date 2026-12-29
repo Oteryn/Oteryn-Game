@@ -177,7 +177,14 @@ fn a_direct_click_on_an_npc_greets_it() -> TestResult {
         let mut f = fixture_with(1., false, false, talkative)?;
         scheme(&mut f, preset);
         press(&mut f, MONSTER, which)?;
-        release(&mut f, MONSTER, which)?;
+        if preset == MouseScheme::Classic {
+            let early = sent_at_once(&mut f);
+            assert!(
+                early.is_empty(),
+                "the other button can still join: {early:?}"
+            );
+            release(&mut f, MONSTER, which)?;
+        }
         assert_eq!(
             sent_at_once(&mut f),
             vec![PlayCommand::NpcTalk(NpcTalkIntent {

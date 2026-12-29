@@ -157,6 +157,7 @@ impl PlayView {
 
 impl PlayView {
     /// The held primary button starts no attack or push when it goes up.
+    #[cfg(bevy_shell)]
     pub(crate) fn cancel_creature_drag(&mut self) {
         self.creature_drag.source = None;
     }
