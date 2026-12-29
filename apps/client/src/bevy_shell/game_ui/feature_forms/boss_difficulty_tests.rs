@@ -381,16 +381,15 @@ fn boss_difficulty_reopens_for_new_bosstiary_selection() -> TestResult {
     assert!(summary(&mut app).contains("Boss: oteryn:boss.mimar_haffar"));
     click(&mut app, None)?;
 
-    for caption in ["Next boss", "Boss difficulty"] {
-        let entity = app
-            .world_mut()
-            .query::<(&Text, &ChildOf)>()
-            .iter(app.world())
-            .find_map(|(text, parent)| (text.0 == caption).then_some(parent.parent()))
-            .ok_or(caption)?;
-        app.world_mut().trigger(Activate { entity });
-        app.update();
-    }
+    crate::bevy_shell::game_ui::bosstiary::pick_boss(&mut app, "Maior Domus")?;
+    let entity = app
+        .world_mut()
+        .query::<(&Text, &ChildOf)>()
+        .iter(app.world())
+        .find_map(|(text, parent)| (text.0 == "Boss difficulty").then_some(parent.parent()))
+        .ok_or("Boss difficulty")?;
+    app.world_mut().trigger(Activate { entity });
+    app.update();
     assert_eq!(
         with_link(&app, |link| link.boss_encounter_panel().fields[0].clone())?,
         "oteryn:creature.maior_domus"

@@ -141,8 +141,8 @@ fn boss_slots_real_caller_selects_named_eligible_bosses_and_confirms_equipment_b
                     link.boss_encounter_request(intent);
                     ready(&link, false).await?;
                 }
-                link.boss_slot_select_slot();
-                link.boss_slot_select_boss(false);
+                link.boss_encounter_edit(1, "1".into());
+                link.boss_encounter_edit(0, "oteryn:creature.oberon".into());
                 let panel = link.boss_encounter_panel();
                 assert_eq!(panel.fields[0], "oteryn:creature.oberon");
                 assert_eq!(panel.fields[1], "1");
@@ -170,7 +170,7 @@ fn boss_slots_real_caller_selects_named_eligible_bosses_and_confirms_equipment_b
                         .len(),
                     before
                 );
-                link.boss_slot_select_boss(false);
+                link.boss_encounter_edit(0, "oteryn:creature.oberon".into());
                 link.boss_encounter_request(Intent::SlotEquipSelected);
                 ready(&link, false).await?;
                 assert!(

@@ -239,34 +239,30 @@ fn sweep_bosstiary_hazard_does_not_swallow_catalogue_paging() -> Result<(), Erro
         };
         case.outbox
             .boss_encounter_result(&response(true, reply(10)?));
-        let mut app = case.app("bosstiary")?;
-        let next = control(&mut app, "Next page")?;
         case.link.boss_encounter_request(Intent::HazardQuery);
         let _ = case.feature()?;
+        // The window reads the rest of the list by itself, after the hazard reply.
+        let mut app = case.app("bosstiary")?;
+        case.idle("hazard in flight");
         case.outbox
             .boss_encounter_result(&response(true, vec![2, 1]));
-        press(&mut app, next, false);
-        assert_eq!(
-            Query::decode(&case.feature()?.payload)
-                .ok_or("catalogue query")?
-                .after,
-            10
-        );
-        press(&mut app, next, false);
-        case.idle("in-flight Bosstiary click");
+        app.update();
+        let after = |command: FeatureCommand| {
+            Query::decode(&command.payload)
+                .map(|query| query.after)
+                .ok_or("catalogue query")
+        };
+        assert_eq!(after(case.feature()?)?, 10);
+        app.update();
+        case.idle("in-flight Bosstiary part");
         case.outbox
             .boss_encounter_result(&response(accepted, reply(20)?));
+        app.update();
         if accepted {
-            press(&mut app, next, false);
-            let premature = case.outbox.scope_command(&case.receiver);
-            case.before_init(&mut app, next, false)?;
-            assert!(
-                premature.is_err(),
-                "accepted Bosstiary reply before projection skipped a page: {premature:?}"
-            );
-        } else {
-            case.before_init(&mut app, next, false)?;
+            assert_eq!(after(case.feature()?)?, 20);
         }
+        app.update();
+        case.idle("one request for each part");
     }
     Ok(())
 }

@@ -13,30 +13,6 @@ pub fn slot_candidates(panel: &BossEncounterPanel) -> Vec<&Entry> {
         .filter(|e| e.stage() >= 1 && e.key != details.boosted && !slots.bosses.contains(&e.key))
         .collect()
 }
-impl BossEncounterPanel {
-    pub fn select_slot_boss(&mut self, previous: bool) {
-        if self.pending {
-            return;
-        }
-        let rows = slot_candidates(self);
-        if rows.is_empty() {
-            self.feedback = Some("Browse the gallery and refresh slots to load eligible bosses");
-            return;
-        }
-        let i = rows
-            .iter()
-            .position(|e| e.key == self.fields[0])
-            .map_or(0, |i| {
-                if previous {
-                    (i + rows.len() - 1) % rows.len()
-                } else {
-                    (i + 1) % rows.len()
-                }
-            });
-        self.fields[0] = rows[i].key.clone();
-        self.filtered_selection = None;
-    }
-}
 pub(super) fn request(
     panel: &BossEncounterPanel,
     intent: Intent,
@@ -59,7 +35,7 @@ pub(super) fn request(
         return Err("This boss slot is locked");
     }
     if details.now < slots.ready_at_ms {
-        return Err("Slot action cooldown: refresh slots to confirm readiness");
+        return Err("Wait before changing slots.");
     }
     let inner = if intent == Intent::SlotEquipSelected {
         if !slots.bosses[at].is_empty() {
@@ -145,7 +121,7 @@ pub fn slot_text(panel: &BossEncounterPanel) -> String {
             text.push_str("Slot actions ready at this server snapshot\n");
         }
     }
-    text.push_str("Bonuses apply to eligible equipment loot, not currency or creature products.\nBrowse/search the gallery for more bosses, then Previous/Next eligible slot boss.\n");
+    text.push_str("Bonuses apply to eligible equipment loot, not currency or creature products.\n");
     for boss in slot_candidates(panel) {
         let _ = writeln!(
             text,

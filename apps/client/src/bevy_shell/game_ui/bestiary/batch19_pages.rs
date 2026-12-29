@@ -1,6 +1,6 @@
 //! The names and pictures of the creatures on every page of the Bestiary, over a real session.
 use super::*;
-use crate::bevy_shell::game_ui::{cyclopedia::artwork::Portrait, outfit::preview::Assets};
+use crate::bevy_shell::game_ui::{outfit::preview::Assets, prey::portraits::Portrait};
 
 /// The number on the page, then the name, class and look type of the creature records under
 /// `content/`.
@@ -31,24 +31,49 @@ fn page(index: usize) -> catalogue::Page {
     }
 }
 
-/// The title and the look of the picture on the creature's tile. The selected tile has a sign
-/// before its title.
-fn tile(app: &mut App, race: u16) -> Option<(String, u32)> {
-    let world = app.world_mut();
-    let tile = world
-        .query::<(Entity, &Control)>()
-        .iter(world)
-        .find_map(|(entity, control)| (control.kind == Kind::Select(race)).then_some(entity))?;
-    let parts: Vec<Entity> = world.get::<Children>(tile)?.iter().collect();
-    let title = &parts.iter().find_map(|part| world.get::<Text>(*part))?.0;
-    let title = title.strip_prefix("> ").unwrap_or(title).to_owned();
-    let look = parts.iter().find_map(|part| world.get::<Portrait>(*part))?;
-    Some((title, look.0))
+/// The name and the look of the picture on the creature's card.
+fn card(app: &mut App, race: u16) -> Option<(String, u32)> {
+    let card = control(app, &Act::Creature(race))?;
+    let world = app.world();
+    let (mut name, mut look) = (None, None);
+    let mut open = vec![card];
+    while let Some(entity) = open.pop() {
+        name = name.or_else(|| world.get::<Text>(entity).map(|text| text.0.clone()));
+        look = look.or_else(|| world.get::<Portrait>(entity).map(|portrait| portrait.look));
+        // The first child is on top of the stack: the name stands above the count.
+        let children = world.get::<Children>(entity).into_iter().flatten();
+        open.extend(children.copied().collect::<Vec<_>>().into_iter().rev());
+    }
+    Some((name?, look?))
+}
+
+/// The kills of every creature, so that none is unknown.
+fn progress() -> Result<Vec<u8>, Error> {
+    use wire::charm_progression as progression;
+    let bestiary = PAGES
+        .iter()
+        .flat_map(|page| page.iter())
+        .map(|creature| {
+            Ok(progression::bestiary::BestiaryRaceProgress {
+                race: NonZeroU32::new(creature.0.into()).ok_or("race")?,
+                kill_count: 1,
+                kill_thresholds: [10, 20, 30],
+            })
+        })
+        .collect::<Result<_, Error>>()?;
+    progression::encode_charm_progression_reply(&progression::CharmProgressionReply {
+        outcome: progression::CharmProgressionOutcome::Query,
+        fee_gold: 0,
+        bestiary,
+        charms: Default::default(),
+    })
+    .map_err(|e| format!("{e:?}").into())
 }
 
 #[test]
 fn every_bestiary_page_names_and_pictures_its_creatures() -> Result<(), Error> {
     let mut exchanges = bestiary_opening()?;
+    exchanges[0].2 = progress()?;
     exchanges[1].2 = catalogue::encode_page(&page(0)).map_err(|e| format!("{e:?}"))?;
     for index in 1..PAGES.len() {
         // The next page starts after the last race of the page before it.
@@ -67,27 +92,25 @@ fn every_bestiary_page_names_and_pictures_its_creatures() -> Result<(), Error> {
         link(app)?.charm_progression_open();
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut art = Assets::load(&root)?;
-        for (index, creatures) in PAGES.iter().enumerate() {
-            if index > 0 {
-                ready(app, |app| enabled(app, Kind::Catalogue(1)).unwrap_or(false))?;
-                click(app, Kind::Catalogue(1)).map_err(|e| e.to_string())?;
-            }
-            ready(app, |app| tile(app, creatures[0].0).is_some())?;
-            for &(race, name, category, look) in *creatures {
-                assert_eq!(
-                    tile(app, race),
-                    Some((format!("{name} [{category}]"), look)),
-                    "page {}",
-                    index + 1
-                );
+        // The client reads every page on its own, then shows the creatures by category.
+        ready(app, |app| {
+            link(app).is_ok_and(|link| link.charm_progression_panel().catalogue.complete)
+        })?;
+        for category in ["Demon", "Dragon", "Humanoid", "Mammal"] {
+            let open = Act::Category(category.into());
+            ready(app, |app| enabled(app, &open))?;
+            click(app, &open).map_err(|e| e.to_string())?;
+            app.update();
+            for &(race, name, class, look) in PAGES.iter().flat_map(|page| page.iter()) {
+                let expected = (class == category).then(|| (name.to_owned(), look));
+                assert_eq!(card(app, race), expected, "{name} in {category}");
                 // The empty picture keeps 32 in every byte.
                 let picture = art.draw_portrait(look, 0, None)?;
                 let painted = picture.as_chunks::<4>().0;
                 let painted = painted.iter().any(|pixel| pixel[3] != 32);
                 assert!(painted, "{name} has an empty picture");
             }
-            let other = PAGES[(index + 1) % PAGES.len()][0].0;
-            assert_eq!(tile(app, other), None, "a row of another page stays");
+            click(app, &Act::Back).map_err(|e| e.to_string())?;
         }
         Ok(())
     })

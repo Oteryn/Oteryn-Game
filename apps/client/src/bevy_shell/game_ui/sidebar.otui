@@ -256,7 +256,7 @@ MainWindow
   size: 700 560
   UIWidget
     id: bossCard
-    size: 163 151
+    size: 159 151
 MiniWindow
   id: analyserWindow
   height: 225

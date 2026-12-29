@@ -35,20 +35,20 @@ fn bosstiary_browser_filters_and_selects_confirmed_bosses() {
         }),
         ..Default::default()
     };
+    panel.selected = true;
     panel.boss_search = "DRAGON".into();
-    panel.select_boss(false);
+    assert!(select_boss(&mut panel, true));
     assert_eq!(panel.fields[0], "boss:dragon");
     assert!(panel_text(&panel).contains("boss:dragon: 12 kills"));
     assert!(!panel_text(&panel).contains("boss:rat: 2 kills"));
     panel.pending = true;
     panel.boss_search = "rat".into();
-    panel.select_boss(false);
+    assert!(!select_boss(&mut panel, true));
     assert_eq!(panel.fields[0], "boss:dragon");
 }
 
 #[test]
-fn boss_slot_selector_uses_server_unlocks_and_preserves_confirmed_bonus() -> Result<(), &'static str>
-{
+fn boss_slots_show_server_unlocks_and_preserve_the_confirmed_bonus() -> Result<(), &'static str> {
     use oteryn_client_runtime::boss_encounter::bosstiary_slots::BossSlotReply;
     let mut panel = BossEncounterPanel {
         selected: true,
@@ -74,8 +74,6 @@ fn boss_slot_selector_uses_server_unlocks_and_preserves_confirmed_bonus() -> Res
             payload: reply.encode().ok_or("encode")?,
         }
     ));
-    panel.select_slot();
-    assert_eq!(panel.fields[1], "2");
     assert_eq!(panel.slots.as_ref(), Some(&reply));
     let text = panel_text(&panel);
     assert!(text.contains("Slot 1: Locked"));

@@ -3,34 +3,28 @@ use crate::play::{
     PlayLink,
     mailbox::{Mailbox, lock},
 };
-use oteryn_client_ui::boss_encounter::{BossCategory, BossEncounterPanel, Intent, request};
+use oteryn_client_ui::boss_encounter::{BossEncounterPanel, Intent, request};
 use oteryn_input_actions::NormalizedInputEvent;
 use tokio::sync::mpsc::UnboundedSender;
 impl PlayLink {
+    /// Selects a tracked boss, reading the rest of the list until it is found.
     #[cfg(bevy_shell)]
     pub(crate) fn tracked_boss_open(&self, key: &str) -> bool {
         let mut mailbox = lock(&self.mailbox);
         let panel = &mut mailbox.boss_encounter;
-        if !panel.selected || panel.pending {
+        if !panel.selected {
             return false;
         }
-        let mut candidate = panel.clone();
-        candidate.hidden_stages = 0;
-        candidate.hidden_rarities = 0;
-        let known = oteryn_client_ui::boss_encounter::catalogue_boss_name(panel, key)
-            .filter(|name| name.len() <= 48)
-            .unwrap_or_default();
-        browse(&mut candidate, known, BossCategory::All, false);
-        candidate.fields[0].clear();
-        enqueue_panel(&mut candidate, &self.commands, Intent::Catalogue);
-        if !candidate.pending {
-            panel.feedback = candidate.feedback;
-            panel.tracker_target = None;
-            return false;
+        panel.tracker_target = Some(key.to_owned());
+        if panel.find_target() || panel.pending {
+            return true;
         }
-        candidate.tracker_target = Some(key.to_owned());
-        *panel = candidate;
-        true
+        read_to_target(panel, &self.commands)
+    }
+    /// The boss the window turns to after a click in a tracker.
+    #[cfg(bevy_shell)]
+    pub(crate) fn boss_focus_take(&self) -> Option<String> {
+        lock(&self.mailbox).boss_encounter.focus.take()
     }
     #[cfg(bevy_shell)]
     pub(crate) fn tracked_boss_continue(&self) {
@@ -42,11 +36,8 @@ impl PlayLink {
         if !panel.selected || panel.pending {
             return;
         }
-        if panel.tracker_target.is_some() {
-            enqueue_panel(panel, &self.commands, Intent::CatalogueNext);
-            if !panel.pending {
-                panel.tracker_target = None;
-            }
+        if panel.tracker_target.is_some() && !panel.find_target() {
+            read_to_target(panel, &self.commands);
             return;
         }
         // Catalogue replies can select a boss after the click has finished.
@@ -65,7 +56,12 @@ impl PlayLink {
                 boss_creature_key,
                 ..
             }) => key == boss_key || key == boss_creature_key,
-            Some(Reply::Closed { .. } | Reply::Refused { context: Some(_), .. }) => same_boss,
+            Some(
+                Reply::Closed { .. }
+                | Reply::Refused {
+                    context: Some(_), ..
+                },
+            ) => same_boss,
             _ => false,
         };
         if !attempted && !settled {
@@ -95,54 +91,17 @@ impl PlayLink {
         difficulty.open = true;
     }
 
-    #[cfg(bevy_shell)]
-    pub(crate) fn bosstiary_select_boss(&self, previous: bool) {
-        let mut guard = lock(&self.mailbox);
-        let mailbox = &mut *guard;
-        let panel = &mut mailbox.boss_encounter;
-        let search = panel.browser_search.clone();
-        if browse(panel, &search, panel.browser_category, previous) {
-            request_pity(&mut mailbox.boss_difficulty, &self.commands, &panel.fields[0]);
-        }
-    }
-
-    pub fn boss_encounter_browse(&self, search: &str, category: BossCategory, previous: bool) {
-        let mut guard = lock(&self.mailbox);
-        let mailbox = &mut *guard;
-        if browse(&mut mailbox.boss_encounter, search, category, previous) {
-            request_pity(&mut mailbox.boss_difficulty, &self.commands, &mailbox.boss_encounter.fields[0]);
-        }
-    }
-
-    pub fn boss_visibility_toggle(&self, rarity: bool, bit: u8) {
-        let mut guard = lock(&self.mailbox);
-        let mailbox = &mut *guard;
-        let panel = &mut mailbox.boss_encounter;
-        if panel.toggle_visibility(rarity, bit) {
-            request_pity(&mut mailbox.boss_difficulty, &self.commands, &panel.fields[0]);
-        }
-    }
-    pub fn boss_slot_select_boss(&self, previous: bool) {
-        let mut guard = lock(&self.mailbox);
-        let mailbox = &mut *guard;
-        let panel = &mut mailbox.boss_encounter;
-        if !panel.selected || panel.pending {
-            return;
-        }
-        panel.select_slot_boss(previous);
-        request_pity(&mut mailbox.boss_difficulty, &self.commands, &panel.fields[0]);
-    }
-    pub fn boss_slot_select_slot(&self) {
-        lock(&self.mailbox).boss_encounter.select_slot();
-    }
-
     pub fn boss_encounter_edit(&self, field: usize, value: String) {
         let mut guard = lock(&self.mailbox);
         let mailbox = &mut *guard;
         let panel = &mut mailbox.boss_encounter;
         edit(panel, field, value);
         if field == 0 && panel.selected && !panel.pending {
-            request_pity(&mut mailbox.boss_difficulty, &self.commands, &panel.fields[0]);
+            request_pity(
+                &mut mailbox.boss_difficulty,
+                &self.commands,
+                &panel.fields[0],
+            );
         }
     }
     pub fn boss_encounter_difficulty_request(
@@ -160,34 +119,29 @@ impl PlayLink {
     pub(crate) fn boss_encounter_page(&self, displayed: &BossEncounterPanel, intent: Intent) {
         let mut mailbox = lock(&self.mailbox);
         let live = &mailbox.boss_encounter;
-        if mailbox.world_input_blocked() || mailbox.scope_initialize || mailbox.activity_reset_commands
-            || !live.selected || live.pending
+        if mailbox.world_input_blocked()
+            || mailbox.scope_initialize
+            || mailbox.activity_reset_commands
+            || !live.selected
+            || live.pending
         {
             return;
         }
         let matches_page = match intent {
-            Intent::Next => cooldown_cursor(displayed).is_some_and(|shown| cooldown_cursor(live) == Some(shown)),
+            Intent::Next => {
+                cooldown_cursor(displayed).is_some_and(|shown| cooldown_cursor(live) == Some(shown))
+            }
             Intent::RewardsNext => {
                 let cursor = |panel: &BossEncounterPanel| {
                     let chest = panel.rewards.as_ref()?;
-                    if chest.entries.len() != oteryn_client_runtime::boss_encounter::REWARD_CHEST_PAGE_SIZE {
+                    if chest.entries.len()
+                        != oteryn_client_runtime::boss_encounter::REWARD_CHEST_PAGE_SIZE
+                    {
                         return None;
                     }
                     chest.entries.last().map(|entry| entry.death)
                 };
                 cursor(displayed).is_some() && cursor(displayed) == cursor(live)
-            }
-            Intent::CatalogueNext | Intent::CataloguePrevious => {
-                displayed.catalogue_query.as_ref().is_some_and(|query| {
-                    live.catalogue_query.as_ref() == Some(query)
-                        && live.browser_search.trim() == query.search
-                        && live.browser_category.server_filter() == query.category
-                }) && if intent == Intent::CatalogueNext {
-                    displayed.catalogue.as_ref().and_then(|page| page.next)
-                        == live.catalogue.as_ref().and_then(|page| page.next)
-                } else {
-                    displayed.catalogue_history.last() == live.catalogue_history.last()
-                }
             }
             _ => false,
         };
@@ -283,27 +237,28 @@ pub(in crate::play) fn edit(
         && let Some(slot) = panel.fields.get_mut(field)
     {
         *slot = value;
-        if field == 0 {
-            panel.filtered_selection = None;
-        }
     }
 }
 
-pub(in crate::play) fn browse(
-    panel: &mut BossEncounterPanel,
-    search: &str,
-    category: BossCategory,
-    previous: bool,
-) -> bool {
-    if !panel.selected || panel.pending || search.len() > 512 || search.contains('\0') {
-        return false;
+/// Asks for the next part of the boss list while a tracked boss is still missing from it.
+#[cfg(bevy_shell)]
+fn read_to_target(panel: &mut BossEncounterPanel, commands: &UnboundedSender<PlayCommand>) -> bool {
+    let next = match &panel.catalogue {
+        None => Intent::Catalogue,
+        Some(page) if page.next.is_some() => Intent::CatalogueNext,
+        Some(_) => {
+            panel.tracker_target = None;
+            panel.feedback = Some("Tracked boss is absent from the catalogue");
+            return false;
+        }
+    };
+    enqueue_panel(panel, commands, next);
+    if panel.pending {
+        panel.fields[0].clear();
+    } else {
+        panel.tracker_target = None;
     }
-    panel.tracker_target = None;
-    panel.boss_search = search.to_owned();
-    panel.browser_search = search.to_owned();
-    panel.browser_category = category;
-    panel.select_boss(previous);
-    true
+    panel.pending
 }
 
 // Catalogue rows identify the creature; Open expects the boss room key.

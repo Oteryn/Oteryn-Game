@@ -35,9 +35,13 @@ fn cooldown_tracker_resolves_catalogue_names_in_native_rows() -> TestResult {
     assert!(rows.contains(&ready("Unknown Champion")), "{rows:?}");
     assert!(!report(&mut app)?.contains("Catalogue Champion"));
     click_caption(&mut app, "Catalogue Champion")?;
-    let cmd = boss_command(&mut app, 133)?;
-    let query = wire::catalogue::Query::decode(&cmd.payload).ok_or("catalogue query")?;
-    assert_eq!(query.search, "Catalogue Champion");
+    let owner = app.world().non_send::<HostOwner>();
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    assert_eq!(
+        link.boss_encounter_panel().fields[0],
+        "oteryn:creature.known"
+    );
+    assert!(owner.settings.preferences.panel_visible("bosstiary"));
     Ok(())
 }
 
@@ -211,7 +215,10 @@ fn follow_cooldown_link(cached_name: Option<&str>) -> TestResult {
             Page {
                 next: None,
                 points: 0,
-                entries: vec![entry(creature, name)],
+                entries: vec![
+                    entry("oteryn:creature.decoy", "Target Decoy"),
+                    entry(creature, name),
+                ],
             }
             .encode()
             .ok_or("cached catalogue")?,
@@ -232,26 +239,8 @@ fn follow_cooldown_link(cached_name: Option<&str>) -> TestResult {
         )
         .map_err(|error| format!("{error:?}"))?,
     );
-    if cached_name == Some("Target") {
-        let owner = app.world().non_send::<HostOwner>();
-        owner
-            .play
-            .as_ref()
-            .ok_or("play")?
-            .link
-            .boss_visibility_toggle(true, 1);
-    }
     app.update();
     click_caption(&mut app, cached_name.unwrap_or("Target"))?;
-    let query = Query::decode(&boss_command(&mut app, 133)?.payload).ok_or("first query")?;
-    assert_eq!(query.after, 0);
-    assert_eq!(
-        query.search,
-        cached_name
-            .filter(|name| name.len() <= 48)
-            .unwrap_or_default()
-    );
-
     let target = |app: &App| -> Result<String, Box<dyn std::error::Error>> {
         let owner = app.world().non_send::<HostOwner>();
         Ok(owner
@@ -263,6 +252,15 @@ fn follow_cooldown_link(cached_name: Option<&str>) -> TestResult {
             .fields[0]
             .clone())
     };
+    if cached_name.is_some() {
+        // The list is loaded: the boss is selected without asking the server again.
+        assert_eq!(target(&app)?, creature);
+        assert!(boss_command(&mut app, 133).is_err());
+        return Ok(());
+    }
+    let query = Query::decode(&boss_command(&mut app, 133)?.payload).ok_or("first query")?;
+    assert_eq!((query.after, query.search.as_str()), (0, ""));
+
     publish_boss_result(
         &outbox,
         3,
@@ -284,7 +282,7 @@ fn follow_cooldown_link(cached_name: Option<&str>) -> TestResult {
         Page {
             next: None,
             points: 0,
-            entries: vec![entry(creature, cached_name.unwrap_or("Target"))],
+            entries: vec![entry(creature, "Target")],
         }
         .encode()
         .ok_or("target page")?,

@@ -1,13 +1,14 @@
 use super::*;
 #[path = "batch17_charms.rs"]
 mod batch17_charms;
-#[path = "loot_menu_tests.rs"]
-mod loot_menu_clicks;
 #[path = "rebuild_cases.rs"]
 mod rebuild_cases;
 #[path = "tracker_snapshot.rs"]
 mod tracker_snapshot;
+#[path = "window_cases.rs"]
+mod window_cases;
 use crate::{
+    bevy_shell::game_ui::cyclopedia_navigation::CharmPage,
     combat_input::PlayCommand,
     play::{PlayView, play_channel},
 };
@@ -15,56 +16,74 @@ use oteryn_client_runtime::{
     charm_progression::{self as progression, catalogue as wire},
     raw_feature::{FeatureCommand, GatedCommandResult},
 };
-type Result = std::result::Result<(), Box<dyn std::error::Error>>;
+type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 fn command(
     receiver: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
-) -> std::result::Result<FeatureCommand, Box<dyn std::error::Error>> {
+) -> Result<FeatureCommand> {
     let PlayCommand::Feature(command) = receiver.try_recv()? else {
         return Err("feature command required".into());
     };
     Ok(command)
 }
-pub(super) fn click(app: &mut App, kind: Kind) -> Result {
-    let entity = app
-        .world_mut()
-        .query::<(Entity, &Control)>()
-        .iter(app.world())
-        .find(|(_, control)| control.kind == kind)
-        .map(|(entity, _)| entity)
-        .ok_or("control missing")?;
+/// The control that does this.
+pub(super) fn control(app: &mut App, act: &Act) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &Does)>()
+        .iter(world)
+        .find_map(|(entity, does)| (does.0 == *act).then_some(entity))
+}
+pub(super) fn click(app: &mut App, act: &Act) -> Result {
+    let entity = control(app, act).ok_or_else(|| format!("no control for {act:?}"))?;
     app.world_mut().trigger(Activate { entity });
     Ok(())
 }
+pub(super) fn enabled(app: &mut App, act: &Act) -> bool {
+    control(app, act).is_some_and(|entity| app.world().get::<InteractionDisabled>(entity).is_none())
+}
 pub(super) fn labels(app: &mut App) -> String {
-    app.world_mut()
+    let world = app.world_mut();
+    world
         .query::<&Text>()
-        .iter(app.world())
-        .map(|t| t.0.as_str())
+        .iter(world)
+        .map(|text| text.0.as_str())
         .collect::<Vec<_>>()
         .join("\n")
 }
-pub(super) fn enabled(
-    app: &mut App,
-    kind: Kind,
-) -> std::result::Result<bool, Box<dyn std::error::Error>> {
-    app.world_mut()
-        .query::<(&Control, Has<bevy::ui::InteractionDisabled>)>()
-        .iter(app.world())
-        .find(|(control, _)| control.kind == kind)
-        .map(|(_, disabled)| !disabled)
-        .ok_or_else(|| "control missing".into())
+pub(super) fn hints(app: &mut App) -> String {
+    let world = app.world_mut();
+    world
+        .query::<&HoverText>()
+        .iter(world)
+        .map(|hint| hint.0.as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
+/// Whether one line of the window is exactly this text.
+pub(super) fn line(app: &mut App, text: &str) -> bool {
+    labels(app).lines().any(|line| line == text)
+}
+/// Presses Yes or No in the open question.
+fn reply(app: &mut App, word: &str) -> Result {
+    let world = app.world_mut();
+    let entity = world
+        .query::<(&Text, &ChildOf)>()
+        .iter(world)
+        .find_map(|(text, parent)| (text.0 == word).then_some(parent.parent()))
+        .ok_or_else(|| format!("no button {word}"))?;
+    world.trigger(Activate { entity });
+    app.update();
+    Ok(())
+}
+
 /// The real charm catalogue, served in two pages: names, categories and effect descriptions.
 fn charm_page(after: u16) -> wire::Page {
     let card = |race: u16, name: &str, category: &str, detail: &str| wire::Card {
         race,
         name: name.into(),
         category: category.into(),
-        outfit_look_type: 0,
-        object_look_type: None,
         detail: detail.into(),
-        echo_warden_completed: None,
-        tracker_key: None,
+        ..Default::default()
     };
     if after == 0 {
         wire::Page {
@@ -85,306 +104,343 @@ fn charm_page(after: u16) -> wire::Page {
         }
     }
 }
-#[test]
-fn bestiary_catalogue_selection_details_and_close_use_retained_owner() -> Result {
-    let mut owner = HostOwner::new(None)?;
-    let (link, mut receiver, outbox) = play_channel();
-    link.use_shared_frontend();
-    outbox.bevy_bestiary_initialize();
-    tracker_snapshot::initialize_empty(&outbox)?;
-    let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
-    view.use_shared_frontend();
-    owner.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });
-    owner.phase = Phase::Playing;
-    owner
-        .play
-        .as_ref()
-        .ok_or("play")?
-        .link
-        .charm_progression_open();
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        bevy::asset::AssetPlugin::default(),
-        oteryn_client_ui_bevy::GlobalUiPlugin,
-    ))
-    .init_asset::<Image>()
-    .init_asset::<Font>()
-    .init_resource::<bevy::input_focus::InputFocus>()
-    .insert_non_send(owner)
-    .add_systems(Startup, crate::bevy_shell::ui::setup);
-    super::super::modal::install(&mut app);
-    install(&mut app);
-    app.update();
-    assert!(labels(&mut app).contains("Bestiary"));
-    let query = command(&mut receiver).map_err(|error| format!("query: {error}"))?;
-    assert_eq!((query.capability, query.kind), (67, 84));
-    // End the progress query, then let the Bevy system request the catalogue.
-    let publish_progress = |query: &FeatureCommand, kills| -> Result {
-        outbox.bevy_bestiary_result(
-            query,
+
+fn creature(race: u16, name: &str) -> wire::Card {
+    wire::Card {
+        race,
+        name: name.into(),
+        category: "Amphibic".into(),
+        outfit_look_type: 226,
+        ..Default::default()
+    }
+}
+
+/// A server of the Bestiary: two creatures on a page of its list.
+struct Book {
+    kills: u32,
+    cards: Vec<wire::Card>,
+    detail: &'static str,
+    /// The cursor after each part of a detail.
+    parts: u16,
+    progress: Vec<u8>,
+}
+impl Book {
+    fn new(kills: u32) -> Result<Self> {
+        let mut book = Self {
+            kills,
+            cards: vec![
+                creature(7, "Toad"),
+                creature(9, "Frog"),
+                creature(10, "Salamander"),
+            ],
+            detail: "Health: 20\r\nLoot (base content chances, before session modifiers):\r\n\
+                     Gold coin: 1-2, 300000 ppm\r\n",
+            parts: 0,
+            progress: Vec::new(),
+        };
+        book.killed(kills)?;
+        Ok(book)
+    }
+    fn killed(&mut self, kills: u32) -> Result {
+        self.kills = kills;
+        let reply = progression::CharmProgressionReply {
+            outcome: progression::CharmProgressionOutcome::Query,
+            fee_gold: 0,
+            bestiary: vec![progression::bestiary::BestiaryRaceProgress {
+                race: std::num::NonZeroU32::new(9).ok_or("race")?,
+                kill_count: kills,
+                kill_thresholds: [10, 20, 30],
+            }],
+            charms: Default::default(),
+        };
+        self.progress =
+            progression::encode_charm_progression_reply(&reply).map_err(|e| format!("{e:?}"))?;
+        Ok(())
+    }
+    fn answer(&self, payload: &[u8]) -> Result<Vec<u8>> {
+        let page = match payload.first() {
+            Some(255) => {
+                let request = wire::decode_request(payload).map_err(|e| format!("{e:?}"))?;
+                self.page(request)
+            }
+            Some(254) => {
+                charm_page(wire::decode_charm_request(payload).map_err(|e| format!("{e:?}"))?)
+            }
+            _ => return Ok(self.progress.clone()),
+        };
+        Ok(wire::encode_page(&page).map_err(|e| format!("{e:?}"))?)
+    }
+    fn page(&self, request: wire::Request) -> wire::Page {
+        let categories = vec!["Amphibic".into()];
+        if request.race == 0 {
+            let mut cards: Vec<_> = (self.cards.iter())
+                .filter(|card| card.race > request.after)
+                .cloned()
+                .collect();
+            let more = cards.len() > 2;
+            cards.truncate(2);
+            return wire::Page {
+                next: cards.last().map(|card| card.race).filter(|_| more),
+                categories,
+                cards,
+            };
+        }
+        let cards = (self.cards.iter())
+            .filter(|card| card.race == request.race)
+            .map(|card| wire::Card {
+                detail: self.detail.into(),
+                tracker_key: Some(format!("oteryn:creature.{}", card.name.to_lowercase())),
+                ..card.clone()
+            })
+            .collect();
+        wire::Page {
+            next: (request.after < self.parts).then_some(request.after + 1),
+            categories,
+            cards,
+        }
+    }
+}
+
+type Receiver = tokio::sync::mpsc::UnboundedReceiver<PlayCommand>;
+struct Fixture {
+    app: App,
+    receiver: Receiver,
+    outbox: crate::play::Outbox,
+}
+impl Fixture {
+    /// The window of a session that has the Bestiary and its tracker, before its first frame.
+    fn new() -> Result<Self> {
+        let mut owner = HostOwner::new(None)?;
+        let (link, receiver, outbox) = play_channel();
+        link.use_shared_frontend();
+        outbox.bevy_bestiary_initialize();
+        tracker_snapshot::initialize_empty(&outbox)?;
+        let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
+        view.use_shared_frontend();
+        link.charm_progression_open();
+        owner.play = Some(ActivePlay { view, link });
+        owner.phase = Phase::Playing;
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+            source::GlobalUiPlugin,
+        ))
+        .init_asset::<Image>()
+        .init_asset::<Font>()
+        .init_resource::<InputFocus>()
+        .insert_non_send(owner)
+        .add_systems(Startup, crate::bevy_shell::ui::setup);
+        super::super::modal::install(&mut app);
+        parts::install(&mut app);
+        install(&mut app);
+        Ok(Self {
+            app,
+            receiver,
+            outbox,
+        })
+    }
+    fn link(&self) -> Result<&crate::play::PlayLink> {
+        let owner = self.app.world().non_send::<HostOwner>();
+        Ok(&owner.play.as_ref().ok_or("play")?.link)
+    }
+    fn result(&self, command: &FeatureCommand, payload: Vec<u8>) {
+        self.outbox.bevy_bestiary_result(
+            command,
             &GatedCommandResult {
                 command_id: 1,
                 server_sequence: 1,
                 status: oteryn_session::CommandStatus::Accepted,
-                payload: progression::encode_charm_progression_reply(
-                    &progression::CharmProgressionReply {
-                        outcome: progression::CharmProgressionOutcome::Query,
-                        fee_gold: 0,
-                        bestiary: vec![progression::bestiary::BestiaryRaceProgress {
-                            race: std::num::NonZeroU32::new(9).ok_or("race")?,
-                            kill_count: kills,
-                            kill_thresholds: [10, 20, 30],
-                        }],
-                        charms: Default::default(),
-                    },
-                )
-                .map_err(|e| format!("{e:?}"))?,
+                payload,
             },
         );
-        Ok(())
-    };
-    publish_progress(&query, 12)?;
-    app.update();
-    let catalogue = command(&mut receiver).map_err(|error| format!("catalogue: {error}"))?;
-    assert_eq!((catalogue.capability, catalogue.kind), (67, 84));
-    let mut page = wire::Page {
-        next: Some(9),
-        categories: vec!["Amphibic".into()],
-        cards: vec![
-            wire::Card {
-                race: 7,
-                name: "Toad".into(),
-                category: "Amphibic".into(),
-                outfit_look_type: 226,
-                object_look_type: None,
-                detail: String::new(),
-                echo_warden_completed: None,
-                tracker_key: None,
-            },
-            wire::Card {
-                race: 9,
-                name: "Frog".into(),
-                category: "Amphibic".into(),
-                outfit_look_type: 226,
-                object_look_type: None,
-                detail: String::new(),
-                echo_warden_completed: None,
-                tracker_key: None,
-            },
-        ],
-    };
-    let publish = |command: &FeatureCommand, page: &wire::Page| -> Result {
-        outbox.bevy_bestiary_result(
-            command,
-            &GatedCommandResult {
-                command_id: 2,
-                server_sequence: 2,
-                status: oteryn_session::CommandStatus::Accepted,
-                payload: wire::encode_page(page).map_err(|e| format!("{e:?}"))?,
-            },
-        );
-        Ok(())
-    };
-    publish(&catalogue, &page)?;
-    app.update();
-    // Opening also loads the charm catalogue, page after page.
-    for after in [0, 1] {
-        let charms = command(&mut receiver).map_err(|error| format!("charms: {error}"))?;
-        assert_eq!(
-            wire::decode_charm_request(&charms.payload).map_err(|e| format!("{e:?}"))?,
-            after
-        );
-        publish(&charms, &charm_page(after))?;
-        app.update();
     }
-    assert!(receiver.try_recv().is_err(), "every charm page is loaded");
-    assert!(labels(&mut app).contains("Toad [Amphibic]"));
-    assert!(labels(&mut app).contains("Progress not reported"));
-    let mut portraits = app.world_mut().query::<(
-        &crate::bevy_shell::game_ui::cyclopedia::artwork::Portrait,
-        &Node,
-    )>();
+    /// Runs frames in which the server answers the Bestiary, and returns what the client sent.
+    fn settle(&mut self, book: &Book) -> Result<Vec<FeatureCommand>> {
+        let mut sent = Vec::new();
+        for _ in 0..16 {
+            self.app.update();
+            while let Ok(PlayCommand::Feature(command)) = self.receiver.try_recv() {
+                if (command.capability, command.kind) == (67, 84) {
+                    self.result(&command, book.answer(&command.payload)?);
+                }
+                sent.push(command);
+            }
+        }
+        Ok(sent)
+    }
+    /// Clicks, then lets the server answer.
+    fn go(&mut self, act: &Act, book: &Book) -> Result<Vec<FeatureCommand>> {
+        click(&mut self.app, act)?;
+        self.settle(book)
+    }
+    /// Closes and opens the window, which asks for the kills again.
+    fn reopen(&mut self, book: &Book) -> Result<Vec<FeatureCommand>> {
+        click(&mut self.app, &Act::Close)?;
+        self.app.update();
+        self.link()?.charm_progression_open();
+        self.settle(book)
+    }
+}
+/// The creature pages among these commands: the race, zero for the list, and the cursor.
+fn pages(sent: &[FeatureCommand]) -> Vec<(u16, u16)> {
+    sent.iter()
+        .filter(|command| command.payload.first() == Some(&255))
+        .filter_map(|command| wire::decode_request(&command.payload).ok())
+        .map(|request| (request.race, request.after))
+        .collect()
+}
+
+#[test]
+fn bestiary_catalogue_selection_details_and_close_use_retained_owner() -> Result {
+    let mut book = Book::new(12)?;
+    let mut fixture = Fixture::new()?;
+    let sent = fixture.settle(&book)?;
+    assert!(labels(&mut fixture.app).contains("Bestiary"));
+    // The kills, the first creatures, both pages of charms, the other creatures.
+    assert_eq!(sent.len(), 5);
+    assert!(progression::decode_charm_progression_request(&sent[0].payload).is_ok());
+    assert_eq!(pages(&sent), [(0, 0), (0, 9)]);
+    let charms: Vec<_> = sent
+        .iter()
+        .filter(|command| command.payload.first() == Some(&254))
+        .filter_map(|command| wire::decode_charm_request(&command.payload).ok())
+        .collect();
+    assert_eq!(charms, [0, 1]);
+
+    // The categories come first, then the creatures of one.
+    let app = &mut fixture.app;
+    for text in ["Amphibic", "Total: 3", "Known: 1", "1 / 1"] {
+        assert!(line(app, text), "no {text} in {}", labels(app));
+    }
+    assert!(!labels(app).contains("Frog"));
+    let sent = fixture.go(&Act::Category("Amphibic".into()), &book)?;
+    assert!(sent.is_empty(), "the client holds the list");
+    let app = &mut fixture.app;
+    for text in ["Frog", "1 / 3", "Unknown", "?"] {
+        assert!(line(app, text), "no {text} in {}", labels(app));
+    }
+    assert!(!labels(app).contains("Toad"));
+    assert!(enabled(app, &Act::Creature(9)));
+    assert!(control(app, &Act::Creature(7)).is_none(), "not killed yet");
+    let looks: Vec<_> = {
+        let world = app.world_mut();
+        world
+            .query::<&crate::bevy_shell::game_ui::prey::portraits::Portrait>()
+            .iter(world)
+            .copied()
+            .collect()
+    };
+    let portrait = crate::bevy_shell::game_ui::prey::portraits::Portrait::new(false, 226);
+    assert!(looks.contains(&portrait), "the frog in its colours");
     assert!(
-        portraits.iter(app.world()).any(|(look, node)| {
-            look.0 == 226 && node.width == px(66.) && node.height == px(66.)
-        })
+        looks.contains(&portrait.shadow()),
+        "the others as an outline"
     );
 
-    let mut editor = app
-        .world_mut()
-        .query_filtered::<&mut bevy::text::EditableText, With<CreatureSearch>>();
-    *editor.single_mut(app.world_mut())? = bevy::text::EditableText::new("FRO");
-    click(&mut app, Kind::Search(false))?;
-    let scan = command(&mut receiver)?;
-    let mut search_page = page.clone();
-    search_page.next = None;
-    publish(&scan, &search_page)?;
-    app.update();
-    assert!(enabled(&mut app, Kind::Select(9))?);
-    assert!(enabled(&mut app, Kind::Select(7)).is_err());
-    click(&mut app, Kind::Select(9))?;
-    let result_detail = command(&mut receiver)?;
-    let mut one = search_page.clone();
-    one.cards.retain(|card| card.race == 9);
-    publish(&result_detail, &one)?;
-    app.update();
-    click(&mut app, Kind::EndSearch)?;
-    app.update();
-    assert!(enabled(&mut app, Kind::Select(7))?);
-    assert_eq!(
-        app.world()
-            .non_send::<HostOwner>()
-            .play
-            .as_ref()
-            .ok_or("play")?
-            .link
-            .charm_progression_panel()
-            .fields[1],
-        "7"
-    );
-    click(&mut app, Kind::Catalogue(1))?;
-    let next = command(&mut receiver)?;
-    let mut last = page.clone();
-    last.next = None;
-    last.cards.truncate(1);
-    last.cards[0].race = 10;
-    publish(&next, &last)?;
-    app.update();
-    click(&mut app, Kind::Catalogue(8))?;
-    let previous = command(&mut receiver)?;
-    assert_eq!(
-        wire::decode_request(&previous.payload)
-            .map_err(|e| format!("{e:?}"))?
-            .after,
-        0
-    );
-    publish(&previous, &page)?;
-    app.update();
-    click(&mut app, Kind::Select(9))?;
-    let detail = command(&mut receiver).map_err(|error| format!("detail: {error}"))?;
-    assert_eq!(
-        wire::decode_request(&detail.payload)
-            .map_err(|e| format!("{e:?}"))?
-            .race,
-        9
-    );
-    page.cards.remove(0);
-    page.cards[0].tracker_key = Some("oteryn:creature.frog".into());
-    page.cards[0].detail = "Health: 20\r\nLoot:\r\nGold coin".into();
-    page.next = Some(1);
-    publish(&detail, &page)?;
-    app.update();
-    assert!(labels(&mut app).contains("Health: 20"));
-    assert!(labels(&mut app).contains("Stage 1: 10/10 complete"));
-    assert!(labels(&mut app).contains("Stage 2: 12/20 in progress"));
-    assert!(labels(&mut app).lines().any(|label| label == "Track Kills"));
-    let checkbox = app
-        .world_mut()
-        .query::<(Entity, &Control)>()
-        .iter(app.world())
-        .find_map(|(entity, control)| (control.kind == Kind::TrackKills).then_some(entity))
-        .ok_or("missing Track Kills checkbox")?;
-    assert!(
-        app.world()
-            .get::<bevy::ui_widgets::Checkbox>(checkbox)
-            .is_some()
-    );
-    app.world_mut().trigger(bevy::ui_widgets::ValueChange {
+    // A search that finds one creature opens it.
+    let world = fixture.app.world_mut();
+    let mut editor = world.query_filtered::<&mut EditableText, With<CreatureSearch>>();
+    *editor.single_mut(world)? = EditableText::new("FRO");
+    assert!(!enabled(&mut fixture.app, &Act::Find));
+    fixture.app.update();
+    book.parts = 1;
+    let sent = fixture.go(&Act::Find, &book)?;
+    assert_eq!(pages(&sent), [(9, 0)], "loot stays locked");
+    let app = &mut fixture.app;
+    for text in ["Frog", "Health:", "20", "12", "Track Kills"] {
+        assert!(line(app, text), "no {text} in {}", labels(app));
+    }
+    let hint = hints(app);
+    for text in [" 12 / 10 ", " 12 / 20 ", " 12 / 30 ", "Physical: ?"] {
+        assert!(hint.contains(text), "no {text} in {hint}");
+    }
+    assert!(!hint.contains("Gold coin"));
+
+    let world = app.world_mut();
+    let checkbox = world
+        .query_filtered::<Entity, With<bevy::ui_widgets::Checkbox>>()
+        .single(world)?;
+    world.trigger(ValueChange {
         source: checkbox,
         value: true,
         is_final: true,
     });
-    let track = command(&mut receiver)?;
+    let track = command(&mut fixture.receiver)?;
     assert_eq!((track.capability, track.kind), (197, 383));
+    use oteryn_client_runtime::cyclopedia_tracker as tracker;
     assert_eq!(
-        oteryn_client_runtime::cyclopedia_tracker::decode_request(&track.payload),
-        Some(
-            oteryn_client_runtime::cyclopedia_tracker::TrackerRequest::Change {
-                action: oteryn_client_runtime::cyclopedia_tracker::TrackerAction::Add,
-                creature_key: "oteryn:creature.frog".into(),
-            }
-        )
+        tracker::decode_request(&track.payload),
+        Some(tracker::TrackerRequest::Change {
+            action: tracker::TrackerAction::Add,
+            creature_key: "oteryn:creature.frog".into(),
+        })
     );
-    assert!(!labels(&mut app).contains("Gold coin"));
-    assert!(
-        app.world()
-            .non_send::<HostOwner>()
-            .play
-            .as_ref()
-            .ok_or("play")?
-            .link
-            .charm_progression_panel()
-            .catalogue
-            .next_loot
-            .is_none()
-    );
-    click(&mut app, Kind::Catalogue(3))?;
-    assert!(
-        receiver.try_recv().is_err(),
-        "undiscovered loot stays locked"
-    );
-    assert!(!labels(&mut app).contains("Gold coin"));
-    app.update();
-    // Loot pagination becomes available only after confirmed completed discovery.
-    click(&mut app, Kind::Progress)?;
-    let progress = command(&mut receiver).map_err(|error| format!("progress: {error}"))?;
-    publish_progress(&progress, 30)?;
-    app.update();
-    click(&mut app, Kind::Select(9))?;
-    let completed = command(&mut receiver).map_err(|error| format!("completed: {error}"))?;
-    publish(&completed, &page)?;
-    app.update();
-    assert!(labels(&mut app).contains("Gold coin"));
-    assert!(!labels(&mut app).lines().any(|label| label == "Track Kills"));
-    click(&mut app, Kind::Catalogue(3))?;
-    let loot = command(&mut receiver).map_err(|error| format!("loot: {error}"))?;
-    let request = wire::decode_request(&loot.payload).map_err(|e| format!("{e:?}"))?;
-    assert_eq!((request.race, request.after), (9, 1));
-    page.next = None;
-    publish(&loot, &page)?;
-    app.update();
-    click(&mut app, Kind::Catalogue(9))?;
-    app.update();
-    assert!(labels(&mut app).contains("Toad [Amphibic]"));
-    assert!(!labels(&mut app).contains("Gold coin"));
-    click(&mut app, Kind::Catalogue(5))?;
-    let category = command(&mut receiver).map_err(|error| format!("category: {error}"))?;
-    assert_eq!(
-        wire::decode_request(&category.payload)
-            .map_err(|e| format!("{e:?}"))?
-            .category,
-        1
-    );
-    app.update();
-    let focused = app
-        .world_mut()
-        .query::<(Entity, &Control)>()
-        .iter(app.world())
-        .find(|(_, control)| control.kind == Kind::Close)
-        .map(|(entity, _)| entity)
-        .ok_or("close")?;
+
+    // Back leads to the search, then to the categories.
+    fixture.go(&Act::Back, &book)?;
+    assert!(enabled(&mut fixture.app, &Act::Creature(9)));
+    assert!(!line(&mut fixture.app, "Unknown"));
+    fixture.go(&Act::Back, &book)?;
+    assert!(enabled(&mut fixture.app, &Act::Category("Amphibic".into())));
+
+    // A finished creature shows its loot, all of its parts, and cannot be tracked.
+    book.killed(30)?;
+    fixture.reopen(&book)?;
+    fixture.go(&Act::Category("Amphibic".into()), &book)?;
+    let sent = fixture.go(&Act::Creature(9), &book)?;
+    assert_eq!(pages(&sent), [(9, 0), (9, 1)]);
+    let app = &mut fixture.app;
+    assert_eq!(hints(app).matches("Gold coin (1-2)").count(), 2);
+    let world = app.world_mut();
+    let locked = world
+        .query_filtered::<Has<InteractionDisabled>, With<bevy::ui_widgets::Checkbox>>()
+        .single(world)?;
+    assert!(locked);
+
+    let focused = control(app, &Act::Close).ok_or("close")?;
     app.world_mut()
         .resource_mut::<InputFocus>()
         .set(focused, bevy::input_focus::FocusCause::Navigated);
-    click(&mut app, Kind::Close)?;
+    click(app, &Act::Close)?;
     app.update();
     assert!(app.world().resource::<InputFocus>().get().is_none());
-    assert!(
-        app.world_mut()
-            .query::<&Control>()
-            .iter(app.world())
-            .next()
-            .is_none()
-    );
+    assert!(control(app, &Act::Close).is_none());
     Ok(())
 }
+
+#[test]
+fn a_page_holds_fifteen_creatures_and_the_arrows_turn_it() -> Result {
+    let mut book = Book::new(12)?;
+    book.cards = (1..=16)
+        .map(|race| creature(race, &format!("Creature{race}")))
+        .collect();
+    let mut fixture = Fixture::new()?;
+    for _ in 0..3 {
+        fixture.settle(&book)?;
+    }
+    fixture.go(&Act::Category("Amphibic".into()), &book)?;
+    let app = &mut fixture.app;
+    assert!(line(app, "1 / 2"));
+    assert_eq!(labels(app).matches("Unknown").count(), 14);
+    assert!(!enabled(app, &Act::Page { forward: false }));
+    fixture.go(&Act::Page { forward: true }, &book)?;
+    let app = &mut fixture.app;
+    assert!(line(app, "2 / 2"));
+    assert_eq!(labels(app).matches("Unknown").count(), 1);
+    assert!(!enabled(app, &Act::Page { forward: true }));
+    // Each stage starts on its first page.
+    fixture.go(&Act::Back, &book)?;
+    assert!(line(&mut fixture.app, "1 / 1"));
+    Ok(())
+}
+
 pub(super) fn charm_reply(
     outcome: progression::CharmProgressionOutcome,
     fee_gold: u64,
     first: (u8, Option<u32>, u32),
     second_race: Option<u32>,
-) -> std::result::Result<Vec<u8>, Box<dyn std::error::Error>> {
+) -> Result<Vec<u8>> {
     use progression::charm::{CharmKind, CharmState, CharmView};
     let id = |value: u32| std::num::NonZeroU32::new(value).ok_or("nonzero");
     let (stage, race, cost) = first;
@@ -424,6 +480,31 @@ pub(super) fn charm_reply(
         .map_err(|e| format!("{e:?}"))?,
     )
 }
+/// The Charms page with this first charm, everything loaded.
+fn charms(first: (u8, Option<u32>, u32), second: Option<u32>) -> Result<(Fixture, Book)> {
+    let mut book = Book::new(30)?;
+    book.progress = charm_reply(
+        progression::CharmProgressionOutcome::Query,
+        0,
+        first,
+        second,
+    )?;
+    let mut fixture = Fixture::new()?;
+    fixture.app.insert_resource(CharmPage(true));
+    fixture.settle(&book)?;
+    Ok((fixture, book))
+}
+/// The one charm command after a question, which the server answers with `payload`.
+fn acted(fixture: &mut Fixture, payload: Vec<u8>) -> Result<progression::CharmProgressionAction> {
+    fixture.app.update();
+    let sent = command(&mut fixture.receiver)?;
+    let action = progression::decode_charm_progression_request(&sent.payload)
+        .map_err(|e| format!("{e:?}"))?;
+    fixture.result(&sent, payload);
+    fixture.app.update();
+    Ok(action)
+}
+
 #[test]
 fn bestiary_charms_unlock_assign_remove_and_reset_through_the_progression_owner() -> Result {
     use progression::{
@@ -431,299 +512,161 @@ fn bestiary_charms_unlock_assign_remove_and_reset_through_the_progression_owner(
         CharmRemoveDisposition as Removed,
         charm::{CharmAssignDisposition, CharmUnlockDisposition},
     };
-    let mut owner = HostOwner::new(None)?;
-    let (link, mut receiver, outbox) = play_channel();
-    link.use_shared_frontend();
-    outbox.bevy_bestiary_initialize();
-    let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
-    view.use_shared_frontend();
-    owner.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });
-    owner.phase = Phase::Playing;
-    owner
-        .play
-        .as_ref()
-        .ok_or("play")?
-        .link
-        .charm_progression_open();
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        bevy::asset::AssetPlugin::default(),
-        oteryn_client_ui_bevy::GlobalUiPlugin,
-    ))
-    .init_asset::<Image>()
-    .init_asset::<Font>()
-    .init_resource::<bevy::input_focus::InputFocus>()
-    .insert_non_send(owner)
-    .add_systems(Startup, crate::bevy_shell::ui::setup);
-    super::super::modal::install(&mut app);
-    install(&mut app);
-    app.update();
-    let mut sequence = 0;
-    let mut publish = |command: &FeatureCommand, payload: Vec<u8>| {
-        sequence += 1;
-        outbox.bevy_bestiary_result(
-            command,
+    let charm = std::num::NonZeroU32::MIN;
+    let (mut fixture, book) = charms((0, None, 100), Some(7))?;
+    let app = &mut fixture.app;
+    // The first charm is chosen; the price stands under its button.
+    for text in [
+        "Dodge",
+        "Avoid a qualifying creature attack.",
+        "Unlock",
+        "100",
+        "500",
+        "60",
+    ] {
+        assert!(line(app, text), "no {text} in {}", labels(app));
+    }
+    assert!(!labels(app).contains("Gut"));
+    assert!(!enabled(app, &Act::Ask(Question::Assign)));
+
+    let sent = fixture.go(&Act::Kind { minor: true }, &book)?;
+    assert!(sent.is_empty(), "choosing a charm is local");
+    let app = &mut fixture.app;
+    for text in ["Gut", "More creature products.", "Upgrade", "Not active"] {
+        assert!(line(app, text), "no {text} in {}", labels(app));
+    }
+    assert!(!labels(app).contains("Dodge"));
+    fixture.go(&Act::Kind { minor: false }, &book)?;
+
+    click(&mut fixture.app, &Act::Ask(Question::Unlock))?;
+    fixture.app.update();
+    let question = "Do you want to unlock the Charm Dodge? This will cost you 100 Charm Points?";
+    assert!(line(&mut fixture.app, question));
+    assert!(fixture.receiver.try_recv().is_err());
+    reply(&mut fixture.app, "Yes")?;
+    let unlocked = charm_reply(
+        Outcome::Unlock(CharmUnlockDisposition::Unlocked),
+        0,
+        (1, None, 200),
+        Some(7),
+    )?;
+    assert_eq!(
+        acted(&mut fixture, unlocked)?,
+        Action::Unlock {
+            charm,
+            expected_stage: 0
+        }
+    );
+    for text in ["Charm unlocked.", "Upgrade", "200"] {
+        let app = &mut fixture.app;
+        assert!(line(app, text), "no {text} in {}", labels(app));
+    }
+
+    // The player picks the finished creature from the list beside the charm.
+    let world = fixture.app.world_mut();
+    let list = world
+        .query_filtered::<Entity, With<TargetList>>()
+        .single(world)?;
+    world.trigger(ValueChange {
+        source: list,
+        value: 0_usize,
+        is_final: true,
+    });
+    fixture.app.update();
+    assert!(enabled(&mut fixture.app, &Act::Ask(Question::Assign)));
+    click(&mut fixture.app, &Act::Ask(Question::Assign))?;
+    fixture.app.update();
+    let question = "Do you want to use the Charm Dodge for this creature?";
+    assert!(line(&mut fixture.app, question));
+    // A refresh for the screenshots runs beside the open question, answered or refused.
+    for status in [
+        oteryn_session::CommandStatus::Accepted,
+        oteryn_session::CommandStatus::Rejected,
+    ] {
+        assert!(fixture.link()?.refresh_capture_bestiary());
+        let capture = command(&mut fixture.receiver)?;
+        assert_eq!(
+            progression::decode_charm_progression_request(&capture.payload)
+                .map_err(|e| format!("{e:?}"))?,
+            Action::Query,
+        );
+        fixture.outbox.bevy_bestiary_result(
+            &capture,
             &GatedCommandResult {
-                command_id: sequence,
-                server_sequence: sequence,
-                status: oteryn_session::CommandStatus::Accepted,
-                payload,
+                command_id: 1,
+                server_sequence: 1,
+                status,
+                payload: charm_reply(Outcome::Query, 0, (1, None, 200), Some(7))?,
             },
         );
-    };
-    let query = command(&mut receiver).map_err(|error| format!("query: {error}"))?;
-    publish(
-        &query,
-        charm_reply(Outcome::Query, 0, (0, None, 100), Some(7))?,
-    );
-    app.update();
-    let catalogue = command(&mut receiver).map_err(|error| format!("catalogue: {error}"))?;
-    let page = wire::Page {
-        next: None,
-        categories: vec!["Amphibic".into()],
-        cards: vec![wire::Card {
-            race: 9,
-            name: "Frog".into(),
-            category: "Amphibic".into(),
-            outfit_look_type: 226,
-            object_look_type: None,
-            detail: String::new(),
-            echo_warden_completed: None,
-            tracker_key: None,
-        }],
-    };
-    publish(
-        &catalogue,
-        wire::encode_page(&page).map_err(|e| format!("{e:?}"))?,
-    );
-    app.update();
-    // The real opening path loads every charm catalogue page before any charm is acted on.
-    for after in [0, 1] {
-        let charms = command(&mut receiver).map_err(|error| format!("charms: {error}"))?;
-        assert_eq!(
-            wire::decode_charm_request(&charms.payload).map_err(|e| format!("{e:?}"))?,
-            after
-        );
-        publish(
-            &charms,
-            wire::encode_page(&charm_page(after)).map_err(|e| format!("{e:?}"))?,
-        );
-        app.update();
+        fixture.app.update();
+        assert!(line(&mut fixture.app, question));
     }
-    assert!(receiver.try_recv().is_err(), "every charm page is loaded");
-    assert!(labels(&mut app).contains("Charms — points: 500 | minor echoes: 60"));
-    assert!(labels(&mut app).contains("Dodge (Major) — stage 0/3, next cost 100, unassigned"));
-    assert!(labels(&mut app).contains("Gut (Minor) — stage 1/3, next cost 50, race 7"));
-    assert!(!labels(&mut app).contains("Charm 1"));
-    click(&mut app, Kind::Charm(2))?;
-    assert!(receiver.try_recv().is_err(), "choosing a charm is local");
-    app.update();
-    assert!(labels(&mut app).contains("Gut — Minor"));
-    assert!(labels(&mut app).contains("More creature products."));
-    assert!(!labels(&mut app).contains("Avoid a qualifying creature attack."));
-    click(&mut app, Kind::Charm(1))?;
-    app.update();
-    assert!(labels(&mut app).contains("> Dodge (Major)"));
-    assert!(labels(&mut app).contains("Dodge — Major"));
-    assert!(labels(&mut app).contains("Avoid a qualifying creature attack."));
-    click(&mut app, Kind::CharmAction(Intent::Unlock))?;
-    assert!(receiver.try_recv().is_err());
-    app.update();
-    assert!(labels(&mut app).contains("Unlock Dodge for 100 charm points?"));
-    click(&mut app, Kind::Confirm(Intent::Unlock))?;
-    let unlock = command(&mut receiver).map_err(|error| format!("unlock: {error}"))?;
-    assert_eq!((unlock.capability, unlock.kind), (67, 84));
+    let refused = "The server refused the Bestiary capture refresh.";
+    assert!(line(&mut fixture.app, refused));
+    reply(&mut fixture.app, "Yes")?;
+    let assigned = charm_reply(
+        Outcome::Assign(CharmAssignDisposition::Assigned),
+        0,
+        (1, Some(9), 200),
+        Some(7),
+    )?;
+    let race = std::num::NonZeroU32::new(9).ok_or("race")?;
     assert_eq!(
-        progression::decode_charm_progression_request(&unlock.payload)
-            .map_err(|e| format!("{e:?}"))?,
-        Action::Unlock {
-            charm: std::num::NonZeroU32::new(1).ok_or("charm")?,
-            expected_stage: 0,
-        }
+        acted(&mut fixture, assigned)?,
+        Action::Assign { charm, race }
     );
-    publish(
-        &unlock,
-        charm_reply(
-            Outcome::Unlock(CharmUnlockDisposition::Unlocked),
-            0,
-            (1, None, 200),
-            Some(7),
-        )?,
-    );
-    app.update();
-    assert!(labels(&mut app).contains("Charm unlocked."));
-    assert!(labels(&mut app).contains("> Dodge (Major) — stage 1/3, next cost 200"));
-    click(&mut app, Kind::Select(9))?;
-    let detail = command(&mut receiver).map_err(|error| format!("detail: {error}"))?;
-    publish(
-        &detail,
-        wire::encode_page(&page).map_err(|e| format!("{e:?}"))?,
-    );
-    app.update();
-    let mut editor = app
-        .world_mut()
-        .query_filtered::<&mut bevy::text::EditableText, With<CreatureSearch>>();
-    *editor.single_mut(app.world_mut())? = bevy::text::EditableText::new("fro");
-    click(&mut app, Kind::Search(true))?;
-    let scan = command(&mut receiver)?;
-    publish(
-        &scan,
-        wire::encode_page(&page).map_err(|e| format!("{e:?}"))?,
-    );
-    app.update();
-    assert!(enabled(&mut app, Kind::Select(9))?);
-    click(&mut app, Kind::Select(9))?;
-    let target = command(&mut receiver)?;
-    publish(
-        &target,
-        wire::encode_page(&page).map_err(|e| format!("{e:?}"))?,
-    );
-    app.update();
-    click(&mut app, Kind::CharmAction(Intent::Assign))?;
-    assert!(receiver.try_recv().is_err());
-    app.update();
-    assert!(labels(&mut app).contains("Assign Dodge to Frog?"));
-    app.world()
-        .non_send::<HostOwner>()
-        .play
-        .as_ref()
-        .ok_or("play")?
-        .link
-        .refresh_capture_bestiary();
-    let periodic = command(&mut receiver)?;
-    app.update();
-    assert!(labels(&mut app).contains("Assign Dodge to Frog?"));
-    publish(
-        &periodic,
-        charm_reply(Outcome::Query, 0, (1, None, 200), Some(7))?,
-    );
-    app.update();
-    assert!(labels(&mut app).contains("Assign Dodge to Frog?"));
-    let link = &app
-        .world()
-        .non_send::<HostOwner>()
-        .play
-        .as_ref()
-        .ok_or("play")?
-        .link;
-    assert!(link.refresh_capture_bestiary());
-    let capture = command(&mut receiver)?;
-    assert_eq!((capture.capability, capture.kind), (67, 84));
-    assert_eq!(
-        progression::decode_charm_progression_request(&capture.payload)
-            .map_err(|error| format!("{error:?}"))?,
-        Action::Query,
-    );
-    outbox.bevy_bestiary_result(
-        &capture,
-        &GatedCommandResult {
-            command_id: 1,
-            server_sequence: 1,
-            status: oteryn_session::CommandStatus::Rejected,
-            payload: Vec::new(),
-        },
-    );
-    app.update();
-    assert!(labels(&mut app).contains("The server refused the Bestiary capture refresh."));
-    assert!(labels(&mut app).contains("Assign Dodge to Frog?"));
-    click(&mut app, Kind::Confirm(Intent::Assign))?;
-    let assign = command(&mut receiver).map_err(|error| format!("assign: {error}"))?;
-    assert_eq!(
-        progression::decode_charm_progression_request(&assign.payload)
-            .map_err(|e| format!("{e:?}"))?,
-        Action::Assign {
-            charm: std::num::NonZeroU32::new(1).ok_or("charm")?,
-            race: std::num::NonZeroU32::new(9).ok_or("race")?,
-        }
-    );
-    publish(
-        &assign,
-        charm_reply(
-            Outcome::Assign(CharmAssignDisposition::Assigned),
-            0,
-            (1, Some(9), 200),
-            Some(7),
-        )?,
-    );
-    app.update();
-    assert!(labels(&mut app).contains("Charm assigned."));
-    assert!(labels(&mut app).contains("stage 1/3, next cost 200, Frog"));
-    click(&mut app, Kind::CharmAction(Intent::Remove))?;
-    assert!(
-        receiver.try_recv().is_err(),
-        "the gold fee waits for confirmation"
-    );
-    app.update();
-    assert!(labels(&mut app).contains(
-        "Remove Dodge from its creature? The gold fee depends on your level, which is not reported yet."
+    assert!(line(&mut fixture.app, "Frog"));
+
+    // Without the character's level there is no price and nothing to confirm.
+    assert!(!enabled(&mut fixture.app, &Act::Ask(Question::Clear)));
+    assert!(!enabled(&mut fixture.app, &Act::Ask(Question::ResetAll)));
+    click(&mut fixture.app, &Act::Ask(Question::Clear))?;
+    fixture.app.update();
+    assert!(!labels(&mut fixture.app).contains("Do you want to"));
+    fixture.outbox.bevy_hud_skills_fixture()?;
+    fixture.app.update();
+    assert!(line(&mut fixture.app, "3,000"));
+    assert!(line(&mut fixture.app, "100,000"));
+    click(&mut fixture.app, &Act::Ask(Question::Clear))?;
+    fixture.app.update();
+    assert!(line(
+        &mut fixture.app,
+        "Do you want to remove the Charm Dodge from this creature? \
+         This will cost you 3,000 gold pieces."
     ));
-    assert!(!enabled(&mut app, Kind::Confirm(Intent::Remove))?);
-    click(&mut app, Kind::Confirm(Intent::Remove))?;
-    assert!(receiver.try_recv().is_err(), "no fee shown, nothing sent");
-    // The character level arrives through the skill display owner: level 30, two slots.
-    outbox.bevy_hud_skills_fixture()?;
-    app.update();
-    assert!(labels(&mut app).contains("Remove Dodge from its creature for 3000 gold?"));
-    assert!(enabled(&mut app, Kind::Confirm(Intent::Remove))?);
-    click(&mut app, Kind::Confirm(Intent::Remove))?;
-    let remove = command(&mut receiver).map_err(|error| format!("remove: {error}"))?;
-    assert_eq!(
-        progression::decode_charm_progression_request(&remove.payload)
-            .map_err(|e| format!("{e:?}"))?,
-        Action::Remove {
-            charm: std::num::NonZeroU32::new(1).ok_or("charm")?,
-        }
-    );
-    publish(
-        &remove,
-        charm_reply(
-            Outcome::Remove(Removed::Removed),
-            3000,
-            (1, None, 200),
-            None,
-        )?,
-    );
-    app.update();
-    assert!(labels(&mut app).contains("Charm assignment removed. Paid 3000 gold."));
-    assert!(!labels(&mut app).contains("for 3000 gold?"));
+    reply(&mut fixture.app, "Yes")?;
+    let removed = charm_reply(
+        Outcome::Remove(Removed::Removed),
+        3000,
+        (1, None, 200),
+        None,
+    )?;
+    assert_eq!(acted(&mut fixture, removed)?, Action::Remove { charm });
+    assert!(labels(&mut fixture.app).contains("Charm assignment removed. Paid 3000 gold."));
+
     // No charm is assigned, but unlocked stages remain to be refunded.
-    assert!(enabled(&mut app, Kind::CharmAction(Intent::ResetAll))?);
-    click(&mut app, Kind::CharmAction(Intent::ResetAll))?;
-    assert!(
-        receiver.try_recv().is_err(),
-        "the reset fee waits for confirmation"
-    );
-    app.update();
-    assert!(labels(&mut app).contains("Reset all charms for 100000 gold?"));
-    click(&mut app, Kind::Cancel)?;
-    assert!(receiver.try_recv().is_err(), "cancel sends nothing");
-    app.update();
-    assert!(!labels(&mut app).contains("Reset all charms for 100000 gold?"));
-    click(&mut app, Kind::CharmAction(Intent::ResetAll))?;
-    app.update();
-    click(&mut app, Kind::Confirm(Intent::ResetAll))?;
-    let reset = command(&mut receiver).map_err(|error| format!("reset: {error}"))?;
-    assert_eq!(
-        progression::decode_charm_progression_request(&reset.payload)
-            .map_err(|e| format!("{e:?}"))?,
-        Action::ResetAll
-    );
-    publish(
-        &reset,
-        charm_reply(
-            Outcome::ResetAll(Removed::Removed),
-            100_000,
-            (1, None, 200),
-            None,
-        )?,
-    );
-    app.update();
-    assert!(labels(&mut app).contains("All charm assignments reset. Paid 100000 gold."));
-    assert!(
-        labels(&mut app)
-            .contains("Gut (Minor) — stage 1/3, next cost 50, unassigned, not yet active")
-    );
+    let question = "Do you want to reset all Charms? This will cost you 100,000 gold?";
+    for word in ["No", "Yes"] {
+        click(&mut fixture.app, &Act::Ask(Question::ResetAll))?;
+        fixture.app.update();
+        assert!(line(&mut fixture.app, question));
+        assert!(fixture.receiver.try_recv().is_err());
+        reply(&mut fixture.app, word)?;
+        assert!(!line(&mut fixture.app, question));
+        if word == "No" {
+            fixture.app.update();
+            assert!(fixture.receiver.try_recv().is_err(), "No sends nothing");
+        }
+    }
+    let reset = charm_reply(
+        Outcome::ResetAll(Removed::Removed),
+        100_000,
+        (1, None, 200),
+        None,
+    )?;
+    assert_eq!(acted(&mut fixture, reset)?, Action::ResetAll);
+    assert!(labels(&mut fixture.app).contains("All charm assignments reset. Paid 100000 gold."));
     Ok(())
 }
 
@@ -731,86 +674,25 @@ fn bestiary_charms_unlock_assign_remove_and_reset_through_the_progression_owner(
 /// progression reducer refuses a page whose `next` is not beyond its own cursor.
 #[test]
 fn bestiary_charm_paging_stops_on_a_cyclic_cursor() -> Result {
-    use progression::CharmProgressionOutcome as Outcome;
-    let mut owner = HostOwner::new(None)?;
-    let (link, mut receiver, outbox) = play_channel();
-    link.use_shared_frontend();
-    outbox.bevy_bestiary_initialize();
-    let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
-    view.use_shared_frontend();
-    owner.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });
-    owner.phase = Phase::Playing;
-    owner
-        .play
-        .as_ref()
-        .ok_or("play")?
-        .link
-        .charm_progression_open();
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        bevy::asset::AssetPlugin::default(),
-        oteryn_client_ui_bevy::GlobalUiPlugin,
-    ))
-    .init_asset::<Image>()
-    .init_asset::<Font>()
-    .init_resource::<bevy::input_focus::InputFocus>()
-    .insert_non_send(owner)
-    .add_systems(Startup, crate::bevy_shell::ui::setup);
-    super::super::modal::install(&mut app);
-    install(&mut app);
-    app.update();
-    let mut sequence = 0;
-    let mut publish = |command: &FeatureCommand, payload: Vec<u8>| {
-        sequence += 1;
-        outbox.bevy_bestiary_result(
-            command,
-            &GatedCommandResult {
-                command_id: sequence,
-                server_sequence: sequence,
-                status: oteryn_session::CommandStatus::Accepted,
-                payload,
-            },
-        );
-    };
-    let query = command(&mut receiver)?;
-    publish(
-        &query,
-        charm_reply(Outcome::Query, 0, (0, None, 100), None)?,
-    );
-    app.update();
-    let catalogue = command(&mut receiver)?;
-    let empty = wire::Page {
-        next: None,
-        categories: vec![],
-        cards: vec![],
-    };
-    publish(
-        &catalogue,
-        wire::encode_page(&empty).map_err(|e| format!("{e:?}"))?,
-    );
-    app.update();
-    for (after, next) in [(0, Some(1)), (1, Some(2)), (2, Some(1))] {
-        let charms = command(&mut receiver)?;
-        assert_eq!(
-            wire::decode_charm_request(&charms.payload).map_err(|e| format!("{e:?}"))?,
-            after
-        );
-        let mut page = charm_page(after);
-        page.next = next;
-        publish(
-            &charms,
-            wire::encode_page(&page).map_err(|e| format!("{e:?}"))?,
-        );
-        app.update();
+    let book = Book::new(0)?;
+    let mut fixture = Fixture::new()?;
+    let mut asked = Vec::new();
+    for _ in 0..16 {
+        fixture.app.update();
+        while let Ok(sent) = command(&mut fixture.receiver) {
+            let mut payload = book.answer(&sent.payload)?;
+            if sent.payload.first() == Some(&254) {
+                let after =
+                    wire::decode_charm_request(&sent.payload).map_err(|e| format!("{e:?}"))?;
+                asked.push(after);
+                let mut page = charm_page(after);
+                page.next = Some(if after == 1 { 2 } else { 1 });
+                payload = wire::encode_page(&page).map_err(|e| format!("{e:?}"))?;
+            }
+            fixture.result(&sent, payload);
+        }
     }
-    for _ in 0..3 {
-        app.update();
-        assert!(
-            receiver.try_recv().is_err(),
-            "a visited charm page was requested again"
-        );
-    }
+    assert_eq!(asked, [0, 1, 2], "a visited charm page was requested again");
     Ok(())
 }
 

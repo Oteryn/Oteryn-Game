@@ -1,6 +1,7 @@
 //! A charm unlocked and assigned to the chosen creature with the player's mouse, from the
 //! Cyclopedia button to the server's answers.
-use super::super::{Control, Kind};
+use super::super::{Act, Question, TargetSearch};
+use super::{control, line};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::{
@@ -41,6 +42,8 @@ struct Book {
     stage: u8,
     race: Option<NonZeroU32>,
     points: u32,
+    /// Refuses the next unlock.
+    refuse: bool,
 }
 
 impl Book {
@@ -88,6 +91,9 @@ impl Book {
                 charm,
                 expected_stage,
             } if *charm == DODGE && *expected_stage == self.stage => {
+                if std::mem::take(&mut self.refuse) {
+                    return self.reply(Outcome::Unlock(CharmUnlockDisposition::Rejected));
+                }
                 self.points -= PRICES[usize::from(self.stage)];
                 self.stage += 1;
                 Outcome::Unlock(CharmUnlockDisposition::Unlocked)
@@ -101,6 +107,10 @@ impl Book {
             }
             other => return Err(fault(other)),
         };
+        self.reply(outcome)
+    }
+
+    fn reply(&self, outcome: Outcome) -> Result<Vec<u8>, String> {
         let charm = |charm, unlocked_stage, assigned_race, next_stage_cost| CharmState {
             charm,
             kind: CharmKind::Major,
@@ -161,10 +171,24 @@ fn actions(played: &Played) -> Vec<Action> {
         .collect()
 }
 
-/// Waits until the list shows the chosen charm in this state.
-fn dodge(played: &mut Played, state: &str) -> TestResult {
-    let caption = format!("> Dodge (Major) — {state}");
-    played.texts(&caption, |texts| texts.contains(&caption))
+fn press(played: &mut Played, act: &Act) -> TestResult {
+    let what = format!("{act:?}");
+    played.client.option_press(&what, |app| control(app, act))
+}
+
+/// The row of the open creature list that shows this name.
+pub(super) fn row(app: &mut App, name: &str) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query::<(&Text, &ChildOf)>()
+        .iter(world)
+        .filter(|(text, _)| text.0 == name)
+        .map(|(_, parent)| parent.parent())
+        .find(|parent| {
+            world
+                .get::<crate::bevy_shell::game_ui::parts::Cell>(*parent)
+                .is_some()
+        })
 }
 
 #[test]
@@ -183,6 +207,7 @@ fn a_charm_is_unlocked_at_its_price_and_assigned_to_the_chosen_creature() -> Tes
                 stage: 0,
                 race: None,
                 points: 500,
+                refuse: true,
             };
             let mut played = Played::new(size, &[6, 67, 199], &[], move |kind, payload| {
                 book.answer(kind, payload)
@@ -194,45 +219,61 @@ fn a_charm_is_unlocked_at_its_price_and_assigned_to_the_chosen_creature() -> Tes
                 Subject::Bestiary,
                 "Bestiary",
             )?;
-            let rat = Kind::Select(u16::try_from(RAT.get())?);
-            played.client.option_press("the tile of the rat", |app| {
-                let world = app.world_mut();
-                world
-                    .query::<(Entity, &Control)>()
-                    .iter(world)
-                    .find_map(|(entity, control)| (control.kind == rat).then_some(entity))
-            })?;
-            played.reads("> Rat")?;
             go(&mut played, Subject::Bestiary, Subject::Charms, "Charms")?;
-            played.reads("Selected creature: Rat")?;
-            played.press("Dodge (Major) — stage 0/3, next cost 240, unassigned")?;
-            dodge(&mut played, "stage 0/3, next cost 240, unassigned")?;
+            press(&mut played, &Act::Charm(DODGE.get()))?;
+            played.wait("the price of Dodge", |app| line(app, "240"))?;
 
-            // The server refuses a locked charm.
-            played.press("Assign to selected creature")?;
-            played.reads("Assign Dodge to Rat?")?;
-            assert!(actions(&played).is_empty(), "sent before Confirm");
-            played.press("Confirm")?;
-            played.reads("Unlock this charm before assigning it.")?;
-            assert_eq!(actions(&played), [assign]);
-            dodge(&mut played, "stage 0/3, next cost 240, unassigned")?;
+            // Nothing is sent before Yes, and nothing at all after No.
+            let question =
+                "Do you want to unlock the Charm Dodge? This will cost you 240 Charm Points?";
+            press(&mut played, &Act::Ask(Question::Unlock))?;
+            played.reads(question)?;
+            played.press("No")?;
+            played.wait("the closed question", |app| !line(app, question))?;
+            assert!(actions(&played).is_empty(), "sent before Yes");
 
-            played.press("Unlock next stage")?;
-            played.reads("Unlock Dodge for 240 charm points?")?;
-            played.press("Cancel")?;
-            played.press("Unlock next stage")?;
-            assert_eq!(actions(&played), [assign]);
-            played.press("Confirm")?;
+            // The server refuses once; the charm and the points stay.
+            press(&mut played, &Act::Ask(Question::Unlock))?;
+            played.press("Yes")?;
+            played.reads("The server refused to unlock this charm.")?;
+            assert_eq!(actions(&played), [unlock]);
+            played.wait("the same price and points", |app| {
+                line(app, "240") && line(app, "500")
+            })?;
+
+            press(&mut played, &Act::Ask(Question::Unlock))?;
+            played.press("Yes")?;
             played.reads("Charm unlocked.")?;
-            assert_eq!(actions(&played), [assign, unlock]);
-            played.reads("Charms — points: 260 ")?;
-            dodge(&mut played, "stage 1/3, next cost 480, unassigned")?;
+            assert_eq!(actions(&played), [unlock, unlock]);
+            played.wait("the next price", |app| {
+                line(app, "480") && line(app, "260") && line(app, "Upgrade")
+            })?;
 
-            played.press("Assign to selected creature")?;
-            played.press("Confirm")?;
+            // The finished creatures stand beside the charm; typing narrows them.
+            played.wait("both creatures", |app| {
+                row(app, "Rat").is_some() && row(app, "Troll").is_some()
+            })?;
+            played.client.option_type(
+                "the creature search",
+                |app| {
+                    let world = app.world_mut();
+                    world
+                        .query_filtered::<Entity, With<TargetSearch>>()
+                        .iter(world)
+                        .next()
+                },
+                "ra",
+            )?;
+            played.wait("only the rat", |app| {
+                row(app, "Rat").is_some() && row(app, "Troll").is_none()
+            })?;
+            played.client.click("the rat", |app| row(app, "Rat"))?;
+            press(&mut played, &Act::Ask(Question::Assign))?;
+            played.reads("Do you want to use the Charm Dodge for this creature?")?;
+            assert_eq!(actions(&played), [unlock, unlock]);
+            played.press("Yes")?;
             played.reads("Charm assigned.")?;
-            assert_eq!(actions(&played), [assign, unlock, assign]);
-            dodge(&mut played, "stage 1/3, next cost 480, Rat")?;
+            assert_eq!(actions(&played), [unlock, unlock, assign]);
         }
         Ok(())
     })

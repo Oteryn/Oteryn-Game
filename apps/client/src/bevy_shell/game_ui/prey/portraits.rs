@@ -12,11 +12,24 @@ use std::{
 pub(in crate::bevy_shell::game_ui) struct Portrait {
     object: bool,
     pub look: u32,
+    /// Only the black outline of the creature.
+    shadow: bool,
 }
 impl Portrait {
     /// The outfit, or with `object` the object, of this look id.
     pub(in crate::bevy_shell::game_ui) fn new(object: bool, look: u32) -> Self {
-        Self { object, look }
+        Self {
+            object,
+            look,
+            shadow: false,
+        }
+    }
+    /// The same portrait as a black outline.
+    pub(in crate::bevy_shell::game_ui) fn shadow(self) -> Self {
+        Self {
+            shadow: true,
+            ..self
+        }
     }
     /// The creature by its key in the shipped species list.
     pub(in crate::bevy_shell::game_ui) fn of_creature(key: &str) -> Option<Self> {
@@ -44,10 +57,6 @@ pub(super) fn install(app: &mut App) {
 pub(super) fn attach_sized(commands: &mut Commands, parent: Entity, key: &str, size: f32) {
     let Some(portrait) = Portrait::of_creature(key) else {
         return;
-    };
-    let portrait = Portrait {
-        object: species.object,
-        look: species.look,
     };
     attach(
         commands,
@@ -89,6 +98,19 @@ fn attach(commands: &mut Commands, parent: Entity, name: String, portrait: Portr
         .id();
     commands.entity(parent).insert_children(0, &[entity]);
 }
+/// 0150-house-podium::preview::compose starts with opaque charcoal.
+const GROUND: [u8; 4] = [32, 32, 32, 255];
+
+/// OTClient's shader "Outfit - cyclopedia-black"; the canvas around the creature is clear.
+fn blacken(pixels: &mut [u8]) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        *pixel = if *pixel == GROUND || pixel[3] == 0 {
+            [0; 4]
+        } else {
+            [0, 0, 0, 255]
+        };
+    }
+}
 // The shared podium canvas includes transparent room for large mounts.
 // Select a square UV region once per portrait, preserving aspect ratio.
 fn portrait_rect(pixels: &[u8]) -> Option<Rect> {
@@ -99,8 +121,7 @@ fn portrait_rect(pixels: &[u8]) -> Option<Rect> {
     let mut min = UVec2::splat(SIDE as u32);
     let mut max = UVec2::ZERO;
     for (i, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
-        // 0150-house-podium::preview::compose starts with opaque charcoal.
-        if pixel[3] == 0 || *pixel == [32, 32, 32, 255] {
+        if pixel[3] == 0 || *pixel == GROUND {
             continue;
         }
         let coord = UVec2::new((i % SIDE) as u32, (i / SIDE) as u32);
@@ -192,7 +213,13 @@ fn project(
                                 )
                                 .ok()
                             })
-                            .and_then(|mut pictures| pictures.pop());
+                            .and_then(|mut pictures| pictures.pop())
+                            .map(|mut pixels| {
+                                if portrait.shadow {
+                                    blacken(&mut pixels);
+                                }
+                                pixels
+                            });
                         (portrait, pixels)
                     })
                     .collect();
@@ -216,4 +243,13 @@ fn portrait_uv_is_square_and_stays_inside_canvas() -> Result<(), Box<dyn std::er
     assert_eq!(rect.size(), Vec2::splat(36.));
     assert_eq!(rect.max, Vec2::splat(128.));
     Ok(())
+}
+
+#[test]
+fn a_shadow_keeps_the_outline_and_clears_the_ground() {
+    let mut pixels = vec![0; 128 * 128 * 4];
+    pixels[..12].copy_from_slice(&[32, 32, 32, 255, 200, 90, 10, 255, 0, 0, 0, 0]);
+    blacken(&mut pixels);
+    assert_eq!(pixels[..12], [0, 0, 0, 0, 0, 0, 0, 255, 0, 0, 0, 0]);
+    assert!(portrait_rect(&pixels).is_some());
 }

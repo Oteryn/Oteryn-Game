@@ -6,7 +6,7 @@ use bevy::ui_widgets::Button;
 
 pub(super) struct Species {
     pub key: &'static str,
-    name: &'static str,
+    pub name: &'static str,
     pub object: bool,
     pub look: u32,
 }

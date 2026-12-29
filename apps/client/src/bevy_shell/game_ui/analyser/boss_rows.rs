@@ -81,7 +81,12 @@ fn open(
     {
         return;
     }
-    if play.link.tracked_boss_open(key) && !owner.settings.preferences.panel_visible("bosstiary") {
+    if !play.link.tracked_boss_open(key) {
+        return;
+    }
+    if !owner.settings.preferences.panel_visible("bosstiary") {
         toolbar::open_toolbar(&mut owner, Toolbar::Panel("bosstiary"));
     }
+    owner.boss_tab = Default::default();
+    owner.boss_slots_due = false;
 }

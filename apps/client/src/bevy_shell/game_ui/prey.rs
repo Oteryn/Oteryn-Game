@@ -22,6 +22,10 @@ mod tracker;
 pub(in crate::bevy_shell) use tracker::Tracker as PreyTracker;
 mod view;
 use view::project;
+/// The name of a creature by its key in the shipped species list.
+pub(super) fn species_name(key: &str) -> Option<&'static str> {
+    catalogue::species(key).map(|species| species.name)
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Kind {
     Close,

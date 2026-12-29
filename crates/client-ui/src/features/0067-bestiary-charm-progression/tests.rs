@@ -181,7 +181,7 @@ fn t080_bestiary_illustrations_follow_the_selected_creature_category() {
             selected: true,
             ..Default::default()
         };
-        panel.catalogue.page.cards = cards.clone();
+        panel.catalogue.cards = cards.clone().into();
         panel.fields[1] = selected.race.to_string();
         let text = bestiary_text(&panel);
         assert!(text.contains(&format!("{} — category illustration", selected.name)));
@@ -199,7 +199,7 @@ fn t080_bestiary_illustrations_follow_the_selected_creature_category() {
         selected: true,
         ..Default::default()
     };
-    panel.catalogue.page.cards = cards;
+    panel.catalogue.cards = cards.into();
     panel.fields[1] = "99".into();
     assert!(!bestiary_text(&panel).contains("category illustration"));
 }

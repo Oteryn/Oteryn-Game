@@ -6,14 +6,7 @@ pub struct CyclopediaTrackerPanel {
     pub bestiary_widget_open: bool,
     pub bosstiary_widget_open: bool,
     pub bosstiary_snapshot: Option<TrackerSnapshot>,
-    pub boss_sort: TrackerSort,
-    pub boss_hide_completed: bool,
-    pub boss_search: String,
     pub bestiary_snapshot: Option<TrackerSnapshot>,
-    pub reversed: [bool; 2],
-    pub sort: TrackerSort,
-    pub hide_completed: bool,
-    pub search: String,
     pub pending: bool,
     pub boss: bool,
     pub creature_key: String,
@@ -32,13 +25,4 @@ impl CyclopediaTrackerPanel {
     pub fn tracker_busy(&self, boss: bool) -> bool {
         (self.pending && self.boss == boss) || self.queued[usize::from(boss)].is_some()
     }
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum TrackerSort {
-    #[default]
-    Name,
-    Kills,
-    Remaining,
-    Completion,
 }

@@ -1,6 +1,6 @@
 use crate::combat_input::PlayCommand;
 use crate::play::{PlayLink, mailbox::lock};
-use oteryn_client_ui::cyclopedia_tracker::{Intent, TrackerSort, request};
+use oteryn_client_ui::cyclopedia_tracker::{Intent, request};
 use oteryn_input_actions::NormalizedInputEvent;
 impl PlayLink {
     pub fn cyclopedia_tracker_request(&self, intent: Intent) {
@@ -45,21 +45,6 @@ impl PlayLink {
             return;
         };
         send(&mut mailbox, &self.commands, slot == 1, intent, &key);
-    }
-    /// The row order and whether completed rows show, for one tracker window.
-    pub fn cyclopedia_tracker_configure(&self, boss: bool, sort: TrackerSort, hide_completed: bool) {
-        let panel = &mut lock(&self.mailbox).cyclopedia_tracker;
-        if boss {
-            panel.boss_sort = sort;
-            panel.boss_hide_completed = hide_completed;
-        } else {
-            panel.sort = sort;
-            panel.hide_completed = hide_completed;
-        }
-    }
-    pub fn cyclopedia_tracker_reverse(&self, boss: bool) {
-        let mut mailbox = lock(&self.mailbox);
-        mailbox.cyclopedia_tracker.reversed[usize::from(boss)] ^= true;
     }
     pub fn cyclopedia_tracker_input(&self, events: &[NormalizedInputEvent]) -> bool {
         if !oteryn_client_ui::cyclopedia_tracker::open_key(events) {

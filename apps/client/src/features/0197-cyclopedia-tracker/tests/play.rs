@@ -66,16 +66,9 @@ fn tracker_widgets_round_trip_admitted_commands_and_keep_independent_state()
 -> Result<(), &'static str> {
     use crate::combat_input::PlayCommand;
     use crate::play::{mailbox, play_channel};
-    use oteryn_client_ui::cyclopedia_tracker::{
-        TrackerSort, bestiary_rows, tracker_rows, tracker_selection,
-    };
+    use oteryn_client_ui::cyclopedia_tracker::{bestiary_rows, tracker_rows};
     let (link, mut commands, outbox) = play_channel();
     outbox.cyclopedia_tracker_initialize(true);
-    {
-        let mut m = mailbox::lock(&outbox.0);
-        m.cyclopedia_tracker.sort = TrackerSort::Remaining;
-        m.cyclopedia_tracker.hide_completed = true;
-    }
     let entry = |key: &str, kills, completed| TrackerEntry {
         creature_key: key.into(),
         kill_count: kills,
@@ -115,15 +108,15 @@ fn tracker_widgets_round_trip_admitted_commands_and_keep_independent_state()
         });
         assert!(!link.cyclopedia_tracker_panel().pending);
     }
-    {
-        let mut m = mailbox::lock(&outbox.0);
-        m.cyclopedia_tracker.boss_sort = TrackerSort::Kills;
-        m.cyclopedia_tracker.boss_search = "boss".into();
-    }
     let p = link.cyclopedia_tracker_panel();
-    assert_eq!(bestiary_rows(&p)[0].creature_key, "oteryn:rat");
-    assert_eq!(tracker_rows(&p, true)[0].creature_key, "oteryn:boss_a");
-    assert_eq!(tracker_selection(&p, true, "oteryn:boss_b"), Some(1));
+    let keys = |boss| {
+        tracker_rows(&p, boss)
+            .iter()
+            .map(|row| row.creature_key.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(keys(false), ["oteryn:bear", "oteryn:rat"]);
+    assert_eq!(keys(true), ["oteryn:boss_a", "oteryn:boss_b"]);
     outbox.cyclopedia_tracker_push(
         encode_snapshot(&TrackerSnapshot {
             boss: false,
