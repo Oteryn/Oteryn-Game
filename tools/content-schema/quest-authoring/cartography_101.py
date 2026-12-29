@@ -117,11 +117,13 @@ def build():
             "sources": [BR, EN, SPOILER, CRYSTAL, CANARY, f"BR {source_kind} anchor: {x},{y},{z}"],
             # A carried map USE charts the landmark from any tile within two of its anchor.
             "achievements": [ACHIEVEMENT],
-            "effects": {"achievement_at": {"track": COUNT, "minimum": total, "maximum": total},
-                        "direct_use_area": [
-                {**at, "x": at["x"] - REACH, "y": at["y"] - REACH},
-                {**at, "x": at["x"] + REACH, "y": at["y"] + REACH},
-            ]},
+            "effects": {
+                "achievement_at": {"track": COUNT, "minimum": total, "maximum": total},
+                "direct_use_area": [
+                    {**at, "x": at["x"] - REACH, "y": at["y"] - REACH},
+                    {**at, "x": at["x"] + REACH, "y": at["y"] + REACH},
+                ],
+            },
         })
 
     # Fandom's transcript gives these hints on "list". The offer schema has
@@ -132,6 +134,7 @@ def build():
                 "storage": [storage(ASSIGNMENT, stage, stage, stage, preserve=True)],
                 "reply": list(lines)}
 
+    progress = "How is it going? Did you find anything worth charting? Make sure to show us the results once you have visited all the locations from our {list}."
     offers = [
         dialogue("list", 1,
                  "Near Port Hope, look for a shrine inside an iceberg, a flooded cave and spider caves with statues. In Tiquanda, seek a tall tower and a palace occupied by demons.",
@@ -139,8 +142,13 @@ def build():
                  "Search the Kha'Zeel mountains for a shrine of fire and scarab caves. Near Ankrahmun, find an altar among ancient scarabs and a forbidden sanctuary to the east.",
                  "North of Edron, chart the ruined fortress and a small inhabited island. South of town, look for blood pools in an old tomb.",
                  "On Cormaya, find the witch's cauldron and the gardens around an earth elemental. Beneath the swamps of Venore, look for sulphur formations."),
+        {**dialogue("map", 1,
+                    "There are a lot of dark corners in this world. Not nearly have we uncovered even half of them. We need help in charting the world - interested?"),
+         "requires": [{"track": COUNT, "minimum": 0, "maximum": total - 1}],
+         "next_topic": 1},
         dialogue("map", 2,
                  "Looks like you found all the locations! Feel free to return here any time you like, we may have additional {work} for you!"),
+        {**dialogue("yes", 1, progress), "topic": 1},
     ]
 
     def callback(name, keys, guards, reply, **terms):
@@ -165,7 +173,7 @@ def build():
                  present=[{"item": MAP, "count": 1}], completes=True,
                  # Idempotent fallback for surveys already at 18 before the award moved.
                  achievement=ACHIEVEMENT,
-                 failure_reply=["How is it going? Did you find anything worth charting? Make sure to show us the results once you have visited all the locations from our {list}."]),
+                 failure_reply=[progress]),
     ]
     tracks = [track(ASSIGNMENT, 2), track(COUNT, total)]
     return {

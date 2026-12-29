@@ -32,6 +32,34 @@
         "map"
       ],
       "topic": 0,
+      "next_topic": 1,
+      "reward_order": "before",
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "There are a lot of dark corners in this world. Not nearly have we uncovered even half of them. We need help in charting the world - interested?"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.rotem_valos",
+      "keywords": [
+        "map"
+      ],
+      "topic": 0,
       "next_topic": 0,
       "reward_order": "before",
       "storage": [
@@ -45,6 +73,27 @@
       ],
       "reply": [
         "Looks like you found all the locations! Feel free to return here any time you like, we may have additional {work} for you!"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.rotem_valos",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "reward_order": "before",
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "How is it going? Did you find anything worth charting? Make sure to show us the results once you have visited all the locations from our {list}."
       ]
     }
   ]
