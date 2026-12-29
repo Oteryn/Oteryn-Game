@@ -78,7 +78,8 @@ impl CommunicationPreferences {
 
     /// The window's lists to save, or `None` when they are the saved ones.
     pub(crate) fn changed(&self, lists: &CommunicationLists) -> Option<Self> {
-        let same = |saved: &[String], list: &NameList| list.iter().eq(saved.iter().map(String::as_str));
+        let same =
+            |saved: &[String], list: &NameList| list.iter().eq(saved.iter().map(String::as_str));
         let unchanged = self.ignore_suspended == lists.ignore_suspended
             && self.whitelist_suspended == lists.whitelist_suspended
             && self.block_private == lists.block_private
