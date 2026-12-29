@@ -312,6 +312,11 @@ async fn play(
         .set_test_quest_clock(h.root.read_quest_clock().await?)?;
     // The fixture portal ring returns to Cael after each circuit. Leave
     // Corruption Hole and the palace until their respective access flags.
+    let unlocks = [
+        (7, "snake_head_teleport"),
+        (8, "corruption_hole"),
+        (10, "zao_palace_doors"),
+    ];
     for (low, high) in [(1, 8), (9, 10), (11, 12)] {
         for (p, key) in &books {
             let circuit = if key.ends_with("knowledge-4") {
@@ -412,8 +417,13 @@ async fn play(
             assert_eq!(delivered, n);
             check_shops(counter, delivered)?;
             assert_eq!(quantity(h, book).await?, before - 1);
-            for flag in &row.storage[1..] {
-                assert_eq!(stage(h, &flag.track).await?, Some(1));
+            for (threshold, name) in unlocks {
+                let track = format!("{}{name}", super::m39_tomes_journey_fixtures::FRONTIER);
+                assert_eq!(
+                    stage(h, &track).await? == Some(1),
+                    n >= threshold,
+                    "{name} at {n}"
+                );
             }
             let (npc, word, item, count) = match n {
                 4 => (swolt, "rice", 10329, 10),
@@ -469,6 +479,10 @@ async fn play(
     assert_eq!(quantity(h, book).await?, 0);
     assert_eq!(stage(h, counter).await?, Some(12));
     assert_eq!(xp().await?, before + 5000);
+    h.root.advance_test_quest_clock(20 * 3600)?;
+    assert_eq!(grant(owner, a, cael, "l2-cael-tome-13").await?.0, Rejected);
+    assert_eq!(xp().await?, before + 5000, "no XP without another book");
+    assert_eq!(stage(h, counter).await?, Some(12));
     Ok(())
 }
 
