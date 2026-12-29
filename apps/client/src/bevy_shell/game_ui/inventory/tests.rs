@@ -495,6 +495,12 @@ mod batch10_slot_clicks;
 mod batch11_stacks;
 #[path = "tests/batch11_windows.rs"]
 mod batch11_windows;
+#[path = "tests/batch12_contents.rs"]
+mod batch12_contents;
+#[path = "tests/batch12_expiry.rs"]
+mod batch12_expiry;
+#[path = "tests/batch12_purse.rs"]
+mod batch12_purse;
 #[path = "tests/batch13_letter.rs"]
 mod batch13_letter;
 #[path = "tests/extras.rs"]

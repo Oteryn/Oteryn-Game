@@ -5,6 +5,7 @@ use crate::{
 };
 use bevy::asset::AssetPlugin;
 
+mod batch12_text;
 mod batch10_side_bars;
 mod layout;
 mod player_assignment;

@@ -1,0 +1,91 @@
+//! The store inbox behind the button in the corner of the worn items, over the whole client.
+use super::super::view::WidgetButton;
+use crate::{
+    bevy_shell::click_harness::{Client, SIZES, TestResult, scenario},
+    combat_input::PlayCommand,
+};
+use bevy::prelude::*;
+use oteryn_client_runtime::{
+    cyclopedia_character::items::{Page, Row},
+    raw_feature::{CommandStatus, GatedCommandResult},
+};
+
+fn purse(app: &mut App) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &WidgetButton)>()
+        .iter(world)
+        .find_map(|(entity, button)| (*button == WidgetButton::Purse).then_some(entity))
+}
+
+fn texts(app: &mut App) -> Vec<String> {
+    let world = app.world_mut();
+    world
+        .query::<&Text>()
+        .iter(world)
+        .map(|text| text.0.clone())
+        .collect()
+}
+
+#[test]
+fn the_store_inbox_button_asks_for_the_items_and_shows_the_ones_in_the_inbox() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut client = Client::new(size, |_, outbox| {
+                outbox.bevy_cyclopedia_initialize(true, false, false);
+                Ok(())
+            })?;
+            assert!(
+                !texts(&mut client.app)
+                    .iter()
+                    .any(|text| text == "Store Inbox")
+            );
+            client.click("the store inbox button", purse)?;
+            client.wait("the window", |app| {
+                texts(app).iter().any(|text| text == "Store Inbox")
+            })?;
+            let asked = client
+                .outbox
+                .poll_cyclopedia_command(&mut client.commands)?;
+            let PlayCommand::Feature(asked) = asked else {
+                return Err(format!("{size:?}: not a request for the items: {asked:?}").into());
+            };
+            // The first page of the character's items.
+            assert_eq!(
+                (asked.capability, asked.kind, asked.payload),
+                (199, 388, vec![130, 0, 0])
+            );
+            // Counts of the backpack, the depot, the stash and the inbox.
+            let row = |definition: &str, quantities| Row {
+                definition: definition.into(),
+                quantities,
+            };
+            let page = Page {
+                offset: 0,
+                total: 2,
+                rows: vec![
+                    row("oteryn:item/test-01", [5, 0, 0, 7]),
+                    row("oteryn:item/test-02", [3, 0, 0, 0]),
+                ],
+            };
+            client.outbox.bevy_cyclopedia_result(&GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Accepted,
+                payload: page.encode().map_err(|error| format!("{error:?}"))?,
+            });
+            client.wait("the item in the inbox", |app| {
+                texts(app)
+                    .iter()
+                    .any(|text| text == "oteryn:item/test-01 × 7")
+            })?;
+            assert!(
+                !texts(&mut client.app)
+                    .iter()
+                    .any(|text| text.contains("test-02")),
+                "{size:?}: an item that is not in the inbox"
+            );
+        }
+        Ok(())
+    })
+}

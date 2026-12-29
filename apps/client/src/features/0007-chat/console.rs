@@ -287,14 +287,11 @@ pub(in crate::play) fn show_lists(mailbox: &mut Mailbox) {
     use oteryn_client_ui::localization::{Language, current};
     let pl = current() == Language::Pl;
     let prefs = &mailbox.chat.console.communication;
-    let names = |set: &std::collections::BTreeSet<String>| {
+    let names = |set: &oteryn_client_ui::chat::NameList| {
         if set.is_empty() {
             return String::from("—");
         }
-        set.iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>()
-            .join(", ")
+        set.iter().collect::<Vec<_>>().join(", ")
     };
     let labels = if pl {
         ["Ignorowani", "Biała lista", "Czarna lista"]
@@ -612,6 +609,9 @@ impl Mailbox {
                 _ => {}
             }
         }
+        self.chat
+            .console
+            .judge_arrivals(&self.party.own_character_name);
     }
 }
 
