@@ -1,5 +1,6 @@
 use super::*;
 
+mod pins;
 mod route;
 mod training;
 use bevy::asset::AssetPlugin;

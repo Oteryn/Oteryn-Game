@@ -369,8 +369,16 @@ pub(super) fn project(
 }
 
 #[cfg(test)]
+#[path = "batch27_protection.rs"]
+mod batch27_protection;
+
+#[cfg(test)]
 #[path = "notices_death_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "notices_click_tests.rs"]
+mod player_click_tests;
 
 #[cfg(test)]
 mod server_save_tests {

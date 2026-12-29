@@ -251,6 +251,7 @@ fn project(
     skin: Res<Skins>,
     fields: Query<&bevy::text::EditableText, With<ModifierSearch>>,
     mut state: ResMut<State>,
+    mut focus: ResMut<InputFocus>,
 ) {
     let panel = owner.play.as_ref().map(|p| p.link.wheel_panel());
     if !state.open
@@ -276,6 +277,10 @@ fn project(
     }
     if let Some(root) = state.root.take() {
         commands.entity(root).despawn();
+    } else {
+        // The Wheel would keep the focus of the button that opened this window and raise itself
+        // over it with every answer of the server.
+        focus.clear();
     }
     let root = commands
         .spawn((

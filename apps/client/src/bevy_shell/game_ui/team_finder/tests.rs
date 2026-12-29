@@ -8,6 +8,8 @@ use oteryn_client_runtime::server_mechanic::{ServerMechanicCommand, ServerMechan
 use oteryn_client_ui::team_finder::*;
 use oteryn_client_ui::team_finder_leader::{LeaderListing, TeamTarget};
 
+#[path = "batch28_session.rs"]
+mod batch28_session;
 #[path = "leader_row_tests.rs"]
 mod leader_row_tests;
 #[path = "level_filter_tests.rs"]

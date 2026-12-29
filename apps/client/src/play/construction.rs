@@ -45,7 +45,7 @@ impl PlayView {
             sounds: Vec::new(),
             ui_sounds: Vec::new(),
             visuals: Vec::new(),
-            hit_flash: None,
+            hit_marks: Default::default(),
             combat_target: Default::default(),
             spell_words: std::collections::BTreeMap::new(),
             tutorial_overlay: Default::default(),

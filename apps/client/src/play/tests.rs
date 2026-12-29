@@ -1,4 +1,7 @@
 #[cfg(bevy_shell)]
+#[path = "analyser_clock_test_support.rs"]
+mod analyser_clock_test_support;
+#[cfg(bevy_shell)]
 #[path = "pvp_receipt_test_support.rs"]
 mod pvp_receipt_test_support;
 use super::mailbox::MAX_PUSHED_MARKERS;

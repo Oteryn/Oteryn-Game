@@ -17,7 +17,7 @@ fn container_tool_shortcuts_present_the_retained_tools() -> Result<(), Box<dyn s
             "Depot",
         ),
         (
-            4,
+            7,
             Modifiers::one(Modifier::Control).with(Modifier::Shift),
             "Depot Search",
         ),

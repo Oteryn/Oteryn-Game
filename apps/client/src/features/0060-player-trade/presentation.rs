@@ -130,7 +130,64 @@ pub fn trade_action_enabled(panel: &PlayerTradePanel, action: TradeAction) -> bo
         TradeAction::Close => false,
     }
 }
+impl crate::play::PlayView {
+    /// The creature, when it is a player on this floor.
+    pub(crate) fn player_trade_visible(
+        &self,
+        target: oteryn_session::EntityRef,
+    ) -> Option<oteryn_session::EntityRef> {
+        self.entities
+            .iter()
+            .find(|row| {
+                row.entity == target
+                    && row.kind == oteryn_session::EntityKind::Player
+                    && row.position.floor == self.floor
+            })
+            .map(|row| row.entity)
+    }
+}
 impl PlayLink {
+    /// "Trade with ..." of an item: the next clicked player is the partner.
+    pub fn player_trade_pick_partner(&self, item: ItemHandle) {
+        let _ = self.hireling_pick_cancel();
+        lock(&self.mailbox).world_context.begin_trading(item);
+    }
+    /// Consumes the click of an armed trade and sends the picker's own offer to a player.
+    pub(crate) fn trade_with_target(
+        &self,
+        partner: impl FnOnce() -> Option<oteryn_session::EntityRef>,
+    ) -> bool {
+        let Some(item) = lock(&self.mailbox).world_context.trading.take() else {
+            return false;
+        };
+        let Some(partner) = partner() else {
+            return true;
+        };
+        // One lock from the choice to the offer: another player's incoming offer
+        // must not take the clicked player's place in between.
+        let mut mailbox = lock(&self.mailbox);
+        let shared_frontend = mailbox.shared_frontend;
+        let panel = &mut mailbox.player_trade;
+        if !picker::select_partner(panel, partner) {
+            return true;
+        }
+        panel.open |= shared_frontend;
+        if trade_action_enabled(panel, TradeAction::Select(item))
+            && let Some(row) = picker::rows(&panel.items)
+                .iter()
+                .position(|(_, entry)| entry.handle == item)
+            && picker::select_item(panel, row)
+            && let Some(command) = picker::offer_selected(panel)
+            && self
+                .commands
+                .send(PlayCommand::PlayerTrade(command))
+                .is_err()
+        {
+            panel.pending = false;
+            panel.feedback = Some(tr!("The session has ended"));
+        }
+        true
+    }
     /// Compare and dispatch under one mailbox lock. This fences stale frontend controls;
     /// the existing wire pair identity and server custody checks fence the exchange.
     pub fn player_trade_dispatch_bound(

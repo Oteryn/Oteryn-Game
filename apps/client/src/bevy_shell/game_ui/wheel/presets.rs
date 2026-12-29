@@ -1,5 +1,6 @@
 //! Named point builds use the retained local store; importing never applies to the server.
 use super::*;
+use crate::bevy_shell::pending_text::editing;
 use bevy::{input_focus::tab_navigation::TabIndex, text::EditableText, ui_widgets::TextInput};
 use oteryn_client_ui_bevy as source;
 
@@ -113,13 +114,7 @@ fn activate(
     if play.view.gameplay_input_blocked(&play.link) {
         return;
     }
-    if fields.iter().any(|(_, text)| {
-        text.pending_paste.is_some()
-            || text
-                .pending_edits
-                .iter()
-                .any(bevy::text::TextEdit::is_destructive)
-    }) {
+    if fields.iter().any(|(_, text)| editing(text)) {
         return;
     }
     let mut values = expected.preset_fields.clone();

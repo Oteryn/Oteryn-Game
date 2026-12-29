@@ -219,3 +219,21 @@ fn exclusive_busy_teardown_creates_no_journal() -> Result<(), Box<dyn std::error
     std::fs::remove_dir_all(root)?;
     Ok(())
 }
+
+/// A child process between fork and exec holds a duplicate of every open file.
+#[test]
+fn a_closed_owner_frees_the_cache_while_a_duplicate_of_its_lock_lives()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("cache.json");
+    let owner = Saved::lock_cache(&path)?;
+    let duplicate = owner.0.try_clone()?;
+    assert_eq!(
+        Saved::lock_cache(&path).err().map(|error| error.kind()),
+        Some(io::ErrorKind::WouldBlock)
+    );
+    drop(owner);
+    drop(Saved::lock_cache(&path)?);
+    drop(duplicate);
+    Ok(())
+}

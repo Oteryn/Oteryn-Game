@@ -196,6 +196,10 @@ fn save_audit(
 #[cfg(all(test, unix))]
 mod audit_tests;
 #[cfg(test)]
+mod batch21_level;
+#[cfg(test)]
+mod batch31_triggers;
+#[cfg(test)]
 mod observer_tests;
 #[cfg(test)]
 mod tests;

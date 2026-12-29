@@ -22,6 +22,11 @@ impl Title {
         self.error.as_deref()
     }
 
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn working(&self) -> bool {
+        self.worker.is_some()
+    }
+
     pub(super) fn poll(&mut self, phase: Phase, focused: bool, prefs: &ReferencePreferences) {
         self.poll_with(phase, focused, prefs, |device, errors| {
             AudioOutput::title_player(device, errors).map(Some)

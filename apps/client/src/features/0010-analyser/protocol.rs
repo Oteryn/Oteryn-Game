@@ -191,6 +191,9 @@ pub(in crate::play) fn reduce(
                 ) {
                     mailbox.pushed.own_hit_flash = true;
                 }
+                mailbox.pushed.mark_attackers(
+                    oteryn_client_ui::analyser_hit_attribution::attackers(&delta.value),
+                );
             }
             SessionEvent::ServerMessage(delta) => {
                 if let oteryn_session::ServerMessage::PartyLoot(loot) = &delta.value

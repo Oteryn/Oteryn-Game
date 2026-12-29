@@ -3,6 +3,7 @@ pub(super) mod hits;
 use super::{
     game_ui::{GameRegions, modal::ModalGuard, viewport::WorldViewport},
     owner::HostOwner,
+    primary_button::TakesEnter,
 };
 use bevy::{prelude::*, winit::RawWinitWindowEvent};
 use oteryn_input_actions::{
@@ -15,6 +16,7 @@ pub(super) struct WorldInputUi<'w, 's> {
     regions: Res<'w, GameRegions>,
     guard: ModalGuard<'w, 's>,
     hits: hits::WorldPointerHits<'w, 's>,
+    takes_enter: Query<'w, 's, (), TakesEnter>,
     #[cfg(feature = "live-ui")]
     editor: Option<Res<'w, super::ui::toolbar::editor::Editor>>,
 }
@@ -199,11 +201,23 @@ pub(super) fn route(
                     ) {
                         input.physical_pointer = None;
                     }
+                    if enter_taken(&focus, &ui.takes_enter, &event) {
+                        continue;
+                    }
                     route_keyboard(&mut owner, event, blocked, editing.then_some(composer));
                 }
             }
         }
     }
+}
+/// Enter activates the focused control; it must not open the chat as well.
+pub(super) fn enter_taken(
+    focus: &bevy::input_focus::InputFocus,
+    controls: &Query<(), TakesEnter>,
+    event: &NormalizedInputEvent,
+) -> bool {
+    focus.get().is_some_and(|entity| controls.contains(entity))
+        && oteryn_client_ui::chat::enter_key(std::slice::from_ref(event))
 }
 /// F10 alone opens and closes the live UI editor, so it must not mute the sound as well.
 #[cfg(any(test, feature = "live-ui"))]

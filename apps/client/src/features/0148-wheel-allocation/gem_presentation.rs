@@ -70,6 +70,7 @@ pub(in crate::play) fn activate(m: &mut Mailbox, s: &UnboundedSender<PlayCommand
     }
     if a == Action::Cancel {
         m.wheel.gems.review = None;
+        gems::reshape_after_refresh(&mut m.wheel, None);
         return;
     }
     if a == Action::Confirm {

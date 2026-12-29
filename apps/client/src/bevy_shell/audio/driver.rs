@@ -9,11 +9,17 @@ pub(super) trait Output {
     fn status(&self) -> Option<&str> {
         None
     }
+    /// Whether the device has opened; a worker opens it after the frame that asked.
+    fn ready(&self) -> bool {
+        true
+    }
 }
 pub(super) struct Player<O: Output> {
     output: Option<Result<O, String>>,
     generation: Option<u64>,
     device: Option<String>,
+    /// Why the last attempt failed. It stays reported until a new attempt has opened the device.
+    failed: Option<String>,
     retry_after: Option<std::time::Instant>,
     ambient: Option<SoundCue>,
     focused: bool,
@@ -24,6 +30,7 @@ impl<O: Output> Default for Player<O> {
             output: None,
             generation: None,
             device: None,
+            failed: None,
             retry_after: None,
             ambient: None,
             focused: false,
@@ -48,12 +55,14 @@ impl<O: Output> Player<O> {
     ) {
         let Some((generation, view)) = play else {
             self.reset();
+            self.failed = None;
             self.generation = None;
             self.ambient = None;
             return;
         };
         if self.generation != Some(generation) {
             self.reset();
+            self.failed = None;
             self.generation = Some(generation);
             self.ambient = None;
         }
@@ -76,6 +85,7 @@ impl<O: Output> Player<O> {
         if let Some(Ok(output)) = &mut self.output
             && let Some(error) = output.failure()
         {
+            self.failed = Some(error.clone());
             self.output = Some(Err(error));
             self.retry_after = Some(now + std::time::Duration::from_secs(1));
         }
@@ -83,6 +93,9 @@ impl<O: Output> Player<O> {
             || self.device.as_deref() != Some(requested)
             || self.retry_after.is_some_and(|deadline| now >= deadline);
         if changed {
+            if self.device.as_deref() != Some(requested) {
+                self.failed = None;
+            }
             self.reset();
             let output = open(requested);
             // Bound device probing to once per second while keeping failures recoverable.
@@ -105,7 +118,8 @@ impl<O: Output> Player<O> {
     }
     pub(super) fn status(&self) -> Option<&str> {
         match &self.output {
-            Some(Ok(output)) => output.status(),
+            Some(Ok(output)) if output.ready() => output.status(),
+            Some(Ok(_)) => self.failed.as_deref(),
             Some(Err(error)) => Some(error),
             None => None,
         }

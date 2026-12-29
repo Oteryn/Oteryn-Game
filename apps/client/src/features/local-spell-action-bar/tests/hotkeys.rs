@@ -351,3 +351,16 @@ fn focused_chat_targeted_hotkey_rejects_removed_target_and_reentry_profile_wins(
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+
+#[cfg(bevy_shell)]
+impl crate::play::Outbox {
+    /// The player's own character, the target of an item used on oneself.
+    pub(crate) fn bevy_own_actor(&self, actor: oteryn_session::WorldSpatialEntity) {
+        self.hotkey_own_actor(Some(actor));
+    }
+
+    /// The session definition of the item with this number in the item data.
+    pub(crate) fn bevy_item_definition(source_id: u32) -> Option<u32> {
+        crate::play::PreferenceStore::item_definition_ref(source_id)
+    }
+}

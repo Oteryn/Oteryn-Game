@@ -135,8 +135,8 @@ fn chat_transcript_preserves_retained_speech_colours() -> TestResult {
     app.update();
     for (message, colour) in [
         ("local words", Color::srgb_u8(255, 255, 0)),
-        ("private words", Color::srgb_u8(95, 195, 195)),
-        ("guild words", Color::srgb_u8(255, 165, 0)),
+        ("private words", Color::srgb_u8(95, 247, 247)),
+        ("guild words", Color::srgb_u8(246, 167, 49)),
         ("room words", Color::srgb_u8(255, 255, 0)),
     ] {
         assert!(

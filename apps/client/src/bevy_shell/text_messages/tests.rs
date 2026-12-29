@@ -317,7 +317,7 @@ fn otc_textmsg_existing_notice_controls_apply_to_screen_areas() -> TestResult {
         assert!(
             host.play.as_ref().ok_or("play")?.view.notification_input(&[
                 NormalizedInputEvent::Key {
-                    code: KeyCode::new(69)?,
+                    code: KeyCode::new(65)?,
                     state: ButtonState::Pressed,
                     modifiers: Modifiers::one(Modifier::Control)
                         .with(Modifier::Alt)
@@ -784,5 +784,14 @@ mod tracked_drops;
 
 #[path = "audit_cases.rs"]
 mod audit_cases;
+
+#[path = "tests/batch10_screen_options.rs"]
+mod batch10_screen_options;
+#[path = "tests/batch15_no_way.rs"]
+mod batch15_no_way;
+#[path = "tests/batch31_strip.rs"]
+mod batch31_strip;
+#[path = "tests/live_areas.rs"]
+mod live_areas;
 
 mod loot_cases;

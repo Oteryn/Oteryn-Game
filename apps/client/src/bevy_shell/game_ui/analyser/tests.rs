@@ -561,6 +561,11 @@ fn boss_tracker_query_controls_reach_retained_owner() -> TestResult {
     Ok(())
 }
 
+#[path = "batch17_hour.rs"]
+mod batch17_hour;
+#[path = "batch24_cooldown.rs"]
+mod batch24_cooldown;
+
 #[path = "boss_presentation_tests.rs"]
 mod boss_presentation;
 

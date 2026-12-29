@@ -13,6 +13,9 @@ pub(super) struct ActorClock {
     since: Instant,
     glide: Option<Glide>,
     reported: Option<oteryn_session::StepDirection>,
+    /// The server sent another facing with or after the last step.
+    turned: bool,
+    /// The direction of the step, drawn instead of the reported facing.
     pub(super) heading: Option<u32>,
 }
 
@@ -82,13 +85,13 @@ impl ActorClocks {
             since: self.now,
             glide: None,
             reported,
+            turned: false,
             heading: None,
         });
         let changed_tile = clock.position != entity.position;
-        if clock.reported != reported {
-            clock.reported = reported;
-            clock.heading = None;
-        }
+        let turned = clock.reported != reported;
+        clock.reported = reported;
+        clock.turned |= turned;
         if clock.revision != motion.translation_revision || ((npc || creature) && changed_tile) {
             #[cfg(feature = "live-ui")]
             if (npc || creature) && std::env::var_os("OTERYN_TRACE_MOTION").is_some() {
@@ -106,6 +109,7 @@ impl ActorClocks {
                 motion.step_duration_ms
             };
             clock.heading = None;
+            clock.turned = turned;
             let from = TileCoord::new(clock.position.x, clock.position.y);
             let to = TileCoord::new(entity.position.x, entity.position.y);
             let previous = clock.glide;
@@ -117,7 +121,7 @@ impl ActorClocks {
                         glide.continuing(previous, self.now.saturating_duration_since(clock.since))
                     })
                 });
-            if npc && clock.glide.is_some() {
+            if clock.glide.is_some() {
                 clock.heading = match (
                     entity.position.x.cmp(&clock.position.x),
                     entity.position.y.cmp(&clock.position.y),
@@ -132,6 +136,14 @@ impl ActorClocks {
             clock.position = entity.position;
             clock.revision = motion.translation_revision;
             clock.since = self.now;
+        }
+        // A walking actor looks where it goes; a turn sent meanwhile shows when the step ends.
+        // An NPC step may leave the reported facing stale, so its heading stays until a turn.
+        let walking = clock
+            .glide
+            .is_some_and(|glide| !glide.finished(self.now.saturating_duration_since(clock.since)));
+        if !walking && (!npc || clock.turned) {
+            clock.heading = None;
         }
         let walk = if own {
             self.own_walk

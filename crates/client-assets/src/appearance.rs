@@ -121,6 +121,8 @@ struct FlagsMsg {
     shift: Option<ShiftMsg>,
     #[prost(message, optional, tag = "27")]
     height: Option<HeightMsg>,
+    #[prost(bool, optional, tag = "39")]
+    topeffect: Option<bool>,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -189,6 +191,8 @@ pub struct Appearance {
     pub ground_border: bool,
     pub on_bottom: bool,
     pub on_top: bool,
+    /// This effect is drawn over the other effects of its tile.
+    pub top_effect: bool,
     pub stackable: bool,
     pub fluid: bool,
     /// Hangs on a wall hook; its pattern follows the hook of the tile it is on.
@@ -409,6 +413,7 @@ fn convert(id: u32, object: AppearanceMsg) -> Option<Appearance> {
         ground_border: flags.clip.unwrap_or(false),
         on_bottom: flags.bottom.unwrap_or(false),
         on_top: flags.top.unwrap_or(false),
+        top_effect: flags.topeffect.unwrap_or(false),
         stackable: flags.cumulative.unwrap_or(false),
         fluid: flags.liquidcontainer.unwrap_or(false) || flags.liquidpool.unwrap_or(false),
         hangable: flags.hang.unwrap_or(false),

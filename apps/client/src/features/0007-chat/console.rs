@@ -287,14 +287,11 @@ pub(in crate::play) fn show_lists(mailbox: &mut Mailbox) {
     use oteryn_client_ui::localization::{Language, current};
     let pl = current() == Language::Pl;
     let prefs = &mailbox.chat.console.communication;
-    let names = |set: &std::collections::BTreeSet<String>| {
+    let names = |set: &oteryn_client_ui::chat::NameList| {
         if set.is_empty() {
             return String::from("—");
         }
-        set.iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>()
-            .join(", ")
+        set.iter().collect::<Vec<_>>().join(", ")
     };
     let labels = if pl {
         ["Ignorowani", "Biała lista", "Czarna lista"]
@@ -571,6 +568,11 @@ impl Mailbox {
                             (NoticeClass::Event, text.clone())
                         }
                         oteryn_session::ServerMessage::StatusText(text) => {
+                            // OTClient's `displayMessage`: loot has its own tab, and the
+                            // Server Log only while that tab is closed.
+                            let class =
+                                crate::play::feature_local_text_messages::view::loot_report(text)
+                                    .map_or(NoticeClass::Status, |_| NoticeClass::Loot);
                             #[cfg(bevy_shell)]
                             let text =
                                 crate::play::feature_local_text_messages::view::localized_loot(
@@ -579,23 +581,21 @@ impl Mailbox {
                                 .unwrap_or_else(|| text.clone());
                             #[cfg(not(bevy_shell))]
                             let text = text.clone();
-                            (NoticeClass::Status, text)
+                            (class, text)
                         }
                         oteryn_session::ServerMessage::Warning(text) => {
-                            (NoticeClass::Status, format!("Warning: {text}"))
+                            (NoticeClass::Warning, format!("Warning: {text}"))
                         }
                         oteryn_session::ServerMessage::BossDefeated(creature) => (
                             NoticeClass::Event,
                             oteryn_client_ui::boss_defeated::defeat_text(creature),
                         ),
                         oteryn_session::ServerMessage::LeaderMonsterKilled { .. } => continue,
-                        oteryn_session::ServerMessage::PartyLoot(loot)
-                            if self.local_preferences.game_window.loot_messages =>
-                        {
+                        oteryn_session::ServerMessage::PartyLoot(loot) => {
+                            // As in OTClient, the loot option hides the screen label only.
                             self.chat.console.push_party_loot(&loot.text, received);
                             continue;
                         }
-                        oteryn_session::ServerMessage::PartyLoot(_) => continue,
                     };
                     self.chat.console.push_notice(class, &text, received);
                 }
@@ -609,6 +609,9 @@ impl Mailbox {
                 _ => {}
             }
         }
+        self.chat
+            .console
+            .judge_arrivals(&self.party.own_character_name);
     }
 }
 

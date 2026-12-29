@@ -1,0 +1,75 @@
+//! Classic controls act when a button goes up, so that the two buttons together can look.
+use crate::input::ClickAction;
+use oteryn_input_actions::{ButtonState, MouseButton, NormalizedInputEvent};
+
+#[derive(Default)]
+pub(super) struct ClassicClicks {
+    /// The primary and the secondary button.
+    down: [bool; 2],
+    /// The next button that goes up clicks; that uses up the presses of both.
+    armed: bool,
+    pointer: Option<(f64, f64)>,
+}
+
+pub(super) struct Release {
+    pub click: ClickAction,
+    /// The other button is still down.
+    pub both: bool,
+}
+
+impl ClassicClicks {
+    /// Keep the plain press of a first button for its release.
+    pub fn press(&mut self, secondary: bool) {
+        self.down[usize::from(secondary)] = true;
+        self.armed = true;
+    }
+
+    pub fn both(&self) -> bool {
+        self.down == [true; 2]
+    }
+
+    /// The click that `events` complete, where the pointer is now. The second button joins here:
+    /// `MouseActions` makes no click of a button that goes down while another one is held.
+    pub fn route(&mut self, events: &[NormalizedInputEvent]) -> Option<Release> {
+        let mut released = None;
+        for event in events {
+            match event {
+                NormalizedInputEvent::PointerMoved { position, .. } => {
+                    self.pointer =
+                        Some((f64::from(position.x().get()), f64::from(position.y().get())));
+                }
+                NormalizedInputEvent::MouseButton { button, state, .. }
+                    if [MouseButton::PRIMARY, MouseButton::SECONDARY].contains(button) =>
+                {
+                    let secondary = *button == MouseButton::SECONDARY;
+                    let other = self.down[usize::from(!secondary)];
+                    match state {
+                        ButtonState::Pressed if other => self.press(secondary),
+                        ButtonState::Pressed => {}
+                        ButtonState::Released => {
+                            if std::mem::take(&mut self.down[usize::from(secondary)])
+                                && std::mem::take(&mut self.armed)
+                                && let Some((x, y)) = self.pointer
+                            {
+                                released = Some(Release {
+                                    click: ClickAction {
+                                        x,
+                                        y,
+                                        secondary,
+                                        shortcut: None,
+                                    },
+                                    both: other,
+                                });
+                            }
+                        }
+                    }
+                }
+                NormalizedInputEvent::FocusChanged { focused: false }
+                | NormalizedInputEvent::CaptureChanged { captured: false }
+                | NormalizedInputEvent::DeviceLost => *self = Self::default(),
+                _ => {}
+            }
+        }
+        released
+    }
+}

@@ -17,6 +17,7 @@ pub(super) struct WorkerOutput {
     failures: mpsc::Receiver<String>,
     status: mpsc::Receiver<Option<String>>,
     error: Option<String>,
+    ready: bool,
     settings: Option<AudioSettings>,
 }
 
@@ -44,6 +45,8 @@ impl WorkerOutput {
                         return;
                     }
                 };
+                // The first report says that the device has opened.
+                let _ = status_tx.send(None);
                 let mut last_error = None;
                 while receive.recv().is_ok() {
                     let batch = {
@@ -75,6 +78,7 @@ impl WorkerOutput {
             failures,
             status,
             error: None,
+            ready: false,
             settings: None,
         })
     }
@@ -84,6 +88,7 @@ impl Output for WorkerOutput {
     fn update(&mut self, settings: AudioSettings, cues: Vec<SoundCue>, ui: Vec<UiSound>) {
         while let Ok(error) = self.status.try_recv() {
             self.error = error;
+            self.ready = true;
         }
         if self.settings == Some(settings) && cues.is_empty() && ui.is_empty() {
             return;
@@ -123,6 +128,9 @@ impl Output for WorkerOutput {
     }
     fn status(&self) -> Option<&str> {
         self.error.as_deref()
+    }
+    fn ready(&self) -> bool {
+        self.ready
     }
     fn failure(&mut self) -> Option<String> {
         self.failures.try_recv().ok()

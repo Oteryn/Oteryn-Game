@@ -6,8 +6,18 @@ pub struct Menu {
     pub binding: Option<([u8; 32], [u8; 32], u64)>,
     pub target: Target,
     pub entries: Vec<(&'static str, Action)>,
+    /// The item below the creature `target`: its entries act on it, not on the creature.
+    pub item: Option<Box<Menu>>,
 }
 impl Menu {
+    /// Adds the entries of the item on the same tile. Look stays with the creature.
+    pub fn with_item_below(mut self, mut item: Self) -> Self {
+        item.entries.retain(|(_, action)| *action != Action::Look);
+        self.entries.extend(item.entries.iter().copied());
+        self.item = Some(Box::new(item));
+        self
+    }
+
     pub fn with_targeting(mut self, enabled: bool) -> Self {
         if enabled && matches!(self.target, Target::Item(_)) {
             self.entries.push((tr!("Use with…"), Action::UseWith));
@@ -33,6 +43,7 @@ impl Menu {
             binding: None,
             target,
             entries,
+            item: None,
         }
     }
 }
@@ -84,6 +95,8 @@ pub fn context_entries(
 pub struct State {
     pub targeting: Option<oteryn_client_runtime::inventory::ItemHandle>,
     pub targeting_definition: Option<std::num::NonZeroU32>,
+    /// The item "Trade with ..." offers to the next clicked player.
+    pub trading: Option<oteryn_client_runtime::inventory::ItemHandle>,
     pub rune_targeting: bool,
     pub use_with: bool,
     pub look: bool,

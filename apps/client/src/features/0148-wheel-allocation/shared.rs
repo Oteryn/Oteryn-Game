@@ -153,6 +153,8 @@ impl PlayLink {
         if action == WheelControl::Close {
             m.wheel.open = false;
             m.wheel.presets_open = false;
+            // The Atelier closes with the Wheel and could no longer end or expire its review.
+            m.wheel.gems.review = None;
             return true;
         }
         if m.world_input_blocked() || m.server_modal.is_active() {
@@ -293,6 +295,7 @@ impl PlayLink {
             {
                 super::gem_presentation::query(&mut m, &self.commands);
             }
+            oteryn_client_ui::wheel_allocation::gems::resume_reshape(&mut m.wheel);
         }
         true
     }

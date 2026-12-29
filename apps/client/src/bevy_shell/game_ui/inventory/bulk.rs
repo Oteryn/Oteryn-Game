@@ -71,7 +71,7 @@ pub(super) fn header(
     }
     let button = commands
         .spawn((
-            source::button(skins.buttons.clone(), 84.),
+            source::button(skins.buttons.clone(), 80.),
             Name::new("inventory.bulk.open"),
             Open {
                 generation,

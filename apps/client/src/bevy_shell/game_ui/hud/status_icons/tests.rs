@@ -4,6 +4,10 @@ use oteryn_client_ui::{
     battle_instinct_status::*, condition_status::*, mechanics_status::*, rest_status::*,
 };
 
+#[path = "tests/batch14_resting.rs"]
+mod batch14_resting;
+#[path = "tests/pictures.rs"]
+mod pictures;
 #[path = "tests/session.rs"]
 mod session;
 

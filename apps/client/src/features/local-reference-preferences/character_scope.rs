@@ -12,6 +12,23 @@ impl SettingsState {
         }
     }
 
+    /// Pins a character to the top of the picker, or releases it. A full list drops its
+    /// oldest pin.
+    #[cfg(bevy_shell)]
+    pub(crate) fn toggle_pinned_character(&mut self, character: &str) {
+        let mut preferences = self.preferences.clone();
+        let pins = &mut preferences.pinned_characters;
+        if let Some(at) = pins.iter().position(|id| id == character) {
+            pins.remove(at);
+        } else {
+            if pins.len() >= ReferencePreferences::MAX_PINNED_CHARACTERS {
+                pins.remove(0);
+            }
+            pins.push(character.to_owned());
+        }
+        self.apply(preferences);
+    }
+
     /// The admitted actor identity selects a local character namespace; no account identity
     /// or credential is inferred from a window title or a character name.
     pub fn select_character(&mut self, character: Option<[u8; 16]>) {

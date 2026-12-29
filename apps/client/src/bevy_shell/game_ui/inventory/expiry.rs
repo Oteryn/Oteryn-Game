@@ -27,11 +27,18 @@ fn label(reply: TimedItemResult, unused: bool) -> Option<String> {
     {
         return None;
     }
-    if let Some(ms) = reply.remaining_ms {
-        let seconds = ms.div_ceil(1000);
-        return Some(format!("{}m {}s", seconds / 60, seconds % 60));
+    // As OTClient's item widget writes both (`uiitem.cpp`): nothing for a value of 0.
+    let seconds = reply.remaining_ms.map_or(0, |ms| ms.div_ceil(1000));
+    if seconds > 0 {
+        return Some(if seconds >= 3600 {
+            format!("{}h{:02}m", seconds / 3600, seconds % 3600 / 60)
+        } else if seconds >= 60 {
+            format!("{}m{:02}", seconds / 60, seconds % 60)
+        } else {
+            format!("{seconds}s")
+        });
     }
-    reply.charges.map(|n| format!("{n}×"))
+    reply.charges.filter(|n| *n > 0).map(|n| n.to_string())
 }
 pub(super) fn project(
     mut commands: Commands,

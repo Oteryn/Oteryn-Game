@@ -10,7 +10,18 @@ impl State {
             .map(Action::UseOn)
             .or_else(|| self.targeting_definition.map(Action::UseDefinitionOn))
     }
+    pub fn begin_trading(&mut self, source: oteryn_client_runtime::inventory::ItemHandle) {
+        self.clear_targeting();
+        self.feedback = None;
+        self.trading = Some(source);
+    }
+    /// Whether the crosshair waits for a target, of a use or of a trade.
+    pub fn armed(&self) -> bool {
+        self.trading.is_some() || self.targeting_action().is_some()
+    }
+    /// Takes the crosshair away, of a use as well as of a trade.
     pub fn clear_targeting(&mut self) {
+        self.trading = None;
         self.targeting = None;
         self.targeting_definition = None;
     }
@@ -19,6 +30,7 @@ impl State {
         handle: Option<oteryn_client_runtime::inventory::ItemHandle>,
         definition: Option<std::num::NonZeroU32>,
     ) {
+        self.trading = None;
         self.targeting = handle;
         self.targeting_definition = definition;
         self.rune_targeting = false;
@@ -28,6 +40,9 @@ impl State {
         );
     }
     pub fn cancel_targeting(&mut self) -> bool {
+        if self.trading.take().is_some() {
+            return true;
+        }
         if self.targeting_action().is_none() {
             return false;
         }

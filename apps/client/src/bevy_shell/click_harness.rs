@@ -15,9 +15,19 @@ use bevy::{
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedReceiver;
 
+mod batch10_wheel;
+mod batch19_pointer;
+mod batch30_window;
+mod batch31_touch;
 mod checks;
+pub(in crate::bevy_shell) mod options_page;
+mod player_input;
+pub(in crate::bevy_shell) mod player_keys;
 mod pointer;
 mod tests;
+mod world;
+
+pub(in crate::bevy_shell) use player_input::{actor, show_actors};
 
 pub(in crate::bevy_shell) type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -51,7 +61,28 @@ pub(in crate::bevy_shell) fn scenario(
 impl Client {
     /// Starts the client in the game at the window size; `prepare` sets server and saved state.
     pub fn new(
+        size: [u32; 2],
+        prepare: impl FnOnce(&mut HostOwner, &Outbox) -> TestResult,
+    ) -> TestResult<Self> {
+        Self::start(size, |_| {}, prepare)
+    }
+
+    /// As `new`, with the bars and the language that `run_host` gives the entry screens. The
+    /// language is one for the whole process, so only a test in a process of its own calls this.
+    pub fn with_entry_bars(
+        size: [u32; 2],
+        prepare: impl FnOnce(&mut HostOwner, &Outbox) -> TestResult,
+    ) -> TestResult<Self> {
+        let install = |app: &mut App| {
+            super::login::install_chrome(app);
+            super::entry_footer::install(app);
+        };
+        Self::start(size, install, prepare)
+    }
+
+    fn start(
         [width, height]: [u32; 2],
+        install: fn(&mut App),
         prepare: impl FnOnce(&mut HostOwner, &Outbox) -> TestResult,
     ) -> TestResult<Self> {
         let mut owner = HostOwner::new(None)?;
@@ -72,6 +103,7 @@ impl Client {
         };
         let plugins = super::render_settings::no_gui_plugins().disable::<bevy::log::LogPlugin>();
         let mut app = build_app(options, owner, plugins);
+        install(&mut app);
         app.add_message::<RawWinitWindowEvent>();
         let world = app.world_mut();
         world
@@ -185,13 +217,22 @@ impl Client {
         find: impl Fn(&mut App) -> Option<Entity>,
     ) -> TestResult<Vec2> {
         // A control that waits for the server is disabled until its state arrives.
-        let (entity, place) = self.shown(what, |app| {
-            find(app).filter(|entity| app.world().get::<InteractionDisabled>(*entity).is_none())
-        })?;
-        let point = place.center().round();
-        self.move_to(point)?;
-        self.on_top(what, entity)?;
-        Ok(point)
+        let end = Instant::now() + DEADLINE;
+        loop {
+            let (entity, place) = self.shown(what, |app| {
+                find(app).filter(|entity| app.world().get::<InteractionDisabled>(*entity).is_none())
+            })?;
+            let point = place.center().round();
+            self.move_to(point)?;
+            // The frame of the move can lay the control out elsewhere, after its picking.
+            if self.place(entity) == Ok(place) {
+                self.on_top(what, entity)?;
+                return Ok(point);
+            }
+            if Instant::now() >= end {
+                return Err(format!("{}: {what} moves away from the pointer", self.size).into());
+            }
+        }
     }
 
     /// Clicks the control with a pointer press and release at its centre.

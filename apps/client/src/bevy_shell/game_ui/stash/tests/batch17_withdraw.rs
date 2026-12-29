@@ -1,0 +1,168 @@
+//! Search and withdrawal by the player's mouse and keyboard over a real session.
+use super::*;
+use crate::bevy_shell::{
+    click_harness::{SIZES, TestResult, scenario},
+    game_ui::live_client_tests::batch17_script::{Answer, Played, fault},
+};
+use oteryn_session::stash::{
+    self as wire, CAPABILITY_STASH_V1, COMMAND_TYPE_STASH_INTENT, StashAction, StashFilter,
+    StashIntent, StashOutcome, StashReply, StashRow,
+};
+
+const RINGS: (&str, u8) = ("oteryn:item.charged.might_ring", 21);
+const HAMMER: (&str, u8) = ("oteryn:item.weapon.club.battle_hammer", 22);
+const MACE: (&str, u8) = ("oteryn:item.weapon.club.mace", 23);
+
+fn row((name, handle): (&str, u8), quantity: u32) -> StashRow {
+    StashRow {
+        handle: [handle; 16],
+        definition_key: name.into(),
+        definition_revision: "r1".into(),
+        quantity,
+        migration_required: false,
+        stack_maximum: None,
+    }
+}
+
+fn label((name, _): (&str, u8), quantity: u32) -> String {
+    format!("{name} (r1) × {quantity}")
+}
+
+/// The server's stash: `execute` and `browse` in the item dispatch's gameplay_transport/stash.rs,
+/// encoded by `encode_command_reply` in the dispatch core. The first withdrawal finds no room.
+fn stash_server(
+    kind: u32,
+    payload: &[u8],
+    maces: &mut u32,
+    refused: &mut bool,
+) -> Result<Answer, String> {
+    if kind != COMMAND_TYPE_STASH_INTENT {
+        return Ok(Answer::reject(Vec::new()));
+    }
+    let (intent, filter) = wire::decode_stash_query(payload).map_err(fault)?;
+    let mut outcome = StashOutcome::Opened;
+    let mut transaction = None;
+    if let StashAction::Withdraw { row, amount } = intent.action {
+        transaction = Some([9; 16]);
+        outcome = StashOutcome::NoRoom;
+        if std::mem::replace(refused, true) {
+            if row != [MACE.1; 16] {
+                return Err(format!("withdrawal from {row:?}"));
+            }
+            outcome = StashOutcome::Committed;
+            *maces -= amount;
+        }
+    }
+    let search = filter.map(|filter| filter.search).unwrap_or_default();
+    let rows = [row(RINGS, 7), row(HAMMER, 12), row(MACE, *maces)]
+        .into_iter()
+        .filter(|row| row.definition_key.contains(&search))
+        .collect();
+    let reply = wire::encode_stash_reply(&StashReply {
+        outcome,
+        stowed_quantity: 0,
+        transaction,
+        page: 0,
+        has_more: false,
+        rows,
+    })
+    .map_err(fault)?;
+    Ok(Answer::accept(reply))
+}
+
+fn request(action: StashAction, search: &str) -> TestResult<Vec<u8>> {
+    let filter = StashFilter {
+        search: search.into(),
+        ..StashFilter::default()
+    };
+    wire::encode_stash_query(StashIntent { page: 0, action }, Some(&filter))
+        .map_err(|error| fault(error).into())
+}
+
+fn field(app: &mut App) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query_filtered::<Entity, With<Quantity>>()
+        .iter(world)
+        .next()
+}
+
+/// Takes five maces out of the second row that the search left, as the player types it.
+fn withdraw_five(played: &mut Played, maces: u32) -> TestResult {
+    played.press(&label(MACE, maces))?;
+    played.reads(&format!("Withdraw {}", MACE.0))?;
+    played.reads(&format!("Amount (1–{maces})"))?;
+    played.client.option_type("the amount", field, "5")?;
+    played.press("Withdraw (Enter)")?;
+    // The client first reads the page again to be sure the row is still there.
+    assert_eq!(
+        played.sent(COMMAND_TYPE_STASH_INTENT)?,
+        request(StashAction::Browse, "club")?
+    );
+    assert_eq!(
+        played.sent(COMMAND_TYPE_STASH_INTENT)?,
+        request(
+            StashAction::Withdraw {
+                row: [MACE.1; 16],
+                amount: 5
+            },
+            "club"
+        )?
+    );
+    Ok(())
+}
+
+#[test]
+fn a_searched_row_gives_the_typed_amount_and_a_full_backpack_keeps_it() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let (mut maces, mut refused) = (30, false);
+            let mut played = Played::new(
+                size,
+                &[6, CAPABILITY_STASH_V1],
+                &[],
+                move |kind, payload| stash_server(kind, payload, &mut maces, &mut refused),
+            )?;
+            played.client.press_chord("Ctrl+S")?;
+            assert_eq!(
+                played.sent(COMMAND_TYPE_STASH_INTENT)?,
+                request(StashAction::Browse, "")?
+            );
+            for shown in [label(RINGS, 7), label(HAMMER, 12), label(MACE, 30)] {
+                played.reads(&shown)?;
+            }
+
+            played.client.option_type(
+                "the search field",
+                |app| {
+                    let world = app.world_mut();
+                    world
+                        .query::<(Entity, &Field)>()
+                        .iter(world)
+                        .find_map(|(entity, field)| {
+                            matches!(field, Field::Search).then_some(entity)
+                        })
+                },
+                "club",
+            )?;
+            played.press("Apply filters")?;
+            assert_eq!(
+                played.sent(COMMAND_TYPE_STASH_INTENT)?,
+                request(StashAction::Browse, "club")?
+            );
+            played.texts("the rings filtered out", |texts| {
+                texts.contains(&label(MACE, 30)) && !texts.contains(&label(RINGS, 7))
+            })?;
+
+            withdraw_five(&mut played, 30)?;
+            played.reads("There is not enough room.")?;
+            played.reads(&label(MACE, 30))?;
+
+            withdraw_five(&mut played, 30)?;
+            played.reads(&label(MACE, 25))?;
+            played.reads(&label(HAMMER, 12))?;
+            assert!(played.unread(COMMAND_TYPE_STASH_INTENT).is_empty());
+        }
+        Ok(())
+    })
+}

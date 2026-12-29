@@ -4,26 +4,18 @@ use crate::input::StepDir;
 use oteryn_session::read_frame;
 
 const CITIZEN: u32 = 128;
-const STEP_MS: u32 = 400;
+pub(super) const STEP_MS: u32 = 400;
 
 /// The own outfit's frames, and how many of them are the standing ones that come first.
-fn citizen() -> Result<(Vec<Art>, usize), Failure> {
+pub(super) fn citizen() -> Result<(Vec<Art>, usize), Failure> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| -> Result<_, Failure> {
-            let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-            let store = AssetStore::open_pinned(
-                &root.join("content/assets/files"),
-                &root.join(MANIFEST_PATH),
-                MANIFEST_SHA256,
-            )?;
-            let catalog = Catalog::load(&store)?;
-            let index = AppearanceIndex::load(&store, &catalog)?;
+            let (index, mut sheets) = assets()?;
             let standing = index
                 .outfit_preview(CITIZEN, false)
                 .ok_or("own outfit")?
                 .phases;
-            let mut sheets = SpriteSheets::new(store, catalog);
             let art = artwork(&index, &mut sheets, CITIZEN)?;
             Ok((art, usize::try_from(standing * 4)?))
         })?
@@ -33,7 +25,7 @@ fn citizen() -> Result<(Vec<Art>, usize), Failure> {
 
 impl Client {
     /// Which of `art` the own character shows, whole, on its tile at the screen centre.
-    fn own_frames(&self, art: &[Art]) -> Vec<usize> {
+    pub(super) fn own_frames(&self, art: &[Art]) -> Vec<usize> {
         let scene = self.view.scene();
         let side = scene.view().tile_px() as f32;
         let scale = side / 32.;
@@ -62,11 +54,19 @@ impl Client {
 
     /// Where the own character is on the map: its tile seen from a standing landmark, both as
     /// they appear on the screen at `now`.
-    fn own_on_map(&self, landmark: &Remote, now: Instant) -> Result<[f32; 2], Failure> {
+    pub(super) fn own_on_map(&self, landmark: &Remote, now: Instant) -> Result<[f32; 2], Failure> {
         let own = self.view.scene().view().tile_to_screen(self.view.own());
         let camera = self.view.camera_offset(now).unwrap_or([0.; 2]);
         let (_, mark) = landmark.drawn(&self.view)?;
         Ok([own[0] - mark[0] - camera[0], own[1] - mark[1] - camera[1]])
+    }
+
+    /// The server moves the own actor in one visibility delta.
+    pub(super) async fn push_own(&mut self, own: WorldSpatialEntity) -> TestResult {
+        self.send_visibility(own.position, Vec::new(), vec![own], Vec::new())
+            .await?;
+        self.until(|view| view.appearances.iter().any(|entry| entry.entity == own))
+            .await
     }
 
     /// Sends an arrow step west; the server accepts it, then publishes the new own position.
@@ -79,24 +79,13 @@ impl Client {
         self.view.arrow(StepDir::West);
         assert_eq!(self.view.send_step()?, Some(StepDir::West));
         assert!(self.link.try_ordered_step(StepDir::West));
-        let sent = read_frame(&mut self.peer).await?;
-        let command = wire::decode_wire_envelope(&sent)?.client_command(1)?;
-        assert_eq!(
-            command.command_type,
-            world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
-        );
-        let accepted = wire::encode_command_result(
-            1,
-            self.revision,
-            command.command_id,
+        let command = self.sent_step().await?;
+        self.answer_step(
+            command,
             wire::CommandStatus::Accepted,
-            &world_spatial::encode_step_outcome(
-                CAPS,
-                world_spatial::StepDisposition::Moved,
-                STEP_MS,
-            ),
-        )?;
-        write_frame(&mut self.peer, &accepted).await?;
+            world_spatial::StepDisposition::Moved,
+        )
+        .await?;
         let own = WorldSpatialEntity {
             motion: Some(ActorMotion {
                 translation_revision: ActorMotion::default().translation_revision + 1,
@@ -116,45 +105,47 @@ impl Client {
                 health_percent: 100,
             },
         };
-        let payload = entities::encode_world_spatial_entities_delta_with_fields(
-            &WorldSpatialEntitiesDelta {
-                content_generation: [1; 32],
-                actor_position: to,
-                enter: Vec::new(),
-                update: vec![own],
-                leave: Vec::new(),
-            },
-            entities::EntityFields::selected(CAPS),
-            &entities::EntityLights::new(),
-        )
-        .map_err(|error| format!("visibility: {error:?}"))?;
-        let moved = wire::encode_state_delta(
+        self.send_visibility(to, Vec::new(), vec![own], Vec::new())
+            .await?;
+        self.until(|view| {
+            view.own() == TileCoord::new(to.x, to.y)
+                && view.appearances.iter().any(|entry| entry.entity == own)
+        })
+        .await
+    }
+
+    /// The step the client sends next, by its command id.
+    pub(super) async fn sent_step(&mut self) -> Result<u64, Failure> {
+        let sent = read_frame(&mut self.peer).await?;
+        let command = wire::decode_wire_envelope(&sent)?.client_command(1)?;
+        assert_eq!(
+            command.command_type,
+            world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+        );
+        Ok(command.command_id)
+    }
+
+    /// The server answers the step `command_id`; only a step that moved has a duration.
+    pub(super) async fn answer_step(
+        &mut self,
+        command_id: u64,
+        status: wire::CommandStatus,
+        disposition: world_spatial::StepDisposition,
+    ) -> TestResult {
+        let duration = if disposition == world_spatial::StepDisposition::Moved {
+            STEP_MS
+        } else {
+            0
+        };
+        self.sequence += 1;
+        let reply = wire::encode_command_result(
             1,
-            self.revision + 1,
-            world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
-            self.revision,
-            self.revision + 1,
-            entities::DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2,
-            &payload,
+            self.sequence,
+            command_id,
+            status,
+            &world_spatial::encode_step_outcome(self.caps, disposition, duration),
         )?;
-        write_frame(&mut self.peer, &moved).await?;
-        while self.view.own() != TileCoord::new(to.x, to.y)
-            || !self
-                .view
-                .appearances
-                .iter()
-                .any(|entry| entry.entity == own)
-        {
-            tokio::task::yield_now().await;
-            while let Some(event) = self.link.poll() {
-                match event {
-                    PlayEvent::Pushed(pushed) => self.view.apply_pushed(&pushed)?,
-                    PlayEvent::Stepped(outcome) => self.view.apply(&outcome)?,
-                    PlayEvent::ActionFeedback(_) => {}
-                    other => return Err(format!("unexpected session event {other:?}").into()),
-                }
-            }
-        }
+        write_frame(&mut self.peer, &reply).await?;
         Ok(())
     }
 }
@@ -227,6 +218,108 @@ fn own_step_walks_from_tile_to_tile_and_stops_on_the_new_one() -> TestResult {
                     .any(|frame| *frame < standing && art[*frame].direction == 3),
                 "the player must stand facing west when the step is over"
             );
+        }
+        Ok(())
+    }
+    let (art, standing) = citizen()?;
+    run(move |client, [_, landmark]| scenario(client, landmark, art, standing))
+}
+
+/// The server walks the player on a clicked route: each step reaches the client while the last
+/// one is still being drawn, as network jitter makes it do.
+#[test]
+fn own_steps_in_a_row_flow_without_a_jump_or_a_stop() -> TestResult {
+    const PACE_MS: u32 = 200;
+    async fn scenario(
+        mut client: Client,
+        landmark: Remote,
+        art: Vec<Art>,
+        standing: usize,
+    ) -> TestResult {
+        let now = Instant::now();
+        client.frame(now)?;
+        let side = client.view.scene().view().tile_px() as f32;
+        let mut own = client
+            .view
+            .appearances
+            .iter()
+            .find(|entry| entry.entity.kind == EntityKind::Player)
+            .ok_or("own entry")?
+            .entity;
+        let mut target = client.own_on_map(&landmark, now)?;
+        let mut leg: Option<([f32; 2], Instant)> = None;
+        // Straight, a corner, and then every other direction. The wire knows four facings: a
+        // diagonal step faces east or west.
+        for (step, (direction, [dx, dy])) in [
+            WEST,
+            WEST,
+            SOUTH,
+            (StepDirection::West, [-1, -1]),
+            (StepDirection::East, [1, 1]),
+            EAST,
+            NORTH,
+            (StepDirection::East, [1, -1]),
+            (StepDirection::West, [-1, 1]),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if let Some((_, start)) = leg {
+                let due = start + Duration::from_millis(u64::from(PACE_MS * 3 / 4));
+                tokio::time::sleep_until(due.into()).await;
+            }
+            own.position.x += dx;
+            own.position.y += dy;
+            if let EntityDetail::Actor {
+                direction: facing, ..
+            } = &mut own.detail
+            {
+                *facing = direction;
+            }
+            let motion = own.motion.unwrap_or_default();
+            own.motion = Some(ActorMotion {
+                translation_revision: motion.translation_revision + 1,
+                step_duration_ms: PACE_MS,
+                ..motion
+            });
+            client.push_own(own).await?;
+            let start = client
+                .view
+                .walk_started()
+                .ok_or("the server step does not walk")?;
+            // Where the last step had brought the player when this one began.
+            let from = leg.map_or(target, |(from, began)| {
+                let part = start.duration_since(began).as_secs_f32() * 1_000. / PACE_MS as f32;
+                let part = part.min(1.);
+                [
+                    from[0] + (target[0] - from[0]) * part,
+                    from[1] + (target[1] - from[1]) * part,
+                ]
+            });
+            target = [target[0] + side * dx as f32, target[1] + side * dy as f32];
+            let facing = pattern(direction);
+            for elapsed in (0..PACE_MS).step_by(20) {
+                let now = start + Duration::from_millis(u64::from(elapsed));
+                client.frame(now)?;
+                let at = client.own_on_map(&landmark, now)?;
+                let part = elapsed as f32 / PACE_MS as f32;
+                let expected = [
+                    from[0] + (target[0] - from[0]) * part,
+                    from[1] + (target[1] - from[1]) * part,
+                ];
+                assert!(
+                    (at[0] - expected[0]).abs() < 0.1 && (at[1] - expected[1]).abs() < 0.1,
+                    "{elapsed} ms into step {step} the player is at {at:?}, not at {expected:?}"
+                );
+                assert!(
+                    client
+                        .own_frames(&art)
+                        .iter()
+                        .any(|frame| *frame >= standing && art[*frame].direction == facing),
+                    "{elapsed} ms into step {step} the player must walk {direction:?}"
+                );
+            }
+            leg = Some((from, start));
         }
         Ok(())
     }

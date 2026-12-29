@@ -2,6 +2,7 @@
 mod widgets;
 use super::widgets::{FilterApply, FilterDepot, FilterEditor, FilterKind};
 use super::*;
+use crate::bevy_shell::pending_text::editing;
 use bevy::ui::InteractionDisabled;
 use oteryn_client_ui::market::{
     details::DepotCount,
@@ -153,13 +154,6 @@ fn required(operation: Operation) -> &'static [Field] {
         Operation::Accept => &[Field::Quantity],
         Operation::Cancel | Operation::Select(_) | Operation::Sell(_) => &[],
     }
-}
-fn editing(text: &EditableText) -> bool {
-    text.pending_paste.is_some()
-        || text
-            .pending_edits
-            .iter()
-            .any(bevy::text::TextEdit::is_destructive)
 }
 fn activate(
     event: On<Activate>,
@@ -532,13 +526,6 @@ fn finish_filter(
     {
         return;
     }
-    let editing = |text: &EditableText| {
-        text.pending_paste.is_some()
-            || text
-                .pending_edits
-                .iter()
-                .any(bevy::text::TextEdit::is_destructive)
-    };
     if editing(search) || fields.iter().any(|(_, _, text)| editing(text)) {
         pending.0 = Some((key, source));
         return;

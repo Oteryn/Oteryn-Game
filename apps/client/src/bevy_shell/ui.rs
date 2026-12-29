@@ -21,6 +21,7 @@ impl OptionalArt {
             "images/game/console",
             "images/game/actionbar",
             "images/game/spells",
+            "images/game/states",
             "images/login",
             "images/market",
         ] {
@@ -364,6 +365,7 @@ pub(super) fn setup(
         commands.insert_resource(oteryn_client_ui_bevy::OtuiCaptions(table));
     }
     commands.init_resource::<toolbar::Manager>();
+    commands.add_observer(toolbar::close_behind_dimmed);
     commands.spawn((
         Camera2d,
         Camera {

@@ -144,7 +144,7 @@ fn pc04_house_move_out_scenario() -> Result<(), Error> {
                     ));
                     ready(&link).await.checked()?;
                     let event = oteryn_input_actions::NormalizedInputEvent::Key {
-                        code: oteryn_input_actions::KeyCode::new(24).checked()?,
+                        code: oteryn_input_actions::KeyCode::new(18).checked()?,
                         state: oteryn_input_actions::ButtonState::Pressed,
                         modifiers: oteryn_input_actions::Modifiers::one(
                             oteryn_input_actions::Modifier::Control,

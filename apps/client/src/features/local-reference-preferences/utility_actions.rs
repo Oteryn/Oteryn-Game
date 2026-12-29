@@ -1,5 +1,8 @@
 //! Utility actions a player can assign to a custom hotkey. Each runs an existing client behaviour.
-use super::{PreferenceError, ReferencePreferences, SettingsPage, SettingsState};
+use super::{
+    CustomAction, PreferenceBinding, PreferenceError, ReferencePreferences, SettingsPage,
+    SettingsState,
+};
 use crate::play::PlayLink;
 use serde::{Deserialize, Serialize};
 
@@ -9,6 +12,8 @@ pub enum UtilityAction {
     ToggleCreatureHuds,
     ToggleFpsLagIndicator,
     ToggleDiagnosticsOverlay,
+    ToggleSound,
+    ToggleFullscreen,
     NextHotkeyPreset,
     ClearOldestMessage,
     ShowIgnoreList,
@@ -30,10 +35,12 @@ pub enum UtilityAction {
 }
 
 impl UtilityAction {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 23] = [
         Self::ToggleCreatureHuds,
         Self::ToggleFpsLagIndicator,
         Self::ToggleDiagnosticsOverlay,
+        Self::ToggleSound,
+        Self::ToggleFullscreen,
         Self::NextHotkeyPreset,
         Self::ClearOldestMessage,
         Self::ShowIgnoreList,
@@ -59,6 +66,8 @@ impl UtilityAction {
             Self::ToggleCreatureHuds => "Utility: show or hide creature names and health bars",
             Self::ToggleFpsLagIndicator => "Utility: show or hide the FPS and lag indicator",
             Self::ToggleDiagnosticsOverlay => "Utility: show or hide the diagnostics overlay",
+            Self::ToggleSound => "Utility: turn sound on or off",
+            Self::ToggleFullscreen => "Utility: switch between fullscreen and a window",
             Self::NextHotkeyPreset => "Utility: next hotkey preset",
             Self::ClearOldestMessage => "Utility: clear the oldest chat message",
             Self::ShowIgnoreList => "Utility: show the ignore, whitelist and blacklist",
@@ -81,7 +90,105 @@ impl UtilityAction {
     }
 }
 
+impl UtilityAction {
+    /// The id of the action's row on the hotkey page.
+    pub fn binding_id(self) -> &'static str {
+        match self {
+            Self::ToggleCreatureHuds => "utility-toggle-creature-huds",
+            Self::ToggleFpsLagIndicator => "utility-toggle-fps-lag-indicator",
+            Self::ToggleDiagnosticsOverlay => "utility-toggle-diagnostics-overlay",
+            Self::ToggleSound => "utility-toggle-sound",
+            Self::ToggleFullscreen => "utility-toggle-fullscreen",
+            Self::NextHotkeyPreset => "utility-next-hotkey-preset",
+            Self::ClearOldestMessage => "utility-clear-oldest-message",
+            Self::ShowIgnoreList => "utility-show-ignore-list",
+            Self::ToggleServerMessages => "utility-toggle-server-messages",
+            Self::ChangeCharacter => "utility-change-character",
+            Self::BugReport => "utility-bug-report",
+            Self::QuickLootArea => "utility-quick-loot-area",
+            Self::CloseCurrentChannel => "utility-close-current-channel",
+            Self::NextChannel => "utility-next-channel",
+            Self::OpenChannelList => "utility-open-channel-list",
+            Self::OpenHelpChannel => "utility-open-help-channel",
+            Self::PreviousChannel => "utility-previous-channel",
+            Self::ToggleLensHelp => "utility-toggle-lens-help",
+            Self::ShowPrey => "utility-show-prey",
+            Self::ToggleVipWidget => "utility-toggle-vip-widget",
+            Self::ToggleSkillsWidget => "utility-toggle-skills-widget",
+            Self::ShowOptionsHotkeys => "utility-show-options-hotkeys",
+            Self::ToggleManualSortMode => "utility-toggle-manual-sort-mode",
+        }
+    }
+
+    pub(super) fn of_binding(id: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|action| action.binding_id() == id)
+    }
+
+    /// The rows have no registered chord: their first key is a custom hotkey.
+    pub(super) fn bindings() -> impl Iterator<Item = PreferenceBinding> {
+        Self::ALL.into_iter().map(|action| PreferenceBinding {
+            id: action.binding_id(),
+            default_chord: "",
+        })
+    }
+}
+
+impl PreferenceBinding {
+    /// The first key a utility action has on a fresh profile, empty for none. `None` when the
+    /// row is not a utility action.
+    pub fn utility_default(&self) -> Option<String> {
+        let action = CustomAction::Utility {
+            action: UtilityAction::of_binding(self.id)?,
+        };
+        Some(
+            super::default_custom_hotkeys()
+                .into_iter()
+                .find_map(|(chord, bound)| (bound == action).then_some(chord))
+                .unwrap_or_default(),
+        )
+    }
+}
+
 impl ReferencePreferences {
+    pub(super) fn utility_chord(&self, action: UtilityAction) -> &str {
+        self.custom_hotkeys
+            .iter()
+            .find_map(|(chord, bound)| {
+                matches!(bound, CustomAction::Utility { action: bound } if *bound == action)
+                    .then_some(chord.as_str())
+            })
+            .unwrap_or("")
+    }
+
+    /// Gives the action this first key alone; an empty chord leaves it without one.
+    pub(super) fn rebind_utility(
+        &mut self,
+        action: UtilityAction,
+        chord: &str,
+    ) -> Result<(), PreferenceError> {
+        let action = CustomAction::Utility { action };
+        let mut candidate = self.clone();
+        candidate.custom_hotkeys.retain(|_, bound| *bound != action);
+        if chord.trim().is_empty() {
+            candidate.validate_bindings()?;
+        } else {
+            candidate.assign_custom_hotkey(chord, action)?;
+        }
+        *self = candidate;
+        Ok(())
+    }
+
+    /// Every utility action gets its default first key back, unless another action holds it.
+    pub fn restore_utility_keys(&mut self) {
+        self.custom_hotkeys
+            .retain(|_, action| !matches!(action, CustomAction::Utility { .. }));
+        for (chord, action) in super::default_custom_hotkeys() {
+            let _ = self.assign_custom_hotkey(&chord, action);
+        }
+    }
+
     pub fn toggle_creature_huds(&mut self) {
         self.creature_bars = !self.creature_bars;
         self.hud_names.fill(self.creature_bars);
@@ -134,6 +241,10 @@ impl SettingsState {
             UtilityAction::ToggleFpsLagIndicator => preferences.toggle_fps_lag_indicator(),
             UtilityAction::ToggleDiagnosticsOverlay => {
                 preferences.diagnostics.overlay = !preferences.diagnostics.overlay;
+            }
+            UtilityAction::ToggleSound => preferences.audio.muted = !preferences.audio.muted,
+            UtilityAction::ToggleFullscreen => {
+                preferences.graphics.fullscreen = !preferences.graphics.fullscreen;
             }
             UtilityAction::NextHotkeyPreset => {
                 if preferences.next_hotkey_preset().is_err() {

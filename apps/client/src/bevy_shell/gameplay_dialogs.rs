@@ -159,6 +159,20 @@ impl HostOwner {
             self.dialogs.open(self.generation(), Content::ChannelSwitch);
         }
     }
+    /// Cancels the open channel dialog; `false` when another dialog or none is open.
+    pub(super) fn cancel_channel_switch(&mut self) -> bool {
+        let Some(id) = self
+            .dialogs
+            .pending
+            .as_ref()
+            .filter(|request| matches!(request.content, Content::ChannelSwitch))
+            .map(|request| request.id)
+        else {
+            return false;
+        };
+        self.choose_dialog(id, Choice::Cancel);
+        true
+    }
     /// Gate the house furniture actions offered for the clicked object or item.
     fn furniture(&self, menu: Option<&Menu>) -> (bool, bool) {
         let Some(play) = self.play.as_ref().filter(|_| {
@@ -232,11 +246,26 @@ impl HostOwner {
                     ..
                 },
                 Choice::Browse,
-            ) => self.request_container_tool(
-                super::controls::ContainerTool::BrowseField,
-                Some((tile.x, tile.y, floor)),
-                None,
-            ),
+            ) => {
+                // OTClient sends the request at once; the reply opens the window.
+                if self.modal_active() {
+                    return false;
+                }
+                self.play.as_ref().is_some_and(|play| {
+                    if play.view.gameplay_input_blocked(&play.link)
+                        || floor != play.view.satellite_player().2
+                    {
+                        return false;
+                    }
+                    let mut panel = play.link.browse_field_panel();
+                    (panel.x, panel.y, panel.floor) = (tile.x, tile.y, floor);
+                    let Some(command) = oteryn_client_ui::browse_field::open(&mut panel) else {
+                        return false;
+                    };
+                    play.link.browse_field_request(command.payload);
+                    true
+                })
+            }
             (
                 Content::Context {
                     npc: Some((tile, entity)),
@@ -580,19 +609,10 @@ fn escape(
         key.key_code == KeyCode::Escape
             && key.state == bevy::input::ButtonState::Pressed
             && !key.repeat
-    }) {
-        if let Some(id) = owner
-            .dialogs
-            .pending
-            .as_ref()
-            .filter(|request| matches!(request.content, Content::ChannelSwitch))
-            .map(|request| request.id)
-        {
-            owner.choose_dialog(id, Choice::Cancel);
-        } else {
-            owner.dialogs.clear();
-            owner.pointer_context_closed();
-        }
+    }) && !owner.cancel_channel_switch()
+    {
+        owner.dialogs.clear();
+        owner.pointer_context_closed();
     }
 }
 fn activate(
@@ -631,6 +651,8 @@ use projection::project;
 use state_entries::StateEntries;
 
 #[cfg(test)]
+mod batch11_furniture;
+#[cfg(test)]
 mod furniture_tests;
 
 #[cfg(test)]
@@ -638,6 +660,9 @@ mod tests;
 
 #[cfg(test)]
 mod party_tests;
+
+#[cfg(test)]
+mod pointer_tests;
 
 #[cfg(test)]
 #[path = "gameplay_dialogs/audit_lane02.rs"]

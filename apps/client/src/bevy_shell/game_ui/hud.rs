@@ -1,5 +1,5 @@
 //! Source-skinned HUD over the retained admitted session owners.
-use super::super::{owner::HostOwner, ui::Skins};
+use super::super::{controls::WindowRequest, owner::HostOwner, ui::Skins};
 use crate::bevy_shell::game_ui::modal::ModalGuard;
 use bevy::{prelude::*, ui::InteractionDisabled, ui_widgets::Activate};
 use oteryn_client_ui::battle::Action;
@@ -70,6 +70,34 @@ type ExpertToggles<'w, 's> = Query<
     (With<CombatControl>, Without<ExpertControls>),
 >;
 
+/// Shows or hides the expert PvP controls; without the server's confirmed modes there are none.
+fn toggle_expert(
+    owner: &HostOwner,
+    offline: bool,
+    visibility: &mut ExpertVisibility,
+    equipment: &mut EquipmentWidget,
+) {
+    let confirmed = owner.play.as_ref().is_some_and(|play| {
+        let state = play.link.pvp_expert_panel();
+        state.selected && state.confirmed.is_some()
+    });
+    if !offline && !confirmed {
+        return;
+    }
+    let shown = !equipment.minimised && visibility.0 == Some(owner.generation());
+    equipment.minimised = false;
+    visibility.0 = (!shown).then_some(owner.generation());
+}
+fn expert_key(
+    owner: NonSend<HostOwner>,
+    mut visibility: ResMut<ExpertVisibility>,
+    mut equipment: ResMut<EquipmentWidget>,
+) {
+    if owner.take_window_request(WindowRequest::ToggleExpertPvp) {
+        toggle_expert(&owner, false, &mut visibility, &mut equipment);
+    }
+}
+
 fn project_expert_group(
     owner: NonSend<HostOwner>,
     visibility: Res<ExpertVisibility>,
@@ -129,7 +157,7 @@ pub(super) fn install(app: &mut App) {
             death_report::project,
             battle::project,
             battle::live_status::project,
-            project_expert_group,
+            (expert_key, project_expert_group).chain(),
             battle::marks::captions,
             battle::marks::hover,
             battle::portrait::project,
@@ -315,22 +343,12 @@ fn activate(
         Command::Chase(mode) => play.link.battle_request(Action::Chase(mode)),
         Command::Secure(secure) => battle::request_pvp(&play.link, Some(secure), None),
         Command::ToggleExpert => {
-            let state = play.link.pvp_expert_panel();
             // Only the local expander is interactive in the offline HUD.
             #[cfg(feature = "live-ui")]
             let offline = preview.is_some() && play.view.preference_character().is_none();
             #[cfg(not(feature = "live-ui"))]
             let offline = false;
-            if !offline && (!state.selected || state.confirmed.is_none()) {
-                return;
-            }
-            if equipment.minimised {
-                equipment.minimised = false;
-                expert_visibility.0 = Some(owner.generation());
-                return;
-            }
-            expert_visibility.0 =
-                (expert_visibility.0 != Some(owner.generation())).then_some(owner.generation());
+            toggle_expert(&owner, offline, &mut expert_visibility, &mut equipment);
         }
         Command::Expert(mode) => battle::request_pvp(&play.link, None, Some(mode)),
         Command::BattleList(index) => {
