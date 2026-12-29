@@ -64,6 +64,14 @@ fn golden_outfits_donations_through_helmet() -> TestResult {
     result
 }
 
+async fn display_targets(h: &Harness) -> TestResult<Vec<String>> {
+    let targets: Vec<String> = sqlx::query_scalar(
+        "SELECT game_house_quest_furniture_target(item_instance_id)
+         FROM game_reward_claim_inbox_mint_lines WHERE definition_production_key='oteryn:item.tibia.i23398'",
+    ).fetch_all(&h.pool).await?;
+    Ok(targets)
+}
+
 async fn play(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
@@ -116,6 +124,7 @@ async fn play(
     .await?;
     assert_eq!(result, NpcIntentDisposition::Rejected, "unfunded armor");
     assert_eq!(counts(h).await?, initial);
+    assert!(display_targets(h).await?.is_empty());
     seed_bank(h).await?;
     for (part, word, price, stage, mask) in [
         ("base", "armor", 500_000_000, 1, 0),
@@ -149,8 +158,7 @@ async fn play(
                 .fetch_one(&h.pool)
                 .await?;
         assert_eq!(value, stage);
-        let displays: Vec<String> = sqlx::query_scalar("SELECT game_house_quest_furniture_target(item_instance_id) FROM game_reward_claim_inbox_mint_lines WHERE definition_production_key='oteryn:item.tibia.i23398'").fetch_all(&h.pool).await?;
-        assert_eq!(displays, ["oteryn:item.tibia.i31510"]);
+        assert_eq!(display_targets(h).await?, ["oteryn:item.tibia.i31510"]);
         let completed: bool = sqlx::query_scalar(
             "SELECT completed_character_revision IS NOT NULL
              FROM game_character_quest_states WHERE quest_key=$1",
@@ -172,10 +180,7 @@ async fn play(
         }
     }
     assert_eq!(counts(h).await?, paid);
-    let targets: Vec<String> = sqlx::query_scalar(
-        "SELECT game_house_quest_furniture_target(item_instance_id)
-         FROM game_reward_claim_inbox_mint_lines WHERE definition_production_key='oteryn:item.tibia.i23398'",
-    ).fetch_all(&h.pool).await?;
+    let targets = display_targets(h).await?;
     assert_eq!(targets, ["oteryn:item.tibia.i31500"]);
     let receipts: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1 AND completes",
