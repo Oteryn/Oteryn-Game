@@ -5,6 +5,9 @@ use wire::{
     appearance, attack, item_view, world_spatial_entities::CAPABILITY_NATIVE_OBJECT_APPEARANCE_V1,
 };
 
+#[path = "batch22_marks.rs"]
+mod batch22_marks;
+
 const NAMED: &[u32] = &[
     entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
     world_spatial::CAPABILITY_PACED_MOVEMENT_V1,
