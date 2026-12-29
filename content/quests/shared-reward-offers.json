@@ -663,7 +663,14 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "You managed to deceive Erayo? Impressive. Well, I guess, since you have come that far, I might as well give you a task, too, eh?"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/assassin_outfits/assassin_first_addon",
+          "minimum": 8,
+          "maximum": 8
+        }
       ]
     },
     {
@@ -688,7 +695,14 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Okay, listen. I don't have a list of stupid objects, I just want two things. A behemoth claw and a nose ring. Got that?"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/assassin_outfits/assassin_first_addon",
+          "minimum": 8,
+          "maximum": 8
+        }
       ]
     },
     {
@@ -3354,7 +3368,8 @@
     {
       "npc": "oteryn:npc.erayo",
       "keywords": [
-        "10 spools of yarn"
+        "10 spools of yarn",
+        "yarn"
       ],
       "topic": 0,
       "next_topic": 3,
@@ -3367,13 +3382,14 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Brought the 10 spools of yarn?"
       ]
     },
     {
       "npc": "oteryn:npc.erayo",
       "keywords": [
-        "50 blue cloth"
+        "50 blue cloth",
+        "blue cloth"
       ],
       "topic": 0,
       "next_topic": 3,
@@ -3386,13 +3402,14 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Brought the 50 pieces of blue cloth?"
       ]
     },
     {
       "npc": "oteryn:npc.erayo",
       "keywords": [
-        "50 brown cloth"
+        "50 brown cloth",
+        "brown cloth"
       ],
       "topic": 0,
       "next_topic": 3,
@@ -3405,13 +3422,14 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Brought the 50 pieces of brown cloth?"
       ]
     },
     {
       "npc": "oteryn:npc.erayo",
       "keywords": [
-        "50 green cloth"
+        "50 green cloth",
+        "green cloth"
       ],
       "topic": 0,
       "next_topic": 3,
@@ -3424,13 +3442,14 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Brought the 50 pieces of green cloth?"
       ]
     },
     {
       "npc": "oteryn:npc.erayo",
       "keywords": [
-        "50 red cloth"
+        "50 red cloth",
+        "red cloth"
       ],
       "topic": 0,
       "next_topic": 3,
@@ -3443,13 +3462,14 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Brought the 50 pieces of red cloth?"
       ]
     },
     {
       "npc": "oteryn:npc.erayo",
       "keywords": [
-        "50 white cloth"
+        "50 white cloth",
+        "white cloth"
       ],
       "topic": 0,
       "next_topic": 3,
@@ -3462,13 +3482,14 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Brought the 50 pieces of white cloth?"
       ]
     },
     {
       "npc": "oteryn:npc.erayo",
       "keywords": [
-        "50 yellow cloth"
+        "50 yellow cloth",
+        "yellow cloth"
       ],
       "topic": 0,
       "next_topic": 3,
@@ -3481,7 +3502,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Brought the 50 pieces of yellow cloth?"
       ]
     },
     {
@@ -3506,7 +3527,19 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Vescu gave you an assassin outfit? Haha. Noticed it lacks the head piece? You look a bit silly. Want my old head piece?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.erayo",
+      "keywords": [
+        "no"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Maybe another time."
       ]
     },
     {
@@ -3531,7 +3564,34 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Thought so. Could use some help anyway. Listen, I need stuff. Someone gave me a strange assignment - sneak into Thais castle at night and shroud it with cloth without anyone noticing it. ...",
+        "I wonder why anyone would want to shroud a castle, but as long as the guy pays, no problem, I'll do the sneaking part. Need a lot of cloth though. ...",
+        "Gonna make it colourful. Bring me 50 pieces of blue cloth, 50 pieces of green cloth, 50 pieces of red cloth, 50 pieces of brown cloth, 50 pieces of yellow cloth and 50 pieces of white cloth. ...",
+        "Besides, gonna need 10 spools of yarn. Understood?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.erayo",
+      "keywords": [
+        "no"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Maybe another time."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.erayo",
+      "keywords": [
+        "no"
+      ],
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Maybe another time."
       ]
     },
     {
@@ -10677,7 +10737,8 @@
     {
       "npc": "oteryn:npc.vescu",
       "keywords": [
-        "10 demon dust"
+        "10 demon dust",
+        "demon dust"
       ],
       "topic": 0,
       "next_topic": 4,
@@ -10690,13 +10751,15 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Have you slain enough d-demons to gather 10 ounces of demon dust? <hicks>"
       ]
     },
     {
       "npc": "oteryn:npc.vescu",
       "keywords": [
-        "10 red dragon scales"
+        "10 red dragon scales",
+        "red dragon scales",
+        "red dragon scale"
       ],
       "topic": 0,
       "next_topic": 4,
@@ -10709,13 +10772,15 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "D-did you get all of the 10 red dragon scales? <hicks>"
       ]
     },
     {
       "npc": "oteryn:npc.vescu",
       "keywords": [
-        "20 fish fins"
+        "20 fish fins",
+        "fish fins",
+        "fish fin"
       ],
       "topic": 0,
       "next_topic": 4,
@@ -10728,13 +10793,14 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Eww, is that disgusting smell coming from the 20 fish fins? <burps>"
       ]
     },
     {
       "npc": "oteryn:npc.vescu",
       "keywords": [
-        "20 vampire dust"
+        "20 vampire dust",
+        "vampire dust"
       ],
       "topic": 0,
       "next_topic": 4,
@@ -10747,13 +10813,15 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Have you collected 20 ounces of vampire d-dust? <hicks>"
       ]
     },
     {
       "npc": "oteryn:npc.vescu",
       "keywords": [
-        "30 bonelord eyes"
+        "30 bonelord eyes",
+        "bonelord eyes",
+        "bonelord eye"
       ],
       "topic": 0,
       "next_topic": 4,
@@ -10766,13 +10834,15 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Have you really managed to bring me 30 bonelord eyes? <hicks>"
       ]
     },
     {
       "npc": "oteryn:npc.vescu",
       "keywords": [
-        "30 lizard scales"
+        "30 lizard scales",
+        "lizard scales",
+        "lizard scale"
       ],
       "topic": 0,
       "next_topic": 4,
@@ -10785,7 +10855,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Ah, are those - <hicks> - the 30 lizard scales?"
       ]
     },
     {
@@ -10810,7 +10880,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "I wish there was like a potion which makes you sober in an instant. Dwarven rings wear off so fast. <hicks>"
       ]
     },
     {
@@ -10829,7 +10899,19 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "This s-smells even worse than the fish fins. Is that warrior's sweat?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.vescu",
+      "keywords": [
+        "no"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Then not <hicks>."
       ]
     },
     {
@@ -10854,7 +10936,19 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "It's so hard to know the exact time when to stop drinking. <hicks> C-could you help me to brew such a potion?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.vescu",
+      "keywords": [
+        "no"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Then not <hicks>."
       ]
     },
     {
@@ -10879,7 +10973,35 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "You're a true buddy. I promise I will t-try to avoid killing you even if someone asks me to. <hicks> ...",
+        "Listen, I have this old formula from my grandma. <hicks> It says... 30 bonelord eyes... 10 red dragon scales. ...",
+        "Then 30 lizard scales... 20 fish fins - ew, this sounds disgusting, I wonder if this is really a potion or rather a cleaning agent. ...",
+        "Add 20 ounces of vampire dust, 10 ounces of demon dust and mix well with one flask of warrior's sweat. <hicks> ...",
+        "Okayyy, this is a lot... we'll take this step by step. <hicks> Will you help me gathering 30 bonelord eyes?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.vescu",
+      "keywords": [
+        "no"
+      ],
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Then not <hicks>."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.vescu",
+      "keywords": [
+        "no"
+      ],
+      "topic": 4,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "H-hurry up! <hicks> I have to start working soon."
       ]
     },
     {

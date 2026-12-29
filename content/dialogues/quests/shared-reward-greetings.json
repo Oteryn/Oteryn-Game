@@ -135,11 +135,11 @@
     },
     {
       "npc": "oteryn:npc.atrad",
-      "greet": "Hehe. That's a good show, player. With all the pyrotechnical effects, you got my {attention} - for a minute at least.",
+      "greet": "Hehe. That's a good show, |PLAYERNAME|. With all the pyrotechnical effects, you got my {attention} - for a minute at least.",
       "farewell": "I guess someone blew out the candle.",
       "walkaway": "I guess someone blew out the candle.",
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/atrad.lua:67:sha256:ffdc0e1b8d0d5455be4be4c6875b3f832dca3a488440ed08020bfa20bd7bde01",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/atrad.lua:110:sha256:ffdc0e1b8d0d5455be4be4c6875b3f832dca3a488440ed08020bfa20bd7bde01",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/atrad.lua:111:sha256:ffdc0e1b8d0d5455be4be4c6875b3f832dca3a488440ed08020bfa20bd7bde01"
       ]
@@ -1356,11 +1356,11 @@
     },
     {
       "npc": "oteryn:npc.vescu",
-      "greet": "Greetings, |PLAYERNAME|.",
+      "greet": "Hey t-there, you look like someone who enjoys a good {booze}.",
       "farewell": "T-time for another b-beer. <hicks>",
       "walkaway": "Oh, two t-trolls. Hellooo, wittle twolls. <hicks>",
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/npclib/npc_system/npc_handler.lua:81:sha256:8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:204:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:205:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b"
       ]

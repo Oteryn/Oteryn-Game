@@ -58,6 +58,10 @@ REWARD_GREETING_OWNERS = {
 NATIVE_DIALOGUE_GREETING_NPCS = frozenset({"oteryn:npc.elathriel", "oteryn:npc.sven"})
 
 
+def assassin_dialogue():
+    return json.loads(Path(__file__).with_name("assassin-outfit-dialogue.json").read_bytes())
+
+
 def reward_greetings(callbacks, inputs, *, root=None):
     root = ROOT if root is None else root
     owners = {}
@@ -139,6 +143,10 @@ def reward_greetings(callbacks, inputs, *, root=None):
         if npc == "oteryn:npc.king_tibianus":
             messages["greet"] = "I greet thee, my loyal subject."
             citations[0] = "https://tibia.fandom.com/wiki/King_Tibianus/Transcripts"
+        if npc in {"oteryn:npc.vescu", "oteryn:npc.atrad"}:
+            dialogue = assassin_dialogue()
+            messages["greet"] = dialogue["greetings"][npc.split(".")[-1]]
+            citations[0] = dialogue["sources"][1]
         greetings.append({"npc": npc, **messages, "sources": citations})
     return greetings
 
@@ -3454,6 +3462,9 @@ def build():
         topic=1,
     )
     source_offer("a_majestic_warwolf", ["addon", "outfit"], 0, 1, states)
+    dialogue = assassin_dialogue()
+    offer_start = len(offers)
+    callback_start = len(callbacks)
     assassin = prefix + "u7_8/assassin_outfits/"
     base = assassin + "assassin_base_outfit"
     first = assassin + "assassin_first_addon"
@@ -3550,6 +3561,8 @@ def build():
     states = [storage(atrad, -1, 1, 0), storage(second, 0, 1)]
     add("l7-assassin-second-start", general, "atrad", ["yes"], states, topic=3)
     callbacks[-1]["requires_actor_conditions"] = ["fire"]
+    # Fandom requires the headpiece before Atrad assigns the katana task.
+    callbacks[-1]["requires"] = [requirement(first, 8)]
     source_offer("atrad", ["addon", "outfit"], 0, 2, states)
     source_offer("atrad", ["yes"], 2, 3, states)
     add(
@@ -3562,6 +3575,31 @@ def build():
         outfit=("assassin", 2),
     )
     callbacks[-1]["requires_actor_conditions"] = ["fire"]
+    # A saved task may predate the headpiece gate on second-start.
+    callbacks[-1]["requires_addons"] = [{"outfit": "oteryn:outfit.assassin", "addons": 1}]
+    # Offers have a closed schema. Keep their citations in the dialogue input.
+    for offer in offers[offer_start:]:
+        npc = offer["npc"].split(".")[-1]
+        prompt = dialogue["offers"][npc][offer["keywords"][0]]
+        offer["keywords"].extend(prompt.get("aliases", []))
+        offer["reply"] = prompt["reply"]
+        if npc == "atrad":
+            offer["requires"] = [requirement(first, 8)]
+    for npc, replies in dialogue["declines"].items():
+        for topic, reply in replies.items():
+            source_offer(npc, ["no"], int(topic), 0, [])
+            offers[-1]["reply"] = [reply]
+    for callback in callbacks[callback_start:]:
+        npc = callback["npc"].split(".")[-1]
+        name = callback["key"].removeprefix("oteryn:quest-reward/l7-assassin-")
+        callback["requires_premium"] = True
+        callback["reply"] = dialogue["replies"][name]
+        if callback["take"]:
+            callback["failure_reply"] = dialogue["missing_items"][npc]
+            callback["failure_topic"] = 0
+        if name in {"base", "yarn"}:
+            effect = "CONST_ME_MAGIC_GREEN" if name == "base" else "CONST_ME_MAGIC_BLUE"
+            callback["magic_effects"] = [{"effect": effect, "target": "player"}]
     for callback in callbacks:
         if callback["key"].startswith("oteryn:quest-reward/l7-"):
             npc = callback["npc"].split(".")[-1]
@@ -3580,6 +3618,10 @@ def build():
             callback["sources"] = [
                 f"crystal:{PIN}:{path}:{lines}:sha256:{sha(inputs[path])}"
             ]
+    for callback in callbacks[callback_start:]:
+        npc = callback["npc"].split(".")[-1]
+        callback["sources"].append(dialogue["npc_sources"][npc])
+        callback["sources"].extend(dialogue["sources"])
     # L8: source looktypes are explicit sex-qualified grants, including cross-family rewards.
     for key, maximum, npc in [
         (prefix + "u7_8/hunter_outfits/hunter/addon_glove", 1, "legola"),
