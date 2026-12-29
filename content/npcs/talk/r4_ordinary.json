@@ -121,7 +121,7 @@
     {"npc": "oteryn:npc.dancing_fairy", "roles": ["regional"]},
     {"npc": "oteryn:npc.dixi", "roles": ["literal_shop_focus"]},
     {"npc": "oteryn:npc.dorian", "reward_greet": "Greetings, |PLAYERNAME|!"},
-    {"npc": "oteryn:npc.dragon_ancestor_spirit", "roles": ["regional"]},
+    {"npc": "oteryn:npc.dragon_ancestor_spirit", "roles": ["regional", "contact_greeting"]},
     {"npc": "oteryn:npc.dreadeye", "roles": ["regional"]},
     {"npc": "oteryn:npc.drunken_sailor", "roles": ["regional"]},
     {"npc": "oteryn:npc.dukosch", "roles": ["regional"]},

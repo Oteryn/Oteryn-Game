@@ -71,15 +71,15 @@
       },
       {
         "path": "rulesets/items/imbuements/catalogue.json",
-        "sha256": "4b093f3157bd0584ec5d5993d2e4af24f2ebad36170f47fcbfbf443927dd409b"
+        "sha256": "4938e680d0bb6c5cfc5711cc415f4f293a5ea0909a8c3e4ade74f389880c6299"
       },
       {
         "path": "rulesets/items/imbuements/equipment.json",
-        "sha256": "212fe60c0b893a6732489e1c65eafb9a8ac4e1e0e29acaac9506f48c8e87ccad"
+        "sha256": "3a8e8e0985c9150dfb40e20756489180efae590efb3b57789b3754c64c7e29c0"
       },
       {
         "path": "rulesets/items/imbuements/index.json",
-        "sha256": "fa4e40fbf06c103516b69c274cf8ae8fa8dce24462cf78664a5d248c20e6ba4f"
+        "sha256": "651e530e2b16b2d10e0505f247000dab19679a314ec8051279f9737f80518a68"
       },
       {
         "path": "rulesets/items/imbuements/owner-policy.json",
