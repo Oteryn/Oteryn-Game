@@ -6627,6 +6627,12 @@
           "minimum": 3,
           "maximum": 3,
           "set": 4
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/the_travelling_trader/mission02",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 4
         }
       ],
       "offerings": [],
@@ -6643,7 +6649,8 @@
       "sources": [
         "oteryn-authored:chosen-recipe:travelling-trader:authored-r1",
         "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/npc/snake_eye.lua",
-        "OTERYN_CONSERVATIVE_NATIVE_BINDING: retained sole nearby box at32661,32192,-8 appearance2472ordinal1 is untagged; require exact literal source tile after Willard and Snake Eye, never fabricate UID."
+        "OTERYN_CONSERVATIVE_NATIVE_BINDING: retained sole nearby box at32661,32192,-8 appearance2472ordinal1 is untagged; require exact literal source tile after Willard and Snake Eye, never fabricate UID.",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/others/quest_system2.lua:20-27"
       ]
     },
     {
