@@ -214,23 +214,25 @@ pub(super) async fn exercise(
     let prior:String=sqlx::query_scalar("SELECT completed_character_revision::text FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2").bind(id(41).as_slice()).bind(PARENT).fetch_one(&h.pool).await?;
     step(owner, a, StepDirection::East).await?;
     assert_eq!(progress(owner, a).await?, 0);
-    walk_to(owner, a, 32154, 31117).await?;
-    let chest = Position {
-        x: 32154,
-        y: 31116,
-        floor: -9,
+    use super::explorer_society_journey_fixtures::relocate;
+    relocate(owner, a, Position { x: 32211, y: 31274, floor: -10 }).await?;
+    let bones = Position {
+        x: 32211,
+        y: 31273,
+        floor: -10,
     };
     let premium = owner.premium_coordinator;
     owner.premium_coordinator = None;
-    let denied = use_object(owner, a, chest, 2472).await?;
+    let denied = use_object(owner, a, bones, 4285).await?;
     owner.premium_coordinator = premium;
     assert_eq!(denied, UseDisposition::Rejected);
     assert_eq!(progress(owner, a).await?, 0);
     assert_eq!(
-        use_object(owner, a, chest, 2472).await?,
+        use_object(owner, a, bones, 4285).await?,
         UseDisposition::Committed
     );
     assert_eq!(progress(owner, a).await?, 1);
+    relocate(owner, a, Position { x: 32154, y: 31117, floor: -9 }).await?;
     walk_to(owner, a, 32155, 31125).await?;
     assert_eq!(
         use_object(

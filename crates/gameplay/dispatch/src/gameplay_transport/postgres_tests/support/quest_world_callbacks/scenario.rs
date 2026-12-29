@@ -1510,6 +1510,8 @@ fn scenario_case(
             }
         }
         objects.extend([
+            (Position { x: 32211, y: 31273, floor: -10 }, 4285),
+            (Position { x: 32211, y: 31274, floor: -10 }, 7063),
             (
                 Position {
                     x: 32154,
