@@ -390,6 +390,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
                     outfits: Vec::new(),
                     mounts: Vec::new(),
                 },
+                content_revision: content.content_revision().to_owned(),
                 bindings: entities
                     .iter()
                     .map(|&entity| wire::Binding {

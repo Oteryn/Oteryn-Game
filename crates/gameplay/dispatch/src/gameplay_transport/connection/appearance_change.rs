@@ -5,6 +5,7 @@ mod mapping_refresh;
 use super::*;
 use crate::gameplay_transport::appearance_change::observation::ObservationError;
 use oteryn_protocol_oteryn::appearance as wire;
+use oteryn_protocol_oteryn::appearance::content_revision as revision_wire;
 use oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1;
 use std::collections::BTreeMap;
 
@@ -29,6 +30,10 @@ pub(super) struct SessionAppearance {
     item_view: bool,
     forge: bool,
     empty_outfit: bool,
+    /// Capability 804 was selected.
+    sends_content_revision: bool,
+    /// The revision of the content that the catalogue was built from.
+    content_revision: String,
     revision: u64,
     high_water: u32,
     catalogue: Option<wire::Catalogue>,
@@ -36,6 +41,7 @@ pub(super) struct SessionAppearance {
     /// Actual Hirelings selected by the scoped House view; static NPCs stay unchanged.
     hirelings: std::collections::BTreeSet<WireEntityRef>,
     snapshot: Option<std::sync::Arc<[u8]>>,
+    content_revision_snapshot: Option<std::sync::Arc<[u8]>>,
     /// Refreshes in a row whose reads did not all end in time.
     slow_refreshes: u8,
 }
@@ -72,6 +78,8 @@ impl SessionAppearance {
             item_view: selected.contains(CAPABILITY_ITEM_VIEW_MOVE_V1),
             forge: selected.contains(wire::CAPABILITY_FORGE_CREATURE_V1),
             empty_outfit: selected.contains(wire::CAPABILITY_EMPTY_OUTFIT_V1),
+            sends_content_revision: selected
+                .contains(revision_wire::CAPABILITY_APPEARANCE_CONTENT_REVISION_V1),
             ..Self::default()
         }
     }
@@ -144,6 +152,7 @@ impl SessionAppearance {
             }
         }
         self.catalogue = Some(observation.catalogue);
+        self.content_revision = observation.content_revision;
         upserts.sort_by_key(|b| b.entity);
         Some(upserts)
     }
@@ -233,10 +242,24 @@ impl SessionAppearance {
                 .ok_or(ObservationError::Unavailable)?;
             note_none(self.attach(&mut snapshot.entities), "attach")
                 .ok_or(ObservationError::Unavailable)?;
+            let catalogue =
+                note_none(self.catalogue.clone(), "encode").ok_or(ObservationError::Unavailable)?;
+            if self.sends_content_revision {
+                let payload = note_none(
+                    revision_wire::ContentRevision {
+                        context: catalogue.context,
+                        content_revision: self.content_revision.clone(),
+                    }
+                    .encode()
+                    .ok(),
+                    "encode",
+                )
+                .ok_or(ObservationError::Unavailable)?;
+                self.content_revision_snapshot = Some(payload.into());
+            }
             let payload = note_none(
                 wire::Snapshot {
-                    catalogue: note_none(self.catalogue.clone(), "encode")
-                        .ok_or(ObservationError::Unavailable)?,
+                    catalogue,
                     bindings: self.bindings.values().cloned().collect(),
                     high_water: self.high_water,
                 }
@@ -270,6 +293,17 @@ impl SessionAppearance {
                     payload,
                 },
             );
+            if let Some(payload) = &self.content_revision_snapshot {
+                domains.insert(
+                    1,
+                    DomainSnapshot {
+                        domain_id: revision_wire::STATE_DOMAIN_APPEARANCE_CONTENT_REVISION,
+                        revision: self.revision,
+                        snapshot_type: revision_wire::SNAPSHOT_TYPE_APPEARANCE_CONTENT_REVISION_V1,
+                        payload,
+                    },
+                );
+            }
         }
     }
 }
@@ -329,6 +363,18 @@ impl RegressionAppearanceWire {
         .ok()?;
         let appearance = wire::Snapshot::decode(state.appearances.snapshot.as_deref()?).ok()?;
         Some((state, spatial.0.entities, appearance.bindings))
+    }
+
+    /// The content revision that the join snapshot carries, if it carries one.
+    pub(in crate::gameplay_transport) fn content_revision(
+        &self,
+    ) -> Option<revision_wire::ContentRevision> {
+        let mut domains = Vec::new();
+        self.appearances.domain(&mut domains);
+        let domain = domains.iter().find(|domain| {
+            domain.domain_id == revision_wire::STATE_DOMAIN_APPEARANCE_CONTENT_REVISION
+        })?;
+        revision_wire::ContentRevision::decode(domain.payload).ok()
     }
 
     pub(in crate::gameplay_transport) async fn refresh(

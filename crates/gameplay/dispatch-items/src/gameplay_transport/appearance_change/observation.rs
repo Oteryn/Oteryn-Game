@@ -800,6 +800,7 @@ pub async fn observe_once(
     }
     Some(Observation {
         catalogue,
+        content_revision: content.content_revision().to_owned(),
         bindings,
         skipped,
     })

@@ -1,0 +1,15 @@
+{
+  "id": 804,
+  "name": "APPEARANCE_CONTENT_REVISION_V1",
+  "owner_decision": "Owner, 2026-12-29: every confirmed finding of the server review (#4204) is fixed in the joint batch",
+  "owner": "Character appearance owner",
+  "requires": [
+    25
+  ],
+  "command_types": [],
+  "state_domains": [
+    105
+  ],
+  "offered": false,
+  "offer_gate": "The composed appearance path offers APPEARANCE_CONTENT_REVISION_V1 with APPEARANCE_V1; only selected clients receive domain 105."
+}
