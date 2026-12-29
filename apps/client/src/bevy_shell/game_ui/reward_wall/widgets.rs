@@ -1,5 +1,9 @@
-use super::super::otui;
+use super::super::{
+    otui,
+    parts::{LocalPicture, Picture, picture},
+};
 use super::*;
+use crate::bevy_shell::local_art::skin::ButtonColor;
 use bevy::{
     input_focus::tab_navigation::TabGroup, ui::InteractionDisabled, ui_widgets::ScrollArea,
 };
@@ -313,6 +317,7 @@ pub(super) fn build(
         }
         if let Some(day) = details.days.get(usize::from(selected.saturating_sub(1))) {
             let detail = section(commands, skin, body);
+            reward_pictures(commands, skin, detail, day.premium);
             let status = if today == Some(selected) {
                 if panel.wall.is_some_and(|w| w.claimed) {
                     local(" - claimed", " - odebrano")
@@ -702,6 +707,51 @@ fn compact_reward(tier: Tier) -> (&'static str, String) {
     (name, summary)
 }
 
+/// The kinds of reward of the shown day, in the free corner of its text.
+fn reward_pictures(commands: &mut Commands, skin: &Skins, parent: Entity, tier: Tier) {
+    let corner = commands
+        .spawn((
+            Pickable::IGNORE,
+            Node {
+                position_type: PositionType::Absolute,
+                top: px(4.),
+                right: px(4.),
+                column_gap: px(4.),
+                ..default()
+            },
+            ChildOf(parent),
+        ))
+        .id();
+    for (count, file, side) in [
+        (
+            u32::from(tier.cosmetic_tokens),
+            "images/dailyreward/icon-reward-cosmetic.png",
+            32,
+        ),
+        (
+            u32::from(tier.prey_wildcards),
+            "images/dailyreward/icon-reward-wildcard.png",
+            30,
+        ),
+        (
+            u32::from(tier.temple_scrolls),
+            "images/dailyreward/icon-reward-temple-teleport.png",
+            30,
+        ),
+        (
+            u32::from(tier.xp_percent),
+            "images/dailyreward/icon-reward-xp-boost.png",
+            30,
+        ),
+    ] {
+        if count > 0 {
+            let icon = LocalPicture::whole(file, side, side);
+            let icon = Picture::Local(icon, Box::default());
+            picture(commands, skin, corner, &icon, 32.);
+        }
+    }
+}
+
 fn section(commands: &mut Commands, skin: &Skins, parent: Entity) -> Entity {
     let group = commands
         .spawn((
@@ -773,6 +823,15 @@ fn button(
         .spawn((source::button(skin.buttons.clone(), width), control))
         .observe(activate)
         .id();
+    match control.kind {
+        Kind::Collect | Kind::CollectRemotely => {
+            commands.entity(entity).try_insert(ButtonColor::Green);
+        }
+        Kind::Offers(_) => {
+            commands.entity(entity).try_insert(ButtonColor::Blue);
+        }
+        _ => {}
+    }
     if !enabled {
         commands.entity(entity).try_insert(InteractionDisabled);
     }

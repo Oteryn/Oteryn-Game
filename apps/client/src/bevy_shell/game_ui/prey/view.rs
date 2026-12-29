@@ -561,6 +561,7 @@ pub(super) fn project(
                         .id();
                     commands.entity(face).add_child(portrait);
                     portraits::attach_sized(&mut commands, portrait, &slot.selected, 100.);
+                    picture(&mut commands, &skin, face, &bonus_picture(slot.bonus), 15.);
                     let summary = label(
                         &mut commands,
                         &skin,

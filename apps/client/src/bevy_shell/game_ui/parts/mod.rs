@@ -16,6 +16,7 @@ mod combo;
 mod fields;
 mod hover;
 mod list;
+mod local;
 mod question;
 mod style;
 mod tabs;
@@ -31,6 +32,7 @@ pub(in crate::bevy_shell::game_ui) use hover::HoverText;
 pub(in crate::bevy_shell::game_ui) use list::{
     Cell, Cells, FillCell, List, ListSpec, Opened, list,
 };
+pub(in crate::bevy_shell::game_ui) use local::LocalPicture;
 pub(in crate::bevy_shell::game_ui) use question::{Answer, ask};
 pub(in crate::bevy_shell::game_ui) use tabs::{TabsSpec, tabs};
 pub(in crate::bevy_shell::game_ui) use tile::{Picture, Tile, picture, tile};
@@ -70,6 +72,10 @@ pub(super) fn install(app: &mut App) {
                 (list::project, list::paint).chain(),
                 question::keys,
             ),
+        )
+        .add_systems(
+            PostUpdate,
+            local::resolve.before(bevy::ui::UiSystems::Layout),
         )
         .add_systems(Last, (combo::deliver, question::deliver));
 }

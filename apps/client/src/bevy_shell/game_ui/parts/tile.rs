@@ -26,6 +26,8 @@ pub(in crate::bevy_shell::game_ui) enum Picture {
     Image(Handle<Image>),
     /// Optional interface art by its key, with the text shown while the file is absent.
     Art(&'static str, &'static str),
+    /// A picture of the player's own folder, or this built-in one while the folder has none.
+    Local(LocalPicture, Box<Picture>),
 }
 
 /// Draws the picture `size` pixels wide and high under `parent`; the pointer passes through it.
@@ -36,6 +38,9 @@ pub(in crate::bevy_shell::game_ui) fn picture(
     picture: &Picture,
     size: f32,
 ) -> Entity {
+    if let Picture::Local(wanted, built_in) = picture {
+        return local::spawn(commands, skins, parent, *wanted, built_in, size);
+    }
     let node = Node {
         width: px(size),
         height: px(size),
@@ -59,7 +64,7 @@ pub(in crate::bevy_shell::game_ui) fn picture(
     let mut drawn = commands.entity(entity);
     drawn.try_insert(Pickable::IGNORE);
     match picture {
-        Picture::None | Picture::Art(..) => {}
+        Picture::None | Picture::Art(..) | Picture::Local(..) => {}
         Picture::Item { appearance, count } => {
             drawn.try_insert((
                 super::super::projection::ItemArtwork {
