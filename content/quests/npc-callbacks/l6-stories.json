@@ -278,10 +278,12 @@
       "outfit": null,
       "achievement": "oteryn:achievement/mathemagician",
       "reply": [
-        "You have learned mathemagics: one plus one is one."
+        "So know that everything is based on the simple fact that 1 + 1 = 1!"
       ],
       "sources": [
         "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/a_prisoner.lua:125",
+        "https://tibia.fandom.com/wiki/The_Paradox_Tower_Quest/Spoiler#Mission_3:_The_Secret_of_Mathemagics",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_prisoner.lua:105-132",
         "content/quests/authoring/paradox-tower.md"
       ]
     },
