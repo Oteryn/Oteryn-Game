@@ -747,6 +747,7 @@ fn soulseal_search_follows_the_server_cursor_past_nonmatching_entries()
     Ok(())
 }
 
+mod batch16_clicks;
 mod daily_bounty;
 
 pub(super) mod delivery_market;
