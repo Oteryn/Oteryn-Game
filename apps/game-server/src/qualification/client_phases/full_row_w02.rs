@@ -61,7 +61,7 @@ pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) {
 async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     character_prep::declare_seeded(
         "W02.full",
-        "level-1000-knight,axe-220,royal-axe,phantasmal-axe,armour,health-and-strong-mana-potions,faceless-bane-placement",
+        "level-1000-knight,axe-220,royal-axe,phantasmal-axe,souleater,armour,health-and-strong-mana-potions,faceless-bane-placement",
         "Enter the level-250 boss room and win it within the row budget",
     );
     let started = std::time::Instant::now();
@@ -138,7 +138,9 @@ pub(super) async fn supplied_knight(clients: &SeamClients<'_>) -> TestResult<Dev
         &[EquipmentSlot::RightHand, EquipmentSlot::LeftHand],
     )
     .await?;
-    let armour = ARMOUR.map(|(id, _)| (id, 1));
+    let mut armour = ARMOUR.map(|(id, _)| (id, 1)).to_vec();
+    armour.push((ICE_AXE, 1));
+    armour.sort_unstable();
     character_prep::grant_items(&seed, &armour).await?;
     harness_support::seed_logout(&mut seed).await?;
     drop(seed);
@@ -319,13 +321,15 @@ const HEALTH_POTIONS: [u32; 3] = [239, 7643, 23375];
 /// The potions of one admission in ascending ids: the mana potion pays for the healing words.
 const POTIONS: [u32; 4] = [MANA_POTION, 239, 7643, 23375];
 const MANA_POTION: u32 = 237;
+const ICE_AXE: u32 = 34085;
+const FIRE_AXE: u32 = 32616;
 /// Knight armour against the fire, death and physical blows of the boss; it also raises the axe
 /// skill.
 const ARMOUR: [(u32, oteryn_protocol_oteryn::item_view::EquipmentSlot); 5] = [
     (4033, oteryn_protocol_oteryn::item_view::EquipmentSlot::Feet),
     // The boss resists physical damage. Burster Spectres ignore it entirely.
     (
-        32616,
+        FIRE_AXE,
         oteryn_protocol_oteryn::item_view::EquipmentSlot::RightHand,
     ),
     (
@@ -442,6 +446,8 @@ pub(super) async fn defeat_faceless_bane(
     let mana_potion = provisioning::item_reference(&index, MANA_POTION)?;
     let mut fight = Fight {
         mana_potion,
+        fire: provisioning::item_reference(&index, FIRE_AXE)?,
+        ice: provisioning::item_reference(&index, ICE_AXE)?,
         next_great_heal: tokio::time::Instant::now(),
         boss,
         killed: false,
@@ -484,6 +490,8 @@ pub(super) async fn defeat_faceless_bane(
 }
 
 struct Fight {
+    fire: std::num::NonZeroU32,
+    ice: std::num::NonZeroU32,
     mana_potion: std::num::NonZeroU32,
     /// When the strongest healing words may be spoken again.
     next_great_heal: tokio::time::Instant,
@@ -652,6 +660,20 @@ impl Fight {
         self.observe(client, wait).await
     }
 
+    async fn wield(&self, client: &mut DevClientSession, ice: bool) -> TestResult {
+        use oteryn_protocol_oteryn::item_view::EquipmentSlot::RightHand;
+        let axe = if ice { self.ice } else { self.fire };
+        if !client.inventory().is_some_and(|view| {
+            view.equipment
+                .iter()
+                .any(|entry| entry.slot == RightHand && entry.item.item_definition_ref == axe)
+        }) {
+            full_e2ef5::unequip(client, &[RightHand]).await?;
+            full_row_c02::equip(client, axe, RightHand).await?;
+        }
+        Ok(())
+    }
+
     /// Kill the spectres that the boss calls when it heals itself; they hit the fighter and
     /// stand on the way to the tiles.
     async fn clear_spectres(
@@ -691,6 +713,12 @@ impl Fight {
                 self.step(client, world, &path).await?;
                 continue;
             }
+            // Gazers resist fire and take extra ice damage.
+            let gazer = client
+                .world_entities()
+                .and_then(|entities| entities.get(&spectre))
+                .is_some_and(|entry| creature_sweep::creature_named(entry, "Gazer Spectre"));
+            self.wield(client, gazer).await?;
             let target = client
                 .session_mut()
                 .combat_state()
@@ -721,6 +749,10 @@ impl Fight {
         world: &BundleWorld,
         limit: tokio::time::Instant,
     ) -> TestResult {
+        if self.killed {
+            return Ok(());
+        }
+        self.wield(client, false).await?;
         self.rounds += 1;
         let mut presses = 0;
         while presses < PRESSES && !self.killed && tokio::time::Instant::now() < limit {
