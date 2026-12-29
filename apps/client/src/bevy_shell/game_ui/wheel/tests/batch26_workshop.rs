@@ -1,9 +1,12 @@
 //! The third gem reshaped, its new modifier upgraded, and the gem put in a vessel and taken out
-//! again with the player's mouse. Each paid change goes to the server only from its review.
+//! again with the player's mouse. Each click on a priced button pays once.
+use super::super::{Kind, State, parts::Cell};
+use super::batch16_clicks::control;
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
     game_ui::live_client_tests::batch17_script::{Answer, Played, fault},
 };
+use bevy::prelude::*;
 use oteryn_client_runtime::{
     gem_presentation::{COMMAND_TYPE_GEM_PRESENTATION, Effect, Modifier, Reply, Request},
     wheel_allocation::{
@@ -22,8 +25,6 @@ use oteryn_client_runtime::{
 
 /// The third of the character's gems.
 const GEM: [u8; 16] = [0x0C; 16];
-const LABEL: &str = "Greater gem 0C0C";
-const CONFIRM: &str = "Confirm reviewed operation";
 const REFUSED: &str =
     "The server refused the change; check Premium, points, location and resources";
 /// Kind, id and name of each modifier; the server draws the last one.
@@ -184,17 +185,16 @@ fn gem(id: u8, modifiers: &[u16]) -> GemView {
     }
 }
 
-/// Waits until the Atelier shows this gem as the chosen one, this third modifier, and the
-/// server's current values.
-fn chosen(played: &mut Played, label: &str, modifier: &str) -> TestResult {
-    let heading = format!("\n\n{label}\n");
-    let third = format!("Modifier position 3:\n{modifier}\n");
-    played.texts(label, |texts| {
-        texts.iter().any(|text| {
-            text.contains(&heading)
-                && text.contains(&third)
-                && text.contains("Server values for knight")
-        })
+/// Waits until this control is there and no command is on its way.
+fn ready(played: &mut Played, what: &str, kind: &Kind) -> TestResult {
+    played.wait(what, |app| {
+        control(app, kind).is_some()
+            && app
+                .world()
+                .resource::<State>()
+                .seen
+                .as_ref()
+                .is_some_and(|panel| panel.ready() && panel.gems.pending.is_none())
     })
 }
 
@@ -202,16 +202,9 @@ fn shows(played: &mut Played, part: &str) -> TestResult {
     played.texts(part, |texts| texts.iter().any(|text| text.contains(part)))
 }
 
-/// Opens the review of a paid change with one click. The client may read the requirements of a
-/// reshape again first.
-fn review(played: &mut Played, button: &str, question: &str) -> TestResult {
-    played.press(button)?;
-    shows(played, question)
-}
-
 /// Clicks this button twice at one place, as an impatient player does.
 fn press_twice(played: &mut Played, caption: &str) -> TestResult {
-    let find = |app: &mut bevy::prelude::App| button_captioned(app, caption);
+    let find = |app: &mut App| button_captioned(app, caption);
     played.client.option_reach(caption, find)?;
     let (_, place) = played.client.shown(caption, find)?;
     played.client.player_click_at(place.center())?;
@@ -230,7 +223,7 @@ fn vessel_sent(played: &mut Played, wheel: u64, gem: Option<[u8; 16]>) -> TestRe
 }
 
 #[test]
-fn the_third_gem_is_reshaped_upgraded_and_moved_once_per_confirmation() -> TestResult {
+fn the_third_gem_is_reshaped_upgraded_and_moved_once_per_click() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let mut board = Board {
@@ -252,75 +245,94 @@ fn the_third_gem_is_reshaped_upgraded_and_moved_once_per_confirmation() -> TestR
                 &mut played,
                 "Wheel preview unavailable for the current scope or state.",
             )?;
-            played.press("Gem Atelier / Workshop")?;
-            played.press(LABEL)?;
-            chosen(&mut played, LABEL, "Gift of Life · Workshop grade 1")?;
+            played.press("Gem Atelier")?;
+            played.client.click("the third gem", |app| {
+                let world = app.world_mut();
+                world
+                    .query::<(Entity, &Cell)>()
+                    .iter(world)
+                    .find_map(|(entity, cell)| (cell.index() == Some(2)).then_some(entity))
+            })?;
+            ready(&mut played, "the third gem", &Kind::Destroy(GEM))?;
+            shows(&mut played, "Gift of Life (I)")?;
 
             // Position 3 costs 5,000,000 gold and three greater fragments (Winter Update 2026).
-            played.press("Workshop: Gift of Life")?;
-            shows(
-                &mut played,
-                "Workshop comparison:\nGift of Life · Workshop grade 1",
-            )?;
-            let question =
-                "Reshape mod 3 of the selected gem?\nCost: 5000000 gold and 3 greater fragments.";
-            review(&mut played, "Reshape modifier", question)?;
-            played.press("Cancel review")?;
-            chosen(&mut played, LABEL, "Gift of Life · Workshop grade 1")?;
+            let reshape = |played: &mut Played| {
+                let kind = Kind::Reshape(GEM, (1, 5));
+                played
+                    .client
+                    .option_press("Reshape the third mod", |app| control(app, &kind))
+            };
+            let question = concat!(
+                "Do you want to reshape the mod 'Gift of Life' for 5,000,000 gold ",
+                "and 3 greater fragments?"
+            );
+            reshape(&mut played)?;
+            shows(&mut played, question)?;
+            played.press("No")?;
+            played.texts("the closed question", |texts| {
+                !texts.iter().any(|text| text == question)
+            })?;
+            shows(&mut played, "Gift of Life (I)")?;
             assert!(played.unread(COMMAND_TYPE_ATELIER_V2_RESHAPE).is_empty());
-            review(&mut played, "Reshape modifier", question)?;
-            press_twice(&mut played, CONFIRM)?;
+            reshape(&mut played)?;
+            shows(&mut played, question)?;
+            press_twice(&mut played, "Yes")?;
             let request =
                 decode_reshape(&played.sent(COMMAND_TYPE_ATELIER_V2_RESHAPE)?).map_err(fault)?;
             assert_eq!(
                 (request.expected_revision, request.gem, request.position),
                 (3, GEM, 3)
             );
-            chosen(&mut played, LABEL, "Divine Empowerment · Workshop grade 1")?;
+            shows(&mut played, "Divine Empowerment (I)")?;
 
-            // The refused upgrade changes nothing and can be confirmed again.
-            for (answer, grade) in [(REFUSED, 1), ("The server confirmed the request", 2)] {
-                played.press("Workshop: Divine Empowerment")?;
-                shows(
-                    &mut played,
-                    "Workshop comparison:\nDivine Empowerment · Workshop grade 1",
-                )?;
-                review(
-                    &mut played,
-                    "Upgrade fragment modification",
-                    "Cost: 2000001 gold and 5 supreme fragments.",
-                )?;
-                press_twice(&mut played, CONFIRM)?;
+            // The mod leads to the workshop, where the button beside the price pays it. The
+            // refused upgrade changes nothing and can be paid again.
+            played.press("Divine Empowerment (I)")?;
+            for grade in [1, 2] {
+                ready(&mut played, "the next grade", &Kind::Enhance((1, 7), 1))?;
+                shows(&mut played, "2,000,001 gold")?;
+                shows(&mut played, "5 greater fragments")?;
+                played.press("Enhance")?;
                 let request =
                     decode_mutate(&played.sent(COMMAND_TYPE_ATELIER_V2_MUTATE)?).map_err(fault)?;
                 assert_eq!(
                     (request.expected_revision, request.mutation),
                     (4, Mutation::GradeUp { kind: 1, mod_id: 7 })
                 );
-                shows(&mut played, answer)?;
-                let modifier = format!("Divine Empowerment · Workshop grade {grade}");
-                chosen(&mut played, LABEL, &modifier)?;
+                if grade == 1 {
+                    shows(&mut played, REFUSED)?;
+                }
+                ready(
+                    &mut played,
+                    "the grade after the answer",
+                    &Kind::Enhance((1, 7), grade),
+                )?;
             }
 
             // The fourth vessel takes only a lesser gem; the fifth one takes this gem.
-            let upgraded = "Divine Empowerment · Workshop grade 2";
-            played.press("Vessel 4")?;
-            played.press("Equip in vessel")?;
-            shows(
-                &mut played,
-                "The gem's quality must match the vessel's quality",
-            )?;
-            played.press("Vessel 5")?;
-            played.press("Equip in vessel")?;
+            played.press("Gem Atelier")?;
+            let vessel = |played: &mut Played, slot: u8| {
+                played
+                    .client
+                    .click("the vessel", |app| control(app, &Kind::Vessel(slot)))
+            };
+            vessel(&mut played, 3)?;
+            ready(&mut played, "a lesser gem", &Kind::Place([0x0A; 16], 3))?;
+            vessel(&mut played, 4)?;
+            ready(&mut played, "the greater gem", &Kind::Place(GEM, 4))?;
+            played.press("Place in Vessel")?;
             vessel_sent(&mut played, 20, Some(GEM))?;
-            let equipped = format!("{LABEL} · in vessel");
-            chosen(&mut played, &equipped, upgraded)?;
-            played.press("Clear vessel")?;
+            shows(&mut played, "In vessel 5")?;
+            ready(&mut played, "the held gem", &Kind::Remove(4))?;
+            played.press("Remove from Vessel")?;
             vessel_sent(&mut played, 21, None)?;
-            chosen(&mut played, LABEL, upgraded)?;
+            ready(&mut played, "the free gem", &Kind::Place(GEM, 4))?;
 
             // Commands go in order, so a second one of a double click precedes this lock.
-            played.press("Lock / unlock gem")?;
+            played
+                .client
+                .click("the lock", |app| control(app, &Kind::Lock(GEM, true)))?;
             played.sent(COMMAND_TYPE_ATELIER_V2_SET_LOCK)?;
             for kind in [
                 COMMAND_TYPE_ATELIER_V2_RESHAPE,

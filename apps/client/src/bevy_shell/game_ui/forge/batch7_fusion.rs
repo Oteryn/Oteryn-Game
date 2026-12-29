@@ -1,7 +1,7 @@
 //! A fusion of two items with a core, on a real session.
 use super::*;
 use crate::bevy_shell::{
-    click_harness::{SIZES, TestResult, scenario},
+    click_harness::{Client, SIZES, TestResult, scenario},
     game_ui::live_client_tests::Live,
 };
 use oteryn_client_runtime::{
@@ -13,31 +13,53 @@ use oteryn_protocol_oteryn::{
 };
 use wire::COMMAND_TYPE_FORGE_PREVIEW;
 
-const CAPABILITIES: [u32; 2] = [CAPABILITY_REFUSAL_DETAIL_V1, CAPABILITY_ITEM_FORGE_V1];
+pub(super) const CAPABILITIES: [u32; 2] = [CAPABILITY_REFUSAL_DETAIL_V1, CAPABILITY_ITEM_FORGE_V1];
 /// `game_forge.lua`: `chanceBase` 50 and `chanceImproved` 15 with a core.
 const CHANCE_WITH_CORE: u8 = 50 + 15;
-/// The items the player chooses out of three equal ones.
-const RECEIVER: u64 = 13;
-const SOURCE: u64 = 11;
-const OTHER: u64 = 12;
+/// Three equal items: the click takes the first one and consumes the second.
+pub(super) const RECEIVER: u64 = 11;
+pub(super) const SOURCE: u64 = 12;
+pub(super) const OTHER: u64 = 13;
 
-fn control(kind: Kind) -> impl Fn(&mut App) -> Option<Entity> {
+pub(super) fn control(kind: Kind) -> impl Fn(&mut App) -> Option<Entity> {
     move |app| {
         let world = app.world_mut();
         world
             .query::<(Entity, &Control)>()
             .iter(world)
-            .find_map(|(entity, control)| (control.kind == kind).then_some(entity))
+            .find_map(|(entity, control)| (control.0 == kind).then_some(entity))
     }
 }
 
-fn window(app: &mut App) -> Option<Entity> {
-    let widgets = app.world().get_resource::<State>()?.widgets.as_ref()?;
-    Some(widgets.panel)
+pub(super) fn window(app: &mut App) -> Option<Entity> {
+    let window = app.world().get_resource::<State>()?.window.as_ref()?;
+    Some(window.root)
+}
+/// The drawn cell of an item in a list.
+pub(super) fn cell(role: pair::Role, index: usize) -> impl Fn(&mut App) -> Option<Entity> {
+    move |app| {
+        let world = app.world_mut();
+        let list = world
+            .query::<(Entity, &pair::Grid)>()
+            .iter(world)
+            .find_map(|(entity, grid)| (grid.role == role).then_some(entity))?;
+        world
+            .query::<(Entity, &parts::Cell)>()
+            .iter(world)
+            .find(|(_, cell)| cell.list() == list && cell.index() == Some(index))
+            .map(|(entity, _)| entity)
+    }
+}
+/// The time each frame takes for the client.
+pub(super) fn frame_time(client: &mut Client, milliseconds: u64) {
+    let time = Duration::from_millis(milliseconds);
+    client
+        .app
+        .insert_resource(TimeUpdateStrategy::ManualDuration(time));
 }
 
 /// Equal items of class 1, which ends at tier 1.
-fn sword(handle: u64, tier: u8) -> Result<wire::Item, Error> {
+pub(super) fn sword(handle: u64, tier: u8) -> Result<wire::Item, Error> {
     Ok(wire::Item {
         definition_ref: 7,
         name: "Sword".into(),
@@ -46,7 +68,7 @@ fn sword(handle: u64, tier: u8) -> Result<wire::Item, Error> {
     })
 }
 
-fn resources(gold: u64, dust: u32, cores: u64) -> wire::Resources {
+pub(super) fn resources(gold: u64, dust: u32, cores: u64) -> wire::Resources {
     wire::Resources {
         carried_gold: gold,
         dust,
@@ -56,21 +78,25 @@ fn resources(gold: u64, dust: u32, cores: u64) -> wire::Resources {
     }
 }
 
-fn preview(live: &mut Live) -> TestResult<(u64, wire::Request)> {
+pub(super) fn preview(live: &mut Live) -> TestResult<(u64, wire::Request)> {
     let (id, payload) = live.request(COMMAND_TYPE_FORGE_PREVIEW)?;
     let request = wire::Request::decode(&payload).ok_or("the preview request")?;
     Ok((id, request))
 }
 
 /// Answers a read as `project` of `dispatch-items` (`gameplay_transport/forge_preview.rs`).
-fn answer(live: &mut Live, id: u64, nonce: u64, payload: wire::Payload) -> TestResult {
+pub(super) fn answer(live: &mut Live, id: u64, nonce: u64, payload: wire::Payload) -> TestResult {
     let reply = wire::Reply { nonce, payload };
     let reply = reply.encode().ok_or("the preview reply")?;
     live.reply(id, CommandStatus::Accepted, &reply)
 }
 
 /// The next command, which reads the items again.
-fn browse(live: &mut Live, items: Vec<wire::Item>, resources: wire::Resources) -> TestResult {
+pub(super) fn browse(
+    live: &mut Live,
+    items: Vec<wire::Item>,
+    resources: wire::Resources,
+) -> TestResult {
     let (id, request) = preview(live)?;
     assert_eq!(request.selection, wire::Selection::Browse { after: 0 });
     let page = wire::Page {
@@ -82,57 +108,59 @@ fn browse(live: &mut Live, items: Vec<wire::Item>, resources: wire::Resources) -
     answer(live, id, request.nonce, wire::Payload::Page(page))
 }
 
-/// Chooses the receiver, the source and the core, asks for the quote, forges, and returns the
-/// number of the paid request.
-fn fuse(live: &mut Live) -> TestResult<u64> {
+/// The window opened with its keys, with three equal items and enough for a fusion.
+pub(super) fn opened(size: [u32; 2]) -> TestResult<Live> {
+    let mut live = Live::new(size, &CAPABILITIES, &[])?;
     live.client.wait("the Forge of the session", |app| {
         Live::play(app).is_some_and(|play| play.link.item_forge_panel().preview.selected)
     })?;
     live.client.press_chord("CTRL+SHIFT+F")?;
-    let swords = vec![sword(SOURCE, 0)?, sword(OTHER, 0)?, sword(RECEIVER, 0)?];
-    let before = resources(30_000, 100, 2);
-    browse(live, swords, before)?;
-    live.reads("Available: 30000 carried gold", window)?;
-    live.client
-        .click_scrolled("the receiver", control(Kind::First(RECEIVER)))?;
-    live.reads("Receiver selected", window)?;
-    live.client
-        .click_scrolled("the source", control(Kind::Second(SOURCE)))?;
-    live.reads("Source selected", window)?;
-    live.client
-        .click_scrolled("the core", control(Kind::Boost))?;
-    live.reads("Boost: on", window)?;
-    live.client
-        .click_scrolled("the quote", control(Kind::Quote))?;
+    let swords = vec![sword(RECEIVER, 0)?, sword(SOURCE, 0)?, sword(OTHER, 0)?];
+    browse(&mut live, swords, resources(30_000, 100, 2))?;
+    live.reads("30,000", window)?;
+    Ok(live)
+}
+
+/// The client asks by itself for the price of the chosen pair.
+pub(super) fn priced(live: &mut Live, boost: bool, protect: bool) -> TestResult {
     let (id, request) = preview(live)?;
     let (first, second) = (sword(RECEIVER, 0)?, sword(SOURCE, 0)?);
     let chosen = wire::Selection::Pair {
         operation: Operation::Fusion,
         first: first.handle,
         second: second.handle,
-        boost: true,
-        protect: false,
+        boost,
+        protect,
     };
     assert_eq!(request.selection, chosen);
     let quote = wire::Quote {
         selection: chosen,
         first,
         second,
-        resources: before,
+        resources: resources(30_000, 100, 2),
         cost: wire::Cost {
             gold: 25_000,
             dust: 100,
-            cores: 1,
+            cores: u8::from(boost) + u8::from(protect),
         },
         target_tier: 1,
-        success_percent: CHANCE_WITH_CORE,
-        protection_percent: 0,
+        success_percent: if boost { CHANCE_WITH_CORE } else { 50 },
+        protection_percent: if protect { 50 } else { 0 },
     };
-    answer(live, id, request.nonce, wire::Payload::Quote(quote))?;
-    live.reads("Cost: 25000 gold, 100 dust, 1 cores", window)?;
-    live.reads("Target tier: 1; success: 65%", window)?;
+    answer(live, id, request.nonce, wire::Payload::Quote(quote))
+}
+
+/// Chooses the item and the core, forges, and returns the number of the paid request.
+pub(super) fn fuse(live: &mut Live) -> TestResult<u64> {
+    live.client.click("the item", cell(pair::Role::Fuse, 0))?;
+    priced(live, false, false)?;
+    live.reads("25,000", window)?;
+    live.reads("50%", window)?;
+    live.client.click("the core", control(Kind::Boost))?;
+    priced(live, true, false)?;
+    live.reads("65%", window)?;
     live.client
-        .click_scrolled("the Forge button", control(Kind::Submit))?;
+        .click("the button of the fusion", control(Kind::Submit))?;
     let (id, payload) = live.request(COMMAND_TYPE_ITEM_FORGE)?;
     let paid = Request::decode(&payload).ok_or("the forge request")?;
     assert_eq!(
@@ -154,7 +182,7 @@ fn fuse(live: &mut Live) -> TestResult<u64> {
 fn a_fusion_with_a_core_consumes_the_two_chosen_items() -> TestResult {
     scenario(|| {
         for size in SIZES {
-            let mut live = Live::new(size, &CAPABILITIES, &[])?;
+            let mut live = opened(size)?;
             let id = fuse(&mut live)?;
             // The receipt of `durability/item_forge_live/actions.rs` after the commit.
             let receipt = serde_json::json!({
@@ -169,13 +197,24 @@ fn a_fusion_with_a_core_consumes_the_two_chosen_items() -> TestResult {
             });
             live.reply(id, CommandStatus::Accepted, receipt.to_string().as_bytes())?;
             // The next command reads the items again: the fusion itself was sent once.
-            let left = vec![sword(OTHER, 0)?, sword(RECEIVER, 1)?];
+            let left = vec![sword(RECEIVER, 1)?, sword(OTHER, 0)?];
             browse(&mut live, left, resources(5_000, 0, 1))?;
-            live.reads("Available: 5000 carried gold", window)?;
-            live.reads("Fuse item pair\nSucceeded", window)?;
-            live.reads("Donor: consumed", window)?;
-            live.reads("Actually spent: 25000 gold, 1 cores", window)?;
-            live.reads("Sword — tier 1, item 7", window)?;
+            // The arrows run before the outcome is told.
+            assert!(!live.says("successful."));
+            frame_time(&mut live.client, 250);
+            live.reads("Fusion Result", window)?;
+            live.reads("Your fusion attempt was", window)?;
+            live.reads("successful.", window)?;
+            live.client
+                .click("the Close button", control(Kind::ResultNext))?;
+            live.client.wait("the forge again", |app| {
+                control(Kind::ResultNext)(app).is_none()
+            })?;
+            live.reads("5,000", window)?;
+            // Both places are empty again, and the lone item cannot be fused.
+            let panel = live.client.link()?.item_forge_panel();
+            assert_eq!((panel.first_item, panel.second_item), (0, 0));
+            assert!(cell(pair::Role::Fuse, 0)(&mut live.client.app).is_none());
         }
         Ok(())
     })
@@ -185,17 +224,18 @@ fn a_fusion_with_a_core_consumes_the_two_chosen_items() -> TestResult {
 fn a_refused_fusion_says_why_and_is_not_sent_again() -> TestResult {
     scenario(|| {
         for size in SIZES {
-            let mut live = Live::new(size, &CAPABILITIES, &[])?;
+            let mut live = opened(size)?;
             let id = fuse(&mut live)?;
             // `refusal_detail` of `dispatch-items` (`gameplay_transport/item_forge.rs`): the
             // player walked away from the Forge.
             let refused = RefusalReason::NotAtForge.encode();
             live.reply(id, CommandStatus::Rejected, &refused)?;
             live.reads("Move closer to the Forge.", window)?;
-            live.client
-                .click_scrolled("the Refresh button", control(Kind::Refresh))?;
-            let (_, request) = preview(&mut live)?;
-            assert_eq!(request.selection, wire::Selection::Browse { after: 0 });
+            // The next commands read the items and the price again; nothing is paid twice.
+            let swords = vec![sword(RECEIVER, 0)?, sword(SOURCE, 0)?, sword(OTHER, 0)?];
+            browse(&mut live, swords, resources(30_000, 100, 2))?;
+            priced(&mut live, true, false)?;
+            live.reads("Move closer to the Forge.", window)?;
         }
         Ok(())
     })

@@ -6,13 +6,12 @@ use oteryn_client_ui::wheel_allocation::{WheelPanel, diagram};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WheelControl {
     Close,
-    Empty,
-    Fill,
-    Inspect(usize),
+    #[allow(
+        dead_code,
+        reason = "No window names another character by its id; the served command is tested"
+    )]
     InspectCharacter(String),
     GiftStatus,
-    Node(usize),
-    Preset(String),
     PresetVessel(u8),
     Refresh,
     Reset,
@@ -20,17 +19,29 @@ pub enum WheelControl {
     Save,
 }
 
+/// Whether the draft may change. A running preview of the server does not stop the player: its
+/// answer for older points is followed by a new preview.
 pub(crate) fn editable(panel: &WheelPanel) -> bool {
     panel.ready()
         && panel.diagram.selected
-        && panel.diagram.pending.is_none()
         && panel.gems.pending.is_none()
         && panel.gems.review.is_none()
         && diagram::metadata(panel).is_some_and(|reply| reply.eligible && reply.nodes.len() == 36)
 }
 
+/// How the player changes the points of one slice. An amount stops at the slice's limit and at
+/// the points that are left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Change {
+    Add(u16),
+    Remove(u16),
+    Fill,
+    Empty,
+}
+
 /// Preserve graph connectivity while allowing reductions in level-locked rings.
-fn adjust(panel: &mut WheelPanel, index: usize, remove: bool, bulk: bool) -> bool {
+pub(super) fn adjust(panel: &mut WheelPanel, index: usize, change: Change) -> bool {
+    let remove = matches!(change, Change::Remove(_) | Change::Empty);
     if !editable(panel) || index >= 36 {
         return false;
     }
@@ -41,49 +52,29 @@ fn adjust(panel: &mut WheelPanel, index: usize, remove: bool, bulk: bool) -> boo
         return false;
     }
     let mut points = panel.points;
-    let next = if bulk && remove {
-        Some(0)
-    } else if bulk {
-        let spent: u32 = points.iter().copied().map(u32::from).sum();
-        let remaining = u16::try_from(reply.available.saturating_sub(spent)).unwrap_or(u16::MAX);
-        Some(
+    let spent: u32 = points.iter().copied().map(u32::from).sum();
+    let remaining = u16::try_from(reply.available.saturating_sub(spent)).unwrap_or(u16::MAX);
+    let next = match change {
+        Change::Empty => 0,
+        Change::Remove(amount) => points[index].saturating_sub(amount),
+        Change::Fill | Change::Add(_) => {
+            let amount = match change {
+                Change::Add(amount) => amount.min(remaining),
+                _ => remaining,
+            };
             points[index]
-                .saturating_add(remaining)
-                .min(reply.nodes[index].capacity),
-        )
-    } else if remove {
-        points[index].checked_sub(1)
-    } else {
-        points[index].checked_add(1)
+                .saturating_add(amount)
+                .min(reply.nodes[index].capacity)
+        }
     };
-    let Some(next) =
-        next.filter(|value| *value != points[index] && *value <= reply.nodes[index].capacity)
-    else {
+    if next == points[index] {
         return false;
-    };
+    }
     points[index] = next;
     if !remove && points.iter().map(|n| u32::from(*n)).sum::<u32>() > reply.available {
         return false;
     }
-    let mut open = [false; 36];
-    loop {
-        let mut changed = false;
-        for (index, node) in reply.nodes.iter().enumerate() {
-            if !open[index]
-                && (node.unlock_from.is_empty()
-                    || node.unlock_from.iter().any(|from| {
-                        let from = usize::from(*from);
-                        from < 36 && open[from] && points[from] == reply.nodes[from].capacity
-                    }))
-            {
-                open[index] = true;
-                changed = true;
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
+    let open = diagram::open(reply, &points);
     if reply.nodes.iter().enumerate().any(|(i, node)| {
         points[i] > 0 && (!open[i] || (!remove && reply.unlock_points < node.minimum_points))
     }) {
@@ -135,12 +126,7 @@ impl PlayLink {
         true
     }
 
-    pub(crate) fn wheel_control_bound(
-        &self,
-        expected: &WheelPanel,
-        action: WheelControl,
-        remove: bool,
-    ) -> bool {
+    pub(crate) fn wheel_control_bound(&self, expected: &WheelPanel, action: WheelControl) -> bool {
         let mut m = lock(&self.mailbox);
         if !m.shared_frontend
             || m.wheel_shutdown
@@ -151,6 +137,14 @@ impl PlayLink {
             return false;
         }
         if action == WheelControl::Close {
+            // OTClient's Cancel: the unsaved points and vessels are gone.
+            if let Some(points) = m.wheel.confirmed_wheel.as_ref().map(|wheel| wheel.points) {
+                m.wheel.points = points;
+            }
+            if let Some(vessels) = m.wheel.confirmed_vessels() {
+                m.wheel.vessels = vessels;
+            }
+            m.wheel.diagram.reset_requested = false;
             m.wheel.open = false;
             m.wheel.presets_open = false;
             // The Atelier closes with the Wheel and could no longer end or expire its review.
@@ -161,13 +155,6 @@ impl PlayLink {
             return false;
         }
         match action {
-            WheelControl::Inspect(index) => {
-                let Some(reply) = diagram::metadata(&m.wheel) else {
-                    return false;
-                };
-                let nonce = reply.request.nonce;
-                return diagram::slot(&mut m.wheel, nonce, index);
-            }
             WheelControl::InspectCharacter(id) => {
                 let Some(id) = oteryn_platform_client::native_login::parse_uuid_v7(id.trim())
                 else {
@@ -182,11 +169,6 @@ impl PlayLink {
                 let command = oteryn_client_ui::wheel_allocation::gift_status_query(&mut m.wheel);
                 return send_presentation(&mut m.wheel, &self.commands, command);
             }
-            WheelControl::Fill | WheelControl::Empty => {
-                let index = m.wheel.slot;
-                return adjust(&mut m.wheel, index, action == WheelControl::Empty, true);
-            }
-            WheelControl::Node(index) => return adjust(&mut m.wheel, index, remove, false),
             WheelControl::PresetVessel(slot) => {
                 if !editable(&m.wheel) {
                     return false;
@@ -202,20 +184,6 @@ impl PlayLink {
                     oteryn_client_ui::wheel_allocation::Intent::ClearVessel
                 };
                 super::enqueue(&mut m, &self.commands, intent);
-            }
-            WheelControl::Preset(name) => {
-                if !editable(&m.wheel) {
-                    return false;
-                }
-                let Some(code) = m.wheel.preset_book.named_code(&name) else {
-                    return false;
-                };
-                if let Err(reason) = m.wheel.load_named_build(&code) {
-                    m.wheel.preset_feedback = reason.into();
-                    return false;
-                }
-                m.wheel.preset_fields[0] = name;
-                m.wheel.diagram.reset_requested = false;
             }
             WheelControl::Save => wheel_presentation::activate(
                 &mut m,
@@ -290,8 +258,7 @@ impl PlayLink {
             super::gem_presentation::activate(&mut m, &self.commands, action);
         } else {
             oteryn_client_ui::wheel_allocation::gems::expire(&mut m.wheel);
-            if m.wheel.gems.last_revision
-                != m.wheel.confirmed_atelier.as_ref().map(|a| a.revision)
+            if m.wheel.gems.last_revision != m.wheel.confirmed_atelier.as_ref().map(|a| a.revision)
             {
                 super::gem_presentation::query(&mut m, &self.commands);
             }
@@ -377,9 +344,9 @@ mod regression_tests {
     #[test]
     fn locked_ring_allocation_can_be_removed_one_point_at_a_time() {
         let mut panel = locked_ring_panel();
-        assert!(!adjust(&mut panel, 0, false, false));
+        assert!(!adjust(&mut panel, 0, Change::Add(1)));
         for remaining in [2, 1, 0] {
-            assert!(adjust(&mut panel, 0, true, false));
+            assert!(adjust(&mut panel, 0, Change::Remove(1)));
             assert_eq!(panel.points[0], remaining);
         }
         // Editing a proposal does not bypass the authoritative Save preview.
@@ -459,7 +426,7 @@ mod regression_tests {
             .map_err(std::io::Error::other)?;
         panel.vessels = [None; 4];
         outbox.bevy_wheel_state(panel.clone());
-        assert!(link.wheel_control_bound(&panel, WheelControl::Preset("Copied".into()), false));
+        assert!(link.wheel_switch_preset("Copied", None));
         assert_eq!(link.wheel_panel().vessels[0], Some(id));
         Ok(())
     }

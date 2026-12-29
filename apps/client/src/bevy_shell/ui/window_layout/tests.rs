@@ -695,7 +695,7 @@ mod persistence;
 pub(super) mod stacking;
 
 #[test]
-fn gem_atelier_auto_height_fits_remaining_width() -> TestResult {
+fn selection_auto_height_fits_remaining_width() -> TestResult {
     let mut app = app(1600, 900, 1.);
     // Other windows already fit the smaller viewport, so only the screen changes.
     for layout in app
@@ -706,10 +706,10 @@ fn gem_atelier_auto_height_fits_remaining_width() -> TestResult {
     {
         layout.fit(Vec2::new(800., 600.));
     }
-    let gem_atelier = app
+    let selection = app
         .world_mut()
         .spawn(window(
-            "gem_atelier",
+            "selection",
             Node {
                 left: percent(8.),
                 ..default()
@@ -718,11 +718,8 @@ fn gem_atelier_auto_height_fits_remaining_width() -> TestResult {
         .id();
     app.update();
     assert_eq!(
-        app.world()
-            .get::<Node>(gem_atelier)
-            .ok_or("gem_atelier")?
-            .width,
-        px(760.)
+        app.world().get::<Node>(selection).ok_or("selection")?.width,
+        px(745.)
     );
     app.world_mut()
         .query::<&mut Window>()
@@ -730,7 +727,7 @@ fn gem_atelier_auto_height_fits_remaining_width() -> TestResult {
         .resolution
         .set(800., 600.);
     app.update();
-    let node = app.world().get::<Node>(gem_atelier).ok_or("gem_atelier")?;
+    let node = app.world().get::<Node>(selection).ok_or("selection")?;
     assert_eq!(node.width, px(736.));
     assert_eq!(node.height, Val::Auto);
     Ok(())
@@ -943,7 +940,7 @@ fn concurrent_first_forge_resizes_merge_each_axis() -> TestResult {
         }
         assert_eq!(
             WindowLayouts::load(&path)?.0["forge"].size,
-            Some(Vec2::new(760. + 100., 300. + 100.)),
+            Some(Vec2::new(481. + 100., 300. + 100.)),
             "horizontal first: {horizontal_first}"
         );
     }

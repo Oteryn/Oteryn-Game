@@ -178,7 +178,10 @@ fn refused_atelier_refresh(typed: bool) -> TestResult {
                     "The server refused the Atelier refresh"
                 },
             ] {
-                assert!(text.iter(app.world()).any(|label| label.0 == expected));
+                assert!(
+                    text.iter(app.world())
+                        .any(|label| label.0.contains(expected))
+                );
             }
             Ok(())
         })?
@@ -196,21 +199,23 @@ fn gap_0148_character_inspection_displays_server_refusal() -> TestResult {
                 fixture(model()).map_err(|error| error.to_string())?;
             let id = "08080808-0808-7008-8008-080808080808";
             let identity = peer::identity(8);
-            let button = app
-                .world_mut()
-                .query::<(&ChildOf, &Text)>()
-                .iter(app.world())
-                .find_map(|(parent, text)| {
-                    (text.0 == "Inspect Character Wheel").then_some(parent.parent())
-                })
-                .ok_or("character inspect control absent")?;
-            let world = app.world_mut();
-            world
-                .query_filtered::<&mut bevy::text::EditableText, Without<presets::Field>>()
-                .single_mut(world)?
-                .editor_mut()
-                .set_text(id);
-            app.world_mut().trigger(Activate { entity: button });
+            // The window has no field for the id of a character; the command stays served.
+            assert!(
+                !texts(&mut app)
+                    .iter()
+                    .any(|text| text.contains("Character"))
+            );
+            let link = &app
+                .world()
+                .non_send::<HostOwner>()
+                .play
+                .as_ref()
+                .ok_or("play")?
+                .link;
+            assert!(link.wheel_control_bound(
+                &link.wheel_panel(),
+                WheelControl::InspectCharacter(id.into())
+            ));
             let PlayCommand::Wheel(command) = commands.try_recv()? else {
                 return Err("expected a Wheel query".into());
             };

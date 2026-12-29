@@ -36,8 +36,15 @@ pub(super) fn open(
     mailbox: &mut crate::play::mailbox::Mailbox,
 ) -> Option<oteryn_client_runtime::raw_feature::FeatureCommand> {
     let panel = &mut mailbox.item_forge;
-    if !panel.operation.requires_pair() && panel.retry.is_none() {
+    // OTClient's window opens on an empty Fusion tab; an unresolved attempt keeps its choice.
+    if panel.retry.is_none() && !panel.pending {
         panel.operation = oteryn_client_runtime::cui3::item_forge::Operation::Fusion;
+        panel.first_item = 0;
+        panel.second_item = 0;
+        panel.boost = false;
+        panel.protect = false;
+        panel.feedback = None;
+        panel.resource_dialog.reset();
     }
     panel.open = true;
     controller::preview_command(panel, controller::Action::Refresh)

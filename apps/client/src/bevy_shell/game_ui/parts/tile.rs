@@ -37,6 +37,17 @@ pub(in crate::bevy_shell::game_ui) enum Picture {
     Local(LocalPicture, Box<Picture>),
 }
 
+impl Picture {
+    /// The item behind a content key such as `oteryn:item.tibia.i3447`: the number is the item's
+    /// appearance. Any other key has no picture.
+    pub(in crate::bevy_shell::game_ui) fn item_key(key: &str, count: u32) -> Self {
+        key.strip_prefix("oteryn:item.tibia.i")
+            .filter(|id| id.bytes().all(|byte| byte.is_ascii_digit()))
+            .and_then(|id| id.parse().ok())
+            .map_or(Self::Unknown, |appearance| Self::Item { appearance, count })
+    }
+}
+
 /// Draws the picture `size` pixels wide and high under `parent`; the pointer passes through it.
 pub(in crate::bevy_shell::game_ui) fn picture(
     commands: &mut Commands,
@@ -234,4 +245,22 @@ fn cover(commands: &mut Commands, tile: Entity, fill: Color, edge: Color, layer:
         Pickable::IGNORE,
         ChildOf(tile),
     ));
+}
+
+#[cfg(test)]
+#[test]
+fn an_item_key_names_its_appearance() {
+    let item = |appearance| Picture::Item {
+        appearance,
+        count: 2,
+    };
+    assert_eq!(Picture::item_key("oteryn:item.tibia.i3447", 2), item(3447));
+    for key in [
+        "sword",
+        "oteryn:item.tibia.i",
+        "oteryn:item.tibia.i+7",
+        "oteryn:item.tibia.i70000",
+    ] {
+        assert_eq!(Picture::item_key(key, 2), Picture::Unknown, "{key}");
+    }
 }

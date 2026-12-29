@@ -1,569 +1,743 @@
-//! Bevy shares the native Gem Atelier's exact review and command owner.
-use super::*;
-use crate::play::GemControl;
-use oteryn_client_ui::wheel_allocation::{self as model, Intent, gems};
-use oteryn_client_ui_bevy as source;
-use std::sync::Arc;
-#[derive(Resource, Default)]
-struct State {
-    open: bool,
-    query: String,
-    workshop_kind: Option<u8>,
-    in_vessel: bool,
-    quality: Option<u8>,
+//! The Gem Atelier tab: the vessels and the unrevealed gems at the left, the chosen gem with
+//! everything it can do at the top, and all revealed gems below.
+use super::{
+    parts::{
+        Cells, FillCell, HoverText, ListSpec, SearchSpec, check_box, combo, list, picture, search,
+    },
+    shell::{DIM, SHORT, boxed, button, group, label, scrolling},
+    *,
+};
+use bevy::ui_widgets::ValueChange;
+
+/// One gem of the grid.
+#[derive(Clone, PartialEq)]
+struct Entry {
+    id: Gem,
+    quality: u8,
     locked: bool,
-    generation: u64,
-    seen: Option<Arc<WheelPanel>>,
-    root: Option<Entity>,
+    vessel: bool,
+    modifiers: Vec<String>,
 }
-impl State {
-    fn shows_gem(&self, panel: &WheelPanel, gem: &model::atelier::GemView, search: &str) -> bool {
-        self.quality.is_none_or(|q| gem.quality == q)
-            && (!self.locked || gem.locked)
-            && (search.is_empty()
-                || gem.modifiers.iter().enumerate().any(|(index, id)| {
-                    let kind = u8::from(index == 2);
-                    gems::current(panel)
-                        .and_then(|r| r.modifiers.iter().find(|m| m.kind == kind && m.id == *id))
-                        .is_some_and(|m| {
-                            m.name.to_lowercase().contains(search)
-                                || m.effects.iter().any(|e| {
-                                    e.name.to_lowercase().contains(search)
-                                        || e.target.to_lowercase().contains(search)
-                                })
-                        })
-                }))
+#[derive(PartialEq)]
+struct Holders {
+    vessels: Vec<(Option<u8>, bool, bool, String)>,
+    gems: Vec<Option<u8>>,
+}
+#[derive(PartialEq)]
+struct Unrevealed {
+    /// The gems at hand, their price, and whether that gold is short.
+    kinds: Vec<(Option<u64>, Option<u64>, bool)>,
+    ready: bool,
+}
+#[derive(PartialEq)]
+struct Line {
+    modifier: Modifier,
+    name: String,
+    grade: u8,
+    effects: Vec<String>,
+    cost: String,
+}
+#[derive(PartialEq)]
+struct Details {
+    id: Gem,
+    quality: u8,
+    locked: bool,
+    /// The vessel that holds the gem, and the one it can go to.
+    held: Option<u8>,
+    target: Option<u8>,
+    lines: Vec<Line>,
+    /// The kept and the offered mod of a paid reshape.
+    offer: Option<[String; 2]>,
+    returned: String,
+    ready: bool,
+}
+
+pub(super) struct View {
+    vessels: Region<Holders>,
+    unrevealed: Region<Unrevealed>,
+    details: Region<Option<Details>>,
+    list: Entity,
+    entries: Vec<Entry>,
+    empty: Region<bool>,
+}
+
+/// The gems that pass the search and the filters, in the server's order.
+pub(super) fn shown<'a>(
+    panel: &'a WheelPanel,
+    filter: &GemFilter,
+) -> impl Iterator<Item = &'a model::atelier::GemView> {
+    let words = filter.search.trim().to_lowercase();
+    let (quality, locked) = (filter.quality, filter.locked);
+    panel
+        .confirmed_atelier
+        .iter()
+        .flat_map(|atelier| &atelier.gems)
+        .filter(move |gem| {
+            quality.is_none_or(|quality| gem.quality == quality)
+                && (!locked || gem.locked)
+                && (words.is_empty() || matches(panel, gem, &words))
+        })
+}
+/// A word is found in the names of the mods and in what they do.
+fn matches(panel: &WheelPanel, gem: &model::atelier::GemView, words: &str) -> bool {
+    wording::modifiers(gem).into_iter().any(|modifier| {
+        wording::modifier_name(panel, modifier)
+            .to_lowercase()
+            .contains(words)
+            || wording::effects(panel, modifier, 0)
+                .iter()
+                .any(|line| line.to_lowercase().contains(words))
+    })
+}
+
+/// Keeps the chosen gem; when it is gone or filtered away, the first one shown is chosen.
+pub(super) fn settle(state: &mut State, panel: &WheelPanel) {
+    if state.tab != GEMS {
+        return;
+    }
+    if let Some(offer) = panel.reshape_offer {
+        // The choice the player paid for comes first.
+        if state.gems.gem != Some(offer.gem) {
+            state.gems = GemFilter {
+                gem: Some(offer.gem),
+                ..default()
+            };
+            state.rebuild();
+        }
+        return;
+    }
+    let vessels = wording::vessels(panel);
+    let vessel = state
+        .gems
+        .vessel
+        .and_then(|slot| vessels.get(usize::from(slot)));
+    let mut first = None;
+    for gem in shown(panel, &state.gems) {
+        if Some(gem.id) == state.gems.gem {
+            return;
+        }
+        if first.is_none() && vessel.is_none_or(|vessel| vessel.takes(gem.quality)) {
+            first = Some(gem.id);
+        }
+    }
+    let first = first.or_else(|| shown(panel, &state.gems).next().map(|gem| gem.id));
+    state.gems.gem = first;
+}
+
+/// A click on a vessel chooses its gem; an empty one chooses the first gem that fits.
+pub(super) fn choose_vessel(state: &mut State, slot: u8) {
+    let held = state.seen.as_ref().and_then(|panel| {
+        wording::vessels(panel)
+            .get(usize::from(slot))
+            .and_then(|vessel| vessel.gem)
+    });
+    state.gems = GemFilter {
+        gem: held,
+        vessel: Some(slot),
+        ..default()
+    };
+    state.rebuild();
+}
+
+fn entries(draw: &Draw) -> Vec<Entry> {
+    shown(draw.panel, &draw.state.gems)
+        .map(|gem| Entry {
+            id: gem.id,
+            quality: gem.quality,
+            locked: gem.locked,
+            vessel: gem.vessel,
+            modifiers: wording::modifiers(gem)
+                .into_iter()
+                .map(|modifier| wording::modifier_name(draw.panel, modifier))
+                .collect(),
+        })
+        .collect()
+}
+fn position(entries: &[Entry], gem: Option<Gem>) -> Option<usize> {
+    entries.iter().position(|entry| Some(entry.id) == gem)
+}
+
+pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
+    let skins = draw.skins;
+    let column = |commands: &mut Commands, width: f32| {
+        group(
+            commands,
+            page,
+            Node {
+                width: px(width),
+                height: percent(100.),
+                margin: UiRect::right(px(5.)),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                row_gap: px(5.),
+                ..default()
+            },
+        )
+    };
+    let left = column(commands, 146.);
+    let vessels = boxed(commands, skins, left, "Vessels", Vec2::new(146., 154.));
+    let unrevealed = boxed(
+        commands,
+        skins,
+        left,
+        "Gem Revelation",
+        Vec2::new(146., 363.),
+    );
+    let right = column(commands, 812.);
+    let details = boxed(commands, skins, right, "Gem", Vec2::new(812., 170.));
+    let bar = group(
+        commands,
+        right,
+        Node {
+            width: percent(100.),
+            height: px(20.),
+            flex_shrink: 0.,
+            column_gap: px(10.),
+            align_items: AlignItems::Center,
+            ..default()
+        },
+    );
+    let filter = &draw.state.gems;
+    label(commands, skins, bar, "Type to search", Some(DIM));
+    let spec = SearchSpec {
+        text: &filter.search,
+        width: px(155.),
+        max: 50,
+        ..default()
+    };
+    let field = search(commands, skins, bar, spec);
+    commands.entity(field).observe(searched);
+    let qualities = vec![
+        "All Qualities".to_owned(),
+        "Lesser Gems".into(),
+        "Regular Gems".into(),
+        "Greater Gems".into(),
+    ];
+    let picked = filter.quality.map_or(0, |quality| usize::from(quality) + 1);
+    let field = combo(commands, skins, bar, qualities, picked, 155.);
+    commands.entity(field).observe(quality);
+    let field = check_box(commands, skins, bar, "Locked only", filter.locked);
+    commands.entity(field).observe(locked);
+    let holder = commands
+        .spawn((
+            oteryn_client_ui_bevy::frame(skins.inset.clone(), [1.; 4]),
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                min_height: px(0.),
+                padding: px(2.).all(),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+            ChildOf(right),
+        ))
+        .id();
+    let empty = group(commands, holder, Node::default());
+    let entries = entries(draw);
+    let list = list(
+        commands,
+        holder,
+        ListSpec {
+            cells: Cells::Tiles(Vec2::new(158., 106.)),
+            count: entries.len(),
+            selected: position(&entries, filter.gem),
+            remember: None,
+        },
+    );
+    commands.entity(list).observe(fill).observe(chosen);
+    View {
+        vessels: Region::new(vessels),
+        unrevealed: Region::new(unrevealed),
+        details: Region::new(details),
+        list,
+        entries,
+        empty: Region::new(empty),
     }
 }
-#[derive(Clone, Copy)]
-enum Kind {
-    Open,
-    OpenGem { revision: u64, id: [u8; 16] },
-    Close,
-    FilterText,
-    WorkshopFilter,
-    FilterEquipped,
-    FilterQuality,
-    FilterLocked,
-    Action(GemControl),
-    ResolveReshape(bool),
+
+fn details(panel: &WheelPanel, state: &State) -> Option<Details> {
+    let gem = wording::gem(panel, state.gems.gem?)?;
+    let vessels = wording::vessels(panel);
+    let slot = |found: Option<usize>| found.and_then(|slot| u8::try_from(slot).ok());
+    let held = slot(vessels.iter().position(|vessel| vessel.gem == Some(gem.id)));
+    // The vessel the player chose, else an empty one, else the first one that takes the gem.
+    // The four vessels of an older server belong to the gem's domain.
+    let fits = |index: usize| {
+        vessels.get(index).is_some_and(|vessel| {
+            vessel.takes(gem.quality) && (panel.atelier_v2 || usize::from(gem.domain) == index)
+        })
+    };
+    let target = state
+        .gems
+        .vessel
+        .map(usize::from)
+        .filter(|index| fits(*index))
+        .or_else(|| (0..vessels.len()).find(|index| fits(*index) && vessels[*index].gem.is_none()))
+        .or_else(|| (0..vessels.len()).find(|index| fits(*index)));
+    let offer = panel
+        .reshape_offer
+        .filter(|offer| offer.gem == gem.id)
+        .map(|offer| {
+            let kind = u8::from(offer.position == 3);
+            [offer.current, offer.draw].map(|id| wording::modifier_name(panel, (kind, id)))
+        });
+    let quote = panel.confirmed_atelier.as_ref().and_then(|atelier| {
+        atelier
+            .quality_quotes
+            .iter()
+            .find(|quote| quote.quality == gem.quality)
+    });
+    Some(Details {
+        id: gem.id,
+        quality: gem.quality,
+        locked: gem.locked,
+        held,
+        target: slot(target),
+        lines: wording::modifiers(gem)
+            .into_iter()
+            .enumerate()
+            .map(|(index, modifier)| {
+                let grade = wording::active_grade(panel, modifier);
+                let (gold, count, kind) = model::reshape_cost(index + 1);
+                Line {
+                    modifier,
+                    name: wording::modifier_name(panel, modifier),
+                    grade,
+                    effects: wording::effects(panel, modifier, grade),
+                    cost: format!(
+                        "Replace this mod for {} gold and {count} {kind} {}.",
+                        wording::grouped(gold),
+                        if count == 1 { "fragment" } else { "fragments" }
+                    ),
+                }
+            })
+            .collect(),
+        offer,
+        returned: quote.map_or_else(String::new, |quote| {
+            format!(
+                "Gives {} to {} {} fragments.",
+                quote.fragment_min,
+                quote.fragment_max,
+                if quote.fragment_kind == 0 {
+                    "lesser"
+                } else {
+                    "greater"
+                }
+            )
+        }),
+        ready: panel.ready(),
+    })
 }
-#[derive(Component)]
-struct Action {
-    generation: u64,
-    expected: Arc<WheelPanel>,
-    kind: Kind,
+
+impl View {
+    pub fn show(&mut self, commands: &mut Commands, draw: &Draw, lists: &mut Query<&mut List>) {
+        let (skins, panel, state) = (draw.skins, draw.panel, draw.state);
+        let vessels = wording::vessels(panel);
+        let next = Holders {
+            vessels: vessels
+                .iter()
+                .enumerate()
+                .map(|(slot, vessel)| {
+                    (
+                        vessel.quality,
+                        vessel.open,
+                        state.gems.vessel.map(usize::from) == Some(slot),
+                        vessel.hint(panel),
+                    )
+                })
+                .collect(),
+            gems: vessels
+                .iter()
+                .map(|vessel| wording::gem(panel, vessel.gem?).map(|gem| gem.quality))
+                .collect(),
+        };
+        let holder = self.vessels.entity;
+        self.vessels.show(commands, next, |commands, next| {
+            perks::vessel_tiles(commands, draw, holder, &next.vessels, &next.gems);
+        });
+        let owned = panel.confirmed_resources;
+        let next = Unrevealed {
+            kinds: (0..3)
+                .map(|quality| {
+                    let count = owned.map(|owned| match quality {
+                        0 => owned.lesser_gems,
+                        1 => owned.regular_gems,
+                        _ => owned.greater_gems,
+                    });
+                    let price = panel.confirmed_atelier.as_ref().and_then(|atelier| {
+                        let mut quotes = atelier.quality_quotes.iter();
+                        Some(quotes.find(|quote| quote.quality == quality)?.reveal_gold)
+                    });
+                    let short = wording::gold(panel)
+                        .zip(price)
+                        .is_some_and(|(gold, price)| gold < price);
+                    (count, price, short)
+                })
+                .collect(),
+            ready: panel.ready() && panel.reshape_offer.is_none(),
+        };
+        let holder = self.unrevealed.entity;
+        self.unrevealed.show(commands, next, |commands, next| {
+            for (quality, kind) in (0_u8..).zip(&next.kinds) {
+                reveal(commands, draw, holder, quality, *kind, next.ready);
+            }
+        });
+        let holder = self.details.entity;
+        self.details
+            .show(commands, details(panel, state), |commands, details| {
+                if let Some(details) = details {
+                    show_details(commands, draw, holder, details);
+                }
+            });
+        let entries = entries(draw);
+        let selected = position(&entries, state.gems.gem);
+        if let Ok(mut list) = lists.get_mut(self.list) {
+            if entries != self.entries {
+                list.show(entries.len(), selected);
+                self.entries = entries;
+            } else if list.selected() != selected {
+                list.select(selected);
+            }
+        }
+        let holder = self.empty.entity;
+        self.empty
+            .show(commands, self.entries.is_empty(), |commands, empty| {
+                if *empty {
+                    let text = "There are no gems that match your filters.";
+                    label(commands, skins, holder, text, Some(DIM));
+                }
+            });
+    }
 }
-#[derive(Component)]
-pub(super) struct ModifierSearch;
-pub(super) fn install(app: &mut App) {
-    app.init_resource::<State>().add_systems(Update, project);
-}
-pub(super) fn entry(
+
+/// One quality of unrevealed gems with its button and price.
+fn reveal(
     commands: &mut Commands,
-    skin: &Skins,
+    draw: &Draw,
     parent: Entity,
-    key: Key,
-    panel: &WheelPanel,
+    quality: u8,
+    (count, price, short): (Option<u64>, Option<u64>, bool),
+    ready: bool,
 ) {
-    let shared = Arc::new(panel.clone());
-    if let Some(atelier) = &panel.confirmed_atelier {
-        for gem in atelier.gems.iter().filter(|gem| gem.vessel) {
+    let skins = draw.skins;
+    let block = group(
+        commands,
+        parent,
+        Node {
+            width: percent(100.),
+            height: px(106.),
+            flex_shrink: 0.,
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            row_gap: px(4.),
+            ..default()
+        },
+    );
+    picture(commands, skins, block, &draw.gem(quality), 32.);
+    let count_text = count.map_or("?".to_owned(), wording::grouped);
+    label(
+        commands,
+        skins,
+        block,
+        format!("{} (x {count_text})", wording::gem_name(quality)),
+        None,
+    );
+    let entity = button(
+        commands,
+        skins,
+        block,
+        Kind::Reveal(quality),
+        "Reveal",
+        64.,
+        ready && price.is_some() && !short && count != Some(0),
+    );
+    let hint = if count == Some(0) {
+        "You do not have a gem of this quality.".to_owned()
+    } else if short {
+        "You do not have enough gold.".into()
+    } else {
+        "Reveal one gem. Its mods are drawn at random.".into()
+    };
+    commands.entity(entity).try_insert(HoverText(hint));
+    label(
+        commands,
+        skins,
+        block,
+        price.map_or("-".to_owned(), |price| {
+            format!("{} gold", wording::price(price))
+        }),
+        short.then_some(SHORT),
+    );
+}
+
+fn show_details(commands: &mut Commands, draw: &Draw, holder: Entity, gem: &Details) {
+    let skins = draw.skins;
+    let row = group(
+        commands,
+        holder,
+        Node {
+            width: percent(100.),
+            height: percent(100.),
+            column_gap: px(8.),
+            ..default()
+        },
+    );
+    let side = |commands: &mut Commands, width: f32| {
+        group(
+            commands,
+            row,
+            Node {
+                width: px(width),
+                height: percent(100.),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: px(4.),
+                ..default()
+            },
+        )
+    };
+    let left = side(commands, 110.);
+    picture(commands, skins, left, &draw.gem(gem.quality), 64.);
+    label(commands, skins, left, wording::gem_name(gem.quality), None);
+    if let Some(slot) = gem.held {
+        let text = format!("In vessel {}", slot + 1);
+        label(commands, skins, left, text, Some(DIM));
+    }
+    let middle = group(
+        commands,
+        row,
+        Node {
+            flex_grow: 1.,
+            flex_basis: px(0.),
+            min_width: px(0.),
+            height: percent(100.),
+            flex_direction: FlexDirection::Column,
+            ..default()
+        },
+    );
+    let area = scrolling(commands, middle);
+    for line in &gem.lines {
+        let row = group(
+            commands,
+            area,
+            Node {
+                width: percent(100.),
+                align_items: AlignItems::Center,
+                column_gap: px(5.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        );
+        // The mod leads to its place in the workshop.
+        let name = button(
+            commands,
+            skins,
+            row,
+            Kind::Workshop(line.modifier),
+            &format!(
+                "{} ({})",
+                line.name,
+                wording::GRADES[usize::from(line.grade)]
+            ),
+            230.,
+            true,
+        );
+        commands
+            .entity(name)
+            .try_insert(HoverText("Show this mod in the Fragment Workshop".into()));
+        let reshape = button(
+            commands,
+            skins,
+            row,
+            Kind::Reshape(gem.id, line.modifier),
+            "Reshape",
+            64.,
+            gem.ready && !gem.locked && gem.offer.is_none(),
+        );
+        commands
+            .entity(reshape)
+            .try_insert(HoverText(if gem.locked {
+                "The gem must be unlocked first.".into()
+            } else {
+                line.cost.clone()
+            }));
+        label(commands, skins, row, line.effects.join(", "), None);
+    }
+    let right = side(commands, 150.);
+    if let Some([current, draw]) = &gem.offer {
+        label(commands, skins, right, "Your reshape is paid.", None);
+        for (keep, name) in [(true, current), (false, draw)] {
+            let word = if keep { "Keep" } else { "Take" };
+            label(commands, skins, right, name.clone(), None);
             button(
                 commands,
-                skin,
-                parent,
-                key.generation,
-                &shared,
-                Kind::OpenGem {
-                    revision: atelier.revision,
-                    id: gem.id,
-                },
-                &format!("Inspect gem in vessel {}", u16::from(gem.domain) + 1),
+                skins,
+                right,
+                Kind::KeepReshape(keep),
+                word,
+                86.,
+                gem.ready,
             );
         }
+        return;
+    }
+    if let Some(slot) = gem.held {
+        button(
+            commands,
+            skins,
+            right,
+            Kind::Remove(slot),
+            "Remove from Vessel",
+            130.,
+            gem.ready,
+        );
+    } else {
+        let entity = button(
+            commands,
+            skins,
+            right,
+            Kind::Place(gem.id, gem.target.unwrap_or_default()),
+            "Place in Vessel",
+            130.,
+            gem.ready && gem.target.is_some(),
+        );
+        let hint = gem.target.map_or_else(
+            || "No open vessel takes this gem.".to_owned(),
+            |slot| format!("Puts the gem into vessel {}.", slot + 1),
+        );
+        commands.entity(entity).try_insert(HoverText(hint));
     }
     button(
         commands,
-        skin,
-        parent,
-        key.generation,
-        &shared,
-        Kind::Open,
-        if panel.reshape_offer.is_some() {
-            "Resolve paid reshape"
-        } else {
-            oteryn_client_ui::tr!("Gem Atelier / Workshop")
-        },
+        skins,
+        right,
+        Kind::Lock(gem.id, !gem.locked),
+        if gem.locked { "Unlock" } else { "Lock" },
+        86.,
+        gem.ready,
     );
-}
-fn text(commands: &mut Commands, skin: &Skins, parent: Entity, value: impl Into<String>) {
-    let label = commands
-        .spawn(source::button_caption(value, skin.font.clone()))
-        .id();
-    commands.entity(parent).add_child(label);
-}
-fn button(
-    commands: &mut Commands,
-    skin: &Skins,
-    parent: Entity,
-    generation: u64,
-    expected: &Arc<WheelPanel>,
-    kind: Kind,
-    label: &str,
-) {
-    let e = commands
-        .spawn((
-            source::button(skin.buttons.clone(), 400.),
-            Action {
-                generation,
-                expected: expected.clone(),
-                kind,
-            },
-        ))
-        .observe(activate)
-        .id();
-    if matches!(kind, Kind::OpenGem { .. })
-        && (expected.pending.is_some()
-            || expected.gems.pending.is_some()
-            || expected.gems.review.is_some()
-            || expected.retry.is_some())
-    {
-        commands.entity(e).try_insert(bevy::ui::InteractionDisabled);
-    }
-    text(commands, skin, e, label);
-    commands.entity(parent).add_child(e);
-}
-fn activate(
-    event: On<Activate>,
-    actions: Query<&Action>,
-    fields: Query<&bevy::text::EditableText, With<ModifierSearch>>,
-    owner: NonSend<HostOwner>,
-    guard: ModalGuard,
-    mut state: ResMut<State>,
-) {
-    if !guard.allows(event.entity) || owner.modal_active() {
-        return;
-    }
-    let Ok(action) = actions.get(event.entity) else {
-        return;
-    };
-    let Some(play) = &owner.play else {
-        return;
-    };
-    if action.generation != owner.generation()
-        || play.view.gameplay_input_blocked(&play.link)
-        || *action.expected != play.link.wheel_panel()
-    {
-        return;
-    }
-    match action.kind {
-        Kind::Open | Kind::OpenGem { .. } => {
-            if let Kind::OpenGem { revision, id } = action.kind {
-                play.link
-                    .gem_control_bound(&action.expected, Some(GemControl::Gem { revision, id }));
-                if play.link.wheel_panel().gem != Some(id) {
-                    return;
-                }
-            }
-            state.open = true;
-            state.query.clear();
-            state.workshop_kind = None;
-            state.in_vessel = false;
-            state.quality = None;
-            state.locked = false;
-            state.generation = action.generation;
-            state.seen = None;
-        }
-        Kind::FilterText if state.open => {
-            if let Ok(field) = fields.single() {
-                state.query = field.value().to_string().trim().to_string();
-                state.seen = None;
-            }
-        }
-        Kind::WorkshopFilter if state.open => {
-            state.workshop_kind = match state.workshop_kind {
-                None => Some(0),
-                Some(0) => Some(1),
-                Some(_) => None,
-            };
-            state.seen = None;
-        }
-        Kind::FilterEquipped if state.open => {
-            state.in_vessel = !state.in_vessel;
-            state.seen = None;
-        }
-        Kind::FilterQuality if state.open => {
-            state.quality = match state.quality {
-                None => Some(0),
-                Some(0) => Some(1),
-                Some(1) => Some(2),
-                Some(_) => None,
-            };
-            state.seen = None;
-        }
-        Kind::FilterLocked if state.open => {
-            state.locked = !state.locked;
-            state.seen = None;
-        }
-        Kind::Close => {
-            play.link
-                .gem_control_bound(&action.expected, Some(GemControl::Cancel));
-            state.open = false;
-        }
-        Kind::ResolveReshape(take) if state.open => {
-            play.link.resolve_reshape_bound(&action.expected, take);
-        }
-        Kind::Action(action_kind) if state.open && state.generation == action.generation => {
-            play.link
-                .gem_control_bound(&action.expected, Some(action_kind));
-        }
-        _ => {}
-    }
-    if state.open
-        && matches!(
-            action.kind,
-            Kind::FilterText | Kind::FilterQuality | Kind::FilterLocked
-        )
-    {
-        let panel = &action.expected;
-        let search = state.query.to_lowercase();
-        if panel
-            .selected_gem()
-            .is_none_or(|gem| !state.shows_gem(panel, gem, &search))
-            && let Some(atelier) = &panel.confirmed_atelier
-        {
-            let selection = atelier
-                .gems
-                .iter()
-                .find(|gem| state.shows_gem(panel, gem, &search))
-                .map_or(GemControl::ClearSelection, |gem| GemControl::Gem {
-                    revision: atelier.revision,
-                    id: gem.id,
-                });
-            play.link.gem_control_bound(panel, Some(selection));
-        }
-    }
-}
-fn project(
-    mut commands: Commands,
-    owner: NonSend<HostOwner>,
-    skin: Res<Skins>,
-    fields: Query<&bevy::text::EditableText, With<ModifierSearch>>,
-    mut state: ResMut<State>,
-    mut focus: ResMut<InputFocus>,
-) {
-    let panel = owner.play.as_ref().map(|p| p.link.wheel_panel());
-    if !state.open
-        || state.generation != owner.generation()
-        || panel.as_ref().is_none_or(|p| !p.open)
-    {
-        if let Some(root) = state.root.take() {
-            commands.entity(root).despawn();
-        }
-        state.open = false;
-        state.seen = None;
-        return;
-    }
-    let Some(play) = &owner.play else {
-        return;
-    };
-    if let Some(panel) = &panel {
-        play.link.gem_control_bound(panel, None);
-    }
-    let panel = play.link.wheel_panel();
-    if state.seen.as_deref() == Some(&panel) {
-        return;
-    }
-    if let Some(root) = state.root.take() {
-        commands.entity(root).despawn();
-    } else {
-        // The Wheel would keep the focus of the button that opened this window and raise itself
-        // over it with every answer of the server.
-        focus.clear();
-    }
-    let root = commands
-        .spawn((
-            GameModal,
-            crate::bevy_shell::ui::window_layout::WindowLayer("gem_atelier"),
-            GlobalZIndex(176),
-            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
-            Node {
-                position_type: PositionType::Absolute,
-                left: percent(18.),
-                top: percent(8.),
-                width: percent(65.),
-                max_height: percent(84.),
-                flex_direction: FlexDirection::Column,
-                overflow: Overflow::scroll_y(),
-                padding: px(24.).all(),
-                row_gap: px(6.),
-                ..default()
-            },
-            bevy::ui_widgets::ScrollArea,
-        ))
-        .id();
-    text(
-        &mut commands,
-        &skin,
-        root,
-        "Gem Atelier and fragment workshop",
+    let entity = button(
+        commands,
+        skins,
+        right,
+        Kind::Destroy(gem.id),
+        "Destroy",
+        86.,
+        gem.ready && !gem.locked && gem.held.is_none(),
     );
-    if let Some(offer) = panel.reshape_offer {
-        let gem = panel
-            .confirmed_atelier
-            .as_ref()
-            .and_then(|atelier| atelier.gems.iter().find(|gem| gem.id == offer.gem))
-            .map_or_else(
-                || format!("gem {:02X}{:02X}", offer.gem[14], offer.gem[15]),
-                model::gem_label,
-            );
-        text(
-            &mut commands,
-            &skin,
-            root,
-            format!(
-                "Choose modifier {} for {gem}. The reshape fee has been paid.",
-                offer.position
-            ),
-        );
-        if let Some(feedback) = panel.feedback {
-            text(&mut commands, &skin, root, feedback);
-        }
+    let hint = if gem.locked {
+        "Unlock the gem before you destroy it.".into()
+    } else if gem.held.is_some() {
+        "Remove the gem from its vessel before you destroy it.".into()
     } else {
-        text(&mut commands, &skin, root, gems::view::details(&panel));
-    }
-    let panel = Arc::new(panel);
-    let search = state.query.to_lowercase();
-    if panel.gems.review.is_none() && panel.reshape_offer.is_none() {
-        text(
-            &mut commands,
-            &skin,
-            root,
-            "Search gems and workshop by modifier",
-        );
-        let field = commands
-            .spawn((
-                ModifierSearch,
-                bevy::ui_widgets::TextInput,
-                bevy::text::EditableText::new(
-                    fields
-                        .single()
-                        .map_or_else(|_| state.query.clone(), |f| f.value().to_string()),
-                ),
-                source::font(skin.font.clone(), false),
-                TextColor(source::TEXT_COLOR),
-                bevy::text::TextCursorStyle::default(),
-                bevy::input_focus::tab_navigation::TabIndex(0),
-                Node {
-                    min_height: px(26.),
-                    ..default()
-                },
-                BackgroundColor(Color::srgb(0.1, 0.1, 0.1)),
-            ))
-            .id();
-        commands.entity(root).add_child(field);
-    }
-    let mut visible_modifier = panel.modifier.is_none();
-    let mut add = |kind, label: &str| {
-        button(
-            &mut commands,
-            &skin,
-            root,
-            state.generation,
-            &panel,
-            kind,
-            label,
-        )
+        gem.returned.clone()
     };
-    add(Kind::Close, "Back to Wheel");
-    if let Some(offer) = panel.reshape_offer {
-        let kind = u8::from(offer.position == 3);
-        if panel.pending.is_none() {
-            if panel.retry.is_some() {
-                add(
-                    Kind::Action(GemControl::Retry),
-                    "Retry the unresolved request",
-                );
-            } else {
-                add(
-                    Kind::ResolveReshape(false),
-                    &format!(
-                        "Keep {}",
-                        model::modifier_label(&panel, kind, offer.current)
-                    ),
-                );
-                add(
-                    Kind::ResolveReshape(true),
-                    &format!("Take {}", model::modifier_label(&panel, kind, offer.draw)),
-                );
-            }
-        }
-    } else if panel.gems.review.is_some() {
-        add(
-            Kind::Action(GemControl::Confirm),
-            "Confirm reviewed operation",
-        );
-        add(Kind::Action(GemControl::Cancel), "Cancel review");
-    } else if panel.pending.is_none()
-        && panel.gems.pending.is_none()
-        && panel.diagram.pending.is_none()
-    {
-        add(Kind::FilterText, "Apply modifier search");
-        if let Some(atelier) = &panel.confirmed_atelier {
-            let quality = match state.quality {
-                Some(0) => "Lesser",
-                Some(1) => "Regular",
-                Some(2) => "Greater",
-                _ => "All",
-            };
-            add(Kind::FilterQuality, &format!("Quality filter: {quality}"));
-            add(
-                Kind::FilterLocked,
-                if state.locked {
-                    "Show locked and unlocked gems"
-                } else {
-                    "Show only locked gems"
-                },
-            );
-            for gem in atelier
-                .gems
-                .iter()
-                .filter(|gem| state.shows_gem(&panel, gem, &search))
-            {
-                add(
-                    Kind::Action(GemControl::Gem {
-                        revision: atelier.revision,
-                        id: gem.id,
-                    }),
-                    &model::gem_label(gem),
-                );
-            }
-        }
-        for q in 0..3 {
-            add(
-                Kind::Action(GemControl::Quality(q)),
-                &format!(
-                    "Quality {}{}",
-                    q + 1,
-                    if panel.quality == q { " selected" } else { "" }
-                ),
-            );
-        }
-        for vessel in 0..panel.vessel_slot_count() {
-            add(
-                Kind::Action(GemControl::Vessel(vessel)),
-                &format!("Vessel {}", vessel + 1),
-            );
-        }
-        if let Some(current) = gems::current(&panel) {
-            if let Some(gem) = panel
-                .selected_gem()
-                .filter(|gem| state.shows_gem(&panel, gem, &search))
-            {
-                for (position, id) in gem.modifiers.iter().enumerate() {
-                    let kind = u8::from(position == 2);
-                    if state.workshop_kind.is_none_or(|filter| filter == kind)
-                        && (!state.in_vessel || gem.vessel)
-                        && let Some(modifier) = current.modifiers.iter().find(|m| {
-                            m.kind == kind && m.id == *id && m.name.to_lowercase().contains(&search)
-                        })
-                    {
-                        add(
-                            Kind::Action(GemControl::Modifier {
-                                nonce: current.request.nonce,
-                                kind,
-                                id: *id,
-                            }),
-                            &format!("Workshop: {}", modifier.name),
-                        );
-                    }
-                }
-            }
-            let kind = match state.workshop_kind {
-                Some(0) => "Basic",
-                Some(1) => "Supreme",
-                _ => "All",
-            };
-            add(Kind::WorkshopFilter, &format!("Workshop kind: {kind}"));
-            add(
-                Kind::FilterEquipped,
-                if state.in_vessel {
-                    "Show all workshop modifiers"
-                } else {
-                    "Show only in-vessel modifiers"
-                },
-            );
-            for modifier in current.modifiers.iter().filter(|m| {
-                state.workshop_kind.is_none_or(|kind| m.kind == kind)
-                    && m.name.to_lowercase().contains(&search)
-                    && (!state.in_vessel
-                        || panel.confirmed_atelier.as_ref().is_some_and(|a| {
-                            a.gems.iter().any(|g| {
-                                g.vessel
-                                    && g.modifiers
-                                        .iter()
-                                        .enumerate()
-                                        .any(|(i, id)| u8::from(i == 2) == m.kind && *id == m.id)
-                            })
-                        }))
-            }) {
-                visible_modifier |= panel.modifier == Some((modifier.kind, modifier.id));
-                add(
-                    Kind::Action(GemControl::Modifier {
-                        nonce: current.request.nonce,
-                        kind: modifier.kind,
-                        id: modifier.id,
-                    }),
-                    &modifier.name,
-                );
-            }
-        }
-        for (action, label) in [
-            (GemControl::Stage(Intent::Reveal), "Reveal gem"),
-            (GemControl::Stage(Intent::Dismantle), "Dismantle gem"),
-            (GemControl::Stage(Intent::Reshape), "Reshape modifier"),
-            (
-                GemControl::Stage(Intent::GradeUp),
-                "Upgrade fragment modification",
-            ),
-            (GemControl::Lock, "Lock / unlock gem"),
-            (GemControl::Socket, "Equip in vessel"),
-            (GemControl::Clear, "Clear vessel"),
-            (GemControl::Save, "Save vessels"),
-            (GemControl::Retry, "Retry unresolved operation"),
-            (GemControl::Refresh, "Refresh"),
-        ] {
-            if matches!(
-                action,
-                GemControl::Stage(Intent::Dismantle | Intent::Reshape)
-                    | GemControl::Lock
-                    | GemControl::Socket
-            ) && panel
-                .selected_gem()
-                .is_none_or(|gem| !state.shows_gem(&panel, gem, &search))
-            {
-                continue;
-            }
-            if matches!(action, GemControl::Stage(Intent::GradeUp)) && !visible_modifier {
-                continue;
-            }
-            add(Kind::Action(action), label);
-        }
+    if !hint.is_empty() {
+        commands.entity(entity).try_insert(HoverText(hint));
     }
-    state.root = Some(root);
-    state.seen = Some(panel);
 }
 
-#[cfg(test)]
-pub(super) fn shared_button_catalogue(app: &mut App) -> bool {
-    use std::borrow::Borrow;
-    let mut actions = app.world_mut().query::<&Action>();
-    let mut panels = actions
-        .iter(app.world())
-        .filter(|action| matches!(action.kind, Kind::Action(_)))
-        .map(|action| -> &WheelPanel { action.expected.borrow() });
-    panels
-        .next()
-        .is_some_and(|first| panels.all(|other| std::ptr::eq(first, other)))
+/// A cell of the grid: the gem, its lock and its mods.
+fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands: Commands) {
+    let Some(panel) = &state.seen else {
+        return;
+    };
+    let Some(gem) = shown(panel, &state.gems).nth(event.index) else {
+        return;
+    };
+    let draw = Draw {
+        skins: &skins,
+        panel,
+        state: &state,
+    };
+    let row = group(
+        &mut commands,
+        event.cell,
+        Node {
+            width: percent(100.),
+            height: percent(100.),
+            padding: px(4.).all(),
+            column_gap: px(5.),
+            overflow: Overflow::clip(),
+            ..default()
+        },
+    );
+    commands.entity(row).try_insert(Pickable::IGNORE);
+    let icon = group(
+        &mut commands,
+        row,
+        Node {
+            width: px(46.),
+            flex_shrink: 0.,
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            row_gap: px(4.),
+            ..default()
+        },
+    );
+    commands.entity(icon).try_insert(Pickable::IGNORE);
+    picture(&mut commands, &skins, icon, &draw.gem(gem.quality), 32.);
+    let lock = button(
+        &mut commands,
+        &skins,
+        icon,
+        Kind::Lock(gem.id, !gem.locked),
+        if gem.locked { "Unlock" } else { "Lock" },
+        44.,
+        true,
+    );
+    commands.entity(lock).try_insert(HoverText(if gem.locked {
+        "Locked. Click to unlock the gem.".into()
+    } else {
+        "Click to lock the gem.".into()
+    }));
+    let text = group(
+        &mut commands,
+        row,
+        Node {
+            flex_grow: 1.,
+            flex_basis: px(0.),
+            min_width: px(0.),
+            flex_direction: FlexDirection::Column,
+            row_gap: px(2.),
+            ..default()
+        },
+    );
+    commands.entity(text).try_insert(Pickable::IGNORE);
+    for modifier in wording::modifiers(gem) {
+        let name = wording::modifier_name(panel, modifier);
+        let line = label(&mut commands, &skins, text, name, None);
+        commands.entity(line).try_insert(Pickable::IGNORE);
+    }
+    if gem.vessel {
+        let line = label(&mut commands, &skins, text, "In vessel", Some(DIM));
+        commands.entity(line).try_insert(Pickable::IGNORE);
+    }
+}
+
+fn chosen(event: On<ValueChange<usize>>, mut state: ResMut<State>) {
+    let gem = state
+        .seen
+        .as_ref()
+        .and_then(|panel| shown(panel, &state.gems).nth(event.value).map(|gem| gem.id));
+    if gem.is_some() {
+        state.gems.gem = gem;
+        state.touched = true;
+    }
+}
+fn searched(event: On<ValueChange<String>>, mut state: ResMut<State>) {
+    state.gems.search.clone_from(&event.value);
+    state.touched = true;
+}
+fn quality(event: On<ValueChange<usize>>, mut state: ResMut<State>) {
+    state.gems.quality = event
+        .value
+        .checked_sub(1)
+        .and_then(|quality| u8::try_from(quality).ok());
+    state.touched = true;
+}
+fn locked(event: On<ValueChange<bool>>, mut state: ResMut<State>) {
+    state.gems.locked = event.value;
+    state.touched = true;
 }

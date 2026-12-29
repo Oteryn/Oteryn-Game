@@ -1,0 +1,209 @@
+//! The words and pictures of the forge.
+use super::*;
+
+/// The Tibia pictures of the forge's resources, as OTClient's `game_forge.html` names them.
+pub(super) const DUST: u16 = 37160;
+pub(super) const SLIVER: u16 = 37109;
+pub(super) const CORE: u16 = 37110;
+pub(super) const GOLD: u16 = 3031;
+
+/// An item in a place of the window.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Slot {
+    pub picture: Picture,
+    pub name: String,
+    pub tier: u8,
+}
+impl Slot {
+    pub fn of(item: &wire::Item, tier: u8) -> Self {
+        Self {
+            picture: picture_of(item),
+            name: item.name.clone(),
+            tier,
+        }
+    }
+    pub fn resource(appearance: u16) -> Self {
+        Self {
+            picture: Picture::Item {
+                appearance,
+                count: 1,
+            },
+            name: String::new(),
+            tier: 0,
+        }
+    }
+    pub fn unknown(tier: u8) -> Self {
+        Self {
+            picture: Picture::Unknown,
+            name: String::new(),
+            tier,
+        }
+    }
+}
+pub(super) fn picture_of(item: &wire::Item) -> Picture {
+    match u16::try_from(item.appearance) {
+        Ok(appearance) if appearance != 0 => Picture::Item {
+            appearance,
+            count: 1,
+        },
+        _ => Picture::Unknown,
+    }
+}
+
+/// 12345678 as "12,345,678".
+pub(super) fn grouped(value: u64) -> String {
+    let digits = value.to_string();
+    let mut out = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
+pub(super) fn action(operation: Operation) -> &'static str {
+    match operation {
+        Operation::Fusion => "Fusion",
+        Operation::ConvergenceFusion => "Convergence Fusion",
+        Operation::Transfer => "Transfer",
+        Operation::ConvergenceTransfer => "Convergence Transfer",
+        Operation::DustToSlivers | Operation::SliversToCores | Operation::DustLimit => "Conversion",
+        Operation::QueryHistory => "History",
+    }
+}
+
+/// OTClient's sentence for the bonus of an attempt.
+pub(super) fn bonus(bonus: u8, cost: Option<wire::Cost>) -> String {
+    let used = |amount: Option<String>, what: &str| {
+        amount.map_or_else(
+            || format!("used {what}"),
+            |amount| format!("used {amount} {what}"),
+        )
+    };
+    match bonus {
+        1 => format!(
+            "Near! The {} was not consumed.",
+            used(cost.map(|cost| cost.dust.to_string()), "dust")
+        ),
+        2 => format!(
+            "Fantastic! The {} were not consumed.",
+            used(cost.map(|cost| cost.cores.to_string()), "exalted cores")
+        ),
+        3 => format!(
+            "Awesome! The {} was not consumed.",
+            used(cost.map(|cost| grouped(cost.gold)), "gold")
+        ),
+        4 => "What luck! Your item only lost one tier instead of being consumed.".into(),
+        5 => "What luck! The second item was not consumed and keeps its tier.".into(),
+        6 => "What luck! The second item was not consumed and got the new tier as well.".into(),
+        7 => "What luck! Your item gained an additional tier.".into(),
+        8 => "The protection saved the tier of your item.".into(),
+        _ => String::new(),
+    }
+}
+
+/// What a row of the history says.
+pub(super) fn details(receipt: &Receipt) -> String {
+    let reason = receipt
+        .reason
+        .as_deref()
+        .map(oteryn_client_ui::item_forge::reply::reason_text);
+    if !receipt.applied {
+        return reason
+            .unwrap_or("The server refused the Forge action.")
+            .into();
+    }
+    let spent = receipt.resources.as_ref();
+    let mut text = match receipt.operation {
+        Operation::DustToSlivers => spent.map_or_else(
+            || "Dust converted to slivers.".into(),
+            |r| format!("Dust converted to {} slivers.", r.slivers_created),
+        ),
+        Operation::SliversToCores => spent.map_or_else(
+            || "Slivers converted to an exalted core.".into(),
+            |r| {
+                format!(
+                    "{} slivers converted to {} exalted core.",
+                    r.slivers_spent, r.cores_created
+                )
+            },
+        ),
+        Operation::DustLimit => spent.map_or_else(
+            || "Dust limit raised.".into(),
+            |r| format!("Dust limit raised to {}.", r.dust_limit),
+        ),
+        _ => {
+            let tier = spent.and_then(|r| r.first_tier).map_or_else(
+                || "The item was forged.".into(),
+                |tier| format!("The item is now tier {tier}."),
+            );
+            let mut text = if receipt.succeeded {
+                tier
+            } else {
+                "The attempt failed.".into()
+            };
+            if let Some(r) = spent {
+                text.push_str(&format!(" {} gold", grouped(r.gold_spent)));
+                if r.cores_spent > 0 {
+                    text.push_str(&format!(" and {} exalted cores", r.cores_spent));
+                }
+                text.push_str(" spent.");
+            }
+            text
+        }
+    };
+    if receipt.bonus > 0 {
+        text.push(' ');
+        text.push_str(&bonus(receipt.bonus, None));
+    }
+    text
+}
+
+/// The tiers of an item that give something.
+pub(super) fn effects(effects: &wire::Effects) -> String {
+    let given: Vec<_> = effects
+        .tiers
+        .iter()
+        .filter(|tier| tier.contains(|sign: char| !sign.is_ascii_digit()))
+        .map(|tier| format!("Tier {tier}"))
+        .collect();
+    if given.is_empty() {
+        format!("{}: no tier of this item has an effect.", effects.item.name)
+    } else {
+        format!("{}\n{}", effects.item.name, given.join("\n"))
+    }
+}
+
+/// The word the player needs: what the server said last, or what stands in the way.
+pub(super) fn status(panel: &Panel) -> String {
+    if !panel.selected {
+        return "This server has not enabled the Exaltation Forge.".into();
+    }
+    if let Some(feedback) = &panel.feedback {
+        return feedback.clone();
+    }
+    match &panel.resource_dialog.content {
+        Some(Content::Message(text)) => return text.clone(),
+        Some(Content::Exaltation { receipt, .. } | Content::Result(Reply::Result(receipt)))
+            if !receipt.applied =>
+        {
+            return details(receipt);
+        }
+        _ => {}
+    }
+    if let Some(feedback) = &panel.preview.feedback {
+        return feedback.clone();
+    }
+    if panel.pending {
+        return "Waiting for the server…".into();
+    }
+    if panel.retry.is_some() {
+        return "The result of your last attempt is not known yet.".into();
+    }
+    if !panel.preview.selected {
+        return "This server does not list the items for the forge.".into();
+    }
+    String::new()
+}

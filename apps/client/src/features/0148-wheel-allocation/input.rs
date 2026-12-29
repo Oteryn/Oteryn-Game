@@ -33,9 +33,13 @@ impl PlayLink {
     pub fn open_wheel(&self) {
         {
             let mut mailbox = lock(&self.mailbox);
-            mailbox.open_panel_read(crate::play::activity_scope::PanelRead::Wheel, &self.commands, |mailbox, commands| {
-                enqueue(mailbox, commands, Intent::Refresh);
-            });
+            mailbox.open_panel_read(
+                crate::play::activity_scope::PanelRead::Wheel,
+                &self.commands,
+                |mailbox, commands| {
+                    enqueue(mailbox, commands, Intent::Refresh);
+                },
+            );
             if mailbox.shared_frontend {
                 mailbox.wheel.diagram.last = None;
             }
@@ -57,7 +61,9 @@ pub(in crate::play) fn enqueue(
         return;
     }
     let refresh_reshape = intent == Intent::Reshape
-        && mailbox.wheel.reshape_needs_refresh(std::time::Instant::now());
+        && mailbox
+            .wheel
+            .reshape_needs_refresh(std::time::Instant::now());
     let intent = if refresh_reshape {
         Intent::Refresh
     } else {
@@ -83,8 +89,7 @@ pub(in crate::play) fn enqueue(
             mailbox.wheel.pending = None;
             mailbox.wheel.feedback = Some(tr!("The session has ended"));
         } else if refresh_reshape {
-            mailbox.wheel.feedback =
-                Some(oteryn_client_ui::wheel_allocation::RESHAPE_REFRESH_HINT);
+            mailbox.wheel.feedback = Some(oteryn_client_ui::wheel_allocation::RESHAPE_REFRESH_HINT);
             gems::reshape_after_refresh(&mut mailbox.wheel, Some(occurrence));
         }
     }
@@ -135,6 +140,10 @@ pub(in crate::play) mod gem_presentation;
 #[cfg(bevy_shell)]
 #[path = "shared.rs"]
 pub(crate) mod shared;
+
+#[cfg(bevy_shell)]
+#[path = "player.rs"]
+pub(crate) mod player;
 
 #[path = "wheel_presentation.rs"]
 pub(in crate::play) mod wheel_presentation;

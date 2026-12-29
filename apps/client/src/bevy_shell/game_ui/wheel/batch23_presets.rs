@@ -1,14 +1,21 @@
-//! A named wheel build by the pointer: saved, found again by the next client and applied.
-use super::*;
+//! A preset by the pointer: made, saved, found again by the next client, renamed, copied, deleted
+//! and applied.
+use super::{
+    batch16_clicks::{slice_point, step as press_step},
+    *,
+};
 use crate::{
     bevy_shell::{
-        click_harness::{Client, SIZES, TestResult, scenario},
+        click_harness::{
+            Client, SIZES, TestResult, options_page::named, player_keys::button_captioned, scenario,
+        },
         game_ui::live_client_tests::batch23_answers::{text_where, toolbar},
     },
     native_login::settings_path,
 };
-use bevy::text::EditableText;
+use bevy::{input::keyboard::Key, ui::InteractionDisabled};
 use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
+use parts::Cell;
 use std::path::Path;
 
 /// The slot without a predecessor, "Perk 15".
@@ -33,14 +40,14 @@ fn opened(size: [u32; 2]) -> TestResult<Client> {
     confirmed.presets_open = true;
     confirmed.preset_book = read.preset_book;
     publish(&client.outbox, confirmed);
-    client.wait("the empty first perk", |app| perk(app, 0))?;
+    client.wait("the empty wheel", |app| left(app, 0))?;
     client.drain();
     Ok(client)
 }
 
-/// The first perk shows this many points.
-fn perk(app: &mut App, points: u16) -> bool {
-    text_where(app, |text| text == format!("Perk 15\n{points} / 50")).is_some()
+/// The line of the points that are left when this many are drawn.
+fn left(app: &mut App, points: u16) -> bool {
+    text_where(app, |text| text == format!("{} / 100", 100 - points)).is_some()
 }
 
 /// Answers the preview of the changed points, as `gameplay_transport/wheel_presentation.rs` of
@@ -68,74 +75,127 @@ fn preview(client: &mut Client, points: u16) -> TestResult {
     assert!(shown.diagram.pending.is_none() && shown.diagram.reply.is_some());
     client.outbox.bevy_wheel_state(shown);
     client.wait("the previewed points", |app| {
-        panel(app).is_ok_and(|panel| panel.diagram.pending.is_none()) && perk(app, points)
+        panel(app).is_ok_and(|panel| panel.diagram.pending.is_none()) && left(app, points)
     })
 }
 
-/// Clicks "Save named build".
-fn save_named(client: &mut Client) -> TestResult {
-    client.click_scrolled("Save named build", |app| {
+fn button_of(app: &mut App, kind: Kind) -> Option<Entity> {
+    control(app, kind).ok()
+}
+fn reads(client: &mut Client, wanted: &str) -> TestResult {
+    client.wait(wanted, |app| {
+        text_where(app, |text| text == wanted).is_some()
+    })
+}
+/// Clicks a button of the preset list.
+fn list_button(client: &mut Client, action: &presets::Action) -> TestResult {
+    client.click(&format!("{action:?}"), |app| {
+        button_of(app, Kind::Preset(action.clone()))
+    })
+}
+fn pick_row(client: &mut Client, index: usize) -> TestResult {
+    client.click("the row of the preset", |app| {
         let world = app.world_mut();
         world
-            .query::<(Entity, &presets::Action)>()
+            .query::<(Entity, &Cell)>()
             .iter(world)
-            .find_map(|(entity, action)| (action.index == 0).then_some(entity))
+            .find_map(|(entity, cell)| (cell.index() == Some(index)).then_some(entity))
+    })
+}
+fn type_name(client: &mut Client, name: &str) -> TestResult {
+    client.option_type("the preset name", |app| named(app, "Preset name"), name)
+}
+
+/// A name of one letter is refused; "boss" is made and then takes two drawn points.
+fn save_build(client: &mut Client, presets: &Path) -> TestResult {
+    client.click("Manage Presets", |app| {
+        button_of(app, Kind::Information(false))
+    })?;
+    list_button(client, &presets::Action::New)?;
+    type_name(client, "b")?;
+    reads(
+        client,
+        "Preset names must be unique and have at least two letters.",
+    )?;
+    client.key(KeyCode::Enter, Key::Enter, ButtonState::Pressed)?;
+    client.key(KeyCode::Enter, Key::Enter, ButtonState::Released)?;
+    let accept = button_of(&mut client.app, Kind::Preset(presets::Action::Accept));
+    let accept = accept.ok_or("Enter closed the dialog with a refused name")?;
+    assert!(
+        client
+            .app
+            .world()
+            .get::<InteractionDisabled>(accept)
+            .is_some()
+    );
+    assert!(!presets.exists(), "a preset without a name was written");
+
+    type_name(client, "boss")?;
+    client.click("Ok", |app| {
+        button_of(app, Kind::Preset(presets::Action::Accept))
+    })?;
+    reads(client, "Current Preset: boss")?;
+    reads(client, "boss")?;
+    assert!(presets.exists(), "the preset was not written");
+
+    let point = slice_point(client, ROOT)?;
+    client.player_click_at(point)?;
+    for points in 1..=2 {
+        press_step(client, WheelChange::Add(1))?;
+        preview(client, points)?;
+    }
+    list_button(client, &presets::Action::Save)?;
+    client.wait("the points of the preset", |app| {
+        panel(app).is_ok_and(|panel| perks::presets_of(&panel) == [("boss".to_owned(), 2)])
     })
 }
 
-fn name_field(app: &mut App) -> Option<Entity> {
-    let world = app.world_mut();
-    world
-        .query::<(Entity, &presets::Field)>()
-        .iter(world)
-        .find_map(|(entity, field)| (field.0 == 0).then_some(entity))
-}
-
-/// Two points previewed, refused without a name and then saved as "boss".
-fn save_build(client: &mut Client, presets: &Path) -> TestResult {
-    for points in 1..=2 {
-        client.click_scrolled("the first perk", |app| control(app, Kind::Node(ROOT)).ok())?;
-        preview(client, points)?;
-    }
-
-    save_named(client)?;
-    client.wait("the refusal of an empty name", |app| {
-        text_where(app, |text| text == "Use a preset name of 1 to 64 bytes").is_some()
-    })?;
-    assert!(!presets.exists(), "a build without a name was written");
-
-    client.click_scrolled("the preset name", name_field)?;
-    client.wait("the focus of the preset name", |app| {
-        let field = name_field(app);
-        field.is_some() && app.world().resource::<InputFocus>().get() == field
-    })?;
-    client.type_text(&[
-        (KeyCode::KeyB, "b"),
-        (KeyCode::KeyO, "o"),
-        (KeyCode::KeyS, "s"),
-        (KeyCode::KeyS, "s"),
-    ])?;
-    client.wait("the typed name", |app| {
-        name_field(app)
-            .and_then(|field| app.world().get::<EditableText>(field))
-            .is_some_and(|text| text.value() == "boss")
-    })?;
-    save_named(client)?;
-    client.wait("the saved build in the list", |app| {
-        control(app, Kind::Preset("boss".into())).is_ok()
-    })?;
-    assert!(presets.exists(), "the build was not written");
-    Ok(())
-}
-
-/// The build "boss" picked from the list, previewed and sent to the server.
+/// The preset "boss" picked from the list and renamed, its copy deleted, and its points sent to
+/// the server.
 fn apply_build(client: &mut Client) -> TestResult {
-    client.click_scrolled("the build boss", |app| {
-        control(app, Kind::Preset("boss".into())).ok()
+    client.click("Manage Presets", |app| {
+        button_of(app, Kind::Information(false))
     })?;
+    pick_row(client, 0)?;
     preview(client, 2)?;
-    assert!(text_where(&mut client.app, |text| text == "Selected: boss").is_some());
-    client.click_scrolled("Save", |app| control(app, Kind::Save).ok())?;
+    reads(client, "Current Preset: boss")?;
+
+    // Enter accepts the dialog.
+    list_button(client, &presets::Action::Rename)?;
+    type_name(client, "raid")?;
+    client.key(KeyCode::Enter, Key::Enter, ButtonState::Pressed)?;
+    client.key(KeyCode::Enter, Key::Enter, ButtonState::Released)?;
+    reads(client, "Current Preset: raid")?;
+    client.wait("the written name", |app| {
+        panel(app).is_ok_and(|panel| panel.preset_book.0.contains_key("raid"))
+    })?;
+
+    // A new preset copies the current one; it is deleted only after Yes.
+    list_button(client, &presets::Action::New)?;
+    type_name(client, "other")?;
+    client.click("Ok", |app| {
+        button_of(app, Kind::Preset(presets::Action::Accept))
+    })?;
+    reads(client, "Current Preset: other")?;
+    for (answer, current) in [
+        ("No", "Current Preset: other"),
+        ("Yes", "Current Preset: none"),
+    ] {
+        list_button(client, &presets::Action::Delete)?;
+        reads(client, "Do you really want to delete the preset 'other'?")?;
+        client.click(answer, |app| button_captioned(app, answer))?;
+        client.wait("the end of the question", |app| {
+            button_captioned(app, answer).is_none()
+        })?;
+        reads(client, current)?;
+    }
+    client.wait("the renamed preset alone", |app| {
+        panel(app).is_ok_and(|panel| perks::presets_of(&panel) == [("raid".to_owned(), 2)])
+    })?;
+    pick_row(client, 0)?;
+    reads(client, "Current Preset: raid")?;
+
+    client.click("Apply", |app| button_of(app, Kind::Apply))?;
     let saved = client.command("the allocation", |command| match command {
         PlayCommand::Wheel(command) => Some(command),
         _ => None,

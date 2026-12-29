@@ -1,0 +1,683 @@
+//! The tabs Fusion and Transfer: the items to choose from above, what the attempt needs and its
+//! button below, and the description box.
+use super::{
+    parts::{Cells, FillCell, ListSpec, Tile, check_box, list, tile},
+    shell::{
+        GOOD, SHORT, amount, arrow, boxed, button, described, description, group, hint, hover,
+        label, place, plate, tier,
+    },
+    wording::{CORE, DUST, GOLD, Slot, grouped},
+    *,
+};
+use bevy::{ui::Checked, ui_widgets::ValueChange};
+use std::{cmp::Reverse, collections::BTreeMap};
+
+/// What a click on an item of a grid means.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Role {
+    /// The item that is fused.
+    Fuse,
+    /// The second item of a convergence fusion.
+    Partner,
+    /// The item whose tier is moved.
+    Donor,
+    /// The item that gets the tier.
+    Receiver,
+}
+/// Equal items of one tier.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Stack {
+    pub slot: Slot,
+    pub handles: Vec<u64>,
+}
+/// The items of a list.
+#[derive(Component, Debug)]
+pub(super) struct Grid {
+    pub role: Role,
+    pub stacks: Vec<Stack>,
+}
+
+/// OTClient sorts by tier, the highest first, and then by the item.
+fn stacks<'a>(items: impl Iterator<Item = &'a wire::Item>) -> Vec<Stack> {
+    let mut found = BTreeMap::<_, Stack>::new();
+    let mut items: Vec<_> = items.filter(|item| !item.container).collect();
+    items.sort_unstable_by_key(|item| item.handle);
+    for item in items {
+        found
+            .entry((Reverse(item.tier), item.definition_ref))
+            .or_insert_with(|| Stack {
+                slot: Slot::of(item, item.tier),
+                handles: Vec::new(),
+            })
+            .handles
+            .push(item.handle.get());
+    }
+    found.into_values().collect()
+}
+
+/// The items the operation can use in this place. The server decides again.
+fn offered(state: &State, panel: &Panel, role: Role) -> Vec<Stack> {
+    let converging = convergence(panel.operation);
+    let class = |item: &wire::Item| !converging || item.classification == 4;
+    let items = state.items.iter();
+    match role {
+        Role::Fuse => {
+            let mut all =
+                stacks(items.filter(|item| class(*item) && item.tier < item.maximum_tier));
+            if converging {
+                // Any other class 4 item of the tier can be the second one.
+                let count = |tier: u8| {
+                    all.iter()
+                        .filter(|stack| stack.slot.tier == tier)
+                        .map(|stack| stack.handles.len())
+                        .sum::<usize>()
+                };
+                let single: Vec<_> = all
+                    .iter()
+                    .map(|stack| stack.slot.tier)
+                    .filter(|tier| count(*tier) < 2)
+                    .collect();
+                all.retain(|stack| !single.contains(&stack.slot.tier));
+            } else {
+                all.retain(|stack| stack.handles.len() > 1);
+            }
+            all
+        }
+        Role::Partner => state
+            .item(panel.first_item)
+            .map(|first| {
+                stacks(items.filter(|item| {
+                    item.classification == 4
+                        && item.tier == first.tier
+                        && item.handle != first.handle
+                }))
+            })
+            .unwrap_or_default(),
+        Role::Donor => {
+            let lowest = if converging { 1 } else { 2 };
+            stacks(items.filter(|item| class(*item) && item.tier >= lowest))
+        }
+        Role::Receiver => state
+            .item(panel.second_item)
+            .map(|donor| {
+                stacks(items.filter(|item| {
+                    item.tier == 0
+                        && item.maximum_tier > 0
+                        && item.classification == donor.classification
+                        && item.definition_ref != donor.definition_ref
+                }))
+            })
+            .unwrap_or_default(),
+    }
+}
+fn chosen(stacks: &[Stack], panel: &Panel, role: Role) -> Option<usize> {
+    let handle = match role {
+        Role::Fuse | Role::Receiver => panel.first_item,
+        Role::Partner | Role::Donor => panel.second_item,
+    };
+    stacks
+        .iter()
+        .position(|stack| stack.handles.contains(&handle))
+}
+
+#[derive(PartialEq)]
+struct Needs {
+    /// The item that is consumed, and how many of it there are.
+    consumed: Option<(Slot, usize)>,
+    dust: u32,
+    dust_short: bool,
+    /// The cores of a transfer; unknown until the price is.
+    cores: Option<u8>,
+    cores_short: bool,
+}
+#[derive(PartialEq)]
+struct Options {
+    success: u8,
+    loss: u8,
+    boost: bool,
+    protect: bool,
+    /// Whether the cores pay for each of the two.
+    possible: [bool; 2],
+}
+#[derive(PartialEq)]
+struct Attempted {
+    from: Option<Slot>,
+    to: Option<Slot>,
+    enabled: bool,
+    gold: Option<u64>,
+    short: bool,
+}
+
+pub(super) struct View {
+    fusion: bool,
+    source: (Entity, Role),
+    other: Option<(Entity, Role)>,
+    top: Option<Region<Option<Slot>>>,
+    needs: Region<Needs>,
+    options: Option<Region<Options>>,
+    action: Region<Attempted>,
+    about: Region<String>,
+}
+
+fn grid(commands: &mut Commands, draw: &Draw, parent: Entity, role: Role) -> (Entity, Role) {
+    let holder = group(
+        commands,
+        parent,
+        Node {
+            width: px(165.),
+            height: percent(100.),
+            flex_shrink: 0.,
+            flex_direction: FlexDirection::Column,
+            ..default()
+        },
+    );
+    let stacks = offered(draw.state, draw.panel, role);
+    let spec = ListSpec {
+        cells: Cells::Tiles(Vec2::splat(36.)),
+        count: stacks.len(),
+        selected: chosen(&stacks, draw.panel, role),
+        remember: None,
+    };
+    let entity = list(commands, holder, spec);
+    commands
+        .entity(entity)
+        .try_insert(Grid { role, stacks })
+        .observe(fill)
+        .observe(choose);
+    let text = match (role, convergence(draw.panel.operation)) {
+        (Role::Fuse, false) => {
+            "Select an item to fuse. You need a second item of the same kind and tier, which will be consumed."
+        }
+        (Role::Fuse, true) => {
+            "Select a classification 4 item to fuse. The second item can be another classification 4 item of the same tier."
+        }
+        (Role::Partner, _) => {
+            "Select the second item. It is worn in the same place as the first one and will be consumed."
+        }
+        (Role::Donor, true) => {
+            "You can transfer the tier of a classification 4 item to another item of the same classification. To do this, you must have at least one tier 1 item that will be consumed during the transfer and additional resources. The other item will receive the tier of the consumed item."
+        }
+        (Role::Donor, false) => {
+            "You can transfer the tier of an item to another item of the same classification. To do so, you need at least a tier 2 item that will be consumed during the transfer and additional resources. The other item will receive the consumed item's tier reduced by one."
+        }
+        (Role::Receiver, _) => "Select the item to which you want to transfer the tier.",
+    };
+    hint(commands, entity, text);
+    (entity, role)
+}
+
+fn column(commands: &mut Commands, parent: Entity, width: f32) -> Entity {
+    group(
+        commands,
+        parent,
+        Node {
+            width: px(width),
+            height: percent(100.),
+            flex_shrink: 0.,
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            row_gap: px(4.),
+            ..default()
+        },
+    )
+}
+
+pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity, converging: bool) -> View {
+    let skins = draw.skins;
+    let fusion = draw.state.tab == Tab::Fusion;
+    let size = Vec2::new(465., 116.);
+    let title = if fusion {
+        "Select Item For Fusion"
+    } else {
+        "Select Items for the Transfer"
+    };
+    let upper = boxed(commands, skins, page, title, size);
+    let role = if fusion { Role::Fuse } else { Role::Donor };
+    let source = grid(commands, draw, upper, role);
+    let centre = column(commands, upper, 110.);
+    let arrows = group(
+        commands,
+        centre,
+        Node {
+            column_gap: px(8.),
+            ..default()
+        },
+    );
+    for _ in 0..3 {
+        arrow(commands, arrows, true);
+    }
+    let check = check_box(commands, skins, centre, "Convergence", converging);
+    commands.entity(check).observe(converge);
+    hint(
+        commands,
+        check,
+        if fusion {
+            "A convergence fusion always succeeds and fuses two different classification 4 items of the same tier."
+        } else {
+            "A convergence transfer does not reduce the tier of the consumed item."
+        },
+    );
+    let mut other = None;
+    let mut top = None;
+    if fusion {
+        top = Some(Region::new(column(commands, upper, 68.)));
+    } else {
+        other = Some(grid(commands, draw, upper, Role::Receiver));
+    }
+    let title = match (fusion, converging) {
+        (true, false) => "Further Items Needed For Fusion",
+        (true, true) => "Further Items Needed For Convergence Fusion",
+        (false, false) => "Transfer Requirements",
+        (false, true) => "Convergence Transfer Requirements",
+    };
+    let lower = boxed(commands, skins, page, title, size);
+    if fusion && converging {
+        other = Some(grid(commands, draw, lower, Role::Partner));
+    }
+    let needs = group(
+        commands,
+        lower,
+        Node {
+            height: percent(100.),
+            flex_shrink: 0.,
+            column_gap: px(4.),
+            ..default()
+        },
+    );
+    let options = (fusion && !converging).then(|| Region::new(column(commands, lower, 140.)));
+    arrow(commands, lower, true);
+    let action = column(commands, lower, 128.);
+    let about = description(commands, skins, page, 76.);
+    View {
+        fusion,
+        source,
+        other,
+        top,
+        needs: Region::new(needs),
+        options,
+        action: Region::new(action),
+        about: Region::new(about),
+    }
+}
+
+impl View {
+    pub fn show(
+        &mut self,
+        commands: &mut Commands,
+        draw: &Draw,
+        lists: &mut Query<(&mut List, &mut Grid)>,
+    ) {
+        let (skins, panel, state) = (draw.skins, draw.panel, draw.state);
+        for (entity, role) in std::iter::once(self.source).chain(self.other) {
+            // A list of this frame already shows the current items.
+            if let Ok((mut list, mut grid)) = lists.get_mut(entity) {
+                let stacks = offered(state, panel, role);
+                let selected = chosen(&stacks, panel, role);
+                if grid.stacks != stacks {
+                    list.show(stacks.len(), selected);
+                    grid.stacks = stacks;
+                } else if list.selected() != selected {
+                    list.select(selected);
+                }
+            }
+        }
+        let quote = state.price(panel);
+        let kept = state.item(panel.first_item);
+        let lost = state.item(panel.second_item);
+        let converging = convergence(panel.operation);
+        let target = quote.map_or_else(
+            || match (self.fusion, converging) {
+                (true, _) => kept.map(|item| item.tier.saturating_add(1)),
+                (false, true) => lost.map(|item| item.tier),
+                (false, false) => lost.map(|item| item.tier.saturating_sub(1)),
+            },
+            |quote| Some(quote.target_tier),
+        );
+        let forged = kept
+            .zip(target)
+            .map(|(item, target)| Slot::of(item, target));
+        if let Some(region) = &mut self.top {
+            let holder = region.entity;
+            region.show(commands, forged.clone(), |commands, slot| {
+                let kind = slot.is_some().then_some(Kind::Effects);
+                let entity = place(commands, skins, holder, slot.as_ref(), 64., kind);
+                hint(
+                    commands,
+                    entity,
+                    match slot {
+                        Some(slot) => format!(
+                            "{} after the fusion. Click it to see what each tier gives.",
+                            slot.name
+                        ),
+                        None => "Select an item to fuse.".into(),
+                    },
+                );
+            });
+        }
+        self.show_needs(commands, draw, lost, quote.map(|quote| quote.cost));
+        self.show_options(commands, draw, quote);
+        let gold = quote.map(|quote| quote.cost.gold);
+        let given = if self.fusion { kept } else { lost };
+        let next = Attempted {
+            from: given.map(|item| Slot::of(item, item.tier)),
+            to: forged,
+            enabled: state.tab.forges(panel.operation)
+                && !panel.forged()
+                && forge_action_enabled(panel),
+            short: gold
+                .zip(state.balance.gold)
+                .is_some_and(|(cost, owned)| cost > owned),
+            gold,
+        };
+        let holder = self.action.entity;
+        let fusion = self.fusion;
+        self.action.show(commands, next, |commands, shown| {
+            let size = Vec2::new(128., 66.);
+            let entity = plate(commands, skins, holder, Kind::Submit, size, shown.enabled);
+            commands
+                .entity(entity)
+                .entry::<Node>()
+                .and_modify(|mut node| node.column_gap = px(8.));
+            place(commands, skins, entity, shown.from.as_ref(), 34., None);
+            arrow(commands, entity, true);
+            place(commands, skins, entity, shown.to.as_ref(), 34., None);
+            hint(
+                commands,
+                entity,
+                match (fusion, shown.enabled) {
+                    (true, true) => "Click here to fuse the two items.",
+                    (true, false) => {
+                        "Select an item and have all that the fusion needs to fuse it."
+                    }
+                    (false, true) => "Click here to transfer the tier.",
+                    (false, false) => {
+                        "Select both items and have all that the transfer needs to transfer the tier."
+                    }
+                },
+            );
+            let text = shown.gold.map_or("???".into(), grouped);
+            amount(commands, skins, holder, GOLD, text, 128., shown.short, None);
+        });
+        let about = self.about.entity;
+        self.about
+            .show(commands, described(draw), |commands, text| {
+                label(commands, skins, about, text.clone(), None);
+            });
+    }
+
+    fn show_needs(
+        &mut self,
+        commands: &mut Commands,
+        draw: &Draw,
+        lost: Option<&wire::Item>,
+        cost: Option<wire::Cost>,
+    ) {
+        let (skins, state) = (draw.skins, draw.state);
+        let converging = convergence(draw.panel.operation);
+        let fusion = self.fusion;
+        // OTClient's defaults; the answered price replaces them.
+        let dust = cost.map_or(
+            match (fusion, converging) {
+                (true, true) => 130,
+                (false, true) => 160,
+                _ => 100,
+            },
+            |cost| cost.dust,
+        );
+        let cores = cost.map(|cost| cost.cores).filter(|_| !fusion);
+        let next = Needs {
+            consumed: lost.map(|item| {
+                let kept = draw.panel.first_item;
+                let count = state.items.iter().filter(|other| {
+                    other.definition_ref == item.definition_ref
+                        && other.tier == item.tier
+                        && other.handle.get() != kept
+                });
+                (Slot::of(item, item.tier), count.count())
+            }),
+            dust,
+            dust_short: state
+                .balance
+                .dust
+                .is_some_and(|owned| owned < u64::from(dust)),
+            cores,
+            cores_short: state
+                .balance
+                .cores
+                .zip(cores)
+                .is_some_and(|(owned, needed)| owned < u64::from(needed)),
+        };
+        let holder = self.needs.entity;
+        self.needs.show(commands, next, |commands, shown| {
+            let need = |commands: &mut Commands,
+                        slot: Option<&Slot>,
+                        text: String,
+                        short: bool,
+                        about: String| {
+                let field = column(commands, holder, 66.);
+                place(commands, skins, field, slot, 62., None);
+                label(commands, skins, field, text, short.then_some(SHORT));
+                hint(commands, field, about);
+            };
+            if !(fusion && converging) {
+                let (count, about) = match &shown.consumed {
+                    Some((slot, count)) => (
+                        *count,
+                        format!(
+                            "{} with tier {} will be consumed during the {}.",
+                            slot.name,
+                            slot.tier,
+                            if fusion { "fusion" } else { "transfer" }
+                        ),
+                    ),
+                    None => (0, "No item is selected yet.".into()),
+                };
+                need(
+                    commands,
+                    shown.consumed.as_ref().map(|(slot, _)| slot),
+                    format!("{count} / 1"),
+                    count == 0,
+                    about,
+                );
+            }
+            let what = if fusion { "fusion" } else { "transfer" };
+            let lacking = |short: bool| {
+                if short {
+                    " Unfortunately you do not have the needed amount."
+                } else {
+                    ""
+                }
+            };
+            need(
+                commands,
+                Some(&Slot::resource(DUST)),
+                shown.dust.to_string(),
+                shown.dust_short,
+                format!(
+                    "A {what} requires {} dust.{}",
+                    shown.dust,
+                    lacking(shown.dust_short)
+                ),
+            );
+            if !fusion {
+                let cores = shown.cores.map_or("???".into(), |cores| cores.to_string());
+                need(
+                    commands,
+                    Some(&Slot::resource(CORE)),
+                    cores.clone(),
+                    shown.cores_short,
+                    format!(
+                        "A transfer requires {cores} exalted cores.{}",
+                        lacking(shown.cores_short)
+                    ),
+                );
+            }
+        });
+    }
+
+    fn show_options(&mut self, commands: &mut Commands, draw: &Draw, quote: Option<&wire::Quote>) {
+        let (skins, panel) = (draw.skins, draw.panel);
+        let Some(region) = &mut self.options else {
+            return;
+        };
+        let answered = quote.filter(|quote| {
+            panel
+                .selection()
+                .is_some_and(|selection| selection == quote.selection)
+        });
+        let cores = draw.state.balance.cores.unwrap_or(0);
+        let left = |taken: bool| cores > u64::from(taken);
+        let next = Options {
+            success: answered.map_or(if panel.boost { 65 } else { 50 }, |quote| {
+                quote.success_percent
+            }),
+            loss: answered
+                .map(|quote| 100_u8.saturating_sub(quote.protection_percent))
+                .unwrap_or(if panel.protect { 50 } else { 100 }),
+            boost: panel.boost,
+            protect: panel.protect,
+            possible: [
+                panel.boost || left(panel.protect),
+                panel.protect || left(panel.boost),
+            ],
+        };
+        let holder = region.entity;
+        region.show(commands, next, |commands, shown| {
+            for (kind, name, value, caption, on, possible, about) in [
+                (
+                    Kind::Boost,
+                    "Success Rate:",
+                    shown.success,
+                    "Improve to 65%",
+                    shown.boost,
+                    shown.possible[0],
+                    "Use an exalted core to improve the success rate of the fusion.",
+                ),
+                (
+                    Kind::Protect,
+                    "Tier Loss:",
+                    shown.loss,
+                    "Reduce to 50%",
+                    shown.protect,
+                    shown.possible[1],
+                    "Use an exalted core to reduce the chance that the second item loses a tier when the fusion fails.",
+                ),
+            ] {
+                let option = group(
+                    commands,
+                    holder,
+                    Node {
+                        width: percent(100.),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: px(1.),
+                        ..default()
+                    },
+                );
+                hint(commands, option, about);
+                let line = |commands: &mut Commands| {
+                    group(
+                        commands,
+                        option,
+                        Node {
+                            width: percent(100.),
+                            justify_content: JustifyContent::SpaceBetween,
+                            align_items: AlignItems::Center,
+                            ..default()
+                        },
+                    )
+                };
+                let text = line(commands);
+                label(commands, skins, text, name, None);
+                let color = if on { GOOD } else { SHORT };
+                label(commands, skins, text, format!("{value}%"), Some(color));
+                let row = line(commands);
+                let entity = button(commands, skins, row, kind, caption, 98., possible);
+                if on {
+                    commands.entity(entity).try_insert(Checked);
+                }
+                amount(
+                    commands,
+                    skins,
+                    row,
+                    CORE,
+                    "1".into(),
+                    38.,
+                    !possible,
+                    None,
+                );
+            }
+        });
+    }
+}
+
+fn fill(event: On<FillCell>, grids: Query<&Grid>, skins: Res<Skins>, mut commands: Commands) {
+    let Some(stack) = grids
+        .get(event.list)
+        .ok()
+        .and_then(|grid| grid.stacks.get(event.index))
+    else {
+        return;
+    };
+    let entity = tile(
+        &mut commands,
+        &skins,
+        event.cell,
+        Tile {
+            picture: stack.slot.picture.clone(),
+            size: 32.,
+            count: u64::try_from(stack.handles.len()).unwrap_or(u64::MAX),
+            hover: hover(&stack.slot),
+            ..default()
+        },
+    );
+    tier(&mut commands, &skins, entity, stack.slot.tier);
+}
+
+fn choose(
+    event: On<ValueChange<usize>>,
+    grids: Query<&Grid>,
+    guard: ModalGuard,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
+) {
+    if !guard.allows(event.source) {
+        return;
+    }
+    let Some((role, handles)) = grids
+        .get(event.source)
+        .ok()
+        .and_then(|grid| Some((grid.role, &grid.stacks.get(event.value)?.handles)))
+    else {
+        return;
+    };
+    let Some(panel) = owner.play.as_ref().map(|play| play.link.item_forge_panel()) else {
+        return;
+    };
+    let Some(item) = handles.first().copied() else {
+        return;
+    };
+    let (first, second) = match role {
+        Role::Fuse if convergence(panel.operation) => (item, 0),
+        Role::Fuse => (item, handles.get(1).copied().unwrap_or_default()),
+        Role::Partner => (panel.first_item, item),
+        Role::Donor => (0, item),
+        Role::Receiver => (item, panel.second_item),
+    };
+    perform(&owner, &mut state, Kind::Choose(first, second));
+}
+
+/// Convergence starts with an empty choice. The box is drawn anew when it cannot change now.
+fn converge(
+    event: On<ValueChange<bool>>,
+    guard: ModalGuard,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
+) {
+    if guard.allows(event.source)
+        && !perform(&owner, &mut state, Kind::Convergence)
+        && let Some(window) = &mut state.window
+    {
+        window.rebuild();
+    }
+}

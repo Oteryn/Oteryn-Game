@@ -7,12 +7,15 @@ use bevy::{
     asset::AssetPlugin,
     picking::{
         backend::HitData,
-        events::{Pointer, PointerClick},
+        events::{Pointer, PointerClick, PointerPress},
         pointer::{Location, PointerButton, PointerId},
     },
+    ui_widgets::ValueChange,
 };
 use oteryn_client_runtime::wheel_presentation as wire;
 use oteryn_client_ui::wheel_allocation::{atelier, wheel};
+#[path = "tests/atelier_rules.rs"]
+mod atelier_rules;
 mod batch16_clicks;
 #[path = "tests/batch17_atelier.rs"]
 mod batch17_atelier;
@@ -20,6 +23,8 @@ mod batch17_atelier;
 mod batch26_workshop;
 #[path = "tests/reshape.rs"]
 mod reshape;
+#[path = "tests/window_clicks.rs"]
+mod window_clicks;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 type Fixture = (
@@ -125,6 +130,7 @@ fn fixture_with_modal(
         .insert_non_send(owner)
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     super::super::modal::install(&mut app);
+    parts::install(&mut app);
     install(&mut app);
     if let Some(display) = display {
         app.world_mut().spawn((
@@ -153,34 +159,106 @@ fn control(app: &mut App, kind: Kind) -> Result<Entity, Box<dyn std::error::Erro
     app.world_mut()
         .query::<(Entity, &Control)>()
         .iter(app.world())
-        .find_map(|(entity, c)| (c.kind == kind).then_some(entity))
-        .ok_or("control absent".into())
+        .find_map(|(entity, c)| (c.0 == kind).then_some(entity))
+        .ok_or_else(|| format!("{kind:?} absent").into())
 }
-fn click(app: &mut App, index: usize, remove: bool) -> TestResult {
-    let entity = control(app, Kind::Node(index))?;
+fn activate_kind(app: &mut App, kind: Kind) -> TestResult {
+    let entity = control(app, kind)?;
+    app.world_mut().trigger(Activate { entity });
+    app.update();
+    Ok(())
+}
+fn open_tab(app: &mut App, tab: usize) {
+    app.world_mut().resource_mut::<State>().show_tab(tab);
+    app.update();
+}
+fn texts(app: &mut App) -> Vec<String> {
+    app.world_mut()
+        .query::<&Text>()
+        .iter(app.world())
+        .map(|text| text.0.clone())
+        .collect()
+}
+fn says(app: &mut App, part: &str) -> bool {
+    texts(app).iter().any(|text| text.contains(part))
+}
+/// Reports the player's choice in the part the entity is.
+fn pick<T: Send + Sync + 'static>(app: &mut App, source: Entity, value: T) {
+    app.world_mut().trigger(ValueChange {
+        source,
+        value,
+        is_final: true,
+    });
+    app.update();
+}
+/// The preset in this row of the list, which is opened first.
+fn pick_preset(app: &mut App, row: usize) -> TestResult {
+    activate_kind(app, Kind::Information(false))?;
+    let world = app.world_mut();
+    let list = world.query_filtered::<Entity, With<List>>().single(world)?;
+    // No frame follows, so nothing asks for a preview yet.
+    app.world_mut().trigger(ValueChange {
+        source: list,
+        value: row,
+        is_final: true,
+    });
+    Ok(())
+}
+fn pointer() -> Pointer {
+    Pointer::new(
+        PointerId::Mouse,
+        Location {
+            target: bevy::camera::NormalizedRenderTarget::None {
+                width: 100,
+                height: 100,
+            },
+            position: Vec2::ZERO,
+        },
+    )
+}
+/// Puts the pointer on the middle of the slice.
+fn point_at(app: &mut App, index: usize) -> Result<Entity, Box<dyn std::error::Error>> {
+    let world = app.world_mut();
+    let (entity, mut cursor) = world
+        .query_filtered::<(Entity, &mut RelativeCursorPosition), With<Round>>()
+        .single_mut(world)?;
+    cursor.normalized = Some(round::slice_centre(index) / round::SIZE as f32 - Vec2::splat(0.5));
+    Ok(entity)
+}
+fn click(app: &mut App, index: usize, button: PointerButton) -> TestResult {
+    let entity = point_at(app, index)?;
     app.world_mut().trigger(PointerClick {
         entity,
-        pointer: Pointer::new(
-            PointerId::Mouse,
-            Location {
-                target: bevy::camera::NormalizedRenderTarget::None {
-                    width: 100,
-                    height: 100,
-                },
-                position: Vec2::ZERO,
-            },
-        ),
-        button: if remove {
-            PointerButton::Secondary
-        } else {
-            PointerButton::Primary
-        },
+        pointer: pointer(),
+        button,
         hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
         duration: std::time::Duration::ZERO,
         count: 1,
     });
     Ok(())
 }
+/// Chooses the slice with the left button and presses one of the buttons below its perks.
+fn step(app: &mut App, index: usize, change: WheelChange) -> TestResult {
+    click(app, index, PointerButton::Primary)?;
+    app.update();
+    let world = app.world_mut();
+    let entity = world
+        .query::<(Entity, &Step)>()
+        .iter(world)
+        .find_map(|(entity, step)| (step.0 == change).then_some(entity))
+        .ok_or("step absent")?;
+    world.trigger(PointerPress {
+        entity,
+        pointer: pointer(),
+        button: PointerButton::Primary,
+        hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+        count: 1,
+    });
+    Ok(())
+}
+const ADD: WheelChange = WheelChange::Add(1);
+const REMOVE: WheelChange = WheelChange::Remove(1);
+
 #[test]
 fn wheel_ignores_hidden_modals() -> TestResult {
     for display in [Display::None, Display::Flex] {
@@ -206,77 +284,51 @@ fn wheel_nodes_from_model() -> TestResult {
     let mut p = model();
     p.points[14] = 7;
     let (mut app, _commands, outbox) = fixture(p)?;
-    assert_eq!(
-        app.world_mut()
-            .query::<&Control>()
-            .iter(app.world())
-            .filter(|c| matches!(c.kind, Kind::Node(_)))
-            .count(),
-        36
-    );
-    let labels: Vec<_> = app
-        .world_mut()
-        .query::<&Text>()
-        .iter(app.world())
-        .map(|t| t.0.clone())
-        .collect();
-    assert!(
-        labels
-            .iter()
-            .any(|s| s.contains("Perk 15") && s.contains("7 / 50"))
-    );
-    assert!(
-        labels
-            .iter()
-            .any(|s| s.contains("Promotion points: 100") && s.contains("Allocated: 7"))
-    );
-    assert!(
-        !labels
-            .iter()
-            .any(|s| s == "Gem Atelier" || s == "Fragment Workshop")
-    );
+    assert!(says(&mut app, "93 / 100"), "the points that are left");
+    // The slice under the pointer names itself.
+    assert!(!says(&mut app, "Perk 15"));
+    point_at(&mut app, 14)?;
+    app.update();
+    assert!(says(&mut app, "Perk 15") && says(&mut app, "7 / 50"));
+    point_at(&mut app, 0)?;
+    app.update();
+    assert!(says(&mut app, "Perk 1") && says(&mut app, "0 / 50"));
+    assert!(!says(&mut app, "Perk 15"));
     let mut stale = panel(&app)?;
     stale.confirmed_wheel.as_mut().ok_or("wheel")?.revision += 1;
     publish(&outbox, stale);
     app.update();
-    assert_eq!(
-        app.world_mut()
-            .query::<&Control>()
-            .iter(app.world())
-            .filter(|c| matches!(c.kind, Kind::Node(_)))
-            .count(),
-        0
-    );
+    assert!(!says(&mut app, "Perk 1") && !says(&mut app, "93 / 100"));
     Ok(())
 }
 #[test]
 fn wheel_allocate_rules() -> TestResult {
     let (mut app, _commands, outbox) = fixture(model())?;
-    click(&mut app, 0, false)?;
+    step(&mut app, 0, ADD)?;
     assert_eq!(panel(&app)?.points[0], 0);
-    click(&mut app, 14, false)?;
+    step(&mut app, 14, ADD)?;
     assert_eq!(panel(&app)?.points[14], 1);
     let mut p = model();
     p.points[14] = 50;
     publish(&outbox, p);
     app.update();
-    click(&mut app, 14, false)?;
+    step(&mut app, 14, ADD)?;
     assert_eq!(panel(&app)?.points[14], 50);
-    click(&mut app, 0, false)?;
+    step(&mut app, 0, ADD)?;
     assert_eq!(panel(&app)?.points[0], 1);
     let mut p = model();
     p.points[14] = 50;
     p.points[0] = 50;
     publish(&outbox, p);
     app.update();
-    click(&mut app, 1, false)?;
+    step(&mut app, 1, ADD)?;
     assert_eq!(panel(&app)?.points[1], 0);
     let mut p = model();
     p.points[14] = 50;
     p.diagram.reply.as_mut().ok_or("reply")?.nodes[1].minimum_points = 101;
     publish(&outbox, p);
     app.update();
-    click(&mut app, 1, false)?;
+    step(&mut app, 1, ADD)?;
     assert_eq!(panel(&app)?.points[1], 0);
     let mut p = model();
     p.points[0] = 50;
@@ -286,7 +338,7 @@ fn wheel_allocate_rules() -> TestResult {
     r.nodes[1].unlock_from = vec![0];
     publish(&outbox, p);
     app.update();
-    click(&mut app, 1, false)?;
+    step(&mut app, 1, ADD)?;
     assert_eq!(panel(&app)?.points[1], 49);
     Ok(())
 }
@@ -296,27 +348,27 @@ fn wheel_remove_rules() -> TestResult {
     p.points[14] = 50;
     p.points[0] = 1;
     let (mut app, _commands, outbox) = fixture(p)?;
-    click(&mut app, 14, true)?;
+    step(&mut app, 14, REMOVE)?;
     assert_eq!(panel(&app)?.points[14], 50);
-    click(&mut app, 0, true)?;
+    step(&mut app, 0, REMOVE)?;
     assert_eq!(panel(&app)?.points[0], 0);
     let mut p = model();
     p.points[14] = 50;
     p.diagram.reply.as_mut().ok_or("reply")?.removal_permitted = false;
     publish(&outbox, p);
     app.update();
-    click(&mut app, 14, true)?;
+    step(&mut app, 14, REMOVE)?;
     assert_eq!(panel(&app)?.points[14], 50);
     let mut p = model();
     p.points[14] = 50;
     p.diagram.reply.as_mut().ok_or("reply")?.available = 1;
     publish(&outbox, p);
     app.update();
-    click(&mut app, 14, true)?;
+    step(&mut app, 14, REMOVE)?;
     assert_eq!(panel(&app)?.points[14], 49);
     publish(&outbox, model());
     app.update();
-    click(&mut app, 14, true)?;
+    step(&mut app, 14, REMOVE)?;
     assert_eq!(panel(&app)?.points[14], 0);
     Ok(())
 }
@@ -327,8 +379,7 @@ fn wheel_preset_intents() -> TestResult {
     build.points[14] = 9;
     p.preset_book.insert("Hunt", &build.build_code())?;
     let (mut app, mut commands, outbox) = fixture(p)?;
-    let select = control(&mut app, Kind::Preset("Hunt".into()))?;
-    app.world_mut().trigger(Activate { entity: select });
+    pick_preset(&mut app, 0)?;
     let mut p = panel(&app)?;
     assert_eq!(p.points[14], 9);
     assert_eq!(p.preset_fields[0], "Hunt");
@@ -340,9 +391,10 @@ fn wheel_preset_intents() -> TestResult {
     p.diagram.last = Some(request);
     publish(&outbox, p);
     app.update();
-    let save = control(&mut app, Kind::Save)?;
+    let save = control(&mut app, Kind::Apply)?;
     app.world_mut().trigger(Activate { entity: save });
     app.world_mut().trigger(Activate { entity: save });
+    app.update();
     let PlayCommand::Wheel(c) = commands.try_recv()? else {
         return Err("save command".into());
     };
@@ -406,8 +458,7 @@ fn wheel_preset_intents() -> TestResult {
     publish(&outbox, pending);
     app.update();
     assert!(commands.try_recv().is_err());
-    let save = control(&mut app, Kind::Save)?;
-    app.world_mut().trigger(Activate { entity: save });
+    activate_kind(&mut app, Kind::Apply)?;
     let PlayCommand::Wheel(c) = commands.try_recv()? else {
         return Err("reset command".into());
     };
@@ -447,22 +498,17 @@ fn wheel_shortcut_and_stale_controls_are_fenced() -> TestResult {
     assert_eq!(request.action, 0);
     publish(&outbox, model());
     app.update();
-    let stale = control(&mut app, Kind::Node(14))?;
+    // A click after the newest state counts on that state, not on the drawn one.
     let mut changed = model();
     changed.points[14] = 10;
     publish(&outbox, changed);
-    let saved = app.world().get::<Control>(stale).ok_or("control")?.clone();
-    perform(
-        app.world().non_send::<HostOwner>(),
-        app.world().resource::<State>(),
-        &saved,
-        Some(false),
-    );
-    assert_eq!(panel(&app)?.points[14], 10);
+    step(&mut app, 14, ADD)?;
+    assert_eq!(panel(&app)?.points[14], 11);
     app.update();
     app.world_mut().non_send_mut::<HostOwner>().open_graphics();
-    click(&mut app, 14, false)?;
-    assert_eq!(panel(&app)?.points[14], 10);
+    step(&mut app, 14, ADD)?;
+    click(&mut app, 14, PointerButton::Secondary)?;
+    assert_eq!(panel(&app)?.points[14], 11);
     Ok(())
 }
 #[test]
@@ -497,74 +543,104 @@ mod batch23_presets;
 mod presets_tests;
 
 #[test]
-fn wheel_has_a_reachable_gem_atelier_entry() -> TestResult {
+fn wheel_atelier_and_workshop_are_tabs_of_one_window() -> TestResult {
     let (mut app, _, _) = fixture(model())?;
-    let label = app
+    for caption in ["Wheel of Destiny", "Gem Atelier", "Fragment Workshop"] {
+        assert!(says(&mut app, caption), "{caption}");
+    }
+    let tabs = app
         .world_mut()
-        .query::<(Entity, &Text)>()
+        .query::<(&ChildOf, &Text)>()
         .iter(app.world())
-        .find_map(|(e, t)| (t.0 == "Gem Atelier / Workshop").then_some(e))
-        .ok_or("atelier entry missing")?;
-    let button = app.world().get::<ChildOf>(label).ok_or("button")?.parent();
-    app.world_mut().trigger(Activate { entity: button });
+        .filter(|(_, text)| text.0 == "Gem Atelier")
+        .map(|(parent, _)| parent.parent())
+        .collect::<Vec<_>>();
+    let [tab] = tabs[..] else {
+        return Err("one Gem Atelier tab".into());
+    };
+    app.world_mut().trigger(Activate { entity: tab });
     app.update();
-    assert!(
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|t| t.0.contains("Gem Atelier and fragment workshop"))
-    );
+    assert!(says(&mut app, "Gem Revelation"));
+    assert!(!says(&mut app, "Available Promotion Points"));
     Ok(())
 }
 
-#[test]
-fn atelier_reveal_uses_review_cancel_and_one_shot_confirm_through_bevy() -> TestResult {
-    let mut p = model();
-    p.confirmed_atelier
-        .as_mut()
-        .ok_or("atelier")?
-        .quality_quotes = vec![atelier::QualityQuote {
+fn quote() -> atelier::QualityQuote {
+    atelier::QualityQuote {
         quality: 0,
         reveal_gold: 25000,
         switch_gold: 5000,
         fragment_kind: 0,
         fragment_min: 10,
         fragment_max: 20,
-    }];
-    let (mut app, mut commands, _) = fixture(p)?;
-    let activate_label = |app: &mut App, label: &str| -> TestResult {
-        let entity = app
-            .world_mut()
-            .query::<(Entity, &Text)>()
-            .iter(app.world())
-            .find_map(|(e, t)| (t.0 == label).then_some(e))
-            .ok_or("atelier action missing")?;
-        let entity = app.world().get::<ChildOf>(entity).ok_or("button")?.parent();
-        app.world_mut().trigger(Activate { entity });
-        app.update();
-        Ok(())
-    };
-    activate_label(&mut app, "Gem Atelier / Workshop")?;
-    assert!(super::atelier::shared_button_catalogue(&mut app));
-    activate_label(&mut app, "Reveal gem")?;
-    assert!(commands.try_recv().is_err());
-    assert!(
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|t| t.0.contains("25000 gold"))
-    );
-    activate_label(&mut app, "Cancel review")?;
-    assert!(commands.try_recv().is_err());
-    activate_label(&mut app, "Reveal gem")?;
-    activate_label(&mut app, "Confirm reviewed operation")?;
+    }
+}
+fn loose_gem(id: u8, modifiers: Vec<u16>) -> atelier::GemView {
+    atelier::GemView {
+        id: [id; 16],
+        quality: 0,
+        domain: 0,
+        locked: false,
+        vessel: false,
+        modifiers,
+    }
+}
+fn mutation(
+    commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+) -> Result<atelier::Mutation, Box<dyn std::error::Error>> {
     let PlayCommand::Wheel(command) = commands.try_recv()? else {
-        return Err("reviewed atelier command".into());
+        return Err("atelier command".into());
     };
     assert_eq!(command.kind, atelier::COMMAND_TYPE_ATELIER_MUTATE);
-    let mutation = atelier::decode_mutate(&command.payload).map_err(|e| format!("{e:?}"))?;
-    assert_eq!(mutation.expected_revision, 3);
-    assert_eq!(mutation.mutation, atelier::Mutation::Reveal { quality: 0 });
+    let sent = atelier::decode_mutate(&command.payload).map_err(|e| format!("{e:?}"))?;
+    assert_eq!(sent.expected_revision, 3);
+    Ok(sent.mutation)
+}
+
+#[test]
+fn atelier_reveals_at_once_and_destroys_a_gem_once_after_yes() -> TestResult {
+    let mut p = model();
+    let atelier = p.confirmed_atelier.as_mut().ok_or("atelier")?;
+    atelier.quality_quotes = vec![quote()];
+    atelier.gems = vec![loose_gem(1, vec![48])];
+    let (mut app, mut commands, outbox) = fixture(p.clone())?;
+    open_tab(&mut app, GEMS);
+    // The price stands beside the button.
+    assert!(says(&mut app, "25k gold"));
+    let reveal = control(&mut app, Kind::Reveal(0))?;
+    app.world_mut().trigger(Activate { entity: reveal });
+    app.world_mut().trigger(Activate { entity: reveal });
+    assert_eq!(
+        mutation(&mut commands)?,
+        atelier::Mutation::Reveal { quality: 0 }
+    );
+    assert!(commands.try_recv().is_err());
+
+    publish(&outbox, p);
+    app.update();
+    let question = "Are you sure you want to destroy this gem?";
+    activate_kind(&mut app, Kind::Destroy([1; 16]))?;
+    assert!(says(&mut app, question));
+    assert!(commands.try_recv().is_err());
+    activate_caption(&mut app, "No")?;
+    app.update();
+    assert!(!says(&mut app, question));
+    assert!(commands.try_recv().is_err());
+    activate_kind(&mut app, Kind::Destroy([1; 16]))?;
+    let world = app.world_mut();
+    let yes = world
+        .query::<(&ChildOf, &Text)>()
+        .iter(world)
+        .find_map(|(parent, text)| (text.0 == "Yes").then_some(parent.parent()))
+        .ok_or("Yes")?;
+    app.world_mut().trigger(Activate { entity: yes });
+    app.world_mut().trigger(Activate { entity: yes });
+    app.update();
+    app.update();
+    assert_eq!(
+        mutation(&mut commands)?,
+        atelier::Mutation::Dismantle { gem: [1; 16] }
+    );
     assert!(commands.try_recv().is_err());
     Ok(())
 }
@@ -573,18 +649,18 @@ fn atelier_reveal_uses_review_cancel_and_one_shot_confirm_through_bevy() -> Test
 fn wheel_renders_confirmed_and_draft_perk_summary() -> TestResult {
     let mut p = model();
     let reply = p.diagram.reply.as_mut().ok_or("diagram")?;
-    reply.current = vec!["Max health +5".into()];
-    reply.draft = vec!["Max health +10".into()];
-    let (mut app, _, _) = fixture(p)?;
-    assert!(
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|text| text
-                .0
-                .contains("Current allocation configured effects:\nMax health +5")
-                && text.0.contains("Draft configured effects:\nMax health +10"))
-    );
+    reply.current = vec!["Maximum health +5".into()];
+    reply.draft = vec!["Maximum health +10".into()];
+    let mut changed = p.clone();
+    changed.points[14] = 1;
+    let (mut app, _, outbox) = fixture(p)?;
+    assert!(says(&mut app, "Maximum health +5"));
+    assert!(!says(&mut app, "Maximum health +10"));
+    // The drawn points count as soon as the server previewed them.
+    publish(&outbox, changed);
+    app.update();
+    assert!(says(&mut app, "Maximum health +10"));
+    assert!(!says(&mut app, "Maximum health +5"));
     Ok(())
 }
 
@@ -603,144 +679,26 @@ fn activate_caption(app: &mut App, caption: &str) -> TestResult {
 
 #[test]
 fn wheel_inspect_then_fill_and_empty_slice() -> TestResult {
-    let mut initial = model();
-    initial.slot = 0;
-    let (mut app, _commands, outbox) = fixture(initial)?;
-    activate_caption(&mut app, "Inspect Perk 15")?;
-    let inspected = panel(&app)?;
-    assert_eq!(inspected.slot, 14);
-    assert_eq!(inspected.points, [0; 36]);
-    activate_caption(&mut app, "Fill selected slice")?;
+    let (mut app, _commands, outbox) = fixture(model())?;
+    click(&mut app, 14, PointerButton::Primary)?;
+    app.update();
+    assert!(says(&mut app, "Conviction Perk") && says(&mut app, "Perk 15"));
+    assert_eq!(panel(&app)?.points, [0; 36], "the left button only chooses");
+    step(&mut app, 14, WheelChange::Fill)?;
     assert_eq!(panel(&app)?.points[14], 50);
     let mut full = model();
-    full.slot = 14;
     full.points[14] = 50;
     publish(&outbox, full);
     app.update();
-    activate_caption(&mut app, "Empty selected slice")?;
+    step(&mut app, 14, WheelChange::Empty)?;
     assert_eq!(panel(&app)?.points, [0; 36]);
-    Ok(())
-}
-
-#[test]
-fn atelier_filters_quality_and_locked_gems_through_buttons() -> TestResult {
-    let mut p = model();
-    let gems = &mut p.confirmed_atelier.as_mut().ok_or("atelier")?.gems;
-    let mut labels = Vec::new();
-    for (i, (quality, locked)) in [(0, true), (1, true), (0, false)].into_iter().enumerate() {
-        let gem = atelier::GemView {
-            id: [i as u8 + 1; 16],
-            quality,
-            domain: 0,
-            locked,
-            vessel: false,
-            modifiers: vec![1],
-        };
-        labels.push(oteryn_client_ui::wheel_allocation::gem_label(&gem));
-        gems.push(gem);
-    }
-    let (mut app, _commands, _) = fixture(p)?;
-    activate_caption(&mut app, "Gem Atelier / Workshop")?;
-    activate_caption(&mut app, "Quality filter: All")?;
-    activate_caption(&mut app, "Show only locked gems")?;
-    let shown = app
-        .world_mut()
-        .query::<&Text>()
-        .iter(app.world())
-        .map(|text| &text.0)
-        .collect::<Vec<_>>();
-    assert!(shown.contains(&&labels[0]));
-    assert!(!shown.contains(&&labels[1]));
-    assert!(!shown.contains(&&labels[2]));
-    Ok(())
-}
-
-#[test]
-fn wheel_opens_installed_gem_and_its_workshop_modifier() -> TestResult {
-    use oteryn_client_runtime::gem_presentation as wire;
-    let mut p = model();
-    p.confirmed_atelier
-        .as_mut()
-        .ok_or("atelier")?
-        .gems
-        .push(atelier::GemView {
-            id: [1; 16],
-            quality: 0,
-            domain: 1,
-            locked: false,
-            vessel: true,
-            modifiers: vec![9],
-        });
-    p.gems.reply = Some(wire::Reply {
-        request: wire::Request {
-            nonce: 4,
-            revision: 3,
-        },
-        catalogue: "fixture".into(),
-        vocation: "knight".into(),
-        grades_current: true,
-        qualified_gems: vec![[1; 16]],
-        modifiers: vec![wire::Modifier {
-            kind: 0,
-            id: 9,
-            name: "Fire Resistance".into(),
-            effects: vec![wire::Effect {
-                name: "Resistance".into(),
-                target: "Fire".into(),
-                unit: 0,
-                values: [1000, 2000, 3000, 4000],
-            }],
-        }],
-    });
-    let mut waiting = p.clone();
-    waiting.gems.pending = Some(wire::Request {
-        nonce: 5,
-        revision: 3,
-    });
-    let (mut waiting_app, _commands, _) = fixture(waiting)?;
-    activate_caption(&mut waiting_app, "Inspect gem in vessel 2")?;
-    assert!(
-        !waiting_app
-            .world_mut()
-            .query::<&Text>()
-            .iter(waiting_app.world())
-            .any(|t| t.0 == "Back to Wheel"),
-        "a pending request cannot open the wrong gem"
-    );
-    let (mut app, _commands, _) = fixture(p)?;
-    activate_caption(&mut app, "Inspect gem in vessel 2")?;
-    assert_eq!(panel(&app)?.vessel_slot, 1);
-    assert_eq!(panel(&app)?.gem, Some([1; 16]));
-    activate_caption(&mut app, "Workshop: Fire Resistance")?;
-    assert_eq!(panel(&app)?.modifier, Some((0, 9)));
-    activate_caption(&mut app, "Show only in-vessel modifiers")?;
-    activate_caption(&mut app, "Workshop kind: All")?;
-    activate_caption(&mut app, "Fire Resistance")?;
-    activate_caption(&mut app, "Workshop kind: Basic")?;
-    assert!(
-        !app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|t| t.0 == "Fire Resistance" || t.0 == "Workshop: Fire Resistance")
-    );
-    let mut fields = app
-        .world_mut()
-        .query_filtered::<&mut bevy::text::EditableText, With<super::atelier::ModifierSearch>>();
-    fields
-        .single_mut(app.world_mut())?
-        .editor_mut()
-        .set_text("unknown modifier");
-    activate_caption(&mut app, "Apply modifier search")?;
-    assert!(
-        panel(&app)?.gem.is_none(),
-        "detail selection must follow filtered rows"
-    );
-    assert!(
-        !app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|t| t.0 == "Lock / unlock gem")
-    );
+    // The right button does both.
+    publish(&outbox, model());
+    app.update();
+    click(&mut app, 14, PointerButton::Secondary)?;
+    assert_eq!(panel(&app)?.points[14], 50);
+    click(&mut app, 14, PointerButton::Secondary)?;
+    assert_eq!(panel(&app)?.points, [0; 36]);
     Ok(())
 }
 
@@ -780,8 +738,9 @@ fn wheel_vessel_preset_restores_numbered_slot_through_replace_command() -> TestR
     p.confirmed_atelier.as_mut().ok_or("atelier")?.gems[0].vessel = false;
     p.preset_book.insert("Raid", &saved)?;
     let (mut app, mut commands, _) = fixture(p)?;
-    activate_caption(&mut app, "Raid")?;
-    activate_caption(&mut app, "Apply preset to vessel 7")?;
+    pick_preset(&mut app, 0)?;
+    app.update();
+    activate_caption(&mut app, "Vessel 7")?;
     let PlayCommand::Wheel(cmd) = commands.try_recv()? else {
         return Err("replace command".into());
     };
@@ -796,15 +755,15 @@ fn wheel_reports_gem_points_separately_from_ring_unlock_points() -> TestResult {
     let (mut app, _, outbox) = fixture(p)?;
     outbox.bevy_hud_skills_fixture()?;
     app.update();
-    assert!(app.world_mut().query::<&Text>().iter(app.world()).any(|t| {
-        t.0.contains("Level points: 0") && t.0.contains("Task and pilgrimage points: 100")
-    }));
-    assert!(
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|t| t.0.contains("Gem grade bonuses: 5"))
-    );
+    let hints: Vec<_> = app
+        .world_mut()
+        .query::<&parts::HoverText>()
+        .iter(app.world())
+        .map(|hint| hint.0.clone())
+        .collect();
+    for part in ["Level: 0", "Tasks and pilgrimage: 100", "Enhanced mods: 5"] {
+        assert!(hints.iter().any(|hint| hint.contains(part)), "{part}");
+    }
     Ok(())
 }
 
@@ -829,7 +788,8 @@ fn loading_a_saved_empty_legacy_vessel_clears_only_the_draft() -> TestResult {
             modifiers: vec![1],
         });
     let (mut app, _commands, _) = fixture(p)?;
-    activate_caption(&mut app, "Empty vessels")?;
+    pick_preset(&mut app, 0)?;
+    app.update();
     let result = panel(&app)?;
     assert_eq!(result.vessels, [None; 4]);
     assert_eq!(
@@ -845,130 +805,3 @@ fn loading_a_saved_empty_legacy_vessel_clears_only_the_draft() -> TestResult {
 
 #[path = "tests_receipts.rs"]
 mod receipts;
-
-#[test]
-fn expired_gem_review_closes_once_without_a_quote_loop() -> TestResult {
-    use oteryn_client_runtime::{
-        gem_presentation as gem_wire,
-        raw_feature::{CommandStatus, GatedCommandResult},
-    };
-    fn answer(
-        app: &App,
-        commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
-        outbox: &Outbox,
-    ) -> Result<usize, Box<dyn std::error::Error>> {
-        let mut quotes = 0;
-        while let Ok(command) = commands.try_recv() {
-            let PlayCommand::Feature(command) = command else {
-                return Err("only gem quotes are expected".into());
-            };
-            assert_eq!((command.capability, command.kind), (148, 6121));
-            quotes += 1;
-            let reply = gem_wire::Reply {
-                grades_current: true,
-                qualified_gems: vec![],
-                request: gem_wire::Request::decode(&command.payload).ok_or("request")?,
-                catalogue: "test@revision".into(),
-                vocation: "knight".into(),
-                modifiers: vec![gem_wire::Modifier {
-                    kind: 0,
-                    id: 48,
-                    name: "Capacity".into(),
-                    effects: vec![gem_wire::Effect {
-                        name: "Capacity".into(),
-                        target: String::new(),
-                        unit: 1,
-                        values: [500000, 550000, 600000, 750000],
-                    }],
-                }],
-            };
-            let mut state = panel(app)?;
-            oteryn_client_ui::wheel_allocation::gems::apply(
-                &mut state,
-                &command,
-                &GatedCommandResult {
-                    command_id: 1,
-                    server_sequence: 1,
-                    status: CommandStatus::Accepted,
-                    payload: reply.encode().ok_or("encode")?,
-                },
-            );
-            outbox.bevy_wheel_state(state);
-        }
-        Ok(quotes)
-    }
-    fn captions(app: &mut App) -> Vec<(Entity, String)> {
-        app.world_mut()
-            .query::<(Entity, &Text)>()
-            .iter(app.world())
-            .map(|(entity, text)| (entity, text.0.clone()))
-            .collect()
-    }
-    let mut p = model();
-    p.gems.selected = true;
-    p.confirmed_atelier
-        .as_mut()
-        .ok_or("atelier")?
-        .quality_quotes = vec![atelier::QualityQuote {
-        quality: 0,
-        reveal_gold: 25000,
-        switch_gold: 5000,
-        fragment_kind: 0,
-        fragment_min: 10,
-        fragment_max: 20,
-    }];
-    let (mut app, mut commands, outbox) = fixture(p)?;
-    activate_caption(&mut app, "Gem Atelier / Workshop")?;
-    app.update();
-    assert_eq!(answer(&app, &mut commands, &outbox)?, 1);
-    app.update();
-    activate_caption(&mut app, "Reveal gem")?;
-    let mut state = panel(&app)?;
-    state.gems.review.as_mut().ok_or("review")?.expires = std::time::Instant::now();
-    outbox.bevy_wheel_state(state);
-
-    let mut quotes = 0;
-    for _ in 0..3 {
-        app.update();
-        quotes += answer(&app, &mut commands, &outbox)?;
-    }
-    let settled = captions(&mut app);
-    for _ in 0..5 {
-        app.update();
-        quotes += answer(&app, &mut commands, &outbox)?;
-    }
-    assert!(quotes <= 1, "one expiry asked for {quotes} quotes");
-    assert_eq!(
-        captions(&mut app),
-        settled,
-        "an unchanged Atelier keeps its window"
-    );
-    assert!(panel(&app)?.gems.review.is_none());
-    assert!(
-        settled
-            .iter()
-            .any(|(_, text)| text.contains("The review expired"))
-    );
-
-    activate_caption(&mut app, "Reveal gem")?;
-    assert!(panel(&app)?.gems.review.is_some());
-    activate_caption(&mut app, "Cancel review")?;
-    app.update();
-    assert!(
-        !captions(&mut app)
-            .iter()
-            .any(|(_, text)| text.contains("The review expired")),
-        "a new review replaces the expiry notice"
-    );
-    activate_caption(&mut app, "Reveal gem")?;
-    activate_caption(&mut app, "Confirm reviewed operation")?;
-    let PlayCommand::Wheel(command) = commands.try_recv()? else {
-        return Err("reviewed atelier command".into());
-    };
-    let mutation = atelier::decode_mutate(&command.payload).map_err(|e| format!("{e:?}"))?;
-    assert_eq!(
-        (mutation.expected_revision, mutation.mutation),
-        (3, atelier::Mutation::Reveal { quality: 0 })
-    );
-    Ok(())
-}

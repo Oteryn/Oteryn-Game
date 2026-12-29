@@ -20,6 +20,9 @@ mod batch17_perk;
 mod batch26_shape;
 #[path = "batch30_filters.rs"]
 mod batch30_filters;
+#[path = "press_tests.rs"]
+mod press;
+use press::{bars, chosen, click, control, says, show_shaping};
 #[path = "options_forget_tests.rs"]
 mod options_forget;
 #[path = "poll_click_tests.rs"]
@@ -28,6 +31,8 @@ mod poll_click;
 mod rank_max;
 #[path = "recovery_controls_tests.rs"]
 mod recovery_controls;
+#[path = "window_clicks.rs"]
+mod window_clicks;
 
 type Result = std::result::Result<(), Box<dyn std::error::Error>>;
 type Fixture = (
@@ -140,19 +145,9 @@ fn shell_with_preferences(
     .insert_non_send(owner)
     .add_systems(Startup, crate::bevy_shell::ui::setup);
     super::super::modal::install(&mut app);
+    parts::install(&mut app);
     install(&mut app);
     Ok(app)
-}
-fn click(app: &mut App, kind: impl Fn(Kind) -> bool) -> Result {
-    let entity = app
-        .world_mut()
-        .query::<(Entity, &Control)>()
-        .iter(app.world())
-        .find(|(_, control)| kind(control.kind))
-        .map(|(entity, _)| entity)
-        .ok_or("control")?;
-    app.world_mut().trigger(Activate { entity });
-    Ok(())
 }
 fn texts(app: &mut App) -> Vec<String> {
     app.world_mut()
@@ -181,28 +176,31 @@ impl crate::play::PlayLink {
 #[test]
 fn proficiency_weapon_list() -> Result {
     let (mut app, mut commands, _) = app()?;
-    let labels = texts(&mut app);
-    assert!(labels.iter().any(|label| label.contains("Sword")
-        && label.contains("Level 1")
-        && label.contains("150 / 400 XP")));
-    assert!(labels.iter().any(|label| label.contains("Axe")
-        && label.contains("Level 0")
-        && label.contains("0 / 300 XP")));
-    let bars: Vec<_> = app
-        .world_mut()
-        .query_filtered::<&Node, With<Progress>>()
-        .iter(app.world())
-        .map(|node| node.width)
-        .collect();
-    assert!(bars.contains(&Val::Percent(37.)));
-    assert!(bars.contains(&Val::Percent(0.)));
+    // The list has the weapon with the most experience first, and the window opens with it.
+    assert_eq!(app.world().resource::<State>().order, [0, 1]);
+    for line in [
+        "Sword",
+        "150 / 200",
+        "50 XP for next level",
+        "Critical hit +1%",
+    ] {
+        assert!(says(&mut app, line), "{line}");
+    }
+    let shown = bars(&mut app);
+    // One bar for each level, in percent, and one for the way to mastery.
+    assert_eq!(shown.len(), 8);
+    for bar in [(100, 100), (50, 100), (0, 100), (150, 400)] {
+        assert!(shown.contains(&bar), "{bar:?} in {shown:?}");
+    }
+    click(&mut app, |kind| matches!(kind, Kind::Weapon(1)))?;
+    app.update();
+    for line in ["Axe", "0 / 100", "100 XP for next level"] {
+        assert!(says(&mut app, line), "{line}");
+    }
+    assert!(bars(&mut app).contains(&(0, 300)));
     click(&mut app, |kind| matches!(kind, Kind::Weapon(0)))?;
     app.update();
-    assert!(
-        texts(&mut app)
-            .iter()
-            .any(|label| label.contains("Critical hit +1%"))
-    );
+    assert!(says(&mut app, "Critical hit +1%"));
     assert!(
         commands.try_recv().is_err(),
         "selection must not invent a shaping query without capability 448"
@@ -315,7 +313,7 @@ fn proficiency_reopen_restarts_catalogue_after_all_pages() -> Result {
     last.entries[0].name = "Club".into();
     publish(&outbox, &last)?;
     app.update();
-    assert!(texts(&mut app).iter().any(|text| text.contains("Club")));
+    assert!(app.world().resource::<State>().order.contains(&2), "Club");
     click(&mut app, |kind| matches!(kind, Kind::Close))?;
     app.update();
     let key = oteryn_input_actions::NormalizedInputEvent::Key {
@@ -353,11 +351,12 @@ fn proficiency_poll_preserves_panes_scroll_and_focused_control() -> Result {
         .iter(app.world())
         .collect();
     let weapon = app
-        .world_mut()
-        .query::<(Entity, &Control)>()
-        .iter(app.world())
-        .find_map(|(id, c)| matches!(c.kind, Kind::Weapon(0)).then_some(id))
-        .ok_or("weapon")?;
+        .world()
+        .resource::<State>()
+        .window
+        .as_ref()
+        .ok_or("window")?
+        .list();
     app.world_mut()
         .resource_mut::<InputFocus>()
         .set(weapon, FocusCause::Navigated);
@@ -379,15 +378,11 @@ fn proficiency_poll_preserves_panes_scroll_and_focused_control() -> Result {
         );
     }
     assert!(
-        app.world().get::<Control>(weapon).is_some(),
+        app.world().get::<List>(weapon).is_some(),
         "focused control replaced"
     );
     assert_eq!(app.world().resource::<InputFocus>().get(), Some(weapon));
-    assert!(
-        texts(&mut app)
-            .iter()
-            .any(|text| text.contains("175 / 400 XP"))
-    );
+    assert!(bars(&mut app).contains(&(175, 400)));
     Ok(())
 }
 
@@ -401,14 +396,8 @@ fn proficiency_preview_does_not_commit_and_close_offers_discard() -> Result {
     app.update();
     click(&mut app, |kind| matches!(kind, Kind::Close))?;
     app.update();
-    let label = app
-        .world_mut()
-        .query::<(Entity, &Text)>()
-        .iter(app.world())
-        .find_map(|(e, t)| (t.0 == "Discard draft and close").then_some(e))
-        .ok_or("discard action missing")?;
-    let entity = app.world().get::<ChildOf>(label).ok_or("parent")?.parent();
-    app.world_mut().trigger(Activate { entity });
+    assert!(says(&mut app, "Would you like to save your perks?"));
+    click(&mut app, |kind| matches!(kind, Kind::DiscardClose))?;
     app.update();
     assert!(commands.try_recv().is_err());
     assert!(
@@ -469,12 +458,7 @@ fn proficiency_applies_a_reviewed_build_only_after_each_server_confirmation() ->
         }
         assert!(commands.try_recv().is_err());
     }
-    assert!(
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|t| t.0 == "Draft confirmed by the server.")
-    );
+    assert!(says(&mut app, draft::SAVED));
     Ok(())
 }
 
@@ -609,9 +593,7 @@ fn proficiency_recovery_notice_survives_redraws(
     app.update();
     assert!(visible(&mut app), "after the progress reply (641)");
 
-    let mut search = app
-        .world_mut()
-        .query_filtered::<&mut bevy::text::EditableText, With<Search>>();
+    let mut search = app.world_mut().query::<&mut bevy::text::EditableText>();
     *search.single_mut(app.world_mut())? = bevy::text::EditableText::new("sword");
     app.update();
     assert_eq!(app.world().resource::<State>().search, "sword");
@@ -665,28 +647,29 @@ fn proficiency_shapes_slot_through_modify_rank_reshape_and_confirmed_clear() -> 
     let mut revision = 9;
     reply(&outbox, 2, shaping_state(revision)?);
     app.update();
-    let shown = texts(&mut app);
-    assert!(shown.iter().any(|text| text == "Shaping (revision 9)"));
-    assert!(
-        shown
-            .iter()
-            .any(|text| text.contains("Slot 1: level 1, rank 1") && text.contains("Attack +10"))
-    );
-    assert!(shown.iter().any(|text| text.contains("Orbs: 2")));
+    show_shaping(&mut app)?;
+    for line in [
+        "Shapes level 1",
+        "Rank 1 of 10",
+        "Now: Attack +1",
+        "Highest rank: Attack +10",
+        "You carry 2 orbs.",
+    ] {
+        assert!(says(&mut app, line), "{line}");
+    }
+    assert!(chosen(&mut app, |kind| kind == Kind::Slot(1)));
     click(&mut app, |kind| matches!(kind, Kind::Slot(2)))?;
     assert!(commands.try_recv().is_err(), "selecting a slot is local");
     app.update();
-    assert!(texts(&mut app).iter().any(|text| text == "> Slot 2: empty"));
+    assert!(chosen(&mut app, |kind| kind == Kind::Slot(2)));
+    assert!(says(&mut app, "Empty"));
     click(&mut app, |kind| matches!(kind, Kind::Slot(1)))?;
     app.update();
     click(&mut app, |kind| matches!(kind, Kind::Offer(2)))?;
     assert!(commands.try_recv().is_err(), "choosing an offer is local");
     app.update();
-    assert!(
-        texts(&mut app)
-            .iter()
-            .any(|text| text == "Chosen: Offer 3: Health +2")
-    );
+    assert!(chosen(&mut app, |kind| kind == Kind::Offer(2)));
+    assert!(control(&mut app, |kind| kind == Kind::Offer(3)).is_none());
     type Matcher = fn(Kind) -> bool;
     let steps: [(Matcher, ModificationOperation); 7] = [
         (
@@ -727,11 +710,10 @@ fn proficiency_shapes_slot_through_modify_rank_reshape_and_confirmed_clear() -> 
                 "Clear first asks for confirmation"
             );
             app.update();
-            assert!(
-                texts(&mut app)
-                    .iter()
-                    .any(|text| text == "Confirm clear (40 clear dust)")
-            );
+            assert!(says(
+                &mut app,
+                "Do you want to clear slot 1? This costs 40 dust."
+            ));
         }
         click(&mut app, target)?;
         let sent = command(&outbox, &mut commands)?;
@@ -761,11 +743,7 @@ fn proficiency_shapes_slot_through_modify_rank_reshape_and_confirmed_clear() -> 
             .encode(),
         );
         app.update();
-        assert!(
-            texts(&mut app)
-                .iter()
-                .any(|text| text.contains("Modification: Accepted"))
-        );
+        assert!(says(&mut app, wording::ACCEPTED));
         // The accepted change invalidates the projection; the window re-reads committed state.
         let refresh = command(&outbox, &mut commands)?;
         assert_eq!(refresh.kind, 732);
@@ -773,11 +751,9 @@ fn proficiency_shapes_slot_through_modify_rank_reshape_and_confirmed_clear() -> 
         reply(&outbox, sequence + 1, shaping_state(revision)?);
         sequence += 2;
         app.update();
-        assert!(
-            texts(&mut app)
-                .iter()
-                .any(|text| *text == format!("Shaping (revision {revision})"))
-        );
+        let shown = app.world().resource::<State>().snapshot.as_ref();
+        let shaping = shown.and_then(|panel| panel.shaping.as_ref());
+        assert_eq!(shaping.map(|shaping| shaping.revision), Some(revision));
     }
     Ok(())
 }
@@ -965,7 +941,7 @@ fn close_feedback_is_localized(refresh: bool) -> Result {
     let source = "Waiting for the server";
     let german = translate(Language::De, source);
     assert_ne!(german, source);
-    assert!(texts(&mut app).iter().any(|text| text == german));
+    assert!(says(&mut app, german));
     Ok(())
 }
 

@@ -216,6 +216,7 @@ async fn exercise() -> Result {
     }
     assert_eq!(link(&app)?.weapon_proficiency_panel().shaping, Some(state));
     app.update();
+    show_shaping(&mut app)?;
 
     for (slot, disabled) in [(1, false), (2, true)] {
         if link(&app)?.weapon_proficiency_panel().slot != slot {

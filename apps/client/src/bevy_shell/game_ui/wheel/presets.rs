@@ -1,128 +1,493 @@
-//! Named point builds use the retained local store; importing never applies to the server.
-use super::*;
-use crate::bevy_shell::pending_text::editing;
-use bevy::{input_focus::tab_navigation::TabIndex, text::EditableText, ui_widgets::TextInput};
+//! The preset list and its dialogs. A preset is a file of this computer: loading one changes
+//! the drawn points only, and OK or Apply sends them.
+use super::{
+    parts::{FillCell, SearchSpec, check_box, search},
+    shell::{SHORT, button, group, label},
+    *,
+};
+use bevy::{input_focus::tab_navigation::TabGroup, ui::Checked, ui_widgets::ValueChange};
 use oteryn_client_ui_bevy as source;
 
-#[derive(Component)]
-pub(super) struct Field(pub usize);
-#[derive(Component)]
-pub(super) struct Action {
-    pub key: Key,
-    pub index: usize,
+/// Over the window and under its questions.
+const LAYER: GlobalZIndex = GlobalZIndex(300);
+const EMPTY: usize = 0;
+const COPY: usize = 1;
+const IMPORT: usize = 2;
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Action {
+    New,
+    Import,
+    Rename,
+    Delete,
+    /// The drawn points into the current preset.
+    Save,
+    Export,
+    /// The clipboard takes this line of the export dialog.
+    Copy(usize),
+    Accept,
+    Cancel,
 }
-pub(super) fn render(
-    commands: &mut Commands,
-    skins: &Skins,
-    parent: Entity,
-    key: Key,
-    panel: &WheelPanel,
-    fields: &[String; 2],
-    ready: bool,
-) {
-    for (index, caption) in [
-        oteryn_client_ui::tr!("Preset name"),
-        oteryn_client_ui::tr!("Build code or URL (select and copy / paste)"),
-    ]
-    .into_iter()
-    .enumerate()
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Task {
+    New,
+    Rename,
+    Export,
+}
+pub(super) struct Dialog {
+    pub root: Entity,
+    task: Task,
+    name: String,
+    code: String,
+    source: usize,
+    /// The preset that is renamed or copied.
+    current: String,
+    choices: Vec<(usize, Entity)>,
+    field: Option<Entity>,
+    /// The lines of the export dialog.
+    codes: Vec<String>,
+    buttons: Region<bool>,
+    hint: Region<String>,
+}
+
+fn copied(dialog: &Dialog) -> NewWheelPreset {
+    match dialog.source {
+        COPY => NewWheelPreset::Copy(dialog.current.clone()),
+        IMPORT => NewWheelPreset::Code(dialog.code.clone()),
+        _ => NewWheelPreset::Empty,
+    }
+}
+/// Why the dialog cannot be accepted yet.
+fn refusal(dialog: &Dialog, link: &PlayLink, panel: &WheelPanel) -> Option<&'static str> {
+    if dialog.task == Task::Export {
+        return None;
+    }
+    let name = dialog.name.trim();
+    if name.chars().count() < 2
+        || name.len() > 64
+        || (panel.preset_book.0.contains_key(name)
+            && (dialog.task == Task::New || name != dialog.current))
     {
-        widgets::label(commands, skins, parent, caption);
-        text_field(commands, skins, parent, Field(index), &fields[index]);
+        return Some("Preset names must be unique and have at least two letters.");
     }
-    let selected = panel.preset_book.0.contains_key(&panel.preset_fields[0]);
-    for (index, caption) in [
-        (0, oteryn_client_ui::tr!("Save named build")),
-        (6, oteryn_client_ui::tr!("Rename selected")),
-        (2, oteryn_client_ui::tr!("Delete selected")),
-        (3, oteryn_client_ui::tr!("Export code")),
-        (4, oteryn_client_ui::tr!("Export URL")),
-        (7, oteryn_client_ui::tr!("Export Tibia code")),
-        (5, oteryn_client_ui::tr!("Import code / URL")),
-    ] {
-        let entity = widgets::action_button(
-            commands,
-            skins,
-            parent,
-            caption,
-            ready && (!matches!(index, 2 | 6) || selected),
-        );
-        commands
-            .entity(entity)
-            .try_insert(Action { key, index })
-            .observe(activate);
-    }
-    widgets::label(
-        commands,
-        skins,
-        parent,
-        oteryn_client_ui::tr!(
-            "Save named build replaces the same name. Loaded points are a proposal; Save applies them. Codes contain points only."
-        ),
-    );
+    (dialog.task == Task::New && dialog.source == IMPORT && !link.wheel_code_valid(&dialog.code))
+        .then_some("The code does not match a valid Wheel of Destiny.")
 }
-pub(super) fn text_field(
+
+pub(super) fn act(
     commands: &mut Commands,
     skins: &Skins,
-    parent: Entity,
-    field: impl Component,
-    value: &str,
+    link: &PlayLink,
+    state: &mut State,
+    action: Action,
 ) {
-    let entity = commands
+    let panel = link.wheel_panel();
+    let current = panel.preset_fields[0].clone();
+    let known = panel.preset_book.0.contains_key(&current);
+    match action {
+        Action::New | Action::Import => {
+            let source = if action == Action::Import {
+                IMPORT
+            } else if known {
+                COPY
+            } else {
+                EMPTY
+            };
+            let copy = known.then_some(current);
+            open(commands, skins, state, Task::New, copy, source, Vec::new());
+        }
+        Action::Rename if known => {
+            open(
+                commands,
+                skins,
+                state,
+                Task::Rename,
+                Some(current),
+                EMPTY,
+                Vec::new(),
+            );
+        }
+        Action::Delete if known && panel.preset_book.0.len() > 1 => {
+            if let Some(root) = state.window.as_ref().map(|window| window.root) {
+                let message = format!("Do you really want to delete the preset '{current}'?");
+                let asking = commands
+                    .spawn((Asked::DeletePreset(current), ChildOf(root)))
+                    .observe(answered)
+                    .id();
+                parts::ask(commands, skins, asking, "Delete Preset", &message);
+            }
+        }
+        Action::Save if known => {
+            link.wheel_preset_bound(&panel, 0, [current, String::new()]);
+        }
+        Action::Export => {
+            let code = panel.build_code();
+            let url = code.replacen("OW1:", "oteryn://wheel/v1/", 1);
+            let mut codes = vec![code, url];
+            // Only some vocations have a code of the other format.
+            if link.wheel_preset_bound(&panel, 7, [current, String::new()]) {
+                let other = link.wheel_panel().preset_fields[1].clone();
+                if !other.is_empty() {
+                    codes.push(other);
+                }
+            }
+            open(commands, skins, state, Task::Export, None, EMPTY, codes);
+        }
+        Action::Accept => {
+            let Some(dialog) = &state.dialog else {
+                return;
+            };
+            if refusal(dialog, link, &panel).is_some() {
+                return;
+            }
+            let name = dialog.name.trim();
+            let done = match dialog.task {
+                Task::New => link.wheel_new_preset(name, &copied(dialog)),
+                Task::Rename => {
+                    name == dialog.current
+                        || (current == dialog.current
+                            && link.wheel_preset_bound(&panel, 6, [name.into(), String::new()]))
+                }
+                Task::Export => true,
+            };
+            if done {
+                close(commands, state);
+            }
+        }
+        Action::Cancel => close(commands, state),
+        // The clipboard belongs to `activate`; the rest has no preset to act on.
+        Action::Copy(_) | Action::Rename | Action::Delete | Action::Save => {}
+    }
+}
+
+fn close(commands: &mut Commands, state: &mut State) {
+    if let Some(dialog) = state.dialog.take() {
+        commands.entity(dialog.root).try_despawn();
+    }
+}
+
+fn open(
+    commands: &mut Commands,
+    skins: &Skins,
+    state: &mut State,
+    task: Task,
+    current: Option<String>,
+    source: usize,
+    codes: Vec<String>,
+) {
+    close(commands, state);
+    let (title, height) = match task {
+        Task::New => ("New Preset", 225.),
+        Task::Rename => ("Rename Preset", 135.),
+        Task::Export => ("Export Preset", 200.),
+    };
+    let root = commands
         .spawn((
-            field,
-            TextInput,
-            EditableText::new(value),
-            source::font(skins.font.clone(), false),
-            TextColor(source::TEXT_COLOR),
-            bevy::text::TextCursorStyle::default(),
-            TabIndex(0),
+            GameModal,
+            Name::new(title),
+            LAYER,
+            TabGroup {
+                order: 3,
+                modal: true,
+            },
             Node {
+                position_type: PositionType::Absolute,
                 width: percent(100.),
-                min_height: px(26.),
+                height: percent(100.),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
                 ..default()
             },
-            BackgroundColor(Color::srgb(0.1, 0.1, 0.1)),
         ))
         .id();
-    commands.entity(parent).add_child(entity);
-}
-fn activate(
-    event: On<Activate>,
-    actions: Query<&Action>,
-    fields: Query<(&Field, &EditableText)>,
-    guard: ModalGuard,
-    owner: NonSend<HostOwner>,
-    state: Res<State>,
-) {
-    let Ok(action) = actions.get(event.entity) else {
-        return;
+    let frame = commands
+        .spawn((
+            crate::bevy_shell::window_drag::DraggableDialog,
+            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
+            Node {
+                width: px(625.),
+                min_height: px(height),
+                padding: UiRect {
+                    left: px(16.),
+                    right: px(16.),
+                    top: px(28.),
+                    bottom: px(12.),
+                },
+                flex_direction: FlexDirection::Column,
+                row_gap: px(6.),
+                ..default()
+            },
+            ChildOf(root),
+        ))
+        .id();
+    source::dialog_caption(commands, frame, title, skins.font.clone());
+    let mut choices = Vec::new();
+    let mut field = None;
+    let name = match (&current, task) {
+        (Some(current), Task::Rename) => current.clone(),
+        _ => String::new(),
     };
-    let Some((key, expected)) = &state.snapshot else {
-        return;
-    };
-    if !guard.allows(event.entity)
-        || action.key != *key
-        || key.generation != owner.generation()
-        || owner.modal_active()
-    {
-        return;
+    if task == Task::Export {
+        for (index, code) in codes.iter().enumerate() {
+            let caption = ["Export code", "URL", "Tibia code"];
+            label(commands, skins, frame, caption[index.min(2)], None);
+            let row = group(
+                commands,
+                frame,
+                Node {
+                    width: percent(100.),
+                    column_gap: px(5.),
+                    ..default()
+                },
+            );
+            search(
+                commands,
+                skins,
+                row,
+                SearchSpec {
+                    text: code,
+                    width: px(530.),
+                    max: 2048,
+                    ..default()
+                },
+            );
+            let kind = Kind::Preset(Action::Copy(index));
+            button(commands, skins, row, kind, "Copy", 43., true);
+        }
+    } else {
+        label(commands, skins, frame, "Preset name:", None);
+        let spec = SearchSpec {
+            text: &name,
+            max: 64,
+            ..default()
+        };
+        let entity = search(commands, skins, frame, spec);
+        commands
+            .entity(entity)
+            .try_insert(Name::new("Preset name"))
+            .observe(named);
+        field = Some(entity);
     }
+    if task == Task::New {
+        let mut rows = vec![(EMPTY, "Use empty Wheel of Destiny".to_owned())];
+        if let Some(current) = &current {
+            rows.push((COPY, format!("Copy preset '{current}'")));
+        }
+        rows.push((IMPORT, "Import".into()));
+        for (index, caption) in rows {
+            let row = check_box(commands, skins, frame, &caption, index == source);
+            commands.entity(row).observe(
+                move |_: On<ValueChange<bool>>, mut state: ResMut<State>| {
+                    if let Some(dialog) = &mut state.dialog {
+                        dialog.source = index;
+                    }
+                },
+            );
+            choices.push((index, row));
+        }
+        let spec = SearchSpec {
+            max: 2048,
+            ..default()
+        };
+        let entity = search(commands, skins, frame, spec);
+        commands
+            .entity(entity)
+            .try_insert(Name::new("Preset code"))
+            .observe(coded);
+    }
+    let foot = group(
+        commands,
+        frame,
+        Node {
+            width: percent(100.),
+            flex_grow: 1.,
+            align_items: AlignItems::End,
+            column_gap: px(5.),
+            ..default()
+        },
+    );
+    let part = |commands: &mut Commands, flex_grow| {
+        group(
+            commands,
+            foot,
+            Node {
+                flex_grow,
+                column_gap: px(5.),
+                ..default()
+            },
+        )
+    };
+    let hint = part(commands, 1.);
+    let buttons = part(commands, 0.);
+    state.dialog = Some(Dialog {
+        root,
+        task,
+        name,
+        code: String::new(),
+        source,
+        current: current.unwrap_or_default(),
+        choices,
+        field,
+        codes,
+        buttons: Region::new(buttons),
+        hint: Region::new(hint),
+    });
+}
+
+fn named(event: On<ValueChange<String>>, mut state: ResMut<State>) {
+    if let Some(dialog) = &mut state.dialog {
+        dialog.name.clone_from(&event.value);
+    }
+}
+/// Typing a code chooses the import, as in OTClient.
+fn coded(event: On<ValueChange<String>>, mut state: ResMut<State>) {
+    if let Some(dialog) = &mut state.dialog {
+        dialog.code.clone_from(&event.value);
+        dialog.source = IMPORT;
+    }
+}
+
+/// The line of the export dialog the player copies.
+pub(super) fn copied_line(state: &State, index: usize) -> Option<&str> {
+    let dialog = state.dialog.as_ref()?;
+    dialog.codes.get(index).map(String::as_str)
+}
+
+pub(super) fn project_dialog(
+    mut commands: Commands,
+    owner: NonSend<HostOwner>,
+    skins: Res<Skins>,
+    mut state: ResMut<State>,
+    mut focus: ResMut<InputFocus>,
+    mut last: Local<Option<Entity>>,
+    checked: Query<Has<Checked>>,
+) {
     let Some(play) = &owner.play else {
         return;
     };
-    if play.view.gameplay_input_blocked(&play.link) {
+    let Some(dialog) = &mut state.bypass_change_detection().dialog else {
+        if let Some(field) = last.take()
+            && focus.get() == Some(field)
+        {
+            focus.clear();
+        }
         return;
+    };
+    if let Some(field) = dialog.field.take() {
+        focus.set(field, FocusCause::Navigated);
+        *last = Some(field);
     }
-    if fields.iter().any(|(_, text)| editing(text)) {
+    for (index, row) in &dialog.choices {
+        let wanted = *index == dialog.source;
+        if checked.get(*row).is_ok_and(|checked| checked != wanted) {
+            if wanted {
+                commands.entity(*row).try_insert(Checked);
+            } else {
+                commands.entity(*row).try_remove::<Checked>();
+            }
+        }
+    }
+    let refused = refusal(dialog, &play.link, &play.link.wheel_panel());
+    let export = dialog.task == Task::Export;
+    let holder = dialog.buttons.entity;
+    dialog
+        .buttons
+        .show(&mut commands, refused.is_none(), |commands, ready| {
+            if export {
+                let kind = Kind::Preset(Action::Cancel);
+                button(commands, &skins, holder, kind, "Close", 43., true);
+                return;
+            }
+            let kind = Kind::Preset(Action::Accept);
+            button(commands, &skins, holder, kind, "Ok", 43., *ready);
+            let kind = Kind::Preset(Action::Cancel);
+            button(commands, &skins, holder, kind, "Cancel", 43., true);
+        });
+    let holder = dialog.hint.entity;
+    // An untouched field is no mistake yet.
+    let hint = refused.filter(|_| !dialog.name.is_empty() || !dialog.code.is_empty());
+    dialog.hint.show(
+        &mut commands,
+        hint.unwrap_or_default().to_owned(),
+        |commands, hint| {
+            if !hint.is_empty() {
+                label(commands, &skins, holder, hint.clone(), Some(SHORT));
+            }
+        },
+    );
+}
+
+/// A row of the list: the name and the points.
+pub(super) fn row(
+    event: On<FillCell>,
+    state: Res<State>,
+    skins: Res<Skins>,
+    mut commands: Commands,
+) {
+    let Some(panel) = &state.seen else {
         return;
+    };
+    let Some((name, points)) = perks::presets_of(panel).into_iter().nth(event.index) else {
+        return;
+    };
+    for (text, width) in [(name, 145.), (points.to_string(), 40.)] {
+        let part = group(
+            &mut commands,
+            event.cell,
+            Node {
+                width: px(width),
+                padding: px(3.).horizontal(),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        );
+        commands.entity(part).try_insert(Pickable::IGNORE);
+        let line = label(&mut commands, &skins, part, text, None);
+        commands
+            .entity(line)
+            .try_insert((TextLayout::no_wrap(), Pickable::IGNORE));
     }
-    let mut values = expected.preset_fields.clone();
-    for (field, text) in &fields {
-        values[field.0] = text.value().to_string();
-    }
-    if action.index == 2 {
-        values[0] = expected.preset_fields[0].clone();
-    }
-    play.link.wheel_preset_bound(expected, action.index, values);
+}
+
+/// A click on a row loads the preset; points that would be lost are asked about first.
+pub(super) fn chosen(
+    event: On<ValueChange<usize>>,
+    owner: NonSend<HostOwner>,
+    skins: Res<Skins>,
+    mut state: ResMut<State>,
+    mut commands: Commands,
+) {
+    let Some(link) = acting(&owner, &state) else {
+        return;
+    };
+    let panel = link.wheel_panel();
+    let Some((name, _)) = perks::presets_of(&panel).into_iter().nth(event.value) else {
+        return;
+    };
+    state.touched = true;
+    let current = &panel.preset_fields[0];
+    let changed = panel.dirty()
+        && *current != name
+        && panel
+            .preset_book
+            .0
+            .get(current)
+            .is_some_and(|code| code.split('#').next() != Some(panel.build_code().as_str()));
+    let Some(root) = state
+        .window
+        .as_ref()
+        .map(|window| window.root)
+        .filter(|_| changed)
+    else {
+        link.wheel_switch_preset(&name, None);
+        return;
+    };
+    let message = format!(
+        "You have not saved the changes you made to preset '{current}'.\nDo you want to save your current changes and activate the preset?"
+    );
+    let asking = commands
+        .spawn((Asked::SwitchPreset(current.clone(), name), ChildOf(root)))
+        .observe(answered)
+        .id();
+    parts::ask(&mut commands, &skins, asking, "Save?", &message);
 }

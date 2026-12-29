@@ -54,15 +54,14 @@ fn an_unresolved_retry_still_allows_switching_tabs() -> Result<(), Error> {
     p.retry = Some(attempt(Operation::Fusion));
     let (mut app, _commands, _) = fixture(p)?;
     for tab in [Tab::Transfer, Tab::Fusion, Tab::History] {
-        click(&mut app, Kind::Tab(tab))?;
+        open(&mut app, tab)?;
         assert_eq!(app.world().resource::<State>().tab, tab);
     }
     Ok(())
 }
 
 #[test]
-fn a_tab_switched_during_a_confirmation_takes_the_operation_after_dismissing() -> Result<(), Error>
-{
+fn a_tab_switched_during_an_attempt_takes_the_operation_after_its_answer() -> Result<(), Error> {
     for (operation, other, wanted) in [
         (Operation::Fusion, Tab::Transfer, Operation::Transfer),
         (Operation::Transfer, Tab::Fusion, Operation::Fusion),
@@ -71,13 +70,14 @@ fn a_tab_switched_during_a_confirmation_takes_the_operation_after_dismissing() -
         p.open = true;
         p.operation = operation;
         p.preview.quote = None;
-        p.resource_dialog.offer(Operation::DustToSlivers, None);
-        let serial = p.resource_dialog.serial;
-        let (mut app, _commands, _) = fixture(p)?;
-        click(&mut app, Kind::Tab(other))?;
+        p.pending = true;
+        let (mut app, _commands, outbox) = fixture(p)?;
+        open(&mut app, other)?;
         assert_eq!(app.world().resource::<State>().tab, other);
         assert_eq!(current(&app)?.operation, operation);
-        click(&mut app, Kind::Dismiss(serial))?;
+        let mut answered = current(&app)?;
+        answered.pending = false;
+        outbox.bevy_forge_test_panel(answered);
         app.update();
         assert_eq!(current(&app)?.operation, wanted);
         assert_eq!(app.world().resource::<State>().tab, other);
@@ -95,7 +95,7 @@ fn history_opened_during_an_item_read_is_queried_after_it() -> Result<(), Error>
     });
     let (mut app, mut commands, outbox) = fixture(p)?;
     while commands.try_recv().is_ok() {}
-    click(&mut app, Kind::Tab(Tab::History))?;
+    open(&mut app, Tab::History)?;
     assert!(commands.try_recv().is_err());
     let mut answered = current(&app)?;
     answered.preview.pending = None;
@@ -106,5 +106,67 @@ fn history_opened_during_an_item_read_is_queried_after_it() -> Result<(), Error>
         PlayCommand::ServerMechanic(c)
             if Request::decode(&c.payload).is_some_and(|r| r.operation == Operation::QueryHistory)
     ));
+    Ok(())
+}
+
+#[test]
+fn lane03_forge_effects_button_queries_selected_receiver() -> Result<(), Error> {
+    use oteryn_session::CommandStatus;
+    for (status, payload, expected) in [
+        (
+            CommandStatus::Accepted,
+            wire::Payload::Effects(wire::Effects {
+                item: item(2, 1)?,
+                tiers: ["0", "1 (0.50% Onslaught)"]
+                    .map(str::to_owned)
+                    .into_iter()
+                    .chain((2..=10).map(|tier| tier.to_string()))
+                    .collect(),
+            }),
+            "Tier 1 (0.50% Onslaught)",
+        ),
+        (
+            CommandStatus::Rejected,
+            wire::Payload::Refused,
+            "Forge preview refused; refresh current items",
+        ),
+    ] {
+        let (mut app, mut commands, outbox) = fixture(Panel {
+            open: true,
+            ..panel()?
+        })?;
+        // The picture of the chosen item.
+        click(&mut app, Kind::Effects)?;
+        let PlayCommand::Feature(command) = commands.try_recv()? else {
+            return Err("expected Forge preview command".into());
+        };
+        let request = wire::Request::decode(&command.payload).ok_or("preview request")?;
+        assert_eq!(
+            request.selection,
+            wire::Selection::Effects(std::num::NonZeroU64::new(2).ok_or("handle")?)
+        );
+        outbox.bevy_forge_test_preview_result(
+            &command,
+            &oteryn_session::GatedCommandResult {
+                command_id: 1,
+                status,
+                server_sequence: 1,
+                payload: wire::Reply {
+                    nonce: request.nonce,
+                    payload,
+                }
+                .encode()
+                .ok_or("effects reply")?,
+            },
+        );
+        app.update();
+        assert!(
+            app.world_mut()
+                .query::<&Text>()
+                .iter(app.world())
+                .any(|text| text.0.contains(expected)),
+            "expected visible Forge result {expected:?}"
+        );
+    }
     Ok(())
 }

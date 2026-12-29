@@ -1,0 +1,293 @@
+//! The shaping of the two slots of a weapon, which OTClient does not have: a slot changes the
+//! perk of one level, rises in rank and can be reshaped or cleared.
+use super::{
+    shell::{RIGHT, boxed, button, group, label, press},
+    wording::perk,
+    *,
+};
+use oteryn_client_runtime::weapon_proficiency_state::{Slot, State as Shaped};
+
+/// The slot the player is asked about and the dust it costs to clear.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Clearing {
+    weapon: u32,
+    slot: u8,
+    revision: u64,
+    dust: u32,
+}
+impl Clearing {
+    pub fn message(&self) -> String {
+        format!(
+            "Do you want to clear slot {}? This costs {} dust.",
+            self.slot, self.dust
+        )
+    }
+}
+
+#[derive(PartialEq)]
+struct Shown {
+    /// The slots of the chosen weapon, once the server sent them.
+    shaped: Option<Shaped>,
+    waiting: Option<&'static str>,
+    slot: u8,
+    offer: u8,
+    /// The saved perk of each level.
+    perks: Vec<Option<String>>,
+    enabled: bool,
+}
+pub(super) struct View(Region<Shown>);
+
+fn shaped(panel: &WeaponProficiencyPanel) -> Option<&Shaped> {
+    panel
+        .shaping
+        .as_ref()
+        .filter(|shaped| shaped.definition == panel.weapon)
+}
+fn current(shaped: &Shaped, slot: u8) -> Option<&Slot> {
+    shaped
+        .slots
+        .get(usize::from(slot).checked_sub(1)?)?
+        .as_ref()
+}
+/// What clearing the chosen slot means now, if it holds anything.
+pub(super) fn clearing(panel: &WeaponProficiencyPanel) -> Option<Clearing> {
+    let shaped = shaped(panel).filter(|shaped| shaped.revision != 0)?;
+    current(shaped, panel.slot)?;
+    Some(Clearing {
+        weapon: panel.weapon,
+        slot: panel.slot,
+        revision: shaped.revision,
+        dust: shaped.clear_dust,
+    })
+}
+
+pub(super) fn build(commands: &mut Commands, skins: &Skins, parent: Entity) -> View {
+    let page = boxed(
+        commands,
+        skins,
+        parent,
+        Node {
+            width: px(RIGHT),
+            flex_grow: 1.,
+            flex_basis: px(0.),
+            min_height: px(0.),
+            padding: px(8.).all(),
+            flex_direction: FlexDirection::Column,
+            row_gap: px(8.),
+            overflow: Overflow::scroll_y(),
+            ..default()
+        },
+    );
+    commands
+        .entity(page)
+        .try_insert(bevy::ui_widgets::ScrollArea);
+    View(Region::new(page))
+}
+
+impl View {
+    pub fn show(&mut self, commands: &mut Commands, draw: &Draw) {
+        let (skins, panel) = (draw.skins, draw.saved);
+        let next = Shown {
+            shaped: shaped(panel).cloned(),
+            waiting: (panel.state_selected && panel.weapon != 0)
+                .then(|| tr!("Shaping: waiting for the committed slot state")),
+            slot: panel.slot,
+            offer: panel.shaping_choice,
+            perks: panel.weapon_entry().map_or_else(Vec::new, |entry| {
+                entry
+                    .levels
+                    .iter()
+                    .map(|level| level.perks.get(usize::from(level.selected?)).cloned())
+                    .collect()
+            }),
+            enabled: panel.selected
+                && !draft::busy(panel)
+                && !panel.mutation_uncertain
+                && !draw.state.draft.applying,
+        };
+        let page = self.0.entity;
+        self.0.show(commands, next, |commands, shown| {
+            if let Some(shaped) = &shown.shaped {
+                slots(commands, skins, page, shown, shaped);
+                work(commands, skins, page, shown, shaped);
+            } else if let Some(text) = shown.waiting {
+                label(commands, skins, page, text, None);
+            }
+        });
+    }
+}
+
+fn row(commands: &mut Commands, parent: Entity) -> Entity {
+    group(
+        commands,
+        parent,
+        Node {
+            width: percent(100.),
+            flex_shrink: 0.,
+            flex_wrap: FlexWrap::Wrap,
+            align_items: AlignItems::Center,
+            column_gap: px(8.),
+            row_gap: px(4.),
+            ..default()
+        },
+    )
+}
+
+/// The two slots side by side; the button of the chosen one is pressed in.
+fn slots(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown, shaped: &Shaped) {
+    let line = row(commands, page);
+    for (number, slot) in (1u8..).zip(&shaped.slots) {
+        let card = boxed(
+            commands,
+            skins,
+            line,
+            Node {
+                width: px(364.),
+                min_height: px(104.),
+                padding: px(6.).all(),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(4.),
+                ..default()
+            },
+        );
+        let choice = button(
+            commands,
+            skins,
+            card,
+            Kind::Slot(number),
+            &format!("Slot {number}"),
+            80.,
+            shown.enabled,
+        );
+        press(commands, choice, shown.slot == number);
+        let Some(slot) = slot else {
+            label(commands, skins, card, "Empty", None);
+            continue;
+        };
+        for text in [
+            format!("Shapes level {}", slot.level + 1),
+            format!("Rank {} of {}", slot.rank, shaped.rank_dust.len()),
+            format!("Now: {}", perk(&slot.current).text),
+            format!("Next rank: {}", perk(&slot.next).text),
+            format!("Highest rank: {}", perk(&slot.maximum).text),
+        ] {
+            label(commands, skins, card, text, None);
+        }
+    }
+}
+
+/// What the player can do with the chosen slot, with its price.
+fn work(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown, shaped: &Shaped) {
+    let orbs = match shaped.orbs {
+        1 => "You carry 1 orb.".to_owned(),
+        orbs => format!("You carry {orbs} orbs."),
+    };
+    label(commands, skins, page, orbs, None);
+    let Some(slot) = current(shaped, shown.slot) else {
+        let prices = shaped.modify_dust;
+        label(
+            commands,
+            skins,
+            page,
+            format!(
+                "Choose the level this slot shapes. The first slot costs {} dust, the second {}.",
+                prices[0], prices[1]
+            ),
+            None,
+        );
+        modify(commands, skins, page, shown);
+        return;
+    };
+    let enabled = shown.enabled;
+    let line = |commands: &mut Commands, intent, caption: &str, price: String, allowed: bool| {
+        let line = row(commands, page);
+        button(
+            commands,
+            skins,
+            line,
+            Kind::Shape(intent),
+            caption,
+            110.,
+            enabled && allowed,
+        );
+        label(commands, skins, line, price, None);
+    };
+    // The server sends the price of each step from rank zero.
+    let step = shaped.rank_dust.get(usize::from(slot.rank)).copied();
+    let price = step.map_or("This slot has the highest rank.".into(), |dust| {
+        format!("{dust} dust")
+    });
+    line(commands, Intent::RankUp, "Rank up", price, step.is_some());
+    line(
+        commands,
+        Intent::OrbRank,
+        "Rank up with orb",
+        "1 orb".into(),
+        step.is_some(),
+    );
+    line(
+        commands,
+        Intent::ReshapeOffer,
+        "Reshape",
+        format!(
+            "{} dust for three perks to choose from",
+            shaped.reshape_dust
+        ),
+        true,
+    );
+    line(
+        commands,
+        Intent::Clear,
+        "Clear slot",
+        format!("{} dust", shaped.clear_dust),
+        true,
+    );
+    if !slot.offers.is_empty() {
+        label(commands, skins, page, "The offered perks:", None);
+        for (choice, offer) in (0u8..).zip(&slot.offers) {
+            let offered = button(
+                commands,
+                skins,
+                page,
+                Kind::Offer(choice),
+                &perk(offer).text,
+                420.,
+                enabled,
+            );
+            press(commands, offered, shown.offer == choice);
+        }
+        let line = row(commands, page);
+        for (intent, caption) in [
+            (Intent::ReshapeChoose, "Take the perk"),
+            (Intent::DeclineOffer, "Decline all"),
+        ] {
+            let kind = Kind::Shape(intent);
+            button(commands, skins, line, kind, caption, 110., enabled);
+        }
+    }
+    label(commands, skins, page, "Shape another level:", None);
+    modify(commands, skins, page, shown);
+}
+
+/// A button for each level with a saved perk.
+fn modify(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown) {
+    let mut any = false;
+    for (level, text) in shown.perks.iter().enumerate() {
+        let Some(text) = text else { continue };
+        any = true;
+        let caption = format!("Level {}: {}", level + 1, perk(text).text);
+        button(
+            commands,
+            skins,
+            page,
+            Kind::Modify(level),
+            &caption,
+            420.,
+            shown.enabled,
+        );
+    }
+    if !any {
+        let text = "Choose and apply a perk first.";
+        label(commands, skins, page, text, None);
+    }
+}

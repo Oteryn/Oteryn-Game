@@ -1,0 +1,710 @@
+//! The frame of the window: the tabs, the line with the server's word and the resource bar.
+use super::{
+    parts::{HoverText, TabsSpec, Tile, mark, tabs, tile},
+    wording::{CORE, DUST, GOLD, SLIVER, Slot, grouped, status},
+    *,
+};
+use bevy::{
+    input_focus::tab_navigation::{TabGroup, TabIndex},
+    ui::InteractionDisabled,
+    ui_widgets::ValueChange,
+};
+use oteryn_client_ui_bevy as source;
+
+/// OTClient's `content` box of `game_forge.css`.
+const MAIN: Vec2 = Vec2::new(465., 320.);
+pub(super) const SHORT: Color = Color::srgb_u8(211, 60, 60);
+pub(super) const GOOD: Color = Color::srgb_u8(68, 173, 37);
+
+enum Body {
+    Pair(Box<pair::View>),
+    Conversion(conversion::View),
+    History(history::View),
+}
+#[derive(PartialEq)]
+struct Status {
+    text: String,
+    retry: bool,
+}
+#[derive(PartialEq)]
+struct Funds {
+    balance: Balance,
+    /// The gold, dust and cores the shown price asks for.
+    price: Option<wire::Cost>,
+}
+
+pub(super) struct Window {
+    pub root: Entity,
+    panel: Entity,
+    main: Entity,
+    tabs: Region<Tab>,
+    body: Option<((Tab, bool), Body)>,
+    status: Region<Status>,
+    funds: Region<Funds>,
+    result: Option<(Entity, Region<result::Shown>)>,
+}
+
+pub(super) fn group(commands: &mut Commands, parent: Entity, node: Node) -> Entity {
+    commands.spawn((node, ChildOf(parent))).id()
+}
+
+/// A window of the forge in the middle of the screen.
+pub(super) fn dialog(
+    commands: &mut Commands,
+    skins: &Skins,
+    root: Entity,
+    title: &str,
+    width: f32,
+) -> Entity {
+    let panel = commands
+        .spawn((
+            crate::bevy_shell::window_drag::DraggableDialog,
+            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
+            Node {
+                width: px(width),
+                max_width: percent(100.),
+                max_height: percent(100.),
+                padding: UiRect {
+                    left: px(8.),
+                    right: px(8.),
+                    top: px(24.),
+                    bottom: px(9.),
+                },
+                flex_direction: FlexDirection::Column,
+                row_gap: px(3.),
+                ..default()
+            },
+            ChildOf(root),
+        ))
+        .id();
+    source::dialog_caption(commands, panel, title, skins.font.clone());
+    panel
+}
+
+pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
+    let root = commands
+        .spawn((
+            GameModal,
+            crate::bevy_shell::ui::window_layout::WindowLayer("forge"),
+            GlobalZIndex(165),
+            TabGroup {
+                order: 2,
+                modal: true,
+            },
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100.),
+                height: percent(100.),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ))
+        .id();
+    let panel = dialog(commands, skins, root, "Exaltation Forge", MAIN.x + 16.);
+    let row = |commands: &mut Commands, height: f32| {
+        group(
+            commands,
+            panel,
+            Node {
+                width: percent(100.),
+                height: px(height),
+                flex_shrink: 0.,
+                column_gap: px(5.),
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        )
+    };
+    let tabs = row(commands, 34.);
+    // A window made smaller by the player scrolls its main area.
+    let main = commands
+        .spawn((
+            bevy::ui_widgets::ScrollArea,
+            Node {
+                width: percent(100.),
+                height: px(MAIN.y),
+                min_height: px(0.),
+                overflow: Overflow::scroll(),
+                ..default()
+            },
+            ChildOf(panel),
+        ))
+        .id();
+    let status = row(commands, 28.);
+    let footer = row(commands, 20.);
+    let funds = group(
+        commands,
+        footer,
+        Node {
+            flex_grow: 1.,
+            min_width: px(0.),
+            height: percent(100.),
+            column_gap: px(5.),
+            align_items: AlignItems::Center,
+            ..default()
+        },
+    );
+    button(commands, skins, footer, Kind::Close, "Close", 50., true);
+    Window {
+        root,
+        panel,
+        main,
+        tabs: Region::new(tabs),
+        body: None,
+        status: Region::new(status),
+        funds: Region::new(funds),
+        result: None,
+    }
+}
+
+impl Window {
+    /// Draws the open tab anew.
+    pub fn rebuild(&mut self) {
+        self.body = None;
+    }
+    pub fn show(
+        &mut self,
+        commands: &mut Commands,
+        draw: &Draw,
+        lists: &mut Query<(&mut List, &mut pair::Grid)>,
+    ) {
+        let (skins, panel, state) = (draw.skins, draw.panel, draw.state);
+        self.show_result(commands, draw);
+        let bar = self.tabs.entity;
+        self.tabs.show(commands, state.tab, |commands, tab| {
+            let entries = Tab::ALL.map(|tab| (Picture::None, tab.label()));
+            let spec = TabsSpec {
+                selected: Tab::ALL.iter().position(|t| t == tab).unwrap_or(0),
+                width: 112.,
+                height: 34.,
+                icon: 0.,
+            };
+            let bar = tabs(commands, skins, bar, &entries, spec);
+            commands.entity(bar).observe(opened);
+        });
+        // A tab whose operation is not taken over yet shows its plain form.
+        let key = (
+            state.tab,
+            state.tab.forges(panel.operation) && convergence(panel.operation),
+        );
+        if self.body.as_ref().is_none_or(|(shown, _)| *shown != key) {
+            commands.entity(self.main).despawn_children();
+            let page = group(
+                commands,
+                self.main,
+                Node {
+                    width: px(MAIN.x),
+                    height: px(MAIN.y),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(6.),
+                    ..default()
+                },
+            );
+            let body = match state.tab {
+                Tab::Fusion | Tab::Transfer => {
+                    Body::Pair(Box::new(pair::build(commands, draw, page, key.1)))
+                }
+                Tab::Conversion => Body::Conversion(conversion::build(commands, page)),
+                Tab::History => Body::History(history::build(commands, page)),
+            };
+            self.body = Some((key, body));
+        }
+        match &mut self.body {
+            Some((_, Body::Pair(view))) => view.show(commands, draw, lists),
+            Some((_, Body::Conversion(view))) => view.show(commands, draw),
+            Some((_, Body::History(view))) => view.show(commands, draw),
+            None => {}
+        }
+        self.show_status(commands, draw);
+        self.show_funds(commands, draw);
+    }
+
+    /// The result stands in the place of the window, as in OTClient.
+    fn show_result(&mut self, commands: &mut Commands, draw: &Draw) {
+        let shown = draw.state.result.as_ref().map(result::Show::shown);
+        let title = shown.as_ref().map(|shown| shown.title.clone());
+        let old = self
+            .result
+            .as_ref()
+            .and_then(|(_, region)| region.shown.as_ref())
+            .map(|shown| shown.title.clone());
+        if let Some((dialog, _)) = self.result.take_if(|_| old != title) {
+            commands.entity(dialog).try_despawn();
+        }
+        let hidden = shown.is_some();
+        commands
+            .entity(self.panel)
+            .entry::<Node>()
+            .and_modify(move |mut node| {
+                let display = if hidden { Display::None } else { Display::Flex };
+                if node.display != display {
+                    node.display = display;
+                }
+            });
+        let Some(shown) = shown else {
+            return;
+        };
+        let (root, skins) = (self.root, draw.skins);
+        let (_, region) = self.result.get_or_insert_with(|| {
+            let panel = dialog(commands, skins, root, &shown.title, 400.);
+            let body = group(
+                commands,
+                panel,
+                Node {
+                    width: percent(100.),
+                    height: px(187.),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            );
+            (panel, Region::new(body))
+        });
+        let body = region.entity;
+        region.show(commands, shown, |commands, shown| {
+            result::draw(commands, skins, body, shown);
+        });
+    }
+
+    fn show_status(&mut self, commands: &mut Commands, draw: &Draw) {
+        let line = self.status.entity;
+        let next = Status {
+            text: status(draw.panel),
+            retry: crate::play::feature_0152_item_forge::view::forge_retry_enabled(draw.panel),
+        };
+        self.status.show(commands, next, |commands, status| {
+            let text = label(commands, draw.skins, line, status.text.clone(), None);
+            commands
+                .entity(text)
+                .entry::<Node>()
+                .and_modify(|mut node| {
+                    node.flex_grow = 1.;
+                    node.flex_basis = px(0.);
+                    node.min_width = px(0.);
+                });
+            if status.retry {
+                button(commands, draw.skins, line, Kind::Retry, "Retry", 50., true);
+            }
+        });
+    }
+
+    fn show_funds(&mut self, commands: &mut Commands, draw: &Draw) {
+        let bar = self.funds.entity;
+        let next = Funds {
+            balance: draw.state.balance,
+            price: draw
+                .state
+                .price(draw.panel)
+                .filter(|_| draw.state.tab.forges(draw.panel.operation))
+                .map(|quote| quote.cost),
+        };
+        self.funds.show(commands, next, |commands, shown| {
+            let Funds { balance, price } = shown;
+            let short = |owned: Option<u64>, needed: Option<u64>| {
+                owned
+                    .zip(needed)
+                    .is_some_and(|(owned, needed)| owned < needed)
+            };
+            let number = |value: Option<u64>| value.map_or("-".into(), grouped);
+            let dust = match (balance.dust, balance.limit) {
+                (Some(dust), Some(limit)) => format!("{dust} / {limit}"),
+                _ => "-".into(),
+            };
+            for (picture, text, width, red, hint) in [
+                (
+                    GOLD,
+                    number(balance.gold),
+                    130.,
+                    short(balance.gold, price.map(|cost| cost.gold)),
+                    "Your gold, carried and in the bank",
+                ),
+                (
+                    DUST,
+                    dust,
+                    90.,
+                    short(balance.dust, price.map(|cost| cost.dust.into())),
+                    "Your dust and the most you can hold",
+                ),
+                (SLIVER, number(balance.slivers), 60., false, "Your slivers"),
+                (
+                    CORE,
+                    number(balance.cores),
+                    60.,
+                    short(balance.cores, price.map(|cost| cost.cores.into())),
+                    "Your exalted cores",
+                ),
+            ] {
+                amount(
+                    commands,
+                    draw.skins,
+                    bar,
+                    picture,
+                    text,
+                    width,
+                    red,
+                    Some(hint),
+                );
+            }
+        });
+    }
+}
+
+fn opened(
+    event: On<ValueChange<usize>>,
+    guard: ModalGuard,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
+) {
+    if guard.allows(event.source)
+        && let Some(tab) = Tab::ALL.get(event.value)
+    {
+        open_tab(&owner, &mut state, *tab);
+    }
+}
+
+/// A sunken box with a small resource picture and its amount, red when it is too little.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn amount(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    picture: u16,
+    text: String,
+    width: f32,
+    short: bool,
+    hover: Option<&str>,
+) {
+    let field = commands
+        .spawn((
+            source::frame(skins.inset.clone(), [1.; 4]),
+            Node {
+                width: px(width),
+                height: px(20.),
+                flex_shrink: 0.,
+                padding: px(3.).horizontal(),
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            ChildOf(parent),
+        ))
+        .id();
+    if let Some(hover) = hover {
+        commands
+            .entity(field)
+            .try_insert(HoverText(hover.to_owned()));
+    }
+    label(commands, skins, field, text, short.then_some(SHORT));
+    let picture = Slot::resource(picture).picture;
+    parts::picture(commands, skins, field, &picture, 16.);
+}
+
+/// A wrapped text; `color` replaces the usual grey.
+pub(super) fn label(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    value: impl Into<String>,
+    color: Option<Color>,
+) -> Entity {
+    let entity = commands
+        .spawn((
+            source::text(value, source::font(skins.font.clone(), false)),
+            ChildOf(parent),
+        ))
+        .try_insert(TextLayout::default())
+        .id();
+    if let Some(color) = color {
+        commands.entity(entity).try_insert(TextColor(color));
+    }
+    entity
+}
+
+/// A button without a caption, for pictures or a text of its own.
+pub(super) fn plate(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    kind: Kind,
+    size: Vec2,
+    enabled: bool,
+) -> Entity {
+    let entity = commands
+        .spawn((
+            source::button(skins.buttons.clone(), size.x),
+            Control(kind),
+            ChildOf(parent),
+        ))
+        .observe(activate)
+        .id();
+    // Enter pays nothing in this window, so a button of it never takes the focus.
+    commands.entity(entity).try_remove::<TabIndex>();
+    commands
+        .entity(entity)
+        .entry::<Node>()
+        .and_modify(move |mut node| {
+            node.height = px(size.y);
+            node.flex_shrink = 0.;
+        });
+    if !enabled {
+        commands.entity(entity).try_insert(InteractionDisabled);
+    }
+    entity
+}
+pub(super) fn button(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    kind: Kind,
+    caption: &str,
+    width: f32,
+    enabled: bool,
+) -> Entity {
+    let entity = plate(
+        commands,
+        skins,
+        parent,
+        kind,
+        Vec2::new(width, 20.),
+        enabled,
+    );
+    commands.spawn((
+        source::button_caption(caption, skins.font.clone()),
+        ChildOf(entity),
+    ));
+    entity
+}
+
+/// A framed box with its title on top. Returns the inner row.
+pub(super) fn boxed(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    title: &str,
+    size: Vec2,
+) -> Entity {
+    let frame = commands
+        .spawn((
+            source::frame(skins.inset.clone(), [1.; 4]),
+            Node {
+                width: px(size.x),
+                height: px(size.y),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                padding: px(1.).all(),
+                ..default()
+            },
+            ChildOf(parent),
+        ))
+        .id();
+    let head = commands
+        .spawn((
+            Node {
+                width: percent(100.),
+                height: px(17.),
+                flex_shrink: 0.,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            BackgroundColor(Color::srgb_u8(54, 54, 54)),
+            ChildOf(frame),
+        ))
+        .id();
+    label(commands, skins, head, title, None);
+    group(
+        commands,
+        frame,
+        Node {
+            width: percent(100.),
+            flex_grow: 1.,
+            min_height: px(0.),
+            padding: UiRect::axes(px(5.), px(3.)),
+            justify_content: JustifyContent::SpaceBetween,
+            align_items: AlignItems::Center,
+            ..default()
+        },
+    )
+}
+
+/// The box at the bottom that explains what the pointer is over.
+pub(super) fn description(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    height: f32,
+) -> Entity {
+    let frame = commands
+        .spawn((
+            source::frame(skins.inset.clone(), [1.; 4]),
+            Node {
+                width: percent(100.),
+                height: px(height),
+                flex_shrink: 0.,
+                padding: px(5.).all(),
+                ..default()
+            },
+            ChildOf(parent),
+        ))
+        .id();
+    let area = commands
+        .spawn((
+            bevy::ui_widgets::ScrollArea,
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_width: px(0.),
+                height: percent(100.),
+                overflow: Overflow::scroll_y(),
+                ..default()
+            },
+            ChildOf(frame),
+        ))
+        .id();
+    parts::scrollbar(commands, frame, area);
+    area
+}
+/// What the description box says: the tiers the player asked for, or what the pointer is over.
+pub(super) fn described(draw: &Draw) -> String {
+    match &draw.panel.resource_dialog.content {
+        Some(Content::Effects(effects)) => wording::effects(effects),
+        _ => draw.state.hint.clone(),
+    }
+}
+/// Explains `text` in the description box while the pointer is over `entity`.
+pub(super) fn hint(commands: &mut Commands, entity: Entity, text: impl Into<String>) {
+    commands
+        .entity(entity)
+        .try_insert(Hint(text.into()))
+        .observe(describe);
+}
+
+/// The picture of an item with its tier, or a question mark for an empty place.
+pub(super) fn place(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    slot: Option<&Slot>,
+    size: f32,
+    kind: Option<Kind>,
+) -> Entity {
+    let hover = slot.map(hover).unwrap_or_default();
+    let entity = tile(
+        commands,
+        skins,
+        parent,
+        Tile {
+            picture: slot.map_or(Picture::Unknown, |slot| slot.picture.clone()),
+            size,
+            hover,
+            button: kind.is_some(),
+            ..default()
+        },
+    );
+    if let Some(kind) = kind {
+        commands
+            .entity(entity)
+            .try_insert(Control(kind))
+            .try_remove::<TabIndex>()
+            .observe(activate);
+    }
+    if let Some(slot) = slot {
+        tier(commands, skins, entity, slot.tier);
+    }
+    entity
+}
+pub(super) fn hover(slot: &Slot) -> String {
+    if slot.tier > 0 {
+        format!("{}\nTier {}", slot.name, slot.tier)
+    } else {
+        slot.name.clone()
+    }
+}
+/// The tier at the top right of an item's picture.
+pub(super) fn tier(commands: &mut Commands, skins: &Skins, parent: Entity, tier: u8) {
+    if tier > 0 {
+        commands.spawn((
+            source::text(format!("T{tier}"), source::font(skins.font.clone(), false)),
+            TextColor(Color::srgb_u8(255, 215, 120)),
+            Node {
+                position_type: PositionType::Absolute,
+                right: px(2.),
+                top: px(0.),
+                ..default()
+            },
+            ZIndex(3),
+            Pickable::IGNORE,
+            ChildOf(parent),
+        ));
+    }
+}
+
+/// A large arrow to the right; the client's font has none.
+#[derive(Clone, Component, Copy, Debug, PartialEq)]
+pub(super) struct Arrow(pub bool);
+pub(super) fn arrow(commands: &mut Commands, parent: Entity, filled: bool) {
+    let holder = commands
+        .spawn((
+            Arrow(filled),
+            Node {
+                width: px(14.),
+                height: px(25.),
+                flex_shrink: 0.,
+                ..default()
+            },
+            ChildOf(parent),
+        ))
+        .id();
+    let color = if filled {
+        Color::srgb_u8(210, 205, 193)
+    } else {
+        Color::srgb_u8(74, 74, 74)
+    };
+    for column in 0_u8..13 {
+        let column = f32::from(column);
+        mark(
+            commands,
+            holder,
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(column),
+                top: px(column),
+                width: px(1.),
+                height: px(25. - 2. * column),
+                ..default()
+            },
+            color,
+        );
+    }
+}
+/// The arrow from what a conversion costs to what it gives.
+pub(super) fn down(commands: &mut Commands, parent: Entity) {
+    let holder = group(
+        commands,
+        parent,
+        Node {
+            width: px(25.),
+            height: px(14.),
+            flex_shrink: 0.,
+            ..default()
+        },
+    );
+    for row in 0_u8..13 {
+        let row = f32::from(row);
+        mark(
+            commands,
+            holder,
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(row),
+                top: px(row),
+                width: px(25. - 2. * row),
+                height: px(1.),
+                ..default()
+            },
+            Color::srgb_u8(210, 205, 193),
+        );
+    }
+}

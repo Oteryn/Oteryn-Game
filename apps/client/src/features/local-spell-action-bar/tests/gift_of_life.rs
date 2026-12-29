@@ -321,11 +321,7 @@ fn gift_of_life_wheel_button_and_due_poll_share_projection() -> Result {
     link.use_shared_frontend();
     lock(&link.mailbox).wheel.open = true;
     let reply = response(STATUS, CommandStatus::Accepted, payload(2, 0));
-    assert!(link.wheel_control_bound(
-        &link.wheel_panel(),
-        crate::play::WheelControl::GiftStatus,
-        false
-    ));
+    assert!(link.wheel_control_bound(&link.wheel_panel(), crate::play::WheelControl::GiftStatus));
     read(&mut commands)?;
     outbox.wheel_result(&reply);
     assert!(link.spell_slot_tooltips()[0].contains("Unknown"));
@@ -333,11 +329,7 @@ fn gift_of_life_wheel_button_and_due_poll_share_projection() -> Result {
     read(&mut commands)?;
     outbox.wheel_result(&reply);
     assert!(link.spell_slot_tooltips()[0].contains("Stage 2 · Ready"));
-    assert!(link.wheel_control_bound(
-        &link.wheel_panel(),
-        crate::play::WheelControl::GiftStatus,
-        false
-    ));
+    assert!(link.wheel_control_bound(&link.wheel_panel(), crate::play::WheelControl::GiftStatus));
     read(&mut commands)?;
     outbox.wheel_result(&response(STATUS, CommandStatus::Accepted, payload(3, 0)));
     assert!(link.spell_slot_tooltips()[0].contains("Stage 3 · Ready"));

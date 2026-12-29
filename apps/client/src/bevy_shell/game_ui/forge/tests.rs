@@ -3,7 +3,9 @@ use crate::{
     combat_input::PlayCommand,
     play::{Outbox, PlayView, play_channel},
 };
-use bevy::{asset::AssetPlugin, input_focus::InputFocus};
+use bevy::{
+    asset::AssetPlugin, input_focus::InputFocus, time::TimeUpdateStrategy, ui_widgets::ValueChange,
+};
 use oteryn_client_runtime::{cui3::item_forge::Request, forge_preview as wire};
 use std::time::Duration;
 type Error = Box<dyn std::error::Error>;
@@ -23,6 +25,19 @@ fn item(id: u64, tier: u8) -> Result<wire::Item, Error> {
         maximum_tier: 10,
         container: false,
     })
+}
+/// Two equal items of each kind and tier; the second has a handle 100 higher.
+fn twins(kinds: &[(u64, u8)]) -> Result<Vec<wire::Item>, Error> {
+    let mut items = Vec::new();
+    for (id, tier) in kinds {
+        let first = item(*id, *tier)?;
+        items.push(wire::Item {
+            handle: item(*id + 100, *tier)?.handle,
+            ..first.clone()
+        });
+        items.push(first);
+    }
+    Ok(items)
 }
 fn panel() -> Result<Panel, Error> {
     let first = item(2, 1)?;
@@ -84,12 +99,54 @@ fn click(app: &mut App, kind: Kind) -> Result<(), Error> {
         .world_mut()
         .query::<(Entity, &Control)>()
         .iter(app.world())
-        .find_map(|(id, c)| (c.kind == kind).then_some(id))
+        .find_map(|(id, c)| (c.0 == kind).then_some(id))
         .ok_or("control")?;
     app.world_mut()
         .trigger(bevy::ui_widgets::Activate { entity });
     app.update();
     Ok(())
+}
+/// Opens a tab with its button.
+fn open(app: &mut App, tab: Tab) -> Result<(), Error> {
+    let world = app.world_mut();
+    let captions: Vec<_> = world
+        .query::<(&Text, &ChildOf)>()
+        .iter(world)
+        .filter(|(text, _)| text.0 == tab.label())
+        .map(|(_, parent)| parent.parent())
+        .collect();
+    let entity = captions
+        .into_iter()
+        .find(|entity| world.get::<bevy::ui_widgets::Button>(*entity).is_some())
+        .ok_or("tab")?;
+    world.trigger(Activate { entity });
+    app.update();
+    Ok(())
+}
+fn grid(app: &mut App, role: pair::Role) -> Result<Entity, Error> {
+    app.world_mut()
+        .query::<(Entity, &pair::Grid)>()
+        .iter(app.world())
+        .find_map(|(entity, grid)| (grid.role == role).then_some(entity))
+        .ok_or_else(|| format!("no list {role:?}").into())
+}
+/// Reports the click on an item of a list; the cells are drawn only on a real screen.
+fn choose(app: &mut App, role: pair::Role, index: usize) -> Result<(), Error> {
+    let source = grid(app, role)?;
+    app.world_mut().trigger(ValueChange {
+        source,
+        value: index,
+        is_final: true,
+    });
+    app.update();
+    Ok(())
+}
+/// Lets the pictures of the result run to their end and closes it.
+fn close_result(app: &mut App) -> Result<(), Error> {
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(6)));
+    app.update();
+    app.insert_resource(TimeUpdateStrategy::Automatic);
+    click(app, Kind::ResultNext)
 }
 fn current(app: &App) -> Result<Panel, Error> {
     Ok(app
@@ -165,7 +222,7 @@ fn forge_tabs() -> Result<(), Error> {
     p.open = true;
     let (mut app, mut commands, _) = fixture(p)?;
     for tab in Tab::ALL {
-        click(&mut app, Kind::Tab(tab))?;
+        open(&mut app, tab)?;
         assert_eq!(app.world().resource::<State>().tab, tab);
     }
     assert!(
@@ -175,48 +232,52 @@ fn forge_tabs() -> Result<(), Error> {
 }
 #[test]
 fn forge_list_keeps_its_place_when_a_reply_rebuilds_it() -> Result<(), Error> {
-    use bevy::ui::ScrollPosition;
+    use bevy::{ui::ScrollPosition, ui_widgets::ScrollArea};
     let mut p = panel()?;
     p.open = true;
+    p.preview.items = twins(&[(2, 1)])?;
     let (mut app, _commands, outbox) = fixture(p.clone())?;
-    let list = |app: &mut App| {
+    let list = grid(&mut app, pair::Role::Fuse)?;
+    let scrolled = |app: &mut App| {
         app.world_mut()
-            .query_filtered::<Entity, With<crate::bevy_shell::game_ui::install::RememberScroll>>()
-            .single(app.world())
+            .query_filtered::<(Entity, &ChildOf), With<ScrollArea>>()
+            .iter(app.world())
+            .find_map(|(entity, parent)| (parent.parent() == list).then_some(entity))
     };
-    let before = list(&mut app)?;
+    let before = scrolled(&mut app).ok_or("scrolled list")?;
     app.world_mut()
         .entity_mut(before)
         .insert(ScrollPosition(Vec2::new(0., 90.)));
-    p.preview.items.push(item(4, 2)?);
+    p.preview.items.extend(twins(&[(4, 2)])?);
     outbox.bevy_forge_test_panel(p);
     app.update();
-    let after = list(&mut app)?;
-    assert_ne!(after, before);
+    assert_eq!(grid(&mut app, pair::Role::Fuse)?, list);
+    assert_eq!(scrolled(&mut app), Some(before));
     assert_eq!(
-        app.world().get::<ScrollPosition>(after).map(|s| s.0.y),
+        app.world().get::<ScrollPosition>(before).map(|s| s.0.y),
         Some(90.)
     );
+    let shown = app.world().get::<pair::Grid>(list).ok_or("list")?;
+    assert_eq!(shown.stacks.len(), 2);
     Ok(())
 }
 #[test]
 fn forge_fusion_sort() -> Result<(), Error> {
     let mut p = panel()?;
     p.open = true;
-    let mut lower_definition = item(9, 3)?;
-    lower_definition.definition_ref = 1;
-    p.preview.items = vec![item(5, 1)?, item(4, 3)?, item(2, 3)?, lower_definition];
+    p.preview.items = twins(&[(5, 1), (4, 3), (2, 3), (9, 3)])?;
+    for item in &mut p.preview.items {
+        if item.definition_ref == 9 {
+            item.definition_ref = 1;
+        }
+    }
+    // One item of its kind has no partner, so it is not offered.
+    p.preview.items.push(item(7, 5)?);
     let (mut app, _, _) = fixture(p)?;
-    let ids: Vec<_> = app
-        .world_mut()
-        .query::<&Control>()
-        .iter(app.world())
-        .filter_map(|c| match c.kind {
-            Kind::First(id) => Some(id),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(ids, [9, 2, 4, 5]);
+    let list = grid(&mut app, pair::Role::Fuse)?;
+    let shown = app.world().get::<pair::Grid>(list).ok_or("list")?;
+    let handles: Vec<_> = shown.stacks.iter().map(|s| s.handles.clone()).collect();
+    assert_eq!(handles, [[9, 109], [2, 102], [4, 104], [5, 105]]);
     Ok(())
 }
 #[test]
@@ -268,7 +329,7 @@ fn forge_action_guard() -> Result<(), Error> {
                 app.world_mut()
                     .query::<(&Control, Option<&bevy::ui::InteractionDisabled>)>()
                     .iter(app.world())
-                    .any(|(control, disabled)| control.kind == Kind::Submit && disabled.is_some())
+                    .any(|(control, disabled)| control.0 == Kind::Submit && disabled.is_some())
             );
             click(&mut app, Kind::Submit)?;
             assert!(commands.try_recv().is_err(), "shortage {shortage}");
@@ -366,6 +427,19 @@ fn forge_result_timeout_refresh() -> Result<(), Error> {
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+fn converge(app: &mut App) -> Result<(), Error> {
+    let (source, checked) = app
+        .world_mut()
+        .query_filtered::<(Entity, Has<bevy::ui::Checked>), With<bevy::ui_widgets::Checkbox>>()
+        .single(app.world())?;
+    app.world_mut().trigger(ValueChange {
+        source,
+        value: !checked,
+        is_final: true,
+    });
+    app.update();
+    Ok(())
+}
 #[test]
 fn forge_convergence_clears_selection() -> Result<(), Error> {
     for (normal, convergence) in [
@@ -376,12 +450,12 @@ fn forge_convergence_clears_selection() -> Result<(), Error> {
         p.open = true;
         p.operation = normal;
         let (mut app, _, _) = fixture(p)?;
-        click(&mut app, Kind::Convergence)?;
+        converge(&mut app)?;
         let p = current(&app)?;
         assert_eq!(p.operation, convergence);
         assert_eq!((p.first_item, p.second_item), (0, 0));
         assert!(p.preview.quote.is_none());
-        click(&mut app, Kind::Convergence)?;
+        converge(&mut app)?;
         assert_eq!(current(&app)?.operation, normal);
     }
     Ok(())
@@ -441,58 +515,28 @@ fn forge_stale_activation_cannot_spend() -> Result<(), Error> {
     let mut p = panel()?;
     p.open = true;
     let (mut app, mut commands, outbox) = fixture(p.clone())?;
-    let control = app
-        .world_mut()
-        .query::<&Control>()
-        .iter(app.world())
-        .find(|c| c.kind == Kind::Submit)
-        .cloned()
-        .ok_or("submit")?;
     p.first_item = 0;
     outbox.bevy_forge_test_panel(p);
     let mut state = app.world_mut().remove_resource::<State>().ok_or("state")?;
-    perform(app.world().non_send::<HostOwner>(), &mut state, &control);
+    perform(
+        app.world().non_send::<HostOwner>(),
+        &mut state,
+        Kind::Submit,
+    );
     app.world_mut().insert_resource(state);
     assert!(commands.try_recv().is_err());
     Ok(())
 }
 #[test]
-fn forge_conversion_reviews_then_sends_existing_intent() -> Result<(), Error> {
+fn forge_conversion_sends_the_existing_intent_at_the_click() -> Result<(), Error> {
     let mut p = panel()?;
     p.open = true;
-    let (mut app, mut commands, outbox) = fixture(p)?;
-    click(&mut app, Kind::Tab(Tab::Conversion))?;
+    let quote = p.preview.quote.as_mut().ok_or("quote")?;
+    quote.resources.dust = 60;
+    quote.resources.dust_limit = 100;
+    let (mut app, mut commands, _) = fixture(p)?;
+    open(&mut app, Tab::Conversion)?;
     click(&mut app, Kind::Convert(Operation::DustToSlivers))?;
-    let PlayCommand::Feature(c) = commands.try_recv()? else {
-        return Err("conversion preview".into());
-    };
-    let r = wire::Request::decode(&c.payload).ok_or("preview")?;
-    assert_eq!(
-        r.selection,
-        wire::Selection::Resource(Operation::DustToSlivers)
-    );
-    let mut p = current(&app)?;
-    p.preview.pending = None;
-    p.resource_dialog.offer(
-        Operation::DustToSlivers,
-        Some(wire::ResourceQuote {
-            operation: Operation::DustToSlivers,
-            full_resources: true,
-            before: wire::Resources {
-                dust: 50,
-                dust_limit: 100,
-                ..Default::default()
-            },
-            after_dust: 0,
-            after_limit: 100,
-            after_slivers: 3,
-            after_cores: 0,
-        }),
-    );
-    let serial = p.resource_dialog.serial;
-    outbox.bevy_forge_test_panel(p);
-    app.update();
-    click(&mut app, Kind::Confirm(serial))?;
     let PlayCommand::ServerMechanic(c) = commands.try_recv()? else {
         return Err("conversion intent".into());
     };
@@ -500,6 +544,9 @@ fn forge_conversion_reviews_then_sends_existing_intent() -> Result<(), Error> {
         Request::decode(&c.payload).ok_or("request")?.operation,
         Operation::DustToSlivers
     );
+    // The second click finds the first one unanswered.
+    click(&mut app, Kind::Convert(Operation::DustToSlivers))?;
+    assert!(commands.try_recv().is_err());
     Ok(())
 }
 #[test]
@@ -548,18 +595,19 @@ fn forge_selection_requests_existing_pair_quote() -> Result<(), Error> {
     p.first_item = 0;
     p.second_item = 0;
     p.preview.quote = None;
+    p.preview.items = twins(&[(2, 1)])?;
     let (mut app, mut commands, _) = fixture(p)?;
-    click(&mut app, Kind::First(2))?;
-    click(&mut app, Kind::Second(3))?;
-    click(&mut app, Kind::Quote)?;
+    choose(&mut app, pair::Role::Fuse, 0)?;
     let PlayCommand::Feature(c) = commands.try_recv()? else {
         return Err("pair quote".into());
     };
+    let p = current(&app)?;
+    assert_eq!((p.first_item, p.second_item), (2, 102));
     assert_eq!(
         wire::Request::decode(&c.payload)
             .ok_or("request")?
             .selection,
-        current(&app)?.selection().ok_or("pair")?
+        p.selection().ok_or("pair")?
     );
     Ok(())
 }
@@ -593,16 +641,17 @@ fn forge_history_renders_all_received_rows() -> Result<(), Error> {
         ),
     ]));
     let (mut app, _, _) = fixture(p)?;
-    click(&mut app, Kind::Tab(Tab::History))?;
-    let lines: Vec<_> = app
-        .world_mut()
-        .query::<&Text>()
-        .iter(app.world())
-        .map(|text| text.0.as_str())
-        .collect();
-    assert!(lines.iter().any(|text| text.contains("History #8")));
-    assert!(lines.iter().any(|text| text.contains("No gold consumed")));
-    assert!(lines.iter().any(|text| text.contains("History #7")));
+    open(&mut app, Tab::History)?;
+    for text in [
+        "Successful",
+        "The used gold was not consumed.",
+        "Failed",
+        oteryn_client_ui::item_forge::reply::reason_text("INSUFFICIENT_GOLD"),
+    ] {
+        assert!(has_text(&mut app, text), "{text}");
+    }
+    // The number of a row in the server's table is nothing for the player.
+    assert!(!has_text(&mut app, "#"));
     Ok(())
 }
 #[test]
@@ -616,25 +665,28 @@ fn forge_reopens_on_retained_transfer_tab() -> Result<(), Error> {
 }
 
 #[test]
-fn forge_transfer_names_the_receiver_and_tier_donor() -> Result<(), Error> {
+fn forge_transfer_marks_the_receiver_and_the_tier_donor() -> Result<(), Error> {
     for operation in [Operation::Transfer, Operation::ConvergenceTransfer] {
         let mut p = panel()?;
         p.open = true;
         p.operation = operation;
         p.preview.items = vec![item(2, 0)?, item(3, 2)?];
+        for item in &mut p.preview.items {
+            item.classification = 4;
+        }
         p.preview.quote = None;
         let (mut app, _, _) = fixture(p)?;
-        let lines: Vec<_> = app
-            .world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .map(|text| text.0.as_str())
-            .collect();
-        assert!(lines.contains(&"Choose the receiving item and the tier donor."));
-        assert!(lines.contains(&"Receiver selected"));
-        assert!(lines.contains(&"Tier donor selected"));
-        assert!(lines.contains(&"Select tier donor"));
-        assert!(lines.contains(&"Receiver: Sword 2\nTier donor: Sword 3"));
+        for (role, name) in [
+            (pair::Role::Donor, "Sword 3"),
+            (pair::Role::Receiver, "Sword 2"),
+        ] {
+            let list = grid(&mut app, role)?;
+            let shown = app.world().get::<pair::Grid>(list).ok_or("list")?;
+            let names: Vec<_> = shown.stacks.iter().map(|s| s.slot.name.as_str()).collect();
+            assert_eq!(names, [name], "{operation:?}");
+            let list = app.world().get::<List>(list).ok_or("list")?;
+            assert_eq!(list.selected(), Some(0), "{operation:?} {name}");
+        }
     }
     Ok(())
 }
@@ -644,8 +696,8 @@ fn forge_history_pages_received_operations() -> Result<(), Error> {
     use oteryn_client_ui::item_forge::reply::{Receipt, Reply};
     let mut p = panel()?;
     p.open = true;
-    let receipt = Receipt {
-        operation: Operation::Fusion,
+    let receipt = |operation| Receipt {
+        operation,
         succeeded: true,
         applied: true,
         reason: None,
@@ -655,31 +707,25 @@ fn forge_history_pages_received_operations() -> Result<(), Error> {
     p.decoded = Some(Reply::History(
         (1..=11)
             .rev()
-            .map(|index| (index, receipt.clone()))
+            .map(|index| {
+                // The oldest three are on the second page of eight rows.
+                let operation = if index > 3 {
+                    Operation::Fusion
+                } else {
+                    Operation::ConvergenceTransfer
+                };
+                (index, receipt(operation))
+            })
             .collect(),
     ));
     let (mut app, _, outbox) = fixture(p.clone())?;
-    click(&mut app, Kind::Tab(Tab::History))?;
+    open(&mut app, Tab::History)?;
     outbox.bevy_forge_test_panel(p);
     app.update();
-    for (button, expected) in [
-        ("Next page", "History #1\n"),
-        ("Previous page", "History #11\n"),
-    ] {
-        let entity = app
-            .world_mut()
-            .query::<(&Text, &ChildOf)>()
-            .iter(app.world())
-            .find_map(|(text, parent)| (text.0 == button).then_some(parent.parent()))
-            .ok_or("history page control")?;
-        app.world_mut().trigger(Activate { entity });
-        app.update();
-        assert!(
-            app.world_mut()
-                .query::<&Text>()
-                .iter(app.world())
-                .any(|t| t.0.starts_with(expected))
-        );
+    for (button, page, oldest) in [("Next Page", "2/2", true), ("Previous Page", "1/2", false)] {
+        click_label(&mut app, button)?;
+        assert!(has_text(&mut app, page));
+        assert_eq!(has_text(&mut app, "Convergence Transfer"), oldest);
     }
     Ok(())
 }
@@ -691,7 +737,6 @@ fn forge_queries_and_displays_current_dust() -> Result<(), Error> {
     p.preview.selected = false;
     p.preview.quote = None;
     let (mut app, mut commands, outbox) = fixture(p)?;
-    click_label(&mut app, "Check dust")?;
     assert!(matches!(
         commands.try_recv()?,
         PlayCommand::ServerMechanic(c)
@@ -707,7 +752,7 @@ fn forge_queries_and_displays_current_dust() -> Result<(), Error> {
         },
     );
     app.update();
-    assert!(has_text(&mut app, "Dust: 37 / 110"));
+    assert!(has_text(&mut app, "37 / 110"));
     Ok(())
 }
 
@@ -723,6 +768,13 @@ fn click_label(app: &mut App, label: &str) -> Result<(), Error> {
     Ok(())
 }
 
+/// A text of exactly these words.
+fn reads(app: &mut App, expected: &str) -> bool {
+    app.world_mut()
+        .query::<&Text>()
+        .iter(app.world())
+        .any(|text| text.0 == expected)
+}
 fn has_text(app: &mut App, expected: &str) -> bool {
     app.world_mut()
         .query::<&Text>()
@@ -735,8 +787,8 @@ fn forge_selection_shows_candidate_and_quote_balances() -> Result<(), Error> {
     let mut p = panel()?;
     p.open = true;
     let mut quote = p.preview.quote.take().ok_or("quote")?;
+    p.preview.refresh = true;
     let (mut app, mut commands, outbox) = fixture(p)?;
-    click(&mut app, Kind::Refresh)?;
     let resources = wire::Resources {
         carried_gold: 101,
         bank_gold: 202,
@@ -757,12 +809,11 @@ fn forge_selection_shows_candidate_and_quote_balances() -> Result<(), Error> {
         }),
     )?;
     app.update();
-    assert!(has_text(
-        &mut app,
-        "Available: 101 carried gold; 202 bank gold (unavailable); 33 / 144 dust; 5 cores; 6 slivers"
-    ));
+    // Gold in the bank counts only where it can be spent.
+    for text in ["101", "33 / 144", "5", "6"] {
+        assert!(reads(&mut app, text), "{text}");
+    }
 
-    click(&mut app, Kind::Quote)?;
     quote.resources = wire::Resources {
         bank_spendable: true,
         slivers: 7,
@@ -770,10 +821,9 @@ fn forge_selection_shows_candidate_and_quote_balances() -> Result<(), Error> {
     };
     apply_preview(&outbox, commands.try_recv()?, wire::Payload::Quote(quote))?;
     app.update();
-    assert!(has_text(
-        &mut app,
-        "Available: 101 carried gold; 202 bank gold; 33 / 144 dust; 5 cores; 7 slivers"
-    ));
+    for text in ["303", "33 / 144", "5", "7"] {
+        assert!(reads(&mut app, text), "{text}");
+    }
     Ok(())
 }
 
@@ -851,9 +901,9 @@ fn forge_retries_unresolved_occurrence_then_allows_new_submit() -> Result<(), Er
     assert!(!has_text(&mut app, "Retry"));
 
     // A settled pair still requires current candidates and a fresh quote.
-    click(&mut app, Kind::Refresh)?;
-    quote.first = item(4, 1)?;
-    quote.second = item(5, 1)?;
+    let [second, first] = <[wire::Item; 2]>::try_from(twins(&[(4, 1)])?).map_err(|_| "twins")?;
+    quote.first = first;
+    quote.second = second;
     apply_preview(
         &outbox,
         commands.try_recv()?,
@@ -865,9 +915,8 @@ fn forge_retries_unresolved_occurrence_then_allows_new_submit() -> Result<(), Er
         }),
     )?;
     app.update();
-    click(&mut app, Kind::First(4))?;
-    click(&mut app, Kind::Second(5))?;
-    click(&mut app, Kind::Quote)?;
+    close_result(&mut app)?;
+    choose(&mut app, pair::Role::Fuse, 0)?;
     quote.selection = current(&app)?.selection().ok_or("new pair")?;
     apply_preview(&outbox, commands.try_recv()?, wire::Payload::Quote(quote))?;
     app.update();
@@ -906,80 +955,10 @@ fn paid_forge_reconnect_history_reconciles_dropped_terminal_receipt_once() -> Re
     reentered.pending = false;
     outbox.bevy_forge_test_panel(reentered);
     app.update();
-    click(&mut app, Kind::Tab(Tab::History))?;
+    open(&mut app, Tab::History)?;
     let sent: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok()).collect();
     assert_eq!(sent.iter().filter(|c| matches!(c, PlayCommand::ServerMechanic(c) if Request::decode(&c.payload).is_some_and(|r| r.operation == Operation::Fusion))).count(), 0);
     assert!(sent.iter().filter(|c| matches!(c, PlayCommand::ServerMechanic(c) if Request::decode(&c.payload).is_some_and(|r| r.operation == Operation::QueryHistory))).count() <= 1);
-    Ok(())
-}
-
-#[test]
-fn lane03_forge_effects_button_queries_selected_receiver() -> Result<(), Error> {
-    use oteryn_session::CommandStatus;
-    for (status, payload, expected) in [
-        (
-            CommandStatus::Accepted,
-            wire::Payload::Effects(wire::Effects {
-                item: item(2, 1)?,
-                tiers: std::iter::once("1: Onslaught 0.5%".into())
-                    .chain(std::iter::repeat_n("No effect".into(), 10))
-                    .collect(),
-            }),
-            "Tier 1: Onslaught 0.5%",
-        ),
-        (
-            CommandStatus::Rejected,
-            wire::Payload::Refused,
-            "Forge preview refused; refresh current items",
-        ),
-    ] {
-        let (mut app, mut commands, outbox) = fixture(Panel {
-            open: true,
-            ..panel()?
-        })?;
-        let button = app
-            .world_mut()
-            .query::<(&Text, &ChildOf)>()
-            .iter(app.world())
-            .find_map(|(text, parent)| (text.0 == tr!("Tier effects")).then_some(parent.parent()));
-        assert!(
-            button.is_some(),
-            "selected receiver should have a Tier effects control"
-        );
-        app.world_mut().trigger(Activate {
-            entity: button.ok_or("effects button")?,
-        });
-        let PlayCommand::Feature(command) = commands.try_recv()? else {
-            return Err("expected Forge preview command".into());
-        };
-        let request = wire::Request::decode(&command.payload).ok_or("preview request")?;
-        assert_eq!(
-            request.selection,
-            wire::Selection::Effects(std::num::NonZeroU64::new(2).ok_or("handle")?)
-        );
-        outbox.bevy_forge_test_preview_result(
-            &command,
-            &oteryn_session::GatedCommandResult {
-                command_id: 1,
-                status,
-                server_sequence: 1,
-                payload: wire::Reply {
-                    nonce: request.nonce,
-                    payload,
-                }
-                .encode()
-                .ok_or("effects reply")?,
-            },
-        );
-        app.update();
-        assert!(
-            app.world_mut()
-                .query::<&Text>()
-                .iter(app.world())
-                .any(|text| text.0.contains(expected)),
-            "expected visible Forge result {expected:?}"
-        );
-    }
     Ok(())
 }
 
@@ -987,3 +966,5 @@ fn lane03_forge_effects_button_queries_selected_receiver() -> Result<(), Error> 
 mod batch7_fusion;
 #[path = "late_reply_cases.rs"]
 mod late_reply_cases;
+#[path = "window_clicks.rs"]
+mod window_clicks;
