@@ -42,6 +42,7 @@ struct SummerBoss {
     quest: &'static str,
     track: &'static str,
     value: i64,
+    entry_track: Option<&'static str>,
     entry: Entry,
     arrival: TilePos,
 }
@@ -68,6 +69,7 @@ const BOSSES: [SummerBoss; 5] = [
         quest: MAKE_BELIEVE,
         track: THALASSARA,
         value: 6,
+        entry_track: Some("oteryn:quest-progress/make-believe/mimar-fight"),
         entry: Entry::Lever(at(33810, 32690, -15), 1, at(33806, 32689, -15)),
         arrival: at(33869, 32693, -15),
     },
@@ -76,6 +78,7 @@ const BOSSES: [SummerBoss; 5] = [
         quest: MAKE_BELIEVE,
         track: THALASSARA,
         value: 8,
+        entry_track: Some("oteryn:quest-progress/make-believe/maior-fight"),
         entry: Entry::Lever(at(33679, 32686, -15), 2, at(33679, 32687, -15)),
         arrival: at(33738, 32692, -15),
     },
@@ -84,6 +87,7 @@ const BOSSES: [SummerBoss; 5] = [
         quest: MAKE_BELIEVE,
         track: THALASSARA,
         value: 10,
+        entry_track: None,
         entry: Entry::Lever(at(33679, 32749, -15), 2, at(33679, 32750, -15)),
         arrival: at(33743, 32753, -15),
     },
@@ -92,6 +96,7 @@ const BOSSES: [SummerBoss; 5] = [
         quest: BROKEN_MOON,
         track: BROKEN_MOON_STORY,
         value: 12,
+        entry_track: Some("oteryn:quest-progress/authored/shards-of-a-broken-moon/rakesh-lair"),
         entry: Entry::Tile(at(33038, 32964, -8), at(33039, 32964, -8)),
         arrival: at(33045, 32988, -8),
     },
@@ -100,6 +105,7 @@ const BOSSES: [SummerBoss; 5] = [
         quest: BROKEN_MOON,
         track: BROKEN_MOON_STORY,
         value: 17,
+        entry_track: Some("oteryn:quest-progress/authored/shards-of-a-broken-moon/magnolia-room"),
         entry: Entry::Tile(at(33901, 32717, -9), at(33901, 32718, -9)),
         arrival: at(33929, 32764, -9),
     },
@@ -352,7 +358,7 @@ async fn summer_bosses(clients: &SeamClients<'_>) -> TestResult {
     };
     character_prep::declare_seeded(
         "W16.full",
-        "level 650 knight, two completed earlier quests, the quest step before each boss, a start beside the entry",
+        "level 650 knight, two completed earlier quests, Make Believe story 3, each boss stage and its initial entry flag where present, a start beside the entry",
         "the boss entries are under test, not the quests that lead to them",
     );
     character_prep::prepare_build(clients, 1, 650, "p04-task-board").await?;
@@ -376,6 +382,19 @@ async fn enter_boss(
     world: &BundleWorld,
     boss: &SummerBoss,
 ) -> TestResult {
+    if boss.quest == MAKE_BELIEVE {
+        character_prep::seed_quest_track(
+            clients,
+            1,
+            MAKE_BELIEVE,
+            "oteryn:quest-progress/make-believe/story",
+            3,
+        )
+        .await?;
+    }
+    if let Some(track) = boss.entry_track {
+        character_prep::seed_quest_track(clients, 1, boss.quest, track, 0).await?;
+    }
     if boss.quest == BROKEN_MOON {
         for earlier in EARLIER_QUESTS {
             character_prep::seed_quest_completed(clients, 1, earlier).await?;
