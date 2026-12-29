@@ -1,6 +1,7 @@
 //! One Premium druid, starting at level 8. The fixture places Grizzly by the
 //! first portal, supplies native targets, level 130 eligibility and an empty
-//! backpack. All repeat hunts and the entire Hydra counter come from deaths.
+//! backpack. Deaths earn the whole first hunt. In each later hunt they earn the first and
+//! the last kills, and the kills between them are saved progress.
 use super::fixture::{Harness, debug, id, run};
 use super::{
     grizzly_npc_fixtures::{questpc8_campaign::lethal, wire},
@@ -446,6 +447,7 @@ async fn exercise(
             u32::try_from(row.required)?,
             command,
             h,
+            (task != 1 || round != 1).then_some(quest::KILL_COUNTER_BASE + key),
         )
         .await?;
         assert_eq!(
@@ -603,12 +605,31 @@ async fn hunt(
     count: u32,
     command: u64,
     h: &Harness,
+    saved_counter: Option<u32>,
 ) -> TestResult {
+    /// Real deaths at each end of a hunt whose middle is saved progress.
+    const EDGE: u32 = 5;
     let actor = admitted.runtime_actor.ok_or("hunter")?;
     // The decay owner takes these together, so few of them lie at once.
     const CORPSE_BATCH: usize = 16;
     let mut corpses = Vec::with_capacity(CORPSE_BATCH);
     for index in 0..count {
+        if let Some(counter) = saved_counter {
+            if (EDGE..count - EDGE).contains(&index) {
+                continue;
+            }
+            if index == count - EDGE {
+                let earned: i64 = sqlx::query_scalar(
+                    "SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2",
+                )
+                .bind(id(41).as_slice())
+                .bind(quest::storage_track(counter))
+                .fetch_one(&h.pool)
+                .await?;
+                assert_eq!(earned, i64::from(EDGE), "the first deaths are credited");
+                super::grizzly_npc_fixtures::seed(h, &[(counter, i64::from(index))]).await?;
+            }
+        }
         let target = {
             let mut runtime = owner.runtime.lock().await;
             let position = runtime
