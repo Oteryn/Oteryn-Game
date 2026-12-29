@@ -642,10 +642,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Your trading mission is recorded."
+        "What a fine deer trophy! Now let's see how you handle a delivery.",
+        "Ask Willard in Edron about the 'package for Rashid'. Bring it to me in Liberty Bay on Tuesday and say 'package'."
       ],
       "sources": [
-        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L115",
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L227",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
         "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
@@ -674,9 +676,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Your trading mission is recorded."
+        "Oh no, I forgot Rashid's order! I can't leave the shop. Please ask Snake Eye in the Outlaw Camp about the 'package for Rashid'. Let's keep this between us."
       ],
       "sources": [
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/willard.lua",
         "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
@@ -704,9 +707,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Your trading mission is recorded."
+        "Willard sent you? Go ahead and take the package from the box over there. Mind your back, it weighs 600 ounces!"
       ],
       "sources": [
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/snake_eye.lua",
         "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
@@ -739,10 +743,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Your trading mission is recorded."
+        "My package, safe and sound! Now let's see how fast you are.",
+        "On Wednesday ask Miraia in Darashia for 'scarab cheese'. It costs 100 gold and spoils in half an hour. Travel on foot and say 'cheese' to me in Port Hope."
       ],
       "sources": [
-        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L115",
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L227",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
         "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
@@ -870,10 +876,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Your trading mission is recorded."
+        "Ah, the smell of fresh scarab cheese! Here's 1000 gold for your next purchase.",
+        "Ask Briasol in Ab'Dendriel for a 'fine vase'. Don't move it once it's packed. Bring it to Ankrahmun on Thursday and say 'vase'."
       ],
       "sources": [
-        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L115",
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L227",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
         "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
@@ -997,10 +1005,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Your trading mission is recorded."
+        "Not a single crack! Now for a bargain. Ask Uzgod in Kazordoon for a 'crimson sword'. If he has none, ask him to 'forge' one.",
+        "I want his best work for no more than 400 gold. Bring it to Darashia on Friday and say 'sword'."
       ],
       "sources": [
-        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L115",
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L227",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
         "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
@@ -1077,10 +1087,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Your trading mission is recorded."
+        "A fine blade at a fair price! One last favour, my friend. I'd love a little companion on my travels.",
+        "Bring me a bowl with a live goldfish in it. Say 'goldfish' when you see me in Edron on Saturday."
       ],
       "sources": [
-        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L115",
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L227",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
         "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
@@ -1114,10 +1126,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Your trading mission is recorded."
+        "Thank you! I'll take the day off to get to know this little fellow. Come to the Carlin depot on Sunday and ask me about your 'mission'."
       ],
       "sources": [
-        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L115",
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L227",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
         "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
@@ -1146,9 +1159,10 @@
       "outfit": null,
       "achievement": "oteryn:achievement/recognised_trader",
       "reply": [
-        "Your trading mission is recorded."
+        "I hereby declare you one of my recognised traders! Ask me for a 'trade' whenever you have wares to sell."
       ],
       "sources": [
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L115",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
         "https://www.tibiawiki.com.br/index.php?oldid=431579"
