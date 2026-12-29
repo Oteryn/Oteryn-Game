@@ -2,6 +2,7 @@
 //! Premium characters travel from Mistrock through Fenrock to the lair at
 //! levels 99 and 100 with a pick and mug. A level 130 character takes the
 //! mine missions and defeats Pythius. Travel between distant sites is staged.
+use super::fixture::id;
 use super::{
     AdmittedSession, ComposedFreshAdmission, TestResult, beregar_railway_fixtures as railway,
     classic_quests_fixtures::{install_positions, talk},
@@ -9,6 +10,9 @@ use super::{
     npc_placement_fixtures::published,
     quest_world_callbacks_fixtures::{input_item, scenario, scenario::quest_npc_scenario, wire},
 };
+use crate::content::channel_content_pin::ChannelContentPin;
+use crate::foundation::ChannelRuntimeV1;
+use crate::gameplay_transport::SeamRooms;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::world_callbacks::{self, Offering, Position};
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, encode_step_intent};
@@ -22,13 +26,138 @@ fn contact(key: &str) -> TestResult<Position> {
     Ok(p)
 }
 
+// STEP reads the field room as well as the movement index. Pin both to
+// the same native scene before placing the player or any of the NPCs.
+async fn install_world(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &AdmittedSession,
+    entry: Position,
+    portal: Position,
+    lair: Position,
+    stone: Position,
+    arena: Position,
+) -> TestResult {
+    use super::l6_world_pickups_fixtures::{NativeCrop, native_scene_with_appearances};
+    use super::quest_world_callbacks_fixtures::{callback, local};
+    let crack = callback("the_hidden_city_of_beregar/fenrock-pick-entrance")?;
+    let discovery = callback("the_hidden_city_of_beregar/discover-ore-wagon")?;
+    let target = crack.selector.position.ok_or("crack")?;
+    let landing = crack.teleport.ok_or("landing")?;
+    let wagon = discovery.selector.position.ok_or("wagon")?;
+    macro_rules! crop {
+        ($at:expr,$file:literal) => {{
+            let pos = $at;
+            NativeCrop {
+                bytes: include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../../content/world/placements/region-",
+                    $file,
+                    ".b3"
+                )),
+                region: (u8::try_from(-pos.floor)?, pos.x / 256, pos.y / 256),
+                bounds: (pos.x - 1, pos.y - 1, pos.x + 2, pos.y + 2),
+                start: (pos.x, pos.y),
+                expected: vec![],
+            }
+        }};
+    }
+    let native = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .ok_or("native")?;
+    let mut cave = crop!(stone, "z15-x127-y122");
+    cave.bounds = (stone.x - 1, stone.y - 6, stone.x + 3, stone.y + 2);
+    let mut boss = crop!(arena, "z15-x127-y122");
+    boss.bounds = (arena.x - 1, arena.y - 5, arena.x + 14, arena.y + 10);
+    let mut north = crop!(portal, "z15-x127-y122");
+    north.bounds = (portal.x - 10, portal.y - 1, portal.x + 2, portal.y + 7);
+    let map = native_scene_with_appearances(
+        native,
+        vec![
+            crop!(entry, "z07-x127-y122"),
+            crop!(target, "z09-x127-y122"),
+            crop!(landing, "z10-x127-y122"),
+            crop!(wagon, "z09-x127-y122"),
+            crop!(lair, "z14-x127-y122"),
+            cave,
+            boss,
+            north,
+        ],
+        &[],
+        &[1949, 5815],
+    )?;
+    let start = local(entry);
+    let (_, activated) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+        a.world_id,
+        "content-1",
+    )?;
+    let generation = owner.active_generation.ok_or("generation")?;
+    assert_eq!(
+        generation.identity().server_artifact_digest(),
+        activated.identity().server_artifact_digest()
+    );
+    let cells = map
+        .movement_cells(activated.qualified_room().movement_cells())
+        .map_err(debug)?;
+    let frame = activated.frame_binding().digest();
+    let room = activated
+        .qualified_room()
+        .bundle_view(
+            cells.clone(),
+            frame,
+            map.map_revision_digest(),
+            crate::content::NativeEntryStart {
+                x: start.x,
+                y: start.y,
+                floor: start.floor,
+            },
+        )
+        .ok_or("Beregar room")?;
+    let pin = ChannelContentPin::from_activation(
+        a.world_id,
+        1,
+        generation.identity().server_artifact_digest(),
+        generation.identity().client_artifact_digest(),
+        frame,
+        map.map_revision_digest(),
+        (start.x, start.y, start.floor),
+    );
+    let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+        a.world_id,
+        a.channel_id,
+        crate::foundation::NodeId::decode(&id(1)).map_err(debug)?,
+        1,
+        1,
+        1,
+        "runtime-scope-assignment:1",
+        16,
+        pin,
+    )
+    .map_err(debug)?;
+    runtime.use_classic_creature_deaths().map_err(debug)?;
+    let reservation = runtime
+        .reserve_fresh_session(a.game_session_id)
+        .map_err(debug)?;
+    let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+    assert_eq!(Some(actor), a.runtime_actor);
+    runtime
+        .initialize_pinned_test_position(actor, start)
+        .map_err(debug)?;
+    native
+        .install_companion_policies(&mut runtime)
+        .map_err(debug)?;
+    owner.rooms = SeamRooms::owned(Arc::new(room), false);
+    owner.movement_cells = Arc::new(cells).into();
+    *owner.runtime.lock().await = runtime;
+    Ok(())
+}
+
 async fn opening(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
     h: &Harness,
     npc: EntityRef,
 ) -> TestResult {
-    use super::l6_world_pickups_fixtures::{NativeCrop, native_scene};
     use super::quest_world_callbacks_fixtures::callback;
     let crack = callback("the_hidden_city_of_beregar/fenrock-pick-entrance")?;
     let discovery = callback("the_hidden_city_of_beregar/discover-ore-wagon")?;
@@ -48,37 +177,6 @@ async fn opening(
     };
     assert_eq!(stage(&crack.storage[0].track).await?, 1);
     talk(owner, a, npc, 4102, "bye").await?;
-    macro_rules! crop {
-        ($at:expr,$file:literal) => {{
-            let pos = $at;
-            NativeCrop {
-                bytes: include_bytes!(concat!(
-                    env!("CARGO_MANIFEST_DIR"),
-                    "/../../../content/world/placements/region-",
-                    $file,
-                    ".b3"
-                )),
-                region: (u8::try_from(-pos.floor)?, pos.x / 256, pos.y / 256),
-                bounds: (pos.x - 1, pos.y - 1, pos.x + 2, pos.y + 2),
-                start: (pos.x, pos.y),
-                expected: vec![],
-            }
-        }};
-    }
-    let world = native_scene(
-        owner
-            .active_generation
-            .and_then(|g| g.native_gameplay())
-            .ok_or("native")?,
-        vec![
-            crop!(target, "z09-x127-y122"),
-            crop!(landing, "z10-x127-y122"),
-            crop!(wagon, "z09-x127-y123"),
-        ],
-        &[],
-    )?;
-    owner.movement_cells =
-        Arc::new(world.movement_cells(&owner.movement_cells).map_err(debug)?).into();
     let actor = a.runtime_actor.ok_or("actor")?;
     let approach = [(1, 0), (-1, 0), (0, 1), (0, -1)]
         .into_iter()
@@ -181,8 +279,6 @@ async fn lair(
 ) -> TestResult {
     let keys = ["oteryn:npc.maris_mistrock", "oteryn:npc.pythius_the_rotten"];
     let p = contact(keys[1])?;
-    let [maris, npc] = install_positions(owner, a, keys, [contact(keys[0])?, p]).await?;
-    opening(owner, a, h, maris).await?;
     let rows =
         world_callbacks::resolved_callbacks(owner.quest_catalogue.as_ref().ok_or("catalogue")?)?;
     let dungeon = rows
@@ -206,16 +302,32 @@ async fn lair(
         .ok_or("exit")?
         .clone();
     let portal = dungeon.selector.position.ok_or("dungeon tile")?;
-    let native = owner
-        .active_generation
-        .and_then(|g| g.native_gameplay())
-        .ok_or("native")?;
-    native
-        .install_companion_policies(&mut *owner.runtime.lock().await)
-        .map_err(debug)?;
-    let world = railway::world(native)?;
-    owner.movement_cells =
-        Arc::new(world.movement_cells(&owner.movement_cells).map_err(debug)?).into();
+    let player = &entrance
+        .effects
+        .encounter
+        .as_ref()
+        .ok_or("encounter")?
+        .players[0];
+    let stone = chamber.selector.native.as_ref().ok_or("stone")?.position;
+    let start = Position {
+        y: contact(keys[0])?.y + 2,
+        ..contact(keys[0])?
+    };
+    install_world(
+        owner,
+        a,
+        start,
+        portal,
+        dungeon.teleport.ok_or("landing")?,
+        stone,
+        player.to,
+    )
+    .await?;
+    let [maris, npc] = install_positions(owner, a, keys, [contact(keys[0])?, p]).await?;
+    opening(owner, a, h, maris).await?;
+    eprintln!(
+        "POSTGRES_BEREGAR Fenrock and wagon discovery committed, chamber eligible={can_enter}"
+    );
     let actor = a.runtime_actor.ok_or("actor")?;
     super::l6_native_signs_fixtures::relocate(
         owner,
