@@ -46,7 +46,9 @@ pub(super) fn drop_slot(
     if source.0 != owner.generation() {
         return;
     }
-    if let Some(play) = &owner.play {
+    if let Some(play) = &owner.play
+        && play.link.slot_filled(*from)
+    {
         play.link.bar_gesture(BarGesture::Swap {
             from: *from,
             to: *to,

@@ -16,6 +16,7 @@ mod editor_windows;
 mod layout;
 mod menu_labels;
 mod player_assignment;
+mod slot_state;
 mod tooltips;
 
 #[path = "tests/focus.rs"]

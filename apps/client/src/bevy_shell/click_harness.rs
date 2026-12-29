@@ -20,6 +20,7 @@ mod batch19_pointer;
 mod batch30_window;
 mod batch31_touch;
 mod checks;
+mod held_drag;
 pub(in crate::bevy_shell) mod options_page;
 mod player_input;
 pub(in crate::bevy_shell) mod player_keys;

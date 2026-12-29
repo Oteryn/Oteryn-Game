@@ -1,4 +1,5 @@
 //! What the pointer shows over the map and over a text field, in the whole client.
+use super::super::shown_text as tooltip;
 use super::*;
 use crate::{
     bevy_shell::{
@@ -30,21 +31,6 @@ fn two_creatures(owner: &mut HostOwner) -> TestResult {
         actor(EntityKind::Creature, entity, name, place)
     };
     show_actors(owner, vec![named(5, "Rat", RAT), named(6, "Wolf", WOLF)])
-}
-
-/// The tooltip that the player reads.
-fn tooltip(app: &mut App) -> Option<String> {
-    let world = app.world_mut();
-    let shown = world
-        .query_filtered::<&Node, With<HintRoot>>()
-        .iter(world)
-        .any(|node| node.display == Display::Flex);
-    let text = world
-        .query_filtered::<&Text, With<HintText>>()
-        .iter(world)
-        .next()
-        .map(|text| text.0.clone());
-    text.filter(|_| shown)
 }
 
 /// OTClient's `uigamemap.lua` shows the name of the creature under the resting pointer.

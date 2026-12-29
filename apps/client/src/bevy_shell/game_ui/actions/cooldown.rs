@@ -35,11 +35,10 @@ pub(super) struct Projection<'w, 's> {
     // This filter proves the root and fill Node queries are disjoint to Bevy.
     #[allow(clippy::type_complexity)]
     roots: Query<'w, 's, (Entity, &'static mut Node), (With<CooldownLine>, Without<Remaining>)>,
-    icons: Query<'w, 's, (Entity, &'static Key, &'static Children, &'static Hovered)>,
+    icons: Query<'w, 's, (Entity, &'static Key, &'static Children, &'static mut Hint)>,
     images: Query<'w, 's, &'static mut ImageNode>,
     fills: Query<'w, 's, &'static mut Node, With<Remaining>>,
-    captions: Query<'w, 's, &'static mut Text, (With<Caption>, Without<ActionHint>)>,
-    hints: Query<'w, 's, &'static mut Text, (With<ActionHint>, Without<Caption>)>,
+    captions: Query<'w, 's, &'static mut Text, With<Caption>>,
 }
 
 pub(super) fn project(
@@ -71,21 +70,14 @@ pub(super) fn project(
             commands.entity(entity).despawn();
         }
     }
-    if let Some(icon) = ui.icons.iter().find_map(|(_, key, _, hovered)| {
-        hovered
-            .get()
-            .then(|| icons.iter().find(|icon| *key == Key(icon.group, icon.id)))
-            .flatten()
-    }) {
-        for mut hint in &mut ui.hints {
+    for (_, key, _, mut hint) in &mut ui.icons {
+        if let Some(icon) = icons.iter().find(|icon| *key == Key(icon.group, icon.id)) {
             let mut next = cooldown_hint(icon, polish());
             if !icon.tooltip.is_empty() {
                 next.push('\n');
                 next.push_str(&icon.tooltip);
             }
-            if hint.0 != next {
-                hint.0 = next;
-            }
+            Hint::show(&mut hint, next);
         }
     }
     for icon in &icons {
@@ -236,6 +228,7 @@ fn spawn(
             },
             BackgroundColor(Color::srgb(0.12, 0.12, 0.12)),
             Hovered::default(),
+            Hint::default(),
         ))
         .id();
     let picture = if has_sheet && let Some(rect) = group_rect(icon) {

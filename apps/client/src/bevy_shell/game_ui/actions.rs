@@ -20,6 +20,7 @@ fn bar_font(size: f32) -> ScaledFont {
         size,
     }
 }
+use crate::bevy_shell::hints::Hint;
 use crate::play::BarGesture;
 use bevy::{
     picking::{
@@ -36,6 +37,7 @@ mod arrows;
 mod cooldown;
 #[cfg(test)]
 mod cooldown_tests;
+mod drag_picture;
 mod dragdrop;
 mod editor;
 #[cfg(test)]
@@ -101,6 +103,9 @@ struct SlotCaption(usize);
 struct SlotIcon(usize, Option<projection::SlotArtwork>);
 #[derive(Component)]
 struct SlotCooldown(usize);
+/// The shade over a slot whose spell or item cannot be used now.
+#[derive(Component)]
+struct SlotGrey(usize);
 #[derive(Component)]
 struct ActionHint;
 #[derive(Component)]
@@ -112,6 +117,7 @@ pub(super) fn install(app: &mut App) {
     app.init_resource::<editor::EditorState>()
         .init_resource::<SlotMenu>()
         .init_resource::<BarCapacities>()
+        .init_resource::<drag_picture::SlotDrag>()
         .add_systems(Startup, (setup, editor::setup).after(super::setup))
         .add_systems(
             Update,
@@ -122,6 +128,8 @@ pub(super) fn install(app: &mut App) {
                 cooldown::project,
                 projection::parameter_feedback,
                 projection::slot_timers,
+                projection::slot_states,
+                drag_picture::project,
             )
                 .chain(),
         );
@@ -210,7 +218,10 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<super::GameRegi
                     ..default()
                 })
                 .observe(edit_click)
-                .observe(dragdrop::drop_slot);
+                .observe(dragdrop::drop_slot)
+                .observe(drag_picture::start)
+                .observe(drag_picture::end)
+                .observe(drag_picture::cancel);
             let icon = commands
                 .spawn((
                     SlotIcon(slot, None),
@@ -289,9 +300,25 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<super::GameRegi
                     }),
                 ))
                 .id();
+            // OTClient draws its dither pattern between the picture and the texts.
+            let grey = commands
+                .spawn((
+                    SlotGrey(slot),
+                    Name::new(format!("Action slot {} unusable", slot + 1)),
+                    Pickable::IGNORE,
+                    Node {
+                        position_type: PositionType::Absolute,
+                        width: percent(100.),
+                        height: percent(100.),
+                        display: Display::None,
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0., 0., 0., 0.5)),
+                ))
+                .id();
             commands
                 .entity(entity)
-                .add_children(&[icon, overlay, caption, hotkey]);
+                .add_children(&[icon, grey, overlay, caption, hotkey]);
             commands.entity(row).add_child(entity);
         }
         let next = arrows(&mut commands, &skins, bar, 1);
@@ -416,6 +443,7 @@ fn control_button(
             source::button(skins.buttons.clone(), width),
             control,
             Generation(u64::MAX),
+            Hint::default(),
             crate::bevy_shell::primary_button::KeyActivated,
         ))
         // Bevy's ButtonPlugin shares Pressed across all pointer buttons. Use Bevy's
