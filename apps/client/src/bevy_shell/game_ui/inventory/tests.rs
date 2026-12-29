@@ -491,6 +491,8 @@ fn modal_fence_context_menu_blocks_background_and_keeps_its_own_open_command() -
 mod amount;
 #[path = "tests/extras.rs"]
 mod extras;
+#[path = "tests/pointer_bags.rs"]
+mod pointer_bags;
 #[path = "tests/pointer_moves.rs"]
 mod pointer_moves;
 
