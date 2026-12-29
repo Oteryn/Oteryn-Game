@@ -3,7 +3,7 @@
 use super::super::houses::Field;
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
-    game_ui::live_client_tests::Live,
+    game_ui::live_client_tests::{Live, texts},
 };
 use bevy::{
     input::{ButtonState, keyboard::Key},
@@ -200,7 +200,15 @@ fn a_rank_line_is_saved_with_the_loaded_revision_and_never_with_an_old_one_after
             guilds(&mut live, ["@Explorers", "Officer"])?;
             typed(&mut live, CONFIRM, "CONFIRM")?;
             press(&mut live, "Save guild guests")?;
-            live.reads("Enter one @Guild or Rank@Guild selector per line", window)?;
+            // The hint above the list says the same words, so the answer is their second reading.
+            live.client.wait("the refused line named", |app| {
+                window(app).is_some_and(|root| {
+                    texts(app.world(), root)
+                        .matches("Enter one @Guild or Rank@Guild selector per line")
+                        .count()
+                        == 2
+                })
+            })?;
 
             // The subowner changed the list in between: the server keeps the newer one.
             let ranks = ["@Explorers", "Officer@Explorers"];
