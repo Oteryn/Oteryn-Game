@@ -47,13 +47,21 @@ fn a_slot_moves_with_the_pointer_only_while_its_bar_is_unlocked() -> TestResult 
                 slots_with_words(app) == [0]
             })?;
             // The bars start locked, so the first click on the option unlocks them.
-            client.change_options("ActionBars", &[LOCK])?;
+            client.open_options(&[
+                "options.advanced",
+                "options.page.Interface",
+                "options.page.ActionBars",
+                LOCK,
+            ])?;
+            client.close_options()?;
             drag_slot(&mut client, 0, 1)?;
             client.wait("the words on the second slot", |app| {
                 slots_with_words(app) == [1]
             })?;
 
-            client.change_options("ActionBars", &[LOCK])?;
+            // The window opens on the same page again.
+            client.open_options(&[LOCK])?;
+            client.close_options()?;
             drag_slot(&mut client, 1, 2)?;
             for _ in 0..5 {
                 client.app.update();
