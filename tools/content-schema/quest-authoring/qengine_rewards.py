@@ -1412,6 +1412,34 @@ def build():
             42269,
             795619,
         )
+    # Crystal cranky_lizard_crone.lua:46-47,101-117. The offers only read
+    # Spirit progress. Only a confirmed reward can spend an item.
+    spirit_done = storage("oteryn:quest-progress/l6/spirit/stage", 2, 2, preserve=True)
+
+    crone_offers = []
+
+    def crone_reply(words, topic, guards, reply):
+        crone_offers.append(
+            {
+                "npc": "oteryn:npc.cranky_lizard_crone",
+                "keywords": words,
+                "topic": topic,
+                "next_topic": 0,
+                "storage": [spirit_done, *guards],
+                "reply": [reply],
+            }
+        )
+
+    crone_reply(
+        ["addons"], 0, [],
+        "I can offer you first & second addons of the following outfit: {Wayfarer}.",
+    )
+    # The beginning of Crystal's help line is truncated. Keep the intact clause.
+    crone_reply(["help"], 0, [], "Say 'yes' and voila - you got yourself an addon!")
+    crone_reply(
+        ["mission", "outfit", "storage"], 0, [],
+        "Ask about {first addon} or {second addon}.",
+    )
     for name, bit, item, words in [
         ("cape", 1, 11701, ["cape", "first addon"]),
         ("hat", 2, 11700, ["hat", "second addon"]),
@@ -1426,6 +1454,19 @@ def build():
             take=[(item, 1)],
             outfit=("wayfarer", bit),
             topic=bit,
+        )
+        callbacks[-1]["sources"].append(
+            "https://tibia.fandom.com/wiki/Wayfarer_Outfits_Quest/Spoiler#Transcripts"
+        )
+        callbacks[-1]["magic_effects"] = [{"effect": "CONST_ME_MAGIC_BLUE"}]
+        callbacks[-1]["failure_reply"] = ["You do not have all the required items."]
+        callbacks[-1]["reply"] = (
+            [
+                "Hm, alright zen. Give me a minute. ...",
+                "Zo, zere you go. Now finally leave me be.",
+            ]
+            if bit == 1
+            else ["Alright let me zee. ...", "Here you are. Now begone."]
         )
         callbacks[-1]["requires_completed_quests"] = [
             "oteryn:quest.the_spirit_will_get_you_quest"
@@ -1446,12 +1487,26 @@ def build():
                         "maximum": 2,
                     }
                 ],
+                # Keep the item cue before the Crone's confirmation question.
                 "reply": [
-                    "Do you have the "
-                    + ("old cape" if bit == 1 else "sedge hat")
-                    + " with you?"
+                    "Do you have the old cape with you?",
+                    "Mh, I zee, well I probably darned more capez in my time than you wore in your entire life. Give it here, one more or lezz will not make a differenze, right?",
+                ]
+                if bit == 1
+                else [
+                    "Do you have the sedge hat with you?",
+                    "Do I look like your perzonal hatter?! ...",
+                    "Well, on ze ozer hand, I do have zome experienze from my time working for zeze people. And zat hat surely needz a makeover. Care to give it to me?",
                 ],
             }
+        )
+        crone_reply(
+            ["no"], bit, [storage(track, -1, 0, 0, preserve=True)],
+            "Alright then. Come back when you got all neccessary items.",
+        )
+        crone_reply(
+            words, 0, [storage(track, 1, 1, preserve=True)],
+            "It seems you already have this addon, don't you try to mock me son!",
         )
         finish_outfit(
             "oteryn:quest-progress/wayfarer_outfit" + ("_1" if bit == 1 else ""),
@@ -5912,6 +5967,12 @@ def build():
         "content/quests/npc-offers/r4_demon_helmet_quest.json": encoded(
             {"schema": 1, "offers": [shield_refusal]}
         ),
+        "content/quests/npc-offers/r4_wayfarer_outfits_quest.json": encoded(
+            {
+                "schema": 1,
+                "offers": sorted(crone_offers, key=lambda row: (row["topic"], row["keywords"])),
+            }
+        ),
         "content/quests/npc-offers/hunter-glove-sales.json": encoded(
             {"schema": 1, "offers": free_glove_offers}
         ),
@@ -6160,6 +6221,9 @@ def build():
             [
                 storage(prefix + "u8_6/wrath_of_the_emperor/mission12", 0, 1),
                 storage("oteryn:quest-progress/1150", -1, 1, 1),
+                # Mission12 defaults to zero here. Only Izsh's confirmation
+                # distinguishes Just Rewards from an untouched character.
+                storage(prefix + "u8_6/wrath_of_the_emperor/questline", 34, 34, preserve=True),
             ],
             "wayfarer",
         ),
@@ -6176,6 +6240,11 @@ def build():
         world["storage"] = states
         world["sources"] = [f"crystal:{PIN}:{path}:sha256:{sha(inputs[path])}"]
         if outfit == "wayfarer":
+            world["sources"].append(
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/izsh.lua:56-76"
+            )
+            world["success_message"] = "You have found some clothes in wardrobe"
+            world["failure_message"] = "The wardrobe is empty."
             table = "data-global/startup/tables/item.lua"
             if not re.search(
                 r"\[3200\]\s*=\s*\{\s*itemId\s*=\s*11431,\s*itemPos\s*=\s*\{\s*x\s*=\s*33073,\s*y\s*=\s*31173,\s*z\s*=\s*8",
