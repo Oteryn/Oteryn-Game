@@ -13,9 +13,9 @@ use bevy::{
 };
 use oteryn_client_runtime::wheel_presentation as wire;
 use oteryn_client_ui::wheel_allocation::{atelier, wheel};
+mod batch16_clicks;
 #[path = "tests/batch17_atelier.rs"]
 mod batch17_atelier;
-mod batch16_clicks;
 #[path = "tests/reshape.rs"]
 mod reshape;
 
