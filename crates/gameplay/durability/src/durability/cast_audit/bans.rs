@@ -4,6 +4,7 @@ use super::*;
 use crate::durability::character_progression::{assert_session_fence, uuid_text};
 use crate::durability::db::{commit_semantic_read, lock_admission_relations};
 use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::durability::house_hireling::fence::active_house_session_account;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{
     AuthenticatedTransportRefV1, GameSessionAuthoritySnapshot, GameSessionState,
@@ -63,8 +64,10 @@ impl DurabilityRoot {
         self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline| Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             lock_admission_relations(&mut tx).await?;
-            let Ok(account)=assert_session_fence(&mut tx,&fence,&node).await? else {
-                return Err(DurabilityError::CommitRejected);
+            let account=match assert_session_fence(&mut tx,&fence,&node).await? {
+                Ok(account)=>account,
+                Err(_)=>active_house_session_account(&mut tx,&node,&fence).await?
+                    .ok_or(DurabilityError::CommitRejected)?,
             };
             if uuid_text(&account)? != owner
                 || sessions.current_session_in_transaction(&mut tx,fence.game_session_id).await? != controller
