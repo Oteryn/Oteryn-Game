@@ -83,7 +83,11 @@ pub(in crate::play) fn apply(
         };
         return;
     }
-    if super::input::selector::apply(panel, command, result) { return; }
+    if super::input::catalogue::apply_index(panel, command, result)
+        || super::input::selector::apply(panel, command, result)
+    {
+        return;
+    }
     if super::input::charm_browser::apply(panel, command, result) {
         return;
     }
@@ -112,7 +116,9 @@ pub(in crate::play) fn apply(
         "Charm points: {}; minor echoes: {}; assignment slots: {}\r\n",
         reply.charms.charm_points_available,
         reply.charms.minor_charm_echoes_available,
-        reply.charms.assignment_slot_limit
+        reply
+            .charms
+            .assignment_slot_limit
             .map_or_else(|| tr!("unlimited").into(), |limit| limit.to_string())
     );
     for race in &reply.bestiary {
@@ -150,14 +156,6 @@ pub(in crate::play) fn apply(
         ));
     }
     panel.reply_revision = panel.reply_revision.wrapping_add(1);
-    if panel
-        .catalogue
-        .search
-        .as_ref()
-        .is_some_and(|s| s.eligible.is_some())
-    {
-        panel.catalogue.search = None;
-    }
     panel.reply = Some(reply);
 }
 fn outcome_text(outcome: wire::CharmProgressionOutcome) -> &'static str {

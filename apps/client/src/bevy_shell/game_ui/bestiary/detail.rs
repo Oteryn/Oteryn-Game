@@ -1,0 +1,488 @@
+//! The page of one creature (`Cyclopedia.loadBestiarySelectedCreature`) and its loot list menu.
+use super::{
+    super::{super::gameplay_dialogs::popup, hud_panes::context_menu},
+    model::{Detail, LootItem, RESISTANCES},
+    widgets::{GREY, column, framed, heading, label, node, paragraph, row},
+    *,
+};
+use bevy::{picking::events::PointerClick, ui_widgets::ScrollArea};
+use quick_loot::QuickLootFilterMode;
+
+pub(super) fn page(commands: &mut Commands, skins: &Skins, body: Entity, detail: &Detail) {
+    let panel = framed(
+        commands,
+        skins,
+        body,
+        Node {
+            width: percent(100.),
+            flex_grow: 1.,
+            flex_shrink: 1.,
+            min_height: px(0.),
+            padding: px(5.).all(),
+            ..column(4.)
+        },
+    );
+    heading(commands, skins, panel, &detail.name);
+    let top = node(
+        commands,
+        panel,
+        Node {
+            width: percent(100.),
+            height: px(165.),
+            ..row(8.)
+        },
+    );
+    creature(commands, skins, top, detail);
+    kills(commands, skins, top, detail);
+    let right = node(
+        commands,
+        top,
+        Node {
+            flex_grow: 1.,
+            min_width: px(0.),
+            flex_shrink: 1.,
+            ..column(8.)
+        },
+    );
+    resistances(commands, skins, right, detail.resistances);
+    traits(commands, skins, right, &detail.traits);
+    loot(commands, skins, panel, detail);
+}
+
+fn creature(commands: &mut Commands, skins: &Skins, top: Entity, detail: &Detail) {
+    let left = node(
+        commands,
+        top,
+        Node {
+            width: px(125.),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::SpaceBetween,
+            padding: UiRect::top(px(20.)),
+            ..column(4.)
+        },
+    );
+    parts::picture(commands, skins, left, &detail.picture, 96.);
+    let caption = localized("Track Kills", "Śledź zabicia");
+    let checked = detail.tracking.is_some_and(|tracking| tracking.checked);
+    let track = parts::check_box(commands, skins, left, caption, checked);
+    commands.entity(track).observe(toggle_tracking);
+    if detail.tracking.is_none_or(|tracking| tracking.busy) {
+        commands.entity(track).try_insert(InteractionDisabled);
+    }
+}
+
+fn kills(commands: &mut Commands, skins: &Skins, top: Entity, detail: &Detail) {
+    let middle = node(
+        commands,
+        top,
+        Node {
+            width: px(184.),
+            align_items: AlignItems::Center,
+            ..column(4.)
+        },
+    );
+    let caption = localized("Total Kills", "Zabicia");
+    label(commands, skins, middle, caption, GREY);
+    let goals = detail.thresholds.unwrap_or([u32::MAX; 3]);
+    let size = Vec2::new(60., 14.);
+    let count = detail.kills.to_string();
+    let bars = bars::kill_bars(
+        commands,
+        skins,
+        middle,
+        size,
+        (detail.kills, goals),
+        Some(&count),
+    );
+    if detail.thresholds.is_none() {
+        // The goals are not known yet, so no bar names one.
+        commands.entity(bars).try_insert(Visibility::Hidden);
+    }
+    let names = [
+        localized("Health", "Życie"),
+        localized("Experience", "Doświadczenie"),
+        localized("Speed", "Szybkość"),
+        localized("Armor", "Pancerz"),
+        localized("Defense", "Obrona"),
+    ];
+    for (name, value) in names.into_iter().zip(&detail.values) {
+        let line = node(
+            commands,
+            middle,
+            Node {
+                width: percent(100.),
+                height: px(16.),
+                justify_content: JustifyContent::SpaceBetween,
+                ..row(5.)
+            },
+        );
+        label(commands, skins, line, format!("{name}:"), GREY);
+        label(commands, skins, line, value.as_deref().unwrap_or("?"), GREY);
+    }
+}
+
+const KINDS: [Color; 7] = [
+    Color::srgb_u8(170, 170, 170),
+    Color::srgb_u8(60, 170, 50),
+    Color::srgb_u8(230, 90, 20),
+    Color::srgb_u8(130, 40, 60),
+    Color::srgb_u8(150, 80, 220),
+    Color::srgb_u8(235, 215, 110),
+    Color::srgb_u8(110, 200, 235),
+];
+
+/// The colour, the words and the width of a resistance bar, from the damage taken in percent.
+pub(super) fn resistance(percent: i64) -> (Color, &'static str, f32) {
+    let (color, word) = match percent {
+        ..=0 => (
+            Color::srgb_u8(174, 15, 15),
+            localized("(immune)", "(odporny)"),
+        ),
+        1..100 => (
+            Color::srgb_u8(228, 192, 10),
+            localized("(strong)", "(silny)"),
+        ),
+        100 => (Color::WHITE, localized("(neutral)", "(neutralny)")),
+        _ => (Color::srgb_u8(24, 206, 24), localized("(weak)", "(słaby)")),
+    };
+    let share = percent as f32;
+    let margin = if percent > 100 {
+        15. + (125. - share) * 0.28
+    } else {
+        22. + (100. - share) * 0.21
+    };
+    (color, word, (65. - margin).clamp(0., 65.))
+}
+
+fn resistances(commands: &mut Commands, skins: &Skins, parent: Entity, values: Option<[i64; 7]>) {
+    for (line, kinds) in [0..4, 4..7].into_iter().enumerate() {
+        let place = node(
+            commands,
+            parent,
+            Node {
+                margin: UiRect::top(px(if line == 0 { 18. } else { 0. })),
+                ..row(5.)
+            },
+        );
+        for index in kinds {
+            let (Some((_, en, pl)), Some(kind)) = (RESISTANCES.get(index), KINDS.get(index)) else {
+                continue;
+            };
+            let name = localized(en, pl);
+            let bar = node(
+                commands,
+                place,
+                Node {
+                    align_items: AlignItems::Center,
+                    ..row(4.)
+                },
+            );
+            commands.entity(bar).try_insert(Pickable::default());
+            let square = Node {
+                width: px(9.),
+                height: px(9.),
+                ..default()
+            };
+            parts::mark(commands, bar, square, *kind);
+            let track = framed(
+                commands,
+                skins,
+                bar,
+                Node {
+                    width: px(65.),
+                    height: px(9.),
+                    padding: px(1.).all(),
+                    ..default()
+                },
+            );
+            let value = values.and_then(|values| values.get(index).copied());
+            let hover = if let Some(value) = value {
+                let (color, word, width) = resistance(value);
+                let fill = Node {
+                    width: px((width - 2.).max(0.)),
+                    height: percent(100.),
+                    ..default()
+                };
+                parts::mark(commands, track, fill, color);
+                let caption = localized("Sensitive to", "Wrażliwość:");
+                format!("{caption} {name} : {value}% {word}")
+            } else {
+                format!("{}: ?", model::title(name))
+            };
+            commands.entity(bar).try_insert(HoverText(hover));
+        }
+    }
+}
+
+/// What else the server says of the creature, in the place of OTClient's "Location(s)", which the
+/// server does not send.
+fn traits(commands: &mut Commands, skins: &Skins, parent: Entity, traits: &[String]) {
+    let area = framed(
+        commands,
+        skins,
+        parent,
+        Node {
+            width: percent(100.),
+            flex_grow: 1.,
+            flex_shrink: 1.,
+            min_height: px(0.),
+            ..default()
+        },
+    );
+    let text = node(
+        commands,
+        area,
+        Node {
+            flex_grow: 1.,
+            flex_shrink: 1.,
+            min_width: px(0.),
+            padding: px(5.).all(),
+            overflow: Overflow::scroll_y(),
+            ..column(2.)
+        },
+    );
+    commands
+        .entity(text)
+        .try_insert((ScrollArea, Pickable::default()));
+    if traits.is_empty() {
+        paragraph(commands, skins, text, "?");
+    }
+    for line in traits {
+        paragraph(commands, skins, text, line);
+    }
+    parts::scrollbar(commands, area, text);
+}
+
+fn loot(commands: &mut Commands, skins: &Skins, panel: Entity, detail: &Detail) {
+    let area = framed(
+        commands,
+        skins,
+        panel,
+        Node {
+            width: percent(100.),
+            flex_grow: 1.,
+            flex_shrink: 1.,
+            min_height: px(0.),
+            ..default()
+        },
+    );
+    let list = node(
+        commands,
+        area,
+        Node {
+            flex_grow: 1.,
+            flex_shrink: 1.,
+            min_width: px(0.),
+            padding: px(5.).all(),
+            overflow: Overflow::scroll_y(),
+            ..column(4.)
+        },
+    );
+    commands.entity(list).try_insert((
+        ScrollArea,
+        Pickable::default(),
+        super::super::install::RememberScroll("bestiary_loot", u32::from(detail.race)),
+    ));
+    parts::scrollbar(commands, area, list);
+    let names = [
+        localized("Common", "Częste"),
+        localized("Uncommon", "Niezbyt częste"),
+        localized("Semi-Rare", "Dość rzadkie"),
+        localized("Rare", "Rzadkie"),
+        localized("Very Rare", "Bardzo rzadkie"),
+    ];
+    for (index, name) in names.into_iter().enumerate() {
+        let group = node(commands, list, row(4.));
+        let caption = node(
+            commands,
+            group,
+            Node {
+                width: px(108.),
+                height: px(34.),
+                align_items: AlignItems::Center,
+                flex_shrink: 0.,
+                ..default()
+            },
+        );
+        label(commands, skins, caption, format!("{name}:"), GREY);
+        let slots = node(
+            commands,
+            group,
+            Node {
+                flex_grow: 1.,
+                flex_wrap: FlexWrap::Wrap,
+                min_width: px(0.),
+                column_gap: px(2.),
+                row_gap: px(2.),
+                ..default()
+            },
+        );
+        match detail.loot.as_ref().and_then(|groups| groups.get(index)) {
+            Some(items) => {
+                for item in items {
+                    drop_tile(commands, skins, slots, item);
+                }
+                // A row always shows its free places, too.
+                if items.is_empty() {
+                    let empty = parts::Tile {
+                        picture: Picture::None,
+                        ..default()
+                    };
+                    parts::tile(commands, skins, slots, empty);
+                }
+            }
+            None => {
+                parts::tile(commands, skins, slots, parts::Tile::default());
+            }
+        }
+    }
+}
+
+fn drop_tile(commands: &mut Commands, skins: &Skins, slots: Entity, item: &LootItem) {
+    let count = if item.counts.1 > 1 { "1+" } else { "1" };
+    let hover = if item.counts.0 == item.counts.1 {
+        format!("{} ({})", item.name, item.counts.0)
+    } else {
+        format!("{} ({}-{})", item.name, item.counts.0, item.counts.1)
+    };
+    let tile = parts::tile(commands, skins, slots, parts::Tile { hover, ..default() });
+    commands.spawn((
+        source::text(count, source::font(skins.font.clone(), true)),
+        Node {
+            position_type: PositionType::Absolute,
+            right: px(1.),
+            bottom: px(0.),
+            ..default()
+        },
+        ZIndex(3),
+        Pickable::IGNORE,
+        ChildOf(tile),
+    ));
+    if let Some(definition) = item.definition {
+        commands
+            .entity(tile)
+            .try_insert(LootTile(definition))
+            .observe(open_menu);
+    }
+}
+
+fn contains(loot: &quick_loot::Panel, mode: QuickLootFilterMode, definition: u32) -> bool {
+    match mode {
+        QuickLootFilterMode::Skip => loot.skipped.contains(&definition),
+        QuickLootFilterMode::Accept => loot.accepted.contains(&definition),
+    }
+}
+
+/// The entries for an item: one while the kind of list in use is known, else one for each kind.
+fn entries(loot: &quick_loot::Panel, definition: u32) -> Vec<(String, quick_loot::Action)> {
+    use QuickLootFilterMode::{Accept, Skip};
+    let modes = loot
+        .active_filter_mode
+        .map_or_else(|| vec![Skip, Accept], |mode| vec![mode]);
+    let several = modes.len() > 1;
+    modes
+        .into_iter()
+        .map(|mode| {
+            let remove = contains(loot, mode, definition);
+            let caption = if remove {
+                localized("Remove from Loot List", "Usuń z listy łupów")
+            } else {
+                localized("Add to Loot List", "Dodaj do listy łupów")
+            };
+            let list = match mode {
+                Skip => localized("skipped loot", "pomijane łupy"),
+                Accept => localized("accepted loot", "zbierane łupy"),
+            };
+            let action = if remove {
+                quick_loot::Action::Remove { mode, definition }
+            } else {
+                quick_loot::Action::Add { mode, definition }
+            };
+            let caption = if several {
+                format!("{caption} ({list})")
+            } else {
+                caption.into()
+            };
+            (caption, action)
+        })
+        .collect()
+}
+
+/// The layer of the open menu, removed by a choice or a click beside it.
+#[derive(Component)]
+struct MenuLayer(Entity);
+
+#[allow(clippy::too_many_arguments)] // The menu needs the owner, the fence, its skins and scale.
+fn open_menu(
+    mut event: On<PointerClick>,
+    tiles: Query<&LootTile>,
+    guard: ModalGuard,
+    owner: NonSend<HostOwner>,
+    skins: Res<Skins>,
+    scale: Option<Res<UiScale>>,
+    mut state: ResMut<State>,
+    mut commands: Commands,
+) {
+    let Ok(LootTile(definition)) = tiles.get(event.entity) else {
+        return;
+    };
+    let Some(play) = owner
+        .play
+        .as_ref()
+        .filter(|_| guard.allows(event.entity) && state.generation == owner.generation())
+    else {
+        return;
+    };
+    event.propagate(false);
+    let loot = play.link.discovery_panel().loot;
+    let rows = entries(&loot, *definition);
+    let items: Vec<_> = rows
+        .iter()
+        .map(|(caption, _)| popup::Item::entry(caption))
+        .collect();
+    let look = popup::Look {
+        font: skins.font.clone(),
+        frame: skins.frame.clone(),
+        checked: None,
+        unchecked: None,
+    };
+    let (menu, layer) = context_menu::spawn(
+        &mut commands,
+        &look,
+        event.pointer.location().position,
+        scale.as_deref(),
+        &items,
+    );
+    if let Some(shell) = state.shell {
+        // The menu goes with the window.
+        commands.entity(layer).try_insert(ChildOf(shell.root));
+        state.menu = Some(layer);
+    }
+    commands
+        .entity(menu.scrim)
+        .try_insert(MenuLayer(layer))
+        .observe(dismiss);
+    let busy = !loot.selected || loot.pending.is_some();
+    for (entry, (_, action)) in menu.entries.into_iter().zip(rows) {
+        commands
+            .entity(entry)
+            .try_insert((MenuLayer(layer), Does(Act::Loot(action))))
+            .observe(activate)
+            .observe(chosen);
+        if busy {
+            commands.entity(entry).try_insert(InteractionDisabled);
+        }
+    }
+}
+
+fn dismiss(event: On<PointerClick>, layers: Query<&MenuLayer>, mut commands: Commands) {
+    if let Ok(MenuLayer(layer)) = layers.get(event.entity) {
+        commands.entity(*layer).try_despawn();
+    }
+}
+
+fn chosen(event: On<Activate>, layers: Query<&MenuLayer>, mut commands: Commands) {
+    if let Ok(MenuLayer(layer)) = layers.get(event.entity) {
+        commands.entity(*layer).try_despawn();
+    }
+}

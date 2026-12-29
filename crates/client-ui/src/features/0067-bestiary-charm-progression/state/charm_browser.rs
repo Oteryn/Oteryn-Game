@@ -22,8 +22,14 @@ pub fn resolve(panel: &Panel, field: usize, name: &str) -> Option<String> {
             .catalogue
             .names
             .iter()
+            .map(|(&id, caption)| (id, caption))
+            .chain(
+                (panel.catalogue.cards.iter()).map(|card| (card.race, &card.name)),
+            )
             .filter(|(_, caption)| caption.eq_ignore_ascii_case(name.trim()))
-            .map(|(&id, _)| id)
+            .map(|(id, _)| id)
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
             .collect(),
         _ => return None,
     };
@@ -48,7 +54,7 @@ pub fn named_fields(panel: &Panel) -> Vec<String> {
             };
             match field {
                 0 => panel.charm_browser.cards.get(&id).map(|c| c.name.clone()),
-                1 => panel.catalogue.names.get(&id).cloned(),
+                1 => panel.catalogue.name(id).map(str::to_owned),
                 _ => None,
             }
             .unwrap_or_else(|| value.clone())
@@ -92,8 +98,8 @@ pub fn text(panel: &Panel) -> String {
                 |r| {
                     u16::try_from(r.get())
                         .ok()
-                        .and_then(|id| panel.catalogue.names.get(&id))
-                        .cloned()
+                        .and_then(|id| panel.catalogue.name(id))
+                        .map(str::to_owned)
                         .unwrap_or_else(|| "Creature name not loaded".into())
                 },
             );

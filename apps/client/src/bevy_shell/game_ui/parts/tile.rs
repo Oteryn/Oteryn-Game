@@ -22,6 +22,9 @@ pub(in crate::bevy_shell::game_ui) enum Picture {
     Look(u32),
     /// An object drawn as a creature's body, by its appearance.
     Object(u32),
+    /// The black outline of a creature the player has not met, by the look type of its outfit or
+    /// object.
+    Shadow { object: bool, look: u32 },
     /// Loaded interface art.
     Image(Handle<Image>),
     /// Optional interface art by its key, with the text shown while the file is absent.
@@ -48,6 +51,9 @@ pub(in crate::bevy_shell::game_ui) fn picture(
         Picture::Creature(key) => portraits::Portrait::of_creature(key),
         Picture::Look(look) => Some(portraits::Portrait::new(false, *look)),
         Picture::Object(look) => Some(portraits::Portrait::new(true, *look)),
+        Picture::Shadow { object, look } => {
+            Some(portraits::Portrait::new(*object, *look).shadow())
+        }
         _ => None,
     };
     let entity = match picture {
@@ -75,7 +81,11 @@ pub(in crate::bevy_shell::game_ui) fn picture(
         Picture::Image(image) => {
             drawn.try_insert(ImageNode::new(image.clone()));
         }
-        Picture::Creature(_) | Picture::Look(_) | Picture::Object(_) | Picture::Unknown => {
+        Picture::Creature(_)
+        | Picture::Look(_)
+        | Picture::Object(_)
+        | Picture::Shadow { .. }
+        | Picture::Unknown => {
             if let Some(body) = body {
                 drawn.try_insert(body);
             } else {

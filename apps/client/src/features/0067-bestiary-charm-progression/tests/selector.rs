@@ -116,14 +116,29 @@ fn t081_named_selector_uses_confirmed_descriptions_and_routes_all_operations()
         w::catalogue::encode_page(&names_page).map_err(|e| format!("{e:?}"))?,
     );
     {
-        let mut m=crate::play::mailbox::lock(&link.mailbox);
-        let p=&mut m.properties.charm_progression;
-        p.catalogue.page=names_page.clone();
-        p.race_filter=oteryn_client_ui::charm_progression::RaceFilter::Complete;
-        assert_eq!(p.catalogue_rows().iter().map(|c|c.race).collect::<Vec<_>>(),vec![1]);
-        p.race_filter=oteryn_client_ui::charm_progression::RaceFilter::InProgress;
-        assert_eq!(p.catalogue_rows().iter().map(|c|c.race).collect::<Vec<_>>(),vec![2]);
-        assert!(p.catalogue_label(&names_page.cards[0]).contains("3 kills, stage 3/3"));
+        let mut m = crate::play::mailbox::lock(&link.mailbox);
+        let p = &mut m.properties.charm_progression;
+        p.catalogue.cards = names_page.cards.clone().into();
+        p.race_filter = oteryn_client_ui::charm_progression::RaceFilter::Complete;
+        assert_eq!(
+            p.catalogue_rows()
+                .iter()
+                .map(|c| c.race)
+                .collect::<Vec<_>>(),
+            vec![1]
+        );
+        p.race_filter = oteryn_client_ui::charm_progression::RaceFilter::InProgress;
+        assert_eq!(
+            p.catalogue_rows()
+                .iter()
+                .map(|c| c.race)
+                .collect::<Vec<_>>(),
+            vec![2]
+        );
+        assert!(
+            p.catalogue_label(&names_page.cards[0])
+                .contains("3 kills, stage 3/3")
+        );
     }
     assert!(link.charm_selector_select(1, None));
     assert!(
@@ -287,6 +302,9 @@ fn one_refused_name_read_is_retried_once() -> Result<(), Box<dyn std::error::Err
         );
     }
     link.charm_race_names_request();
-    assert!(receiver.try_recv().is_err(), "a refusal was retried forever");
+    assert!(
+        receiver.try_recv().is_err(),
+        "a refusal was retried forever"
+    );
     Ok(())
 }

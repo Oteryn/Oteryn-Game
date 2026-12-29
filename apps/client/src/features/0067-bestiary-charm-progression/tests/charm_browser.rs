@@ -46,14 +46,18 @@ fn named_charms_and_creatures_drive_the_real_progression_caller()
         Some("Dodge")
     );
     // The creature name also comes through the real catalogue adapter.
-    link.bestiary_catalogue_request(0);
+    assert!(link.bestiary_index_request());
     let PlayCommand::Feature(creatures) = commands.try_recv()? else {
         return Err("creature command".into());
     };
     let page = cards::Page {
         next: None,
         categories: vec!["Forest dwellers".into()],
-        cards: vec![cards::Card { echo_warden_completed: None, tracker_key: None, outfit_look_type: 0, object_look_type: None,
+        cards: vec![cards::Card {
+            echo_warden_completed: None,
+            tracker_key: None,
+            outfit_look_type: 0,
+            object_look_type: None,
             race: 7,
             name: "Grove watcher".into(),
             category: "Forest dwellers".into(),
@@ -163,7 +167,7 @@ fn named_charms_and_creatures_drive_the_real_progression_caller()
     let panel = link.charm_progression_panel();
     assert!(!panel.pending);
     assert!(panel.charm_browser.cards.is_empty());
-    assert!(panel.catalogue.names.is_empty());
+    assert!(panel.catalogue.names.is_empty() && panel.catalogue.cards.is_empty());
     assert!(panel.reply.is_none());
     assert!(panel.summary.is_empty());
     outbox.properties_result(
