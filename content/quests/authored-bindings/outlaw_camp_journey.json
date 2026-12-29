@@ -227,6 +227,7 @@
               "offerings": [],
               "return_on_failure": false,
               "failure_message": null,
+              "success_message": "You have found a bag.",
               "requires_world_admission": true,
               "sources": [
                 "content/quests/definitions/quests-00200-00299.json:oteryn:quest.the_outlaw_camp_quest",
