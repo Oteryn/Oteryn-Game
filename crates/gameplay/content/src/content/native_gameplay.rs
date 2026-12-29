@@ -4269,6 +4269,7 @@ mod tests {
                 + 3
                 + 5
                 + 3
+                + 6 // Four searing fires and two traps from campfire_item_profiles.MAP_IDS.
         );
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();

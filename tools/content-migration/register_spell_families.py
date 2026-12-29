@@ -2150,6 +2150,7 @@ def _outputs(
     import campfire_item_profiles
 
     campfire_item_profiles.admit(root, items, provider_order)
+    campfire_item_profiles.admit_map_fields(root, items, provider_order)
     # These late Item admissions belong to the base provider. Apply their
     # verified top-order facts before deriving the separate SRX-1 supplement.
     robbery_creatures = native_goal_corpse_items.bank_robbery_creatures(root)
@@ -2167,6 +2168,7 @@ def _outputs(
             | task_board_item_profiles.NEW_NATIVE_DELIVERIES
             | inventory_grant_sources.IDS
             | campfire_item_profiles.IDS
+            | campfire_item_profiles.MAP_IDS
         )
     }
     late_items = [
