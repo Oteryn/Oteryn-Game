@@ -59,7 +59,14 @@
           "maximum": 1
         }
       ],
-      "any_topic": true
+      "any_topic": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i7939",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ]
     },
     {
       "npc": "oteryn:npc.dorian",
@@ -457,8 +464,7 @@
     {
       "npc": "oteryn:npc.percybald",
       "keywords": [
-        "disguise",
-        "test"
+        "disguise"
       ],
       "topic": 0,
       "next_topic": 41,
@@ -472,16 +478,16 @@
         }
       ],
       "reply": [
-        "A little test first. Are you ready?"
+        "Grab a copy of the script from the prop room in the theatre cellar. Learn your lines and ask me about your test."
       ]
     },
     {
       "npc": "oteryn:npc.percybald",
       "keywords": [
-        "yes"
+        "test"
       ],
-      "topic": 41,
-      "next_topic": 42,
+      "topic": 0,
+      "next_topic": 43,
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
@@ -492,8 +498,9 @@
         }
       ],
       "reply": [
-        "Where should you wait when you are out of sight of the audience?"
-      ]
+        "I'll tell you a line from the script. Answer with the next line. Ready?"
+      ],
+      "any_topic": true
     },
     {
       "npc": "oteryn:npc.nurik",

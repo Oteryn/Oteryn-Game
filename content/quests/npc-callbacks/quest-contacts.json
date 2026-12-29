@@ -164,16 +164,15 @@
         "Here are the documents. Keep their origin to yourself."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ahmet.lua:109-142"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ahmet.lua:109-142",
+        "https://tibia.fandom.com/wiki/The_Thieves_Guild_Quest/Spoiler#Mission_4:_Bridge_Robbery"
       ],
       "requires": [],
       "fee": {
         "gold": 1000,
         "include_bank": true
       },
-      "required_claims": [
-        "oteryn:reward-claim.quest.u8_2.the_thieves_guild_quest.reward_oasis"
-      ]
+      "required_claims": []
     },
     {
       "key": "oteryn:quest-reward/thieves-guild-ahmet-nomad",
@@ -316,9 +315,11 @@
         "Welcome to the guild. Ask me for a mission when you are ready."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dorian.lua:145-153,224-228"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dorian.lua:145-153,224-228",
+        "https://tibia.fandom.com/wiki/The_Thieves_Guild_Quest"
       ],
-      "requires": []
+      "requires": [],
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/thieves-guild-herbert-letter",
@@ -484,10 +485,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Ask Ahmet for forged documents. Get a disguise from Percybald and trade the papers to Nurik for the Mina Losa."
+        "Ask Snake Eye at the Outlaw Camp about forged documents. Percybald in Carlin can help you disguise yourself as the dwarven ambassador. Trade the deed to Nurik in Venore for the Mina Losa and bring it to me."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dorian.lua:95-108,177-183"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dorian.lua:95-108,177-183",
+        "https://tibia.fandom.com/wiki/The_Thieves_Guild_Quest/Spoiler#Mission_4:_Bridge_Robbery"
       ],
       "requires": [
         {
@@ -554,10 +556,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Find a way into Theodore Loveless' room in Liberty Bay and bring me his goldfish."
+        "Ask Chantalle at the jewel shop in Liberty Bay for the key to Theodore Loveless' room. Bring me his goldfish."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dorian.lua:120-130,191-197"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dorian.lua:120-130,191-197",
+        "https://tibia.fandom.com/wiki/The_Thieves_Guild_Quest/Spoiler#Mission_6:_Fishnapping"
       ],
       "requires": [
         {
@@ -628,10 +631,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Take this note to the lowest level of the Dark Cathedral. Put it on the wall between the two trophies."
+        "Switch all six levers in the Dark Cathedral before they reset, then step through the central teleporter. Put this note on the wall between the demon trophies to the north."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dorian.lua:141-152,211-222"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dorian.lua:141-152,211-222",
+        "https://tibia.fandom.com/wiki/The_Thieves_Guild_Quest/Spoiler#Mission_8:_Message"
       ],
       "requires": [
         {
@@ -829,12 +833,13 @@
       ],
       "give": null,
       "outfit": null,
-      "achievement": null,
+      "achievement": "oteryn:achievement/amateur_actor",
       "reply": [
         "The Mina Losa is ours. Ask me about your next assignment."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dorian.lua:95-108,177-183"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dorian.lua:95-108,177-183",
+        "https://tibia.fandom.com/wiki/Amateur_Actor"
       ],
       "requires": []
     },
@@ -996,12 +1001,13 @@
       "take": [],
       "give": null,
       "outfit": null,
-      "achievement": null,
+      "achievement": "oteryn:achievement/master_thief",
       "reply": [
         "You may trade with Black Bert upstairs and choose one reward in the room to the left."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dorian.lua:141-152,211-222"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dorian.lua:141-152,211-222",
+        "https://tibia.fandom.com/wiki/Master_Thief"
       ],
       "requires": [],
       "completes": true
@@ -1064,6 +1070,367 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/percybald.lua:70-97:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/thieves-guild-percybald-rehearsal",
+      "quest": "oteryn:quest.the_thieves_guild_quest",
+      "npc": "oteryn:npc.percybald",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 41,
+      "next_topic": 42,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Where should you wait when you are out of sight of the audience?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/percybald.lua:70-97:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/thieves-guild-percybald-test-01",
+      "quest": "oteryn:quest.the_thieves_guild_quest",
+      "npc": "oteryn:npc.percybald",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 43,
+      "next_topic": 44,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "How dare you? Are you mad? I hold the princess hostage and you drop your weapons. You're all lost!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/percybald.lua:61-149",
+        "https://tibia.fandom.com/wiki/The_Thieves_Guild_Quest/Spoiler#Mission_4:_Bridge_Robbery"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/thieves-guild-percybald-test-02",
+      "quest": "oteryn:quest.the_thieves_guild_quest",
+      "npc": "oteryn:npc.percybald",
+      "keywords": [
+        "i don't think so, dear doctor!"
+      ],
+      "topic": 44,
+      "next_topic": 45,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ready for the next one?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/percybald.lua:61-149",
+        "https://tibia.fandom.com/wiki/The_Thieves_Guild_Quest/Spoiler#Mission_4:_Bridge_Robbery"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/thieves-guild-percybald-test-03",
+      "quest": "oteryn:quest.the_thieves_guild_quest",
+      "npc": "oteryn:npc.percybald",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 45,
+      "next_topic": 46,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Too late puny knight. You can't stop my master plan anymore!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/percybald.lua:61-149",
+        "https://tibia.fandom.com/wiki/The_Thieves_Guild_Quest/Spoiler#Mission_4:_Bridge_Robbery"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/thieves-guild-percybald-test-04",
+      "quest": "oteryn:quest.the_thieves_guild_quest",
+      "npc": "oteryn:npc.percybald",
+      "keywords": [
+        "watch out! it's a trap!"
+      ],
+      "topic": 46,
+      "next_topic": 47,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ready for the next one?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/percybald.lua:61-149",
+        "https://tibia.fandom.com/wiki/The_Thieves_Guild_Quest/Spoiler#Mission_4:_Bridge_Robbery"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/thieves-guild-percybald-test-05",
+      "quest": "oteryn:quest.the_thieves_guild_quest",
+      "npc": "oteryn:npc.percybald",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 47,
+      "next_topic": 48,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "What's this? Behind the doctor?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/percybald.lua:61-149",
+        "https://tibia.fandom.com/wiki/The_Thieves_Guild_Quest/Spoiler#Mission_4:_Bridge_Robbery"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/thieves-guild-percybald-test-06",
+      "quest": "oteryn:quest.the_thieves_guild_quest",
+      "npc": "oteryn:npc.percybald",
+      "keywords": [
+        "look! it's lucky, the wonder dog!"
+      ],
+      "topic": 48,
+      "next_topic": 49,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ready for the next one?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/percybald.lua:61-149",
+        "https://tibia.fandom.com/wiki/The_Thieves_Guild_Quest/Spoiler#Mission_4:_Bridge_Robbery"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/thieves-guild-percybald-test-07",
+      "quest": "oteryn:quest.the_thieves_guild_quest",
+      "npc": "oteryn:npc.percybald",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 49,
+      "next_topic": 50,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Grrr!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/percybald.lua:61-149",
+        "https://tibia.fandom.com/wiki/The_Thieves_Guild_Quest/Spoiler#Mission_4:_Bridge_Robbery"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/thieves-guild-percybald-test-08",
+      "quest": "oteryn:quest.the_thieves_guild_quest",
+      "npc": "oteryn:npc.percybald",
+      "keywords": [
+        "ahhhhhh!"
+      ],
+      "topic": 50,
+      "next_topic": 51,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ready for the next one?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/percybald.lua:61-149",
+        "https://tibia.fandom.com/wiki/The_Thieves_Guild_Quest/Spoiler#Mission_4:_Bridge_Robbery"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/thieves-guild-percybald-test-09",
+      "quest": "oteryn:quest.the_thieves_guild_quest",
+      "npc": "oteryn:npc.percybald",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 51,
+      "next_topic": 52,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You're such a monster!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/percybald.lua:61-149",
+        "https://tibia.fandom.com/wiki/The_Thieves_Guild_Quest/Spoiler#Mission_4:_Bridge_Robbery"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/thieves-guild-percybald-test-10",
+      "quest": "oteryn:quest.the_thieves_guild_quest",
+      "npc": "oteryn:npc.percybald",
+      "keywords": [
+        "hahaha! now drop your weapons or else..."
+      ],
+      "topic": 52,
+      "next_topic": 53,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ready for the next one?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/percybald.lua:61-149",
+        "https://tibia.fandom.com/wiki/The_Thieves_Guild_Quest/Spoiler#Mission_4:_Bridge_Robbery"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/thieves-guild-percybald-test-11",
+      "quest": "oteryn:quest.the_thieves_guild_quest",
+      "npc": "oteryn:npc.percybald",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 53,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i7865",
+        "count": 1
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You passed the test! Here is your disguise kit."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/percybald.lua:61-149",
+        "https://tibia.fandom.com/wiki/The_Thieves_Guild_Quest/Spoiler#Mission_4:_Bridge_Robbery"
       ]
     },
     {
