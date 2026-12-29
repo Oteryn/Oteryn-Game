@@ -7,15 +7,27 @@ use std::time::Duration;
 
 #[test]
 fn seam_fresh_commit_busy_spell_read_still_sends_accepted_postgres() -> TestResult {
-    exercise_busy_spell_login("seam_fresh_spell_busy", false)
+    exercise_busy_spell_login("seam_fresh_spell_busy", false, false)
 }
 
 #[test]
 fn promoted_premium_soul_cadence_recovers_after_busy_login_postgres() -> TestResult {
-    exercise_busy_spell_login("seam_busy_promotion_soul", true)
+    exercise_busy_spell_login("seam_busy_promotion_soul", true, false)
 }
 
-fn exercise_busy_spell_login(tag: &'static str, promoted: bool) -> TestResult {
+#[test]
+fn fresh_admission_requires_a_charm_snapshot_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    exercise_busy_spell_login("seam_fresh_charm_unavailable", false, true)
+}
+
+fn exercise_busy_spell_login(
+    tag: &'static str,
+    promoted: bool,
+    charm_unavailable: bool,
+) -> TestResult {
     use crate::foundation::{AuthenticatedTransportRefV1, GameSessionId, MessageType};
     use crate::gameplay_transport::connection::{
         ConnectionIdentifiers, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
@@ -66,6 +78,17 @@ fn exercise_busy_spell_login(tag: &'static str, promoted: bool) -> TestResult {
                 supported_capabilities: &[],
             }).map_err(debug)?;
             let barrier = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+            if charm_unavailable {
+                let (mut server, _client) = tokio::io::duplex(1 << 20);
+                sqlx::query("ALTER TABLE game_character_charm_assignments RENAME TO unavailable_charm_assignments")
+                    .execute(&h.pool).await?;
+                let admitted = admit_frame(&mut server, &frame, &owner, &Identifiers).await;
+                sqlx::query("ALTER TABLE unavailable_charm_assignments RENAME TO game_character_charm_assignments")
+                    .execute(&h.pool).await?;
+                let admitted = admitted.map_err(debug)?;
+                assert_eq!(admitted.first_entry, FirstEntryOutcome::RefusedUnavailable);
+                return Ok(());
+            }
             let finished = tokio::sync::Notify::new();
             let (mut server, mut client) = tokio::io::duplex(1 << 20);
             let admitting = async {

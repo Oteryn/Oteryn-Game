@@ -465,7 +465,7 @@ pub enum CharmStateError {
     CharmContextMismatch,
     ConflictingOccurrence,
     Rule(CharmRuleError),
-    /// A remove names a charm with no assigned race.
+    /// A remove names an unassigned charm, or a reset has no unlocks or assignments.
     NotAssigned,
     /// The coins and the bank cannot pay the remove fee.
     InsufficientGold,
@@ -774,6 +774,9 @@ impl DurabilityRoot {
                             }
                         }
                         CharmCommand::ResetAll { .. } => {
+                            if current.unlocks.is_empty() && current.assignments.is_empty() {
+                                return Ok(Err(CharmStateError::NotAssigned));
+                            }
                             let level = u64::try_from(state.try_get::<i64, _>("level")?)
                                 .map_err(|_| DurabilityError::InvalidStoredState)?;
                             let entitlement = facts.slot_entitlement(&mut tx, fence.character_id).await?;
