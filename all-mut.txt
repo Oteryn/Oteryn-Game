@@ -462,3 +462,16 @@ S050-writer	sed -i 's/Some(writer) => format!("{writer} · {date}")/Some(_) => d
 S052-loot-add	sed -i 's/(StashRowAction::LootAdd, "Loot add"/(StashRowAction::LootRemove, "Loot add"/' apps/client/src/bevy_shell/game_ui/stash/widgets.rs	the_menu_of_the_third_row_names_that_item_to_quick_loot_and_the_market
 S070-cursor	sed -i 's/cursor\.clone()/String::new()/' crates/client-ui/src/features/0285-store-purchase-history/protocol.rs	the_next_page_of_the_history_follows_the_cursor_of_the_server
 S072-support	sed -i 's/WebLink::SupportTickets/WebLink::CookiePolicy/' apps/client/src/bevy_shell/login/interaction.rs	every_link_of_the_login_page_opens_its_own_platform_page
+S039	sed -i 's/let announcement = if state.active {/let announcement = if !state.active {/' crates/client-ui/src/features/0053-world-event/view.rs	ctrl_n_shows_the_world_event_its_end_and_a_refusal
+S040	sed -i 's/(tr!("Boosted boss"), &boost.boss_key)/(tr!("Boosted boss"), \&boost.creature_key)/' crates/client-ui/src/features/0151-daily-boost/view.rs	ctrl_b_shows_the_boosted_creature_the_boss_and_both_experience_boosts
+S015	sed -i 's/remaining.saturating_sub(elapsed_ms)/remaining.saturating_sub(elapsed_ms \/ 1000)/' crates/client-ui/src/features/0280-party-effects/view.rs	the_party_effects_key_shows_the_bonuses_and_a_party_spell_that_runs_out
+S098	sed -i 's/if remaining == 0 {/if remaining == 1 {/' crates/client-ui/src/features/0381-potion-durations/view.rs	the_potion_key_counts_the_effects_down_and_drops_the_one_that_ends
+S081	sed -i 's/old.map(|s| s.with_loyalty)/old.map(|s| s.base)/' apps/client/src/features/0274-loyalty-skills/layout.rs	the_skills_widget_shows_each_level_with_loyalty_and_the_title
+S081-refused	sed -i 's/progress.error.or(loyalty.error)/progress.error/' apps/client/src/features/0274-loyalty-skills/layout.rs	a_refused_loyalty_query_is_told_in_the_skills_tooltip
+S043	sed -i 's/panel.weekly_results_seen = Some(period)/panel.weekly_results_seen = None/' apps/client/src/features/0072-task-board/input.rs	the_weekly_results_close_and_stay_closed_when_the_board_repeats_them
+S113	sed -i 's/self.cursor = self.seen.len();/self.cursor = 0;/' apps/client/src/bevy_shell/game_ui/tutorial.rs	a_closed_tutorial_step_does_not_return_and_the_compendium_keeps_its_text
+S128	sed -i 's/if former != Some(&palette) \&\& in_scope/if former.is_none() \&\& in_scope/' apps/client/src/bevy_shell/game_ui/options/theme.rs	the_picked_theme_paints_the_open_windows_and_stays_only_when_applied
+S131	sed -i 's/"type":"stop"/"type":"ended"/' apps/client/src/bevy_shell/diagnostics/capture/writer.rs	a_recording_of_a_sign_in_holds_its_events_and_nothing_of_the_account
+S135	sed -i 's/Action::Close => state.visible = false,/Action::Close => state.visible = true,/' apps/client/src/bevy_shell/login/bulletin.rs	each_entry_of_the_login_page_opens_closes_and_leaves_login_free
+S144	sed -i 's/LoginControl::Support => crate::web_links::WebLink::SupportTickets/LoginControl::Support => crate::web_links::WebLink::CookiePolicy/' apps/client/src/bevy_shell/login/interaction.rs	register_support_and_cookies_open_their_pages_of_the_configured_platform
+S143	sed -i 's/prefs.audio.channel_volumes\[0\] = draft.volume;/prefs.audio.channel_volumes[0] = 35;/' apps/client/src/bevy_shell/login/quick.rs	sound_window_and_language_of_the_login_page_stay_after_a_restart
