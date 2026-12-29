@@ -774,8 +774,11 @@ fn town_route_retry_delay(
     stationary: bool,
     attempt: u8,
 ) -> Option<Duration> {
-    (disposition == StepDisposition::Rejected && stationary && attempt <= 5)
-        .then_some(Duration::from_millis(500))
+    let refused = matches!(
+        disposition,
+        StepDisposition::Rejected | StepDisposition::TooEarly
+    );
+    (refused && stationary && attempt <= 5).then_some(Duration::from_millis(500))
 }
 
 struct HuntDeath {
@@ -1124,8 +1127,10 @@ async fn walk_with_landing_budget(
         let movement = async {
             let mut outcome = client.step_retrying(direction).await?;
             for attempt in 1..=6 {
-                if outcome.disposition != StepDisposition::Rejected
-                    || client.world_spatial().actor_position != before
+                if !matches!(
+                    outcome.disposition,
+                    StepDisposition::Rejected | StepDisposition::TooEarly
+                ) || client.world_spatial().actor_position != before
                 {
                     break;
                 }
@@ -4311,6 +4316,8 @@ async fn profile_journey(
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let model = map_journey::MapModel::load(world, bytes, &root)?;
     let samples = model.samples(TOWN, 1);
+    // An earlier journey can leave the character dead at a temple far from the town.
+    character_prep::place_released_character(clients, 0, "core", TOWN, "profile-start").await?;
     let client = connect_character(clients, 0x6e, 0).await?;
     let mut client = provisioning::provision(client, clients, 0).await?;
     let pz = if world
@@ -5449,10 +5456,12 @@ fn qualification_nbfix_fresh_grants_for_reconnects_and_colliding_tags() -> TestR
 #[test]
 fn qualification_nbroute_retries_only_stationary_rejections_with_a_bound() {
     for attempt in 1..=6 {
-        assert_eq!(
-            town_route_retry_delay(StepDisposition::Rejected, true, attempt),
-            (attempt <= 5).then_some(Duration::from_millis(500)),
-        );
+        for disposition in [StepDisposition::Rejected, StepDisposition::TooEarly] {
+            assert_eq!(
+                town_route_retry_delay(disposition, true, attempt),
+                (attempt <= 5).then_some(Duration::from_millis(500)),
+            );
+        }
         for disposition in [StepDisposition::Moved, StepDisposition::Blocked] {
             assert_eq!(town_route_retry_delay(disposition, true, attempt), None);
         }

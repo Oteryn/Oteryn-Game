@@ -348,10 +348,11 @@ async fn checked_step(
             continue;
         }
         let step = client.step_retrying(direction).await?;
+        // The tile is open ground. A creature blocks it for a while and can be gone from this
+        // view, or not yet in it, when the reply arrives; a tile that stays blocked still fails.
         let actual = tile(client.world_spatial().actor_position)?;
         if step.disposition == StepDisposition::Blocked
             && actual == from
-            && visible_blocking_tiles(client).contains(&expected)
             && tokio::time::Instant::now() < occupied_until
         {
             client.service_liveness(Duration::from_millis(500)).await?;
