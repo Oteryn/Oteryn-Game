@@ -1,0 +1,330 @@
+//! S117: every entry of the control table under a real pointer. The click opens the window the
+//! entry names and no other; the next click closes it again. The loop runs over the grid's own
+//! table, so a new entry needs its window in `windows` or `window_of` before this passes.
+use super::*;
+use crate::{
+    bevy_shell::{game_ui::PreyTracker, owner::BossTab, ui::toolbar::grid::entries},
+    play::{FeatureForm, PlayLink},
+};
+use std::collections::BTreeMap;
+
+const PARTS: usize = 4;
+/// The frames in which a second window could still follow the first one.
+const AFTER: usize = 5;
+
+/// These entries only ever open their window; it closes by its own button or Escape.
+const OPENS_ONLY: &[&str] = &[
+    "bestiary",
+    "bug",
+    "cyclopedia",
+    "forge",
+    "highscores",
+    "houses",
+    "imbuing",
+    "map",
+    "memorial",
+    "outfit",
+    "premium",
+    "prey",
+    "private",
+    "proficiency",
+    "report",
+    "returner",
+    "rewards",
+    "sanctions",
+    "shell.change_channel",
+    "shell.cyclopedia_map",
+    "shell.depot",
+    "shell.inspection",
+    "shell.loot",
+    "shell.market",
+    "shell.notices",
+    "shell.party",
+    "shell.quests",
+    "shell.social",
+    "shell.store_inbox",
+    "shell.unjustified_points",
+    "stash",
+    "tasks",
+    "tibia.boss_slots",
+    "tibia.friends",
+    "tibia.kill_tracker",
+    "tibia.manage_shortcuts",
+    "tibia.player_guide",
+    "wheel",
+];
+
+/// The window an entry opens, where another entry shares it; `None` opens nothing by itself.
+fn window_of(id: &'static str) -> Option<&'static str> {
+    match id {
+        // The guide pages are tabs of the Compendium, the kill counts one of the analysers.
+        "tibia.player_guide" => Some("shell.notices"),
+        "tibia.kill_tracker" => Some("analyser report"),
+        // Without an NPC to talk to there is no trade.
+        "npc" => None,
+        _ => Some(id),
+    }
+}
+
+/// The on-screen name of the windows that carry one, by entry.
+fn layer_of(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "bestiary" => "bestiary",
+        "bosstiary" | "tibia.boss_slots" => "bosstiary",
+        "forge" => "forge",
+        "highscores" => "highscores",
+        "houses" => "houses",
+        "imbuing" => "imbuing",
+        "map" => "satellite_map",
+        "outfit" => "outfit",
+        "rewards" => "reward_wall",
+        "shell.depot" => "depot",
+        "shell.loot" => "quick_loot",
+        "shell.market" => "market",
+        "shell.quests" => "journal",
+        "shell.social" => "team_finder",
+        "shell.store_inbox" => "store_inbox",
+        "stash" => "stash",
+        "Store" => "store",
+        "tasks" => "task_board",
+        "wheel" => "wheel",
+        _ => return None,
+    })
+}
+
+fn form_open(link: &PlayLink, title: &str) -> bool {
+    FeatureForm::all()
+        .iter()
+        .any(|form| form.title(link) == title && link.feature_form_view(*form).open)
+}
+
+/// The named windows on the screen.
+fn layers(app: &mut App) -> Vec<&'static str> {
+    let world = app.world_mut();
+    world
+        .query::<(&WindowLayer, &InheritedVisibility, &Node)>()
+        .iter(world)
+        .filter(|(_, visibility, node)| visibility.get() && node.display != Display::None)
+        .map(|(layer, ..)| layer.0)
+        .collect()
+}
+
+/// Whether a sidebar pane of this name is laid out.
+fn pane(app: &mut App, title: &str) -> bool {
+    let world = app.world_mut();
+    world
+        .query::<(&Name, &ComputedNode)>()
+        .iter(world)
+        .any(|(name, node)| name.as_str() == title && node.size().cmpgt(Vec2::ZERO).all())
+}
+
+/// Whether this text is laid out.
+fn text(app: &mut App, wanted: &str) -> bool {
+    let world = app.world_mut();
+    world
+        .query::<(&Text, &ComputedNode)>()
+        .iter(world)
+        .any(|(text, node)| text.0 == wanted && node.size().cmpgt(Vec2::ZERO).all())
+}
+
+/// What every entry of the table governs, by the entry's id.
+fn windows(app: &mut App) -> BTreeMap<&'static str, bool> {
+    let layers = layers(app);
+    let mut open = BTreeMap::from([
+        ("houses", layers.contains(&"houses")),
+        ("map", layers.contains(&"satellite_map")),
+        ("shell.analysers", pane(app, "Analytics Selector")),
+        ("shell.skills", pane(app, "Skills")),
+        ("shell.spells", text(app, "Spell List")),
+        (
+            "tibia.manage_shortcuts",
+            app.world().resource::<Manager>().open,
+        ),
+        (
+            "tibia.prey_widget",
+            app.world().resource::<PreyTracker>().visible.is_some(),
+        ),
+    ]);
+    let owner = app.world().non_send::<HostOwner>();
+    let Some(play) = &owner.play else {
+        return open;
+    };
+    let link = &play.link;
+    let preferences = &owner.settings.preferences;
+    let bosses = preferences.panel_visible("bosstiary");
+    let slots = owner.boss_tab == BossTab::Slots;
+    let trackers = link.cyclopedia_tracker_panel();
+    let reports = link.player_report_panel();
+    let discovery = link.discovery_panel();
+    open.extend([
+        ("Store", link.store_panel().open),
+        ("analyser report", link.analyser_panel().open),
+        ("bars", preferences.action_bar.visible),
+        ("battle", preferences.panel_visible("battle")),
+        ("bestiary", link.charm_progression_panel().open),
+        ("bestiary_tracker", trackers.bestiary_widget_open),
+        ("bosstiary", bosses && !slots),
+        ("bosstiary_tracker", trackers.bosstiary_widget_open),
+        ("bug", reports.bug.open),
+        ("chat", preferences.panel_visible("chat")),
+        ("cyclopedia", link.cyclopedia_character_panel().open),
+        ("forge", link.item_forge_panel().open),
+        (
+            "highscores",
+            owner.controls.highscores_generation == Some(owner.generation()),
+        ),
+        ("imbuing", link.imbue_panel().open),
+        ("inventory", preferences.panel_visible("inventory")),
+        ("memorial", link.appearance_panel().memorial.open),
+        ("minimap", preferences.panel_visible("minimap")),
+        ("outfit", link.appearance_panel().open),
+        ("premium", form_open(link, "Oteryn Premium overview")),
+        ("prey", link.prey_panel().open),
+        ("private", form_open(link, "Private channels")),
+        ("proficiency", link.weapon_proficiency_is_open()),
+        ("report", reports.open),
+        ("returner", link.daily_reward_panel().returner_open),
+        ("rewards", link.daily_reward_panel().open),
+        ("sanctions", link.sanctions_panel().open),
+        (
+            "shell.change_channel",
+            owner.dialogs.active() && link.channel_switch_panel().open,
+        ),
+        (
+            "shell.cyclopedia_map",
+            link.cyclopedia_map_panel().geometry.open,
+        ),
+        ("shell.depot", link.depot_panel().open),
+        ("shell.inspection", link.inspection_panel().open),
+        ("shell.loot", discovery.loot.open),
+        ("shell.market", link.market_panel().open),
+        ("shell.notices", link.notices_panel().open),
+        ("shell.party", link.party_is_open()),
+        ("shell.quests", link.quest_window_open()),
+        ("shell.social", discovery.teams.open),
+        (
+            "shell.store_inbox",
+            link.cyclopedia_character_panel().inbox_items.open,
+        ),
+        ("shell.unjustified_points", link.party_skull_panel().open),
+        ("stash", link.stash_panel().open),
+        ("tasks", link.task_board_panel().open),
+        ("tibia.boss_slots", bosses && slots),
+        (
+            "tibia.friends",
+            form_open(link, "Account Friends — Ctrl+Alt+F"),
+        ),
+        ("tibia.imbuement_tracker", link.imbue_panel().tracker_open),
+        ("tibia.lens_help", link.lens_active()),
+        ("tibia.quest_tracker", link.quest_tracker_visible()),
+        (
+            "vip",
+            preferences.panel_visible("vip") || link.vip_is_open(),
+        ),
+        ("wheel", link.wheel_panel().open),
+    ]);
+    open
+}
+
+/// The entries whose window is not as it was before.
+fn changed(app: &mut App, before: &BTreeMap<&'static str, bool>) -> Vec<&'static str> {
+    windows(app)
+        .into_iter()
+        .filter(|(id, open)| before.get(id) != Some(open))
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// Clicks one entry in a new client, and once more where a click closes the window too.
+fn click_twice(id: &'static str) -> TestResult {
+    let mut client = Client::new(SIZES[1], |owner, outbox| {
+        // The only button of the grid; the Store stands beside it.
+        owner.settings.preferences.toolbar_order = Some(vec![id.to_owned()]);
+        outbox.bevy_report_selected(true);
+        outbox.bevy_analyser_initialize();
+        Ok(())
+    })?;
+    let place = client.reach(id, |app| find(app, id))?;
+    let before = windows(&mut client.app);
+    let wanted = window_of(id);
+    if let Some(window) = wanted
+        && !before.contains_key(window)
+    {
+        return Err("no window is known for this entry".into());
+    }
+    client.click(id, |app| find(app, id))?;
+    if let Some(window) = wanted {
+        client.wait("its window to open", |app| {
+            changed(app, &before).contains(&window)
+        })?;
+    }
+    for _ in 0..AFTER {
+        client.app.update();
+    }
+    let opened = changed(&mut client.app, &before);
+    if opened != wanted.into_iter().collect::<Vec<_>>() {
+        return Err(format!("the click changed {opened:?}, not {wanted:?}").into());
+    }
+    let shown = layers(&mut client.app);
+    if let Some(layer) = layer_of(id)
+        && shown != [layer]
+    {
+        return Err(format!("{shown:?} on the screen, not {layer}").into());
+    }
+    if wanted.is_none() || OPENS_ONLY.contains(&id) {
+        return Ok(());
+    }
+    if id == "tibia.lens_help" {
+        // The help lies over the whole screen, so the click on the button lands on it.
+        client.player_click_at(place)?;
+    } else {
+        client.click(id, |app| find(app, id))?;
+    }
+    client
+        .wait("the second click to close it", |app| {
+            changed(app, &before).is_empty()
+        })
+        .map_err(|error| {
+            let left = changed(&mut client.app, &before);
+            format!("{error}; still changed: {left:?}").into()
+        })
+}
+
+fn part(part: usize) -> TestResult {
+    scenario(move || {
+        let ids = entries().map(|(_, id, _)| id).chain(["Store"]);
+        let faults: Vec<String> = ids
+            .skip(part)
+            .step_by(PARTS)
+            .filter_map(|id| {
+                let fault = click_twice(id).err()?;
+                Some(format!("{id}: {fault}"))
+            })
+            .collect();
+        if faults.is_empty() {
+            Ok(())
+        } else {
+            Err(faults.join("\n").into())
+        }
+    })
+}
+
+#[test]
+fn every_button_opens_and_closes_its_own_window_part_1_of_4() -> TestResult {
+    part(0)
+}
+
+#[test]
+fn every_button_opens_and_closes_its_own_window_part_2_of_4() -> TestResult {
+    part(1)
+}
+
+#[test]
+fn every_button_opens_and_closes_its_own_window_part_3_of_4() -> TestResult {
+    part(2)
+}
+
+#[test]
+fn every_button_opens_and_closes_its_own_window_part_4_of_4() -> TestResult {
+    part(3)
+}
