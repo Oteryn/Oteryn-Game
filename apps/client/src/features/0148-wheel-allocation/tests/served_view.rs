@@ -6,8 +6,8 @@ use oteryn_protocol_oteryn::{
     self as wire,
     world_map::{
         DELTA_TYPE_WORLD_MAP_VIEW_DELTA_V1, MapDefinition, MapItem, MapOrigin, MapTile,
-        MapViewHeader, STATE_DOMAIN_WORLD_MAP_VIEW, WorldMapViewDelta, WorldMapViewSnapshot,
-        encode_world_map_delta, encode_world_map_snapshot,
+        MapViewHeader, SNAPSHOT_TYPE_WORLD_MAP_VIEW_SNAPSHOT_V1, STATE_DOMAIN_WORLD_MAP_VIEW,
+        WorldMapViewDelta, WorldMapViewSnapshot, encode_world_map_delta, encode_world_map_snapshot,
     },
     world_spatial as motion, world_spatial_entities as spatial,
 };
@@ -203,6 +203,51 @@ impl Served {
             DELTA_TYPE_WORLD_MAP_VIEW_DELTA_V1,
             &payload,
         )
+    }
+
+    /// The server replaces the whole map, as it does when the player changes the floor: a map
+    /// delta cannot carry that.
+    pub(crate) fn replace_map(
+        &mut self,
+        origin: ActorPosition,
+        first_visible_floor: i16,
+        tiles: Vec<MapTile>,
+    ) -> Result<(), Error> {
+        self.header = MapViewHeader {
+            origin,
+            first_visible_floor,
+            ..self.header
+        };
+        let payload = encode_world_map_snapshot(&WorldMapViewSnapshot {
+            header: self.header,
+            tiles,
+        })
+        .map_err(debug)?;
+        self.sequence += 1;
+        let revision = self
+            .revisions
+            .entry(STATE_DOMAIN_WORLD_MAP_VIEW)
+            .or_insert(1);
+        *revision += 1;
+        // A snapshot after the one of the join; the sequence tells several apart.
+        let frames = wire::encode_single_chunk_snapshot(
+            1,
+            self.sequence,
+            self.sequence,
+            &[wire::DomainSnapshot {
+                domain_id: STATE_DOMAIN_WORLD_MAP_VIEW,
+                revision: *revision,
+                snapshot_type: SNAPSHOT_TYPE_WORLD_MAP_VIEW_SNAPSHOT_V1,
+                payload: &payload,
+            }],
+        )?;
+        let peer = &mut self.peer;
+        self.runtime.block_on(async {
+            for frame in frames {
+                oteryn_session::write_frame(peer, &frame).await?;
+            }
+            Ok::<_, Error>(())
+        })?
     }
 
     /// Reads the next command of the client and accepts it with `reply`; returns its payload.

@@ -1,27 +1,36 @@
 //! The floor that hides or comes back: half of it shows at half of the fade.
 use super::*;
+use oteryn_session::world_map::{MapTile, in_window};
 
 /// OTClient's floor fading time (`data_options.lua`, `floorFading`).
 const FADE: Duration = Duration::from_millis(500);
 /// A tile under the roof that the player never stands on.
 const COVERED: (i32, i32) = (103, 101);
 
-/// The house of this file, with the player in front of the west door.
-fn village() -> Result<(Served, App), Error> {
-    let mut tiles = Vec::new();
-    for y in 94..=107 {
-        tiles.extend((92..=109).map(|x| tile(ActorPosition { x, y, floor: 7 }, GROUND)));
+/// The tiles of the house of this file and the ground around it that are in view from `own`.
+fn tiles_around(own: ActorPosition) -> Vec<MapTile> {
+    let mut places = Vec::new();
+    for y in 90..=111 {
+        places.extend((88..=113).map(|x| ActorPosition { x, y, floor: 7 }));
     }
     for y in HOUSE.1 {
-        let above = |x: i32| ActorPosition {
+        places.extend(HOUSE.0.map(|x| ActorPosition {
             x: x + 1,
             y: y + 1,
             floor: 6,
-        };
-        tiles.extend(HOUSE.0.map(|x| tile(above(x), GROUND)));
+        }));
     }
-    tiles.sort_by_key(|tile| tile_order(&tile.position));
-    let (served, view, link) = Served::join(tiles, 0)?;
+    places.retain(|place| in_window(own, *place));
+    places.sort_by_key(tile_order);
+    places
+        .into_iter()
+        .map(|place| tile(place, GROUND))
+        .collect()
+}
+
+/// The house of this file, with the player in front of the west door.
+fn village() -> Result<(Served, App), Error> {
+    let (served, view, link) = Served::join(tiles_around(OWN), 0)?;
     let (width, height) = view.scene().view().viewport_px();
     let mut host = HostOwner::new(None).map_err(|error| error.to_string())?;
     host.play = Some(ActivePlay { view, link });
@@ -51,9 +60,13 @@ fn step(
 ) -> Result<(), Error> {
     let player = actor(4, EntityKind::Player, own, 100);
     served.send_actors(own, Vec::new(), vec![player])?;
-    served.send_map(own, first_visible, Vec::new())?;
     let mut host = app.world_mut().non_send_mut::<HostOwner>();
     let play = host.play.as_mut().ok_or("play")?;
+    if own.floor == play.view.map_center().2 {
+        served.send_map(own, first_visible, Vec::new())?;
+    } else {
+        served.replace_map(own, first_visible, tiles_around(own))?;
+    }
     served.tick_until("the step", &mut play.view, &play.link, |view| {
         view.map_center() == (own.x, own.y, own.floor)
             && view.scene().first_visible_floor() == first_visible

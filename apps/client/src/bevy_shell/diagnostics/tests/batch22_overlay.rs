@@ -1,6 +1,7 @@
 //! The key of the statistics overlay on the whole client: shown, filled and hidden again.
 use super::*;
 use crate::bevy_shell::click_harness::{Client, SIZES, options_page::named, scenario};
+use oteryn_client_ui::chat::ComposerMode;
 
 fn hidden(app: &mut App) -> bool {
     named(app, "diagnostics.overlay")
@@ -23,6 +24,8 @@ fn the_overlay_key_shows_the_statistics_of_the_client_and_hides_them() -> TestRe
             let mut client = Client::new(size, |owner, _| bind_overlay_hotkey(owner))?;
             assert!(hidden(&mut client.app), "shown before the key");
 
+            // The game starts with the chat on, and then the key belongs to the chat input.
+            client.link()?.chat_set_mode(ComposerMode::Off);
             client.press_chord("CTRL+SHIFT+F9")?;
             client.shown("the statistics", |app| named(app, "diagnostics.text"))?;
             // The text is written again twice a second.

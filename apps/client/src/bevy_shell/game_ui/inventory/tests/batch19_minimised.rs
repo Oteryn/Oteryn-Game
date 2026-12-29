@@ -8,7 +8,7 @@ use crate::{
     combat_input::PlayCommand,
 };
 use bevy::input::{ButtonState, keyboard::Key};
-use oteryn_client_runtime::world_interaction::{Action, Command, Target};
+use oteryn_client_runtime::world_interaction::{Action, Command, Response, Target};
 use oteryn_session::item_movement::EquippedItem;
 
 const WEAPON: u64 = 21;
@@ -37,7 +37,8 @@ fn shift(client: &mut Client, state: ButtonState) -> TestResult {
     client.key(KeyCode::ShiftLeft, Key::Shift, state)
 }
 
-/// Looks at the weapon with Shift and the left button, which sends the command at once.
+/// Looks at the weapon with Shift and the left button, which sends the command at once. The
+/// server answers it: until then the client sends no other look.
 fn look(client: &mut Client) -> TestResult {
     client.drain();
     shift(client, ButtonState::Pressed)?;
@@ -55,6 +56,13 @@ fn look(client: &mut Client) -> TestResult {
             selection: None,
         }
     );
+    tokio::runtime::Builder::new_current_thread()
+        .build()?
+        .block_on(
+            client
+                .outbox
+                .bevy_world_context_answer(&asked, Response::Feedback("You see a sword.".into())),
+        )?;
     Ok(())
 }
 

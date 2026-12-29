@@ -465,9 +465,12 @@ pub(super) fn entry_text(entry: &ChannelEntry, console: &super::Console) -> Stri
     text
 }
 
-/// Export exactly the selected console projection. The caller owns file mode and path.
+/// Export the messages of the selected console projection. The client's own status line, such as
+/// the notice of the previous export, is no message. The caller owns file mode and path.
 pub fn write_log(panel: &ChatPanel, writer: &mut impl std::io::Write) -> std::io::Result<()> {
-    writer.write_all(panel_text(panel).as_bytes())?;
+    let mut panel = panel.clone();
+    panel.feedback = None;
+    writer.write_all(panel_text(&panel).as_bytes())?;
     writer.flush()
 }
 

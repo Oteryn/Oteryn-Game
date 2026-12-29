@@ -78,8 +78,7 @@ fn ten_minutes_of_experience_frames_are_ten_bars_under_their_largest_value() -> 
         let steps: String = MINUTES.iter().map(|(_, step)| step).collect();
         let text = report(app)?;
         for (title, peak) in [("Gained XP", 1000), ("Raw XP", 500)] {
-            let chart =
-                format!("\r\n{title}\r\n{steps}\r\nPer minute · oldest → newest · peak {peak} ·");
+            let chart = format!("\n{title}\n{steps}\nPer minute · oldest → newest · peak {peak} ·");
             assert!(text.contains(&chart), "no {chart:?} in {text:?}");
         }
 
