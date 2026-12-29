@@ -1994,6 +1994,17 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
                         return Err(refusal());
                     }
                     physical.weight = F::Known(weight);
+                    // The merged Cyclopedia row names the bag that the donor left unnamed.
+                    if binding.external_id == "43860"
+                        && corrected.semantics.presentation.is_unknown()
+                        && record.semantics.presentation != F::Unknown
+                    {
+                        corrected.semantics.presentation =
+                            F::Known(super::ReferenceItemPresentation {
+                                name: F::Known("bag you covet".into()),
+                                description: F::Unknown,
+                            });
+                    }
                     if record != &corrected {
                         return Err(refusal());
                     }
