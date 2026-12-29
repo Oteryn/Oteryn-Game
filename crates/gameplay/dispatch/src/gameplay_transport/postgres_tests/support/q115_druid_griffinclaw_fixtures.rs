@@ -75,6 +75,10 @@ pub(super) async fn exercise(
     .ok_or("flower key")?;
     let mut cycle = Cycle::new(map, std::slice::from_ref(callback));
     let interval = u64::from(rule.interval_ms) * 1_000;
+    assert_eq!(
+        (interval, rule.one_in, rule.active_intervals),
+        (86_400_000_000, 30, [1, 1])
+    );
     assert!(
         !matches(map, callback, key),
         "packed bloom is not a live occurrence"
@@ -128,7 +132,25 @@ pub(super) async fn exercise(
         use_with_position: None,
     })
     .map_err(debug)?;
-    let (next, result, _) = super::item_craft_fixtures::exchange(
+    let (next, refused, _) = super::item_craft_fixtures::exchange(
+        owner,
+        *admitted,
+        admitted.continuity.next_command_id,
+        &payload,
+        Some(reference),
+    )
+    .await?;
+    *admitted = next;
+    assert_ne!(
+        refused,
+        UseDisposition::Committed,
+        "Ceiron has not assigned the task"
+    );
+    assert!(matches(map, callback, key));
+    let task = callback.storage.get(1).ok_or("Ceiron task")?;
+    super::rottin_rewards_fixtures::seed_tracks(h, owner, admitted, &[(&task.track, 1)]).await?;
+    let command = admitted.continuity.next_command_id;
+    let (next, result, actual) = super::item_craft_fixtures::exchange(
         owner,
         *admitted,
         admitted.continuity.next_command_id,
@@ -138,6 +160,19 @@ pub(super) async fn exercise(
     .await?;
     *admitted = next;
     assert_eq!(result, UseDisposition::Committed);
+    let (next, replay, _) =
+        super::item_craft_fixtures::exchange(owner, *admitted, command, &actual, None).await?;
+    *admitted = next;
+    assert_eq!(replay, result);
+    assert!(
+        matches(map, callback, key),
+        "sampling must not end another player's bloom"
+    );
+    assert_eq!(
+        map.facts
+            .expire_movement_items(cycle.next_due().ok_or("save")?),
+        1
+    );
     assert!(!matches(map, callback, key));
     assert_eq!(
         map.facts
