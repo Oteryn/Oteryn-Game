@@ -74,14 +74,19 @@ class ClientItems(unittest.TestCase):
         client.admit(provider, rows, order)
         client.admit(provider, rows, order)
         self.assertEqual(
-            list(map(order, provider["records"])), [12904, 20182, 21323, 21947]
+            list(map(order, provider["records"])), [908, 8903, 12904, 20182, 21323, 21947]
         )
-        doll, ring, pipe, panther = provider["records"]
+        shapeshifter, boots, doll, ring, pipe, panther = provider["records"]
+        self.assertTrue(boots["admission"]["materializable"])
+        self.assertEqual(boots["semantics"]["physical"]["value"]["weight"], known(1000))
+        self.assertEqual(boots["semantics"]["equipment"], {"state": "NOT_APPLICABLE"})
         self.assertEqual(doll["semantics"]["physical"]["value"]["weight"], known(1100))
         self.assertEqual(pipe["admission"]["legal_destinations"], ["Ground"])
         self.assertTrue(pipe["attributes"]["immovable_block_solid"])
         self.assertFalse(pipe["admission"]["materializable"])
-        for row, slot, level in [(ring, "RING", 200), (panther, "EXTRA", 0)]:
+        for row, slot, level in [
+            (shapeshifter, "RING", 0), (ring, "RING", 200), (panther, "EXTRA", 0)
+        ]:
             (pattern,) = row["semantics"]["equipment"]["value"]["patterns"]["value"]
             self.assertEqual(pattern["primary_slot"], known(slot))
             self.assertEqual(pattern["level"], known(level))
