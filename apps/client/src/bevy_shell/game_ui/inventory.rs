@@ -16,6 +16,7 @@ mod extras;
 #[cfg(test)]
 mod manual_sort_tests;
 mod presentation;
+mod sort_menu;
 #[cfg(test)]
 mod tests;
 mod tooltips;
@@ -185,6 +186,17 @@ struct InventoryUi {
     prompt: Option<Prompt>,
     ground_source: Option<world_drag::GroundSource>,
 }
+impl InventoryUi {
+    /// The presentation state of an open container window.
+    fn window(
+        &mut self,
+        view: &oteryn_session::container_tree::ContainerView,
+    ) -> &mut presentation::Window {
+        self.windows
+            .entry(view.view_id)
+            .or_insert_with(|| presentation::Window::new(view))
+    }
+}
 #[derive(Component, Clone, Copy)]
 enum Control {
     Open(Slot),
@@ -333,7 +345,6 @@ pub(super) fn carried_items(link: &crate::play::PlayLink) -> Vec<ItemEntry> {
 }
 
 use super::super::controls::ContainerTool;
-use bevy::ui::InteractionDisabled;
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum ToolSnapshot {
     Browse(oteryn_client_ui::browse_field::BrowseFieldPanel),
@@ -370,28 +381,5 @@ impl ToolSnapshot {
             Self::Search(panel) => oteryn_client_ui::depot_search::panel_text(panel),
             Self::Sort(panel, ..) => oteryn_client_ui::container_sort::panel_text(panel),
         }
-    }
-}
-#[derive(Component)]
-pub(super) struct ContainerToolLaunch {
-    pub generation: u64,
-    pub view: u8,
-    pub handle: oteryn_session::ItemHandle,
-}
-pub(super) fn launch_container_tool(
-    event: On<Activate>,
-    guard: ModalGuard,
-    controls: Query<(&ContainerToolLaunch, Has<InteractionDisabled>)>,
-    mut owner: NonSendMut<HostOwner>,
-) {
-    if guard.allows(event.entity)
-        && let Ok((control, false)) = controls.get(event.entity)
-        && control.generation == owner.generation()
-    {
-        owner.request_container_tool(
-            ContainerTool::Sort,
-            None,
-            Some((control.view, control.handle)),
-        );
     }
 }

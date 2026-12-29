@@ -5,7 +5,7 @@ use bevy::{input_focus::tab_navigation::TabGroup, ui_widgets::ScrollArea};
 use oteryn_client_ui_bevy as source;
 use oteryn_session::container_tree::{ContainerPage, ContainerView};
 #[derive(Resource, Default)]
-struct Picker {
+pub(super) struct Picker {
     next: u64,
     pending: Option<Selection>,
     loading: Option<Transfer>,
@@ -102,8 +102,21 @@ fn open(
     mut picker: ResMut<Picker>,
     guard: ModalGuard,
 ) {
-    if !guard.allows(event.entity)
-        || !allowed(&owner)
+    if let Ok(button) = buttons.get(event.entity)
+        && guard.allows(event.entity)
+    {
+        begin(&owner, &ui, &mut picker, button.generation, &button.source);
+    }
+}
+/// Asks where the contents of this container go.
+pub(super) fn begin(
+    owner: &HostOwner,
+    ui: &InventoryUi,
+    picker: &mut Picker,
+    generation: u64,
+    source: &ContainerView,
+) {
+    if !allowed(owner)
         || ui.menu.is_some()
         || ui.prompt.is_some()
         || ui.dragged.is_some()
@@ -111,10 +124,7 @@ fn open(
     {
         return;
     }
-    let Ok(button) = buttons.get(event.entity) else {
-        return;
-    };
-    if button.generation != owner.generation() {
+    if generation != owner.generation() {
         return;
     }
     let Some(play) = &owner.play else {
@@ -133,23 +143,23 @@ fn open(
     let Some(views) = &panel.views else {
         return;
     };
-    if !views.views.iter().any(|view| view == &button.source) {
+    if !views.views.iter().any(|view| view == source) {
         return;
     }
     let move_nested = ui
         .windows
-        .get(&button.source.view_id)
+        .get(&source.view_id)
         .is_none_or(|window| window.move_nested);
     // A container cannot move into itself, so what lies below a moved container is no target.
     let moved_below = |view: &ContainerView| {
         let mut handle = view.container_handle;
         let mut parent = view.parent_handle;
         for _ in 0..=views.views.len() {
-            if button.source.entries.iter().any(|item| {
+            if source.entries.iter().any(|item| {
                 item.handle == handle
                     && (move_nested
                         || play.view.scene().container_flag(item.appearance_id) == Some(false))
-            }) || (move_nested && parent == Some(button.source.container_handle))
+            }) || (move_nested && parent == Some(source.container_handle))
             {
                 return true;
             }
@@ -170,7 +180,7 @@ fn open(
         .iter()
         .filter(|view| {
             view.browse.is_none()
-                && view.container_handle != button.source.container_handle
+                && view.container_handle != source.container_handle
                 && !moved_below(view)
         })
         .cloned()
@@ -187,8 +197,8 @@ fn open(
         id,
         generation: owner.generation(),
         logout_generation: play.link.logout_generation(),
-        source: button.source.clone(),
-        captions: captions(&destinations, &panel, &ui),
+        source: source.clone(),
+        captions: captions(&destinations, &panel, ui),
         destinations,
         move_nested,
         managed_available,

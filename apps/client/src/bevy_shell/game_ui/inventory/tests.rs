@@ -523,6 +523,8 @@ mod batch29_store_inbox;
 mod batch31_manual_sort;
 #[path = "tests/batch32_letters.rs"]
 mod batch32_letters;
+#[path = "tests/container_sort_menu.rs"]
+mod container_sort_menu;
 #[path = "tests/extras.rs"]
 mod extras;
 #[path = "tests/item_commands.rs"]

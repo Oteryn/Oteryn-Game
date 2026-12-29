@@ -44,7 +44,7 @@ enum Kind {
 }
 
 impl Window {
-    fn new(view: &ContainerView) -> Self {
+    pub(super) fn new(view: &ContainerView) -> Self {
         Self {
             handle: view.container_handle,
             minimized: false,
