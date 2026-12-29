@@ -1,4 +1,6 @@
 //! Highscores presentation over the retained snapshot and request owner.
+#[cfg(test)]
+mod batch23_filters;
 mod dropdown;
 use oteryn_client_runtime::highscores::catalogue::BattlEyeStatus as Protection;
 #[cfg(test)]

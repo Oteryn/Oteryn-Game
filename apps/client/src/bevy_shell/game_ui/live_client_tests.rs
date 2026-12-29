@@ -24,6 +24,8 @@ use tokio::{
     sync::Mutex,
 };
 
+pub(in crate::bevy_shell) mod batch23_answers;
+
 mod batch16_requests;
 
 /// The server probes an idle link at this pace (FND04B-LIVENESS-IDLE-PROBE-MS). The client

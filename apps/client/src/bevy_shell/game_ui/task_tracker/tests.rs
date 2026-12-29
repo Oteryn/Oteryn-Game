@@ -9,6 +9,7 @@ use crate::{
 };
 use oteryn_client_ui::task_board::{TaskBoardPanel, task_board::full::*};
 use oteryn_client_ui_bevy as source;
+mod batch23_progress;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 fn board(current: u32) -> TaskBoardPanel {
     TaskBoardPanel {
