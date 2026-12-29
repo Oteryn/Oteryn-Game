@@ -233,6 +233,39 @@ pub(super) async fn exercise(
     );
     assert_eq!(value(owner, a, TRACK).await?, 2);
     walk(owner, a, 33568, 31951).await?;
+    assert_eq!(
+        value(owner, a, TRACK).await?,
+        2,
+        "Squire is required even with evidence"
+    );
+
+    // Marvin completes the civic quest on promotion to Squire.
+    let civic = "oteryn:quest.authored.rathleton_quest";
+    let hash = owner
+        .quest_catalogue
+        .as_ref()
+        .and_then(|catalogue| catalogue.definition_hash(civic))
+        .ok_or("civic quest")?;
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO game_character_quest_states
+         (character_id, quest_key, pinned_content_revision, definition_hash,
+          started_character_revision, completed_character_revision, committed_character_revision)
+         SELECT character_id, $2, 'content-1', $3, character_revision, character_revision, character_revision
+         FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(super::fixture::id(41).as_slice())
+    .bind(civic)
+    .bind(hash.as_slice())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    owner.refresh_quest_session(a.game_session_id, false).await;
+    walk(owner, a, 33566, 31951).await?;
+    walk(owner, a, 33568, 31951).await?;
     assert_eq!(value(owner, a, TRACK).await?, 3);
     if shared {
         return exercise_shared(owner, a, &callbacks).await;
