@@ -27,3 +27,41 @@ fn botany_web_accepts_destroy_weapons_but_not_arbitrary_tools() -> Result<(), St
     );
     Ok(())
 }
+
+#[test]
+fn botany_has_a_tibia_tales_mission() -> Result<(), String> {
+    use crate::quest::log::{QuestLogFacts, QuestLogState};
+    struct Facts(i64);
+    impl QuestLogFacts for Facts {
+        fn track_value(&self, key: &str) -> Option<i64> {
+            (key == "oteryn:quest-progress/an-interest-in-botany/stage").then_some(self.0)
+        }
+        fn quest_state(&self, _: &str) -> Option<QuestLogState<'_>> {
+            None
+        }
+    }
+    let state = loader::load_embedded_quest_state("botany").map_err(|e| format!("{e:?}"))?;
+    let log = crate::quest::log::loader::load_embedded_quest_log(&state)?.content;
+    let index = log
+        .active()
+        .quests()
+        .iter()
+        .position(|q| q.title == "Tibia Tales")
+        .ok_or("Tibia Tales")?;
+    let index = u32::try_from(index).map_err(|e| e.to_string())?;
+    assert!(log.line(&Facts(0), index).is_none());
+    for stage in 1..=5 {
+        let line = log
+            .line(&Facts(stage), index)
+            .ok_or("Tibia Tales not listed")?;
+        let mission = line
+            .missions
+            .iter()
+            .find(|m| m.name == "An Interest In Botany")
+            .ok_or("botany")?;
+        assert!(!mission.text.is_empty());
+        assert_eq!(mission.done, stage == 5);
+        assert!(!line.completed);
+    }
+    Ok(())
+}
