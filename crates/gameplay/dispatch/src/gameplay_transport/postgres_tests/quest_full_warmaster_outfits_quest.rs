@@ -240,7 +240,7 @@ async fn scenario(h: &Harness) -> TestResult {
         .ok_or("quest capabilities")?;
     super::qengine_outfit_stories_fixtures::earn_level(&owner, &admitted, &authority, 80).await?;
 
-    prior_mission(&owner, &admitted, &wardrobe).await?;
+    prior_mission(&mut owner, &admitted, &wardrobe).await?;
     let session = admitted.game_session_id;
     let line = &wardrobe.storage[0].track;
     let door = &wardrobe.storage[1].track;
@@ -264,6 +264,11 @@ async fn scenario(h: &Harness) -> TestResult {
         UseDisposition::Committed
     );
     assert_eq!(progress(&owner, &admitted, &authority, door).await?, 1);
+    stage(h, &owner, &admitted, 1).await?;
+    assert_eq!(
+        use_object(&mut owner, &mut admitted, at, ordinal).await?,
+        UseDisposition::Rejected
+    );
     stage(h, &owner, &admitted, 1).await?;
     super::l6_native_signs_fixtures::relocate(&owner, deps.actor, session, beside).await?;
     let [cael] = install_positions(&owner, &admitted, [npc], [contact]).await?;
@@ -352,27 +357,17 @@ async fn stage(
     Ok(())
 }
 
-// Prepare only the parent mission's wardrobe prerequisites with a fenced
-// transition. The live catalogue remains installed for every player command.
+// Extend the embedded catalogue only for the prior New Frontier mission.
 async fn prior_mission(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     callback: &Callback,
 ) -> TestResult {
-    use crate::durability::quest_state::{
-        QuestCause, QuestTransitionOutcome, QuestTransitionRequest,
-    };
-    use crate::foundation::{CommandId, CommandRef};
     use oteryn_gameplay_quests::quest::{
-        QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTransition,
+        QuestComparison, QuestEffect, QuestEffectKind, QuestTransition,
     };
     let canonical = owner.quest_catalogue.as_ref().ok_or("catalogue")?;
     let seed = "oteryn:quest-transition/fixture/prior-wardrobe-mission";
-    let tracks = callback
-        .storage
-        .iter()
-        .map(|s| canonical.track(&s.track).cloned().ok_or("prior track"))
-        .collect::<Result<Vec<_>, _>>()?;
     let transition = QuestTransition {
         key: seed.into(),
         quest: callback.quest.clone(),
@@ -389,34 +384,11 @@ async fn prior_mission(
         experience: None,
         world_change: None,
     };
-    let catalogue = std::sync::Arc::new(
-        QuestStateCatalogue::new(canonical.content_revision(), tracks, vec![transition])
-            .map_err(debug)?,
+    owner.quest_catalogue = Some(
+        canonical
+            .with_fixture_transition(transition)
+            .map_err(debug)?
+            .into(),
     );
-    let fence = owner
-        .current_quest_fence(admitted.game_session_id)
-        .await
-        .map_err(|()| "fence")?
-        .ok_or("fence")?;
-    let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
-    let result = slot
-        .commit_quest_transition(
-            owner.root,
-            owner.character,
-            owner.holder,
-            fence,
-            QuestTransitionRequest {
-                transition_key: seed.into(),
-                cause: QuestCause::Command(CommandRef::new(
-                    admitted.game_session_id,
-                    CommandId::new(900).map_err(debug)?,
-                )),
-            },
-            catalogue,
-        )
-        .await
-        .map_err(debug)?;
-    assert!(matches!(result, QuestTransitionOutcome::Committed(_)));
-    drop(slot);
-    Ok(())
+    super::qengine_outfit_stories_fixtures::commit_fixture(owner, admitted, seed, 900).await
 }

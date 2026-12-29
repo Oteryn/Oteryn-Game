@@ -115,7 +115,11 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/cael.lua:341-375",
         "https://tibia.fandom.com/index.php?curid=42269&oldid=795619"
       ],
-      "requires_premium": true,
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
       "failure_reply": [
         "You don't have a crest or already have this Outfitaddon."
       ],
@@ -190,7 +194,11 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/cael.lua:341-375",
         "https://tibia.fandom.com/index.php?curid=42269&oldid=795619"
       ],
-      "requires_premium": true,
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
       "failure_reply": [
         "You don't have a crest or already have this Outfitaddon."
       ],

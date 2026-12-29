@@ -1387,7 +1387,7 @@ def build():
             topic=60 + bit - 1,
         )
         callbacks[-1].update(
-            requires_premium=True,
+            magic_effects=[{"effect": "CONST_ME_MAGIC_BLUE"}],
             reply=[
                 "Thank you! Let me reward you with something I stumbled across recently "
                 "and which might fit your warmaster outfit perfectly."
@@ -6190,6 +6190,16 @@ def build():
         )
         world["storage"] = states
         world["sources"] = [f"crystal:{PIN}:{path}:sha256:{sha(inputs[path])}"]
+        if outfit == "warmaster":
+            world["sources"].append(
+                f"crystal:201189f871d23597b82caf88fd611454a2ddefb8:{path}:5-18"
+            )
+            world["success_message"] = (
+                "You have gained your new outfit and may leave the reward room now!"
+            )
+            world["failure_message"] = (
+                "You already taken the outfit, ask about mission for Chrak."
+            )
         if outfit == "wayfarer":
             table = "data-global/startup/tables/item.lua"
             if not re.search(

@@ -35,7 +35,7 @@
       ],
       "offerings": [],
       "return_on_failure": false,
-      "failure_message": null,
+      "failure_message": "You already taken the outfit, ask about mission for Chrak.",
       "effects": {
         "transform": null,
         "facing": null,
@@ -49,8 +49,10 @@
         }
       },
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/the_new_frontier/action_outfit.lua:sha256:02f08dcaefb333bc83c8a99786d97ff2689995644af7b6b28a22dc5788b70d70"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/the_new_frontier/action_outfit.lua:sha256:02f08dcaefb333bc83c8a99786d97ff2689995644af7b6b28a22dc5788b70d70",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_outfit.lua:5-18"
+      ],
+      "success_message": "You have gained your new outfit and may leave the reward room now!"
     },
     {
       "key": "oteryn:quest-callback/l1-wayfarer-wardrobe",
