@@ -44,13 +44,17 @@ def build_pilgrimage(root=ROOT):
         ('eremo', 'the_wisdom_of_solitude'),
         ('guide_jonathan', None),
     ]
+    placements = 'content/world/npc-placements/placements-00500-00999.json'
+    norf, = (r['declaration'] for r in json.loads((root / placements).read_bytes())['records']
+             if r['declaration']['npc'] == 'oteryn:npc.norf')
+    cell = norf['cell']
     next_stop = {
         'norf': 'Visit Humphrey near the stone circle north of Carlin.',
         'humphrey': "Visit Edala at the Suntower southeast of Ab'Dendriel.",
-        'edala': 'In Kazordoon, visit Kawill in the earth temple first.',
+        'edala': 'For the Spark of the Phoenix, visit Kawill in the earth temple of Kazordoon, then Pydar in the fire temple.',
         'kawill': 'Visit Pydar in the fire temple in Kazordoon.',
-        'pydar': 'Visit Eremo on his island off Cormaya.',
-        'eremo': 'Return to Guide Jonathan with all five blessings intact.',
+        'pydar': 'Sail from Edron to Cormaya. Ask Pemaret for passage to Eremo’s island.',
+        'eremo': 'Return to Guide Jonathan with all five blessings intact and ask about your mission.',
     }
     evidence = npc_sources(root, ['oteryn:npc.' + npc for npc, _ in route])
     wiki = 'https://www.tibiawiki.com.br/index.php?oldid=432012'
@@ -60,16 +64,27 @@ def build_pilgrimage(root=ROOT):
         npc = 'oteryn:npc.' + name
         final = index == len(route) - 1
         stage_key = recipe['stages'][index]['key']
-        sources = [path + ':' + stage_key, evidence[npc], wiki]
+        sources = [path + ':' + stage_key, evidence[npc], wiki,
+                   'https://tibia.fandom.com/wiki/Pilgrimage_of_Ashes_Quest/Spoiler']
         callback = {'key': 'oteryn:quest-reward/m01c-pilgrimage-' + stage_key,
                     'quest': PILGRIMAGE, 'npc': npc,
-                    'keywords': ['mission', 'pilgrimage'] if service else ['pilgrimage', 'quest'],
+                    'keywords': ['mission', 'pilgrimage'] if service else ['mission', 'pilgrimage', 'quest'],
                     'topic': 0, 'next_topic': 0, 'completes': final,
                     'requires_premium': name == 'eremo',
                     'storage': [{'track': track, 'minimum': index, 'maximum': index, 'set': index + 1}],
                     'take': [], 'give': None, 'outfit': None, 'achievement': None,
-                    'reply': ['Visit Norf at the Whiteflower Temple and ask about your mission.'],
+                    'reply': [],
                     'sources': sources}
+        if index == 0:
+            callback['reply'] = [
+                'On the Pilgrimage of Ashes, each of the five blessings costs 1000 gold less. You need Premium to reach the last one.',
+                'Follow the white flowers south of Thais to the Whiteflower Temple. I marked it on your map. Ask Norf about your mission.',
+            ]
+            callback['map_mark'] = {
+                'position': {**cell, 'floor': -cell['floor']},
+                'kind': 'cross', 'text': 'Whiteflower Temple (Norf)',
+            }
+            sources.append(placements + ':' + norf['identity']['key'])
         if service:
             callback['blessing_purchase'] = {
                 'service': 'oteryn:service.blessing.' + service,
@@ -84,7 +99,10 @@ def build_pilgrimage(root=ROOT):
                              if key and key != 'phoenix_prerequisite'],
                 'refund_below_level': 25,
             }
-            callback['reply'] = ['Your pilgrimage is complete.']
+            callback['reply'] = [
+                'You have returned with all five blessings intact. Your pilgrimage is complete.',
+                'Only adventurers below level 25 receive a refund of 20 platinum coins. Future blessings cost the full price.',
+            ]
             callback['failure_reply'] = ['You must hold all five blessings to complete your pilgrimage.']
         stages.append({'key': stage_key, 'completes': final,
                        'trigger': {'kind': 'npc_dialogue', 'callback': callback}})
