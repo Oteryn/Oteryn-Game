@@ -216,3 +216,11 @@ R160charges	sed -i 's/if seconds > 0 {/if seconds > 0 || reply.remaining_ms.is_s
 R207arrival	sed -i 's/\*refused = refuses(line);/*refused = refuses(line) \&\& false;/' crates/client-ui/src/components/console_display.rs	a_message_that_arrived_while_the_player_was_ignored_stays_hidden
 R207capitals	sed -i 's/set.insert(name.to_owned());/set.insert(name.to_lowercase());/' crates/client-ui/src/features/0007-chat/state.rs	the_ignore_list_shows_the_typed_capitals_and_matches_any_case
 R231	sed -i 's/p.miscellaneous.remember_device = v;/p.miscellaneous.remember_device = false;/' apps/client/src/bevy_shell/game_ui/options/metadata/miscellaneous.rs	a_remembered_device_signs_in_after_a_restart_without_the_browser
+skillbonuscolour	sed -i 's/Color::srgb_u8(68, 173, 37)/Color::srgb_u8(255, 152, 84)/' apps/client/src/bevy_shell/game_ui/hud/skills.rs	skill_answers_set_value_bar_and_bonus_colour
+staminawidth	sed -i 's|as f32 / 2520\.)|as f32 / 5040.)|' apps/client/src/bevy_shell/game_ui/hud/skills.rs	stamina_speed_and_food_answers_fill_their_rows
+staminacolour	sed -i 's/1..=840 => Color::srgb_u8(255, 0, 0)/1..=840 => Color::srgb_u8(48, 170, 54)/' apps/client/src/bevy_shell/game_ui/hud/skills.rs	stamina_bar_colour_follows_the_reference_bands
+arcshare	sed -i 's|current.min(maximum) as f32 / maximum as f32|(current.min(maximum) as f32 / maximum as f32).powi(2)|' apps/client/src/bevy_shell/health_circle.rs	a_quarter_of_the_health_paints_a_quarter_of_the_left_arc
+capounces	sed -i 's|self.free / 100|self.free / 10|' crates/protocol-oteryn/src/inventory_capacity.rs	capacity_and_soul_frames_change_the_boxes_beside_the_equipment
+stripkeepsicon	sed -i 's/if !icons.iter().any(/if key.0 > icons.iter().any(/' apps/client/src/bevy_shell/game_ui/actions/cooldown.rs	two_cast_spells_leave_the_cooldown_strip_when_each_one_ends
+templecells	sed -i 's/atlas.slot(cell);/atlas.slot(cell).filter(|slot| slot % 2 == 0);/' apps/client/src/map.rs	every_item_in_view_of_the_temple_is_drawn_from_the_asset_files
+restingicon	sed -i 's/if status.inside_resting_area {/if !status.inside_resting_area {/' apps/client/src/bevy_shell/game_ui/hud/status_icons.rs	the_resting_area_icon_comes_and_goes_with_the_zone
