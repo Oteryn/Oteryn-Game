@@ -397,6 +397,9 @@
         }
       ],
       "reply": [
+        "So Baa'leal thinks you are up to do a mission for us? ...",
+        "I think he is getting old, entrusting human scum such as you are with an important mission like that. ...",
+        "Personally, I don't understand why you haven't been slaughtered right at the gates. ...",
         "Anyway. Are you prepared to embark on a dangerous mission for us?"
       ]
     },
@@ -749,9 +752,21 @@
           "track": "oteryn:quest-progress/quest/u7_4/djinn_war/marid_faction/start",
           "minimum": 0,
           "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_4/djinn_war/faction/efreet_door",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_4/djinn_war/faction/marid_door",
+          "minimum": 0,
+          "maximum": 0
         }
       ],
       "reply": [
+        "Each mission and operation is a crucial step towards our victory! ...",
+        "Now that we speak of it ...",
         "Since you are no djinn, there is something you could help us with. Are you interested, human?"
       ]
     },
@@ -7205,6 +7220,8 @@
         }
       ],
       "reply": [
+        "I guess this is the first time I entrust a human with a mission. And such an important mission, too. But well, we live in hard times, and I am a bit short of adequate staff. ...",
+        "Besides, Baa'leal told me you have distinguished yourself well in previous missions, so I think you might be the right person for the job. ...",
         "But think carefully, human, for this mission will bring you close to certain death. Are you prepared to embark on this mission?"
       ],
       "msg_contains": true,
@@ -7228,7 +7245,7 @@
       ],
       "requires": [],
       "reply": [
-        "Have you found Fa'hradin's lamp and placed it in Malor's personal chambers?"
+        "Have you found Fa'hradin's lamp and placed it in Gabel's personal chambers?"
       ],
       "msg_contains": true,
       "any_topic": true
@@ -8170,6 +8187,29 @@
       "minimum_level": 250,
       "reply": [
         "Will you help me investigate what is happening in the Brain Grounds?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.partos",
+      "keywords": [
+        "ankrahmun"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_4/djinn_war/efreet_faction/mission01",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "reply": [
+        "Yes, I've lived in Ankrahmun for quite some time. Ahh, good old times! ...",
+        "Unfortunately I had to relocate. <sigh> ...",
+        "Business reasons - you know."
       ]
     },
     {
@@ -10272,6 +10312,7 @@
         }
       ],
       "reply": [
+        "I can sense your evil intentions to imprison a djinn! You are longing for the lamp, which I still possess. ...",
         "Who do you want to trap in this cursed lamp?"
       ]
     },
