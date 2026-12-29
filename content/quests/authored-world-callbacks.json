@@ -6407,8 +6407,8 @@
         "target_replacement": 615
       },
       "effects": {
-        "requires_form": 231,
-        "reset_after_ms": 20000
+        "reset_after_ms": 20000,
+        "reset_to": 231
       },
       "return_on_failure": false,
       "failure_message": null,
