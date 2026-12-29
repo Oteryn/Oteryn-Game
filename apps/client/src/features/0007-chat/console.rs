@@ -118,6 +118,21 @@ impl PlayLink {
             )
         });
     }
+    /// Closes one channel tab, as the "Close" entry of its menu.
+    #[cfg(bevy_shell)]
+    pub(crate) fn chat_close_channel(&self, tab: &oteryn_client_ui::chat::ChannelTab) {
+        self.chat_channel_command(|mailbox| {
+            if !mailbox.chat.console.channels.contains(tab) {
+                return None;
+            }
+            oteryn_client_ui::chat::close_channel(
+                &mut mailbox.chat,
+                &mut mailbox.chat_public,
+                &mut mailbox.chat_private,
+                tab.clone(),
+            )
+        });
+    }
     /// Open the channel a channel-list row names.
     pub fn chat_open_entry(&self, entry: &ChannelEntry) {
         open_channel_entry(&mut lock(&self.mailbox), &self.commands, entry);
@@ -152,6 +167,15 @@ impl PlayLink {
         }
         mailbox.chat.console.mirror_current();
         true
+    }
+    /// Mirrors one tab, as the entry of its menu; it need not be the selected one.
+    #[cfg(bevy_shell)]
+    pub(crate) fn chat_console_mirror_tab(
+        &self,
+        tab: ConsoleTab,
+        channel: Option<oteryn_client_ui::chat::ChannelTab>,
+    ) {
+        lock(&self.mailbox).chat.console.mirror_tab(tab, channel);
     }
     /// Closes the read-only mirror; the original console stays.
     pub fn chat_console_mirror_close(&self) {

@@ -314,6 +314,9 @@ pub(in crate::bevy_shell) fn spawn(
                         }
                     }
                     commands.entity(entry).add_child(check);
+                    if *checked {
+                        commands.entity(entry).try_insert(bevy::ui::Checked);
+                    }
                 }
                 let caption = commands
                     .spawn((

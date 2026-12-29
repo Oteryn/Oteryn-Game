@@ -257,8 +257,19 @@ pub fn close_current(
     public: &mut ChatPanel,
     private: &mut Private,
 ) -> Option<ChatIntent> {
+    let tab = chat.console.current.clone()?;
+    close_channel(chat, public, private, tab)
+}
+
+/// Leave or close one channel tab, selected or not.
+pub fn close_channel(
+    chat: &mut ChatPanel,
+    public: &mut ChatPanel,
+    private: &mut Private,
+    tab: super::ChannelTab,
+) -> Option<ChatIntent> {
     use super::ChannelTab;
-    match chat.console.current.clone()? {
+    match tab {
         ChannelTab::Room(room) => {
             // The tab disappears when the server reports the room closed.
             close_room(chat, public, room)
@@ -276,7 +287,7 @@ pub fn close_current(
             command
         }
         ChannelTab::Guild => {
-            chat.console.close_current();
+            chat.console.drop_channel(&tab);
             chat.guild_open = false;
             chat.guild_motd_notice = None;
             None
@@ -286,7 +297,7 @@ pub fn close_current(
         | ChannelTab::Loot
         | ChannelTab::ServerLog
         | ChannelTab::Npc => {
-            chat.console.close_current();
+            chat.console.drop_channel(&tab);
             None
         }
     }

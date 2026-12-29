@@ -368,8 +368,12 @@ impl Console {
     }
     /// Mirror the selected tab, fixed or channel, read-only beside the console.
     pub fn mirror_current(&mut self) {
-        self.mirror = Some(self.tab);
-        self.mirror_channel = self.current.clone();
+        self.mirror_tab(self.tab, self.current.clone());
+    }
+    /// Mirror this tab, selected or not.
+    pub fn mirror_tab(&mut self, tab: ConsoleTab, channel: Option<ChannelTab>) {
+        self.mirror = Some(tab);
+        self.mirror_channel = channel;
     }
     /// Tab positions: the fixed tabs, then the opened channels.
     pub fn tab_count(&self) -> usize {

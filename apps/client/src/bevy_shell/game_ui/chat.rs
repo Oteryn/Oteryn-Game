@@ -227,8 +227,16 @@ fn keyboard(
     owner: NonSend<HostOwner>,
     mut state: ResMut<ChatState>,
     guard: ModalGuard,
-    (pressed, mut commands): (Option<Res<ButtonInput<KeyCode>>>, Commands),
+    (pressed, layers, mut commands): (
+        Option<Res<ButtonInput<KeyCode>>>,
+        Query<(), With<super::hud_panes::context_menu::CursorAnchor>>,
+        Commands,
+    ),
 ) {
+    // A menu that the shared popup closed gives the keyboard back.
+    if state.menu.is_some_and(|menu| !layers.contains(menu)) {
+        state.menu = None;
+    }
     if let Some(menu) = state.menu {
         if !owner.modal_active() && guard.allows(menu) {
             if keys.read().any(|key| {
@@ -236,7 +244,7 @@ fn keyboard(
                     && key.state == bevy::input::ButtonState::Pressed
                     && !key.repeat
             }) {
-                commands.entity(menu).despawn();
+                commands.entity(menu).try_despawn();
                 state.menu = None;
             }
         } else {
@@ -445,7 +453,7 @@ fn project(
     let Some(play) = &owner.play else {
         *previous = None;
         if let Some(menu) = state.menu.take() {
-            commands.entity(menu).despawn();
+            commands.entity(menu).try_despawn();
         }
         if state.generation.take().is_some() {
             for (entity, _, mut text) in &mut fields {
@@ -472,7 +480,7 @@ fn project(
         state.tabs.clear();
         state.rows.clear();
         if let Some(menu) = state.menu.take() {
-            commands.entity(menu).despawn();
+            commands.entity(menu).try_despawn();
         }
         for (entity, _, mut text) in &mut fields {
             set_text(&mut text, "");
@@ -628,7 +636,11 @@ fn project(
                     Action::Tab(tab.clone()),
                     owner.generation(),
                 );
-                commands.entity(button).try_insert(layout);
+                commands
+                    .entity(button)
+                    .try_insert(layout)
+                    .observe(super::hud_panes::context_menu::left_only)
+                    .observe(widgets::messages::tab_menu);
                 if selected(tab) {
                     commands.entity(button).try_insert(bevy::ui::Checked);
                 }

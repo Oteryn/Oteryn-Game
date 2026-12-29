@@ -1,5 +1,6 @@
 //! Chat message rows and their context menu.
 use super::*;
+use crate::bevy_shell::game_ui::hud_panes::context_menu;
 use bevy::{
     clipboard::{Clipboard, ClipboardRead},
     picking::{
@@ -300,19 +301,29 @@ impl RenderedRow {
 #[derive(Clone, Copy)]
 pub(super) enum MessageAction {
     Copy,
+    /// The control's row holds the selected text.
+    CopySelection,
     CopyName,
     Clear,
     SelectAll,
     Private,
-    Ignore { add: bool },
+    Ignore {
+        add: bool,
+    },
     AddVip,
     Report,
     Lists,
     Save,
     SaveAs,
-    SaveTo { editor: Entity, append: bool },
-    Mirror,
-    CloseMirror,
+    SaveTo {
+        editor: Entity,
+        append: bool,
+    },
+    /// Invite to or exclude from the own private channel.
+    PrivateChat {
+        invite: bool,
+    },
+    Tab(TabAction),
 }
 
 #[derive(Component, Clone)]
@@ -345,7 +356,12 @@ pub(super) fn message_menu(
     owner: NonSend<HostOwner>,
     guard: ModalGuard,
     mut commands: Commands,
-    (skins, scale): (Res<Skins>, Option<Res<UiScale>>),
+    (skins, scale, texts, focus): (
+        Res<Skins>,
+        Option<Res<UiScale>>,
+        Query<&EditableText>,
+        Res<InputFocus>,
+    ),
     mut state: ResMut<ChatState>,
 ) {
     if event.button != bevy::picking::pointer::PointerButton::Secondary
@@ -361,7 +377,7 @@ pub(super) fn message_menu(
         return;
     }
     if let Some(old) = state.menu.take() {
-        commands.entity(old).despawn();
+        commands.entity(old).try_despawn();
     }
     let Some((scope, tab, channel)) = state.source.clone() else {
         return;
@@ -374,13 +390,38 @@ pub(super) fn message_menu(
     let name = message.row.target();
     let mut actions = Vec::new();
     // Offered only when the report form can open (`rule_violation_open`).
-    let can_report = owner.play.as_ref().is_some_and(|play| {
-        let report = play.link.player_report_panel();
-        report.selected && !report.pending
-    });
+    let report = play.link.player_report_panel();
+    let separator = || (None, String::new());
     if let Some(name) = name {
-        let key = name.trim().to_lowercase();
-        let add = !console.communication.ignored.contains(&key);
+        actions.push((
+            Some(MessageAction::Private),
+            format!("{} {name}", menu_text("Message to", "Napisz do")),
+        ));
+        if can_add_vip(&play.link, &console.communication, name) {
+            actions.push((
+                Some(MessageAction::AddVip),
+                menu_text("Add to VIP List", "Dodaj do listy VIP").into(),
+            ));
+        }
+        if play.link.vip_private_channel_available() {
+            actions.extend([
+                separator(),
+                (
+                    Some(MessageAction::PrivateChat { invite: true }),
+                    popup::context_caption("Invite to private chat", "Zaproś na prywatny czat")
+                        .into(),
+                ),
+                (
+                    Some(MessageAction::PrivateChat { invite: false }),
+                    popup::context_caption("Exclude from private chat", "Usuń z prywatnego czatu")
+                        .into(),
+                ),
+            ]);
+        }
+        let add = !console
+            .communication
+            .ignored
+            .contains(&name.trim().to_lowercase());
         let ignore = if add {
             menu_text("Ignore", "Ignoruj")
         } else {
@@ -388,37 +429,37 @@ pub(super) fn message_menu(
         };
         actions.extend([
             (
-                Some(MessageAction::Private),
-                format!("{} {name}", menu_text("Message to", "Napisz do")),
-            ),
-            (
                 Some(MessageAction::Ignore { add }),
                 format!("{ignore} {name}"),
             ),
-            (
-                Some(MessageAction::CopyName),
-                menu_text("Copy Name", "Kopiuj nazwę").into(),
-            ),
-            (None, String::new()),
+            separator(),
         ]);
-        if can_report {
-            actions.insert(
-                2,
+        if report.selected && !report.pending {
+            actions.extend([
                 (
                     Some(MessageAction::Report),
                     format!("{} {name}", menu_text("Report", "Zgłoś")),
                 ),
-            );
+                separator(),
+            ]);
         }
-        if can_add_vip(&play.link, &console.communication, name) {
-            actions.insert(
-                1,
-                (
-                    Some(MessageAction::AddVip),
-                    menu_text("Add to VIP List", "Dodaj do listy VIP").into(),
-                ),
-            );
-        }
+        actions.push((
+            Some(MessageAction::CopyName),
+            menu_text("Copy Name", "Kopiuj nazwę").into(),
+        ));
+    }
+    // The selection can lie in another line than the clicked one.
+    let selection = [Some(event.entity), focus.get()]
+        .into_iter()
+        .flatten()
+        .filter_map(|entity| texts.get(entity).ok())
+        .find_map(|text| text.editor().selected_text().map(str::to_owned))
+        .filter(|text| !text.is_empty());
+    if selection.is_some() {
+        actions.push((
+            Some(MessageAction::CopySelection),
+            menu_text("Copy", "Kopiuj").into(),
+        ));
     }
     actions.extend([
         (
@@ -429,69 +470,60 @@ pub(super) fn message_menu(
             Some(MessageAction::SelectAll),
             menu_text("Select All", "Zaznacz wszystko").into(),
         ),
-        (None, String::new()),
-        (
-            Some(MessageAction::Lists),
-            menu_text("Communication Lists", "Listy komunikacji").into(),
-        ),
-        (
-            Some(MessageAction::Clear),
-            menu_text("Clear Messages", "Wyczyść wiadomości").into(),
-        ),
-        (
-            Some(MessageAction::Save),
-            menu_text("Save Messages", "Zapisz wiadomości").into(),
-        ),
-        (
-            Some(MessageAction::SaveAs),
-            menu_text("Save Messages As…", "Zapisz wiadomości jako…").into(),
-        ),
     ]);
-    actions.push(if console.mirror.is_some() {
-        (
-            Some(MessageAction::CloseMirror),
-            menu_text("Close Mirrored Tab", "Zamknij kopię karty").into(),
-        )
-    } else {
-        (
-            Some(MessageAction::Mirror),
-            menu_text("Mirror This Tab", "Powiel kartę").into(),
-        )
-    });
-    let items: Vec<_> = actions
-        .iter()
+    // The lists take the name of the clicked speaker.
+    if name.is_some() {
+        actions.extend([
+            separator(),
+            (
+                Some(MessageAction::Lists),
+                menu_text("Communication Lists", "Listy komunikacji").into(),
+            ),
+        ]);
+    }
+    let control = |action: MessageAction| {
+        let mut message = message.clone();
+        if matches!(action, MessageAction::CopySelection) {
+            message.row.text = selection.clone().unwrap_or_default();
+        }
+        MessageControl {
+            message,
+            scope,
+            position,
+            tab,
+            channel: channel.clone(),
+            action,
+        }
+    };
+    state.menu = Some(open_actions(
+        &mut commands,
+        &skins,
+        (position, scale.as_deref()),
+        actions,
+        control,
+    ));
+}
+
+/// Opens the shared popup with these chat actions; an entry without one is a separator.
+fn open_actions(
+    commands: &mut Commands,
+    skins: &Skins,
+    place: (Vec2, Option<&UiScale>),
+    rows: Vec<(Option<MessageAction>, String)>,
+    control: impl Fn(MessageAction) -> MessageControl,
+) -> Entity {
+    let rows = rows
+        .into_iter()
         .map(|(action, label)| match action {
-            Some(_) => popup::Item::entry(label.as_str()),
-            None => popup::Item::Separator,
+            Some(action) => (popup::Item::entry(label), Some(control(action))),
+            None => (popup::Item::Separator, None),
         })
         .collect();
-    let look = menu_look(&skins);
-    let (menu, layer) = crate::bevy_shell::game_ui::hud_panes::context_menu::spawn(
-        &mut commands,
-        &look,
-        position,
-        scale.as_deref(),
-        &items,
-    );
-    commands.entity(menu.scrim).observe(message_dismiss);
-    for (entity, action) in menu
-        .entries
-        .iter()
-        .zip(actions.iter().filter_map(|(action, _)| *action))
-    {
-        commands
-            .entity(*entity)
-            .try_insert(MessageControl {
-                message: message.clone(),
-                scope,
-                position,
-                tab,
-                channel: channel.clone(),
-                action,
-            })
-            .observe(message_action);
+    let opened = context_menu::open(commands, skins, place, rows);
+    for entry in opened.entries {
+        commands.entity(entry).observe(message_action);
     }
-    state.menu = Some(layer);
+    opened.layer
 }
 
 #[derive(Resource, Default)]
@@ -672,16 +704,7 @@ fn finish_export(
         focus.clear();
     }
     state.menu = None;
-    commands.entity(menu).despawn();
-}
-
-fn menu_look(skins: &Skins) -> popup::Look {
-    popup::Look {
-        font: skins.font.clone(),
-        frame: skins.frame.clone(),
-        checked: Some(skins.checked.clone()),
-        unchecked: Some(skins.unchecked.clone()),
-    }
+    commands.entity(menu).try_despawn();
 }
 
 fn save_as(
@@ -695,14 +718,13 @@ fn save_as(
         popup::Item::entry(menu_text("Append", "Dopisz")),
         popup::Item::entry(menu_text("Overwrite", "Nadpisz")),
     ];
-    let (menu, layer) = crate::bevy_shell::game_ui::hud_panes::context_menu::spawn(
+    let (menu, layer) = context_menu::spawn(
         commands,
-        &menu_look(skins),
+        &context_menu::look(skins),
         control.position,
         scale,
         &items,
     );
-    commands.entity(menu.scrim).observe(message_dismiss);
     let label = commands
         .spawn(source::text(
             menu_text("Log file (absolute path)", "Plik dziennika (pełna ścieżka)"),
@@ -743,17 +765,6 @@ fn save_as(
     layer
 }
 
-/// A click outside the message menu closes it.
-pub(super) fn message_dismiss(
-    _event: On<PointerClick>,
-    mut commands: Commands,
-    mut state: ResMut<ChatState>,
-) {
-    if let Some(menu) = state.menu.take() {
-        commands.entity(menu).despawn();
-    }
-}
-
 fn message_action(
     event: On<bevy::ui_widgets::Activate>,
     controls: Query<&MessageControl>,
@@ -778,18 +789,25 @@ fn message_action(
         return;
     }
     let panel = play.link.chat_panel();
+    if let MessageAction::Tab(action) = control.action {
+        action.run(&play.link, control);
+        if let Some(menu) = state.menu.take() {
+            commands.entity(menu).try_despawn();
+        }
+        return;
+    }
     if control.scope != panel.scope
         || control.tab != panel.console.tab
         || control.channel != panel.console.current
     {
         if let Some(menu) = state.menu.take() {
-            commands.entity(menu).despawn();
+            commands.entity(menu).try_despawn();
         }
         return;
     }
     let name = control.message.row.target();
     match control.action {
-        MessageAction::Copy => {
+        MessageAction::Copy | MessageAction::CopySelection => {
             commands.trigger(super::copy_link::Request(control.message.row.text.clone()));
         }
         MessageAction::Clear => {
@@ -859,7 +877,7 @@ fn message_action(
         MessageAction::Save => export.submit(&play.link, control, None),
         MessageAction::SaveAs => {
             if let Some(menu) = state.menu.take() {
-                commands.entity(menu).despawn();
+                commands.entity(menu).try_despawn();
             }
             state.menu = Some(save_as(
                 &mut commands,
@@ -878,15 +896,20 @@ fn message_action(
             }
             return;
         }
-        MessageAction::Mirror => {
-            let _ = play.link.chat_console_mirror();
+        MessageAction::PrivateChat { invite } => {
+            if let Some(name) = name {
+                play.link.vip_private_recipient(name, invite);
+            }
         }
-        MessageAction::CloseMirror => play.link.chat_console_mirror_close(),
+        MessageAction::Tab(_) => {}
     }
     if let Some(menu) = state.menu.take() {
-        commands.entity(menu).despawn();
+        commands.entity(menu).try_despawn();
     }
 }
 
+mod tab_menu;
+use tab_menu::TabAction;
+pub(in crate::bevy_shell::game_ui::chat) use tab_menu::tab_menu;
 #[cfg(test)]
 mod tests;

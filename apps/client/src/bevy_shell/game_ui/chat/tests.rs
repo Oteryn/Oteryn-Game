@@ -538,7 +538,7 @@ fn chat_input_sends_typing() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn message_menu_mirrors_the_selected_tab_read_only_and_closes_it()
+fn tab_menu_mirrors_the_selected_tab_read_only_and_closes_it()
 -> Result<(), Box<dyn std::error::Error>> {
     use super::*;
     use bevy::{
@@ -548,7 +548,6 @@ fn message_menu_mirrors_the_selected_tab_read_only_and_closes_it()
             events::Pointer,
             pointer::{Location, PointerButton, PointerId},
         },
-        text::TextReadWriteMode,
         ui_widgets::Activate,
     };
     let (link, _, outbox) = play_channel();
@@ -583,18 +582,9 @@ fn message_menu_mirrors_the_selected_tab_read_only_and_closes_it()
         .single_mut(app.world_mut())?
         .display = Display::Flex;
     let action = |app: &mut App, label: &str| -> Result<(), Box<dyn std::error::Error>> {
-        let row = app
-            .world_mut()
-            .query::<(Entity, &EditableText, &TextReadWriteMode)>()
-            .iter(app.world())
-            .find_map(|(entity, text, mode)| {
-                (text.value().to_string().contains("select this message")
-                    && *mode == TextReadWriteMode::ReadOnly)
-                    .then_some(entity)
-            })
-            .ok_or("selectable message row missing")?;
+        let tab = batch9_channels::tab(app, &batch9_channels::local()).ok_or("local tab")?;
         app.world_mut().trigger(PointerClick {
-            entity: row,
+            entity: tab,
             pointer: Pointer::new(
                 PointerId::Mouse,
                 Location {
@@ -941,6 +931,7 @@ mod npc_keyword;
 mod player_modes;
 mod player_rooms;
 mod review;
+mod tab_menu;
 mod typed_keys;
 
 #[test]

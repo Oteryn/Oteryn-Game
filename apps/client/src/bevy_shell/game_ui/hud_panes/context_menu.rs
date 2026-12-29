@@ -122,6 +122,14 @@ pub(in crate::bevy_shell::game_ui) fn spawn(
     (menu, layer)
 }
 
+/// Bevy's button activates for every mouse button. On one with a context menu the right button
+/// only opens the menu; observe this beside the menu.
+pub(in crate::bevy_shell::game_ui) fn left_only(event: On<PointerPress>, mut commands: Commands) {
+    if event.button == bevy::picking::pointer::PointerButton::Secondary {
+        commands.entity(event.entity).remove::<bevy::ui::Pressed>();
+    }
+}
+
 /// Runs after the frame's own Escape handlers, which the open menu still fences.
 pub(super) fn close(
     keys: Option<Res<ButtonInput<KeyCode>>>,

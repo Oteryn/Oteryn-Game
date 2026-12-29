@@ -101,11 +101,11 @@ fn path_field(app: &mut App) -> Option<Entity> {
         .find(|child| world.get::<EditableText>(*child).is_some())
 }
 
-/// Saves the open tab through the menu of this line and waits until the file ends with it.
+/// Saves Local Chat through the menu of its tab and waits until the file ends with it.
 fn save(live: &mut Live, text: &str, path: &std::path::Path, how: &str) -> TestResult {
     let client = &mut live.client;
     client.wait("the line to save", |app| shows(app, text))?;
-    client.player_right_click("the line", |app| message(app, text).map(|(row, _)| row))?;
+    client.player_right_click("the tab", |app| tab(app, &local()))?;
     client.choose("Save Messages As…")?;
     client.option_type("the path", path_field, path.to_str().ok_or("path")?)?;
     client.choose(how)?;
@@ -117,7 +117,7 @@ fn save(live: &mut Live, text: &str, path: &std::path::Path, how: &str) -> TestR
     written.map_err(|error| format!("{error}: {saved:?}").into())
 }
 
-/// OTClient's "Save Messages" of the console menu writes all lines of the tab, the last one
+/// OTClient's "Save Messages" of the tab menu writes all lines of the tab, the last one
 /// included.
 #[test]
 fn the_saved_channel_log_ends_with_the_last_line() -> TestResult {

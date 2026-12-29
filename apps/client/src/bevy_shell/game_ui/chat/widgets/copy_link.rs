@@ -104,9 +104,6 @@ fn request(
         ],
     );
     commands
-        .entity(menu.scrim)
-        .observe(messages::message_dismiss);
-    commands
         .entity(menu.entries[0])
         .try_insert(Pending {
             generation: owner.generation(),
