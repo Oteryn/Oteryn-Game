@@ -22,9 +22,12 @@ use bevy::{
 use std::{
     io::{Read as _, Write as _},
     path::{Path, PathBuf},
+    process::Command,
     sync::atomic::Ordering,
     time::{Duration, Instant},
 };
+
+mod stay_signed_in;
 
 /// The folder of the recorded browser page, set only in the second run.
 const ROOT: &str = "OTERYN_PLAYER_SIGN_IN_TEST";
@@ -38,16 +41,31 @@ const CHARACTER: &str = "01890a5d-ac96-774b-bcce-b302099a8060";
 const DEADLINE: Duration = Duration::from_secs(60);
 
 fn with_recorded_browser(test: fn(&Path) -> TestResult) -> TestResult {
+    with_player_system(|_, _| Ok(()), test)
+}
+
+/// Puts a program of the player's system into the folder where the client looks for programs.
+fn install(root: &Path, program: &str, script: &str) -> TestResult {
     use std::os::unix::fs::PermissionsExt as _;
+    let path = root.join(program);
+    std::fs::write(&path, script)?;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
+    Ok(())
+}
+
+/// Runs the test with the recorded browser and with what `prepare` adds to the player's system.
+fn with_player_system(
+    prepare: fn(&Path, &mut Command) -> TestResult,
+    test: fn(&Path) -> TestResult,
+) -> TestResult {
     if let Some(root) = std::env::var_os(ROOT) {
         return scenario(move || test(&PathBuf::from(root)));
     }
     let root = tempfile::tempdir()?;
-    let browser = root.path().join("xdg-open");
-    std::fs::write(&browser, BROWSER)?;
-    std::fs::set_permissions(&browser, std::fs::Permissions::from_mode(0o755))?;
+    install(root.path(), "xdg-open", BROWSER)?;
     let name = std::thread::current().name().ok_or("test name")?.to_owned();
-    let status = std::process::Command::new(std::env::current_exe()?)
+    let mut client = Command::new(std::env::current_exe()?);
+    client
         .args(["--exact", &name, "--nocapture"])
         .env(ROOT, root.path())
         .env("PATH", format!("{}:/usr/bin:/bin", root.path().display()))
@@ -55,8 +73,9 @@ fn with_recorded_browser(test: fn(&Path) -> TestResult) -> TestResult {
             crate::map::ASSET_DIR_ENV,
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
         )
-        .env_remove("OTERYN_NATIVE_REMEMBERED_DEVICES_ENABLED")
-        .status()?;
+        .env_remove("OTERYN_NATIVE_REMEMBERED_DEVICES_ENABLED");
+    prepare(root.path(), &mut client)?;
+    let status = client.status()?;
     if status.success() {
         Ok(())
     } else {
@@ -66,14 +85,20 @@ fn with_recorded_browser(test: fn(&Path) -> TestResult) -> TestResult {
 
 /// The login screen after a logout, with the saved connection settings.
 fn login_screen(root: &Path, settings: &LoginSettings) -> TestResult<Client> {
+    let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
+    show_login(&mut client, root, settings)?;
+    Ok(client)
+}
+
+/// Leaves the game for the login screen, with the saved connection settings.
+fn show_login(client: &mut Client, root: &Path, settings: &LoginSettings) -> TestResult {
     let path = root.join("login.json");
     settings.save(&path)?;
-    let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
     let mut owner = client.app.world_mut().non_send_mut::<HostOwner>();
     owner.leave("logged out");
     owner.configure_login(Some(path), |_| None);
     owner.request_login();
-    Ok(client)
+    Ok(())
 }
 
 /// The settings saved for `platform`, with the game server's certificate from `game`.
@@ -132,6 +157,21 @@ fn press(client: &mut Client, key: &Key, text: Option<&str>) -> TestResult {
     Ok(())
 }
 
+/// Accepts the World and Channel choice when it is open.
+fn choose_topology(client: &mut Client) -> TestResult {
+    let owner = client.app.world().non_send::<HostOwner>();
+    if owner.selection.topology_pending().is_none() {
+        return Ok(());
+    }
+    client.click("the World and Channel choice", |app| {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &PickerControl)>()
+            .iter(world)
+            .find_map(|(entity, control)| (control.id == "selection.next").then_some(entity))
+    })
+}
+
 /// Plays the World and Channel choice until the browser is asked for the sign-in page.
 fn sign_in_page(client: &mut Client, root: &Path) -> TestResult<String> {
     let page = root.join("page");
@@ -146,17 +186,7 @@ fn sign_in_page(client: &mut Client, root: &Path) -> TestResult<String> {
         if Instant::now() >= end {
             return Err(format!("no sign-in page: {}", owner.login.form.message()).into());
         }
-        if owner.selection.topology_pending().is_some() {
-            client.click("the World and Channel choice", |app| {
-                let world = app.world_mut();
-                world
-                    .query::<(Entity, &PickerControl)>()
-                    .iter(world)
-                    .find_map(|(entity, control)| {
-                        (control.id == "selection.next").then_some(entity)
-                    })
-            })?;
-        }
+        choose_topology(client)?;
         std::thread::yield_now();
     }
 }

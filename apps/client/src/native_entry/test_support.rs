@@ -31,6 +31,9 @@ mod admitted;
 pub(super) use admitted::admitted_frames;
 #[path = "test_support/channel_node.rs"]
 pub(crate) mod channel_node;
+#[cfg(all(bevy_shell, target_os = "linux"))]
+#[path = "test_support/device_sessions.rs"]
+pub(crate) mod device_sessions;
 
 #[derive(Default)]
 pub(super) struct StalledWorldProbe {
@@ -415,6 +418,35 @@ fn complete_browser_sign_in(url: &str) -> bool {
     true
 }
 
+/// One whole request: its bytes, its head and its body.
+async fn read_request(
+    stream: &mut (impl tokio::io::AsyncRead + Unpin),
+) -> Option<(Vec<u8>, String, String)> {
+    let mut request = Vec::new();
+    let mut chunk = [0_u8; 4096];
+    loop {
+        let read = stream.read(&mut chunk).await.ok()?;
+        if read == 0 {
+            return None;
+        }
+        request.extend_from_slice(&chunk[..read]);
+        let text = String::from_utf8_lossy(&request).into_owned();
+        if let Some((head, body)) = text.split_once("\r\n\r\n") {
+            let length = head
+                .lines()
+                .find_map(|line| {
+                    line.to_ascii_lowercase()
+                        .strip_prefix("content-length:")
+                        .and_then(|value| value.trim().parse::<usize>().ok())
+                })
+                .unwrap_or(0);
+            if body.len() >= length {
+                return Some((request, head.to_owned(), body.to_owned()));
+            }
+        }
+    }
+}
+
 async fn serve_http(
     mut stream: tokio::net::TcpStream,
     game_port: u16,
@@ -429,30 +461,8 @@ async fn serve_http(
     ),
 ) {
     let (node, refusal, stalled_probe) = gateway;
-    let mut request = Vec::new();
-    let mut chunk = [0_u8; 4096];
-    let (head, body) = loop {
-        let Ok(read) = stream.read(&mut chunk).await else {
-            return;
-        };
-        if read == 0 {
-            return;
-        }
-        request.extend_from_slice(&chunk[..read]);
-        let text = String::from_utf8_lossy(&request).into_owned();
-        if let Some((head, body)) = text.split_once("\r\n\r\n") {
-            let length = head
-                .lines()
-                .find_map(|line| {
-                    line.to_ascii_lowercase()
-                        .strip_prefix("content-length:")
-                        .and_then(|value| value.trim().parse::<usize>().ok())
-                })
-                .unwrap_or(0);
-            if body.len() >= length {
-                break (head.to_owned(), body.to_owned());
-            }
-        }
+    let Some((_, head, body)) = read_request(&mut stream).await else {
+        return;
     };
     let line = head.lines().next().unwrap_or_default();
     let target = line.split(' ').take(2).collect::<Vec<_>>().join(" ");
