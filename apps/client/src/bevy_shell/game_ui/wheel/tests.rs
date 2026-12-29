@@ -486,6 +486,8 @@ fn wheel_preset_shortcut_opens_closed_panel() -> TestResult {
     assert_eq!(request.action, 0);
     Ok(())
 }
+#[path = "batch23_presets.rs"]
+mod batch23_presets;
 #[path = "presets_tests.rs"]
 mod presets_tests;
 
