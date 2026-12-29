@@ -928,6 +928,12 @@ mod ended_draft;
 mod export;
 #[path = "tests/motd_shown.rs"]
 mod motd_shown;
+#[path = "tests/npc_keyword.rs"]
+mod npc_keyword;
+#[path = "tests/player_modes.rs"]
+mod player_modes;
+#[path = "tests/player_rooms.rs"]
+mod player_rooms;
 mod review;
 #[path = "tests/typed_keys.rs"]
 mod typed_keys;

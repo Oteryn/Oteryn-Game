@@ -6,6 +6,7 @@ use crate::{
 use bevy::asset::AssetPlugin;
 
 mod layout;
+mod player_assignment;
 mod tooltips;
 
 #[path = "tests/focus.rs"]
