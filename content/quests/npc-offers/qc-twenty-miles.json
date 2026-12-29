@@ -47,27 +47,6 @@
       ]
     },
     {
-      "npc": "oteryn:npc.yeo",
-      "keywords": [
-        "nacre slab"
-      ],
-      "topic": 0,
-      "any_topic": true,
-      "next_topic": 3,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/qc/twenty_miles/stage",
-          "minimum": 13,
-          "maximum": 13,
-          "set": 13,
-          "preserve": true
-        }
-      ],
-      "reply": [
-        "The nacre slab is my latest find. It looks nice, but it is cracked and seems to be of little use."
-      ]
-    },
-    {
       "npc": "oteryn:npc.guardian_of_the_deep_seas",
       "keywords": [
         "wedding ring"
@@ -149,6 +128,35 @@
       ]
     },
     {
+      "npc": "oteryn:npc.mr_brandon",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/qc/twenty_miles/stage",
+          "minimum": 19,
+          "maximum": 19,
+          "set": 19,
+          "preserve": true
+        }
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i21754",
+          "minimum": 1,
+          "maximum": 1000000
+        }
+      ],
+      "reply": [
+        "Yes, that's the Sea Ear. Isn't it pretty? See the nacre glimmer and shimmer! The soft hues! The...",
+        "Ahem. I mean, I took good care of it, didn't I? You can tell the Guardian I only put in a safe place."
+      ]
+    },
+    {
       "npc": "oteryn:npc.yeo",
       "keywords": [
         "fishing"
@@ -207,11 +215,13 @@
       ],
       "reply": [
         "Bring me a big shiny mother-of-pearl orb from a seacrest and the slab is yours."
-      ]
+      ],
+      "any_topic": true
     },
     {
       "npc": "oteryn:npc.yeo",
       "keywords": [
+        "nacre slab",
         "seacrest pearl"
       ],
       "topic": 0,
