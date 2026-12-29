@@ -41,7 +41,9 @@ pub(super) async fn rearrange(
     .await?;
     let source = items
         .table()
-        .handle(&ItemKey::Instance(id.try_into().map_err(|_| "vase id")?))
+        .handle(&ItemKey::Instance(
+            id.as_slice().try_into().map_err(|_| "vase id")?,
+        ))
         .ok_or("packed vase")?;
     let selection = ItemMoveSelection {
         equip_drop: true,
@@ -90,6 +92,16 @@ pub(super) async fn rearrange(
         item_move(owner, actor, fresh, &payload, selection, false, &mut items).await,
         ItemMoveStep::Result(ItemMoveOutcome::Stale, _)
     ));
+    let retired: (i16, i64, i64) = sqlx::query_as(
+        "SELECT i.lifecycle, i.quantity,
+                (SELECT count(*) FROM game_item_loop_move_lines l
+                 WHERE l.item_instance_id=i.item_instance_id AND l.to_kind=0)
+         FROM game_item_instances i WHERE i.item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(id.as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(retired, (2, 0, 1), "one retirement even after replay");
     assert_eq!(stage(h).await?, 8);
     Ok(())
 }
