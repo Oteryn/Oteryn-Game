@@ -126,7 +126,7 @@ struct Floor<'a> {
 }
 
 impl Scene {
-    fn map_tile(&self, floor: i16, tile: TileCoord) -> Option<&MapTile> {
+    pub(super) fn map_tile(&self, floor: i16, tile: TileCoord) -> Option<&MapTile> {
         let anchor = self.anchor?;
         self.world.floor_tile(
             floor,
@@ -274,7 +274,7 @@ impl Floor<'_> {
 
     fn tile(&mut self, tile: TileCoord) -> Result<(), BatchError> {
         let map = self.scene.map_tile(self.floor, tile);
-        let under = map.map_or(&[][..], |map| map.under.as_slice());
+        let under = map.map(|map| map.under.as_slice()).unwrap_or_default();
         let [flat, ground] = map.map_or([0; 2], |map| {
             let flat = map.flat.min(under.len());
             [flat, map.ground.clamp(flat, under.len())]

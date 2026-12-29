@@ -111,7 +111,7 @@ pub(super) fn resolve(sources: Sources, mut state: ResMut<HintState>) {
                             // The player stays in place while the map slides.
                             corner: map
                                 + Vec2::from_array(thing.corner)
-                                + if thing.own { Vec2::ZERO } else { camera.into() },
+                                + Vec2::from_array(if thing.own { [0.; 2] } else { camera }),
                             zoom: scene.view().tile_px() as f32 / CELL_PX as f32,
                             draws: thing.draws,
                         });

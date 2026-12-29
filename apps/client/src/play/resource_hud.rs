@@ -370,7 +370,7 @@ impl PlayView {
             let title = link
                 .own_hud_vocation()
                 .0
-                .and_then(oteryn_client_ui::cyclopedia_character_vocation::vocation_title);
+                .and_then(oteryn_client_ui::cyclopedia_character::vocation_title);
             self.resource_hud.monk = matches!(title, Some("Monk" | "Exalted Monk"));
         }
         if !self.resource_hud.active {

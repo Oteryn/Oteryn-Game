@@ -85,7 +85,7 @@ fn visual(scene: &Scene, tile: Option<TileCoord>, size: f32) -> FloorVisual {
             size: [size; 2],
             uv: [0.; 4],
         }],
-        alpha: 255,
+        alpha: 100,
     }
 }
 
