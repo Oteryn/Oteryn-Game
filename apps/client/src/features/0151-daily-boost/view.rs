@@ -10,7 +10,7 @@ impl PlayLink {
 /// Daily boost and active XP boosts for the shared frontend; Refresh repeats both queries.
 pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail::view::form::Form {
     crate::play::feature_0115_mail::view::form::Form {
-        title: tr!("Daily boost (Ctrl+B)"),
+        title: tr!("Daily boost (Ctrl+Alt+Shift+D)"),
         labels: &[],
         buttons: &["Refresh"],
         snapshot: |mailbox| {

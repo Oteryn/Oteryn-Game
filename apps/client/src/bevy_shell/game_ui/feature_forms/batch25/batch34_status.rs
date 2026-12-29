@@ -140,7 +140,7 @@ fn ctrl_b_shows_the_boosted_creature_the_boss_and_both_experience_boosts() -> Te
                 size,
                 &[CAPABILITY_DAILY_BOOST_V1, CAPABILITY_POTION_DURATIONS_V1],
             )?;
-            played.client.press_chord("CTRL+B")?;
+            played.client.press_chord("CTRL+ALT+SHIFT+D")?;
             asked(&mut played, KIND)?;
             asked(&mut played, BOOSTS)?;
             for line in [

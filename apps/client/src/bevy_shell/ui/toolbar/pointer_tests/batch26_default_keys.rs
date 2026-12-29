@@ -78,7 +78,7 @@ fn window_of(id: &str) -> Option<&'static str> {
         "0148-wheel-allocation-open" => "wheel",
         "0149-raid-schedule-open" => "Raid schedule",
         "0150-house-podium-open" => "House podium",
-        "0151-daily-boost-open" => "Daily boost (Ctrl+B)",
+        "0151-daily-boost-open" => "Daily boost (Ctrl+Alt+Shift+D)",
         "0152-item-forge-open" => "forge",
         "0153-depot-search-open" => "Depot Search",
         // The purchases are a page of the Store.

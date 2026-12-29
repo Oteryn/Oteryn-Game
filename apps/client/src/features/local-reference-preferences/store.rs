@@ -355,8 +355,8 @@ mod legacy_chords {
             ),
             (
                 "secondary_keybindings",
-                serde_json::json!({"0009-highscores-open":"CTRL+T"}),
-                "CTRL+T",
+                serde_json::json!({"0009-highscores-open":"CTRL+O"}),
+                "CTRL+O",
             ),
             ("action_keys", serde_json::json!({"0":"CTRL+E"}), "CTRL+E"),
         ] {
@@ -374,6 +374,66 @@ mod legacy_chords {
             assert!(!loaded.custom_hotkeys.contains_key(chord));
             assert_eq!(serde_json::to_value(&loaded)?[field], value);
             assert_eq!(loaded.custom_hotkeys.len(), 11);
+        }
+        Ok(())
+    }
+
+    /// The Help channel moves to Ctrl+H, unless the player put something else on these keys; a
+    /// player's own Ctrl+B keeps the battle list on its earlier key.
+    #[test]
+    fn saved_default_chords_follow_otclient_and_the_players_own_stay()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use super::super::{CustomAction, UtilityAction};
+        let utility = |action| CustomAction::Utility { action };
+        for own in [false, true] {
+            let fixture = crate::play::screenshot::TestDir::new()?;
+            let path = fixture.join("chords-before-v2.json");
+            let mut doc = serde_json::to_value(ReferencePreferences::default())?;
+            doc["schema_version"] = 1.into();
+            let hotkeys = doc["custom_hotkeys"].as_object_mut().ok_or("hotkeys")?;
+            hotkeys.remove("CTRL+ALT+SHIFT+L");
+            hotkeys.insert(
+                "CTRL+T".into(),
+                serde_json::json!({"kind": "utility", "action": "open_help_channel"}),
+            );
+            hotkeys.insert(
+                "CTRL+H".into(),
+                if own {
+                    serde_json::json!({"kind": "text", "text": "hi", "send": false})
+                } else {
+                    serde_json::json!({"kind": "utility", "action": "toggle_lens_help"})
+                },
+            );
+            if own {
+                doc["keybindings"] = serde_json::json!({
+                    "0151-daily-boost-open": "ALT+H",
+                    "0009-highscores-open": "CTRL+B",
+                });
+            }
+            std::fs::write(&path, serde_json::to_vec(&doc)?)?;
+            let loaded = PreferenceStore::read_transfer(&path);
+            std::fs::remove_file(&path)?;
+            let loaded = loaded?;
+            let help = utility(UtilityAction::OpenHelpChannel);
+            let chord = if own { "CTRL+T" } else { "CTRL+H" };
+            assert_eq!(loaded.custom_hotkeys.get(chord), Some(&help), "{chord}");
+            assert_eq!(loaded.custom_hotkeys.contains_key("CTRL+T"), own);
+            let lens = loaded.custom_hotkeys.get("CTRL+ALT+SHIFT+L");
+            assert_eq!(
+                lens,
+                (!own)
+                    .then(|| utility(UtilityAction::ToggleLensHelp))
+                    .as_ref()
+            );
+            let bindings = crate::play::preference_bindings()?;
+            let battle = bindings
+                .iter()
+                .find(|binding| binding.id == "0017-battle-toggle")
+                .ok_or("battle")?;
+            assert_eq!(
+                loaded.binding_chord(battle),
+                if own { "ALT+B" } else { "CTRL+B" }
+            );
         }
         Ok(())
     }

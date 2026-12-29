@@ -84,7 +84,8 @@ fn mode_controls_preserve_other_server_modes() {
 }
 
 #[test]
-fn alt_b_toggles_without_claiming_inventory_or_repeats() -> Result<(), Box<dyn std::error::Error>> {
+fn ctrl_b_toggles_without_claiming_inventory_or_repeats() -> Result<(), Box<dyn std::error::Error>>
+{
     let event = |code, modifiers, repeat| NormalizedInputEvent::Key {
         code,
         modifiers,
@@ -93,12 +94,12 @@ fn alt_b_toggles_without_claiming_inventory_or_repeats() -> Result<(), Box<dyn s
     };
     assert!(toggle_key(&[event(
         KeyCode::new(5)?,
-        Modifiers::one(Modifier::Alt),
+        Modifiers::one(Modifier::Control),
         false
     )]));
     assert!(!toggle_key(&[event(
         KeyCode::new(5)?,
-        Modifiers::one(Modifier::Alt),
+        Modifiers::one(Modifier::Control),
         true
     )]));
     assert!(!toggle_key(&[event(

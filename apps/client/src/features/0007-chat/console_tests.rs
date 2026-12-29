@@ -290,7 +290,7 @@ fn native_chat_shortcut_rearms_after_application_deactivation()
     let ctrl = Modifiers::one(Modifier::Control);
     let press = |input: &mut crate::play::PreferenceInput| {
         assert!(super::console::native_key(
-            &link, input, 0x54, ctrl, true, false, false
+            &link, input, 0x48, ctrl, true, false, false
         ));
     };
     let help = crate::combat_input::PlayCommand::ChatPublic(oteryn_session::ChatIntent::OpenRoom(
@@ -327,7 +327,7 @@ fn native_chat_shortcut_rearms_after_application_deactivation()
     );
     acknowledge();
     assert!(super::console::native_key(
-        &link, &mut input, 0x54, ctrl, false, false, false
+        &link, &mut input, 0x48, ctrl, false, false, false
     ));
     press(&mut input);
     assert_eq!(commands.try_recv()?, help);
@@ -359,11 +359,12 @@ fn native_chat_keys_dispatch_saved_bindings_while_composing()
     let ctrl = Modifiers::one(Modifier::Control);
     assert!(key(0x4f, ctrl));
     assert!(link.chat_channel_dialog().0.open);
-    assert!(key(0x48, ctrl));
+    let lens = ctrl.with(Modifier::Alt).with(Modifier::Shift);
+    assert!(key(0x4c, lens));
     assert!(link.lens_active());
     assert!(key(0x45, ctrl));
     assert_eq!(link.chat_panel().console.channels.len(), 1);
-    assert!(key(0x54, ctrl));
+    assert!(key(0x48, ctrl));
     assert!(matches!(
         commands.try_recv()?,
         crate::combat_input::PlayCommand::ChatPublic(oteryn_session::ChatIntent::OpenRoom(
