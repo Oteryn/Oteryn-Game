@@ -1,6 +1,8 @@
+use super::super::super::amount_slider;
 use super::super::super::{GameModal, ItemIcon};
 use super::*;
 use crate::bevy_shell::game_ui::modal::ModalGuard;
+use bevy::ui_widgets::{SliderRange, SliderValue, ValueChange};
 use bevy::{
     input_focus::{
         FocusCause, InputFocus,
@@ -11,6 +13,13 @@ use bevy::{
 };
 use oteryn_client_ui_bevy as source;
 type AmountLabelRole = Or<(With<Feedback>, With<Range>)>;
+
+/// The slider of the amount window and the prompt it belongs to.
+#[derive(Component)]
+pub(super) struct Amounts(Prompt);
+/// The picture shows the chosen count of the stack.
+#[derive(Component)]
+pub(super) struct Picture;
 
 #[allow(clippy::too_many_arguments)] // Separate editing and label queries preserve the live editor through model refreshes.
 pub(super) fn project(
@@ -63,6 +72,63 @@ pub(super) fn project(
         }
     }
 }
+/// The slider and the picture follow the chosen amount.
+pub(super) fn follow(
+    mut commands: Commands,
+    owner: NonSend<HostOwner>,
+    ui: Res<InventoryUi>,
+    sliders: Query<(Entity, &Amounts, &SliderRange, &SliderValue)>,
+    mut pictures: Query<&mut ItemIcon, With<Picture>>,
+) {
+    let Some(prompt) = ui.prompt else { return };
+    if let Some(maximum) = maximum(&owner, &ui, prompt) {
+        for (slider, amounts, range, value) in &sliders {
+            if amounts.0 == prompt {
+                amount_slider::show(
+                    &mut commands,
+                    slider,
+                    (range, value),
+                    maximum,
+                    ui.split_count,
+                );
+            }
+        }
+    }
+    let Ok(count) = std::num::NonZeroU32::try_from(ui.split_count) else {
+        return;
+    };
+    for mut icon in &mut pictures {
+        if icon.0.count != count {
+            icon.0.count = count;
+        }
+    }
+}
+
+fn slide(
+    event: On<ValueChange<f32>>,
+    sliders: Query<&Amounts>,
+    guard: ModalGuard,
+    owner: NonSend<HostOwner>,
+    mut ui: ResMut<InventoryUi>,
+) {
+    let Ok(prompt) = sliders.get(event.source).map(|amounts| amounts.0) else {
+        return;
+    };
+    if guard.allows(event.source)
+        && let Some(maximum) = maximum(&owner, &ui, prompt)
+        && let Some(count) = amount_slider::chosen(event.value, maximum)
+    {
+        set_draft(&owner, &mut ui, prompt, count.to_string());
+    }
+}
+
+/// The field takes the focus back from the slider, so the keys, Enter and Escape keep working.
+fn focus_field(focus: Option<ResMut<InputFocus>>, fields: &Query<Entity, With<Field>>) {
+    if let (Some(mut focus), Ok(field)) = (focus, fields.single()) {
+        focus.set(field, FocusCause::Navigated);
+    }
+}
+
 pub(super) fn focus_new(
     fields: Query<(Entity, &Field)>,
     guard: ModalGuard,
@@ -79,6 +145,7 @@ pub(super) fn focus_new(
     }
 }
 fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryUi) -> Entity {
+    let stowing = ui.stow == Some(prompt);
     let root = commands
         .spawn((
             Root,
@@ -114,12 +181,12 @@ fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryU
         ))
         .id();
     commands.entity(root).add_child(panel);
-    let (title, confirm) = if ui.stow == Some(prompt) {
-        ("Stow stack", "Stow")
-    } else {
-        ("Move stack", "Move")
-    };
-    source::dialog_caption(commands, panel, title, skins.font.clone());
+    source::dialog_caption(
+        commands,
+        panel,
+        if stowing { "Stow Items" } else { "Move stack" },
+        skins.font.clone(),
+    );
     let row = commands
         .spawn(Node {
             column_gap: px(8.),
@@ -144,6 +211,7 @@ fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryU
     if let Some(item) = ui.split_entry {
         let icon = commands
             .spawn((
+                Picture,
                 ItemIcon(item),
                 ImageNode {
                     color: Color::NONE,
@@ -203,6 +271,28 @@ fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryU
         ))
         .id();
     commands.entity(row).add_children(&[frame, range]);
+    let slider = amount_slider::spawn(
+        commands,
+        skins,
+        "inventory.amount-slider",
+        prompt.item.count.min(100),
+        ui.split_count,
+    );
+    commands
+        .entity(slider)
+        .try_insert(Amounts(prompt))
+        .observe(slide)
+        .observe(
+            |_: On<bevy::picking::events::PointerRelease>,
+             focus: Option<ResMut<InputFocus>>,
+             fields: Query<Entity, With<Field>>| focus_field(focus, &fields),
+        )
+        .observe(
+            |_: On<bevy::picking::events::PointerDragEnd>,
+             focus: Option<ResMut<InputFocus>>,
+             fields: Query<Entity, With<Field>>| focus_field(focus, &fields),
+        );
+    commands.entity(panel).add_child(slider);
     let feedback = commands
         .spawn((
             Feedback,
@@ -227,7 +317,11 @@ fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryU
         ("All", Control::All(prompt), 30.),
         ("−", Control::Count(prompt, -1), 22.),
         ("+", Control::Count(prompt, 1), 22.),
-        (confirm, Control::Confirm(prompt), 50.),
+        (
+            if stowing { "Stow" } else { "Move" },
+            Control::Confirm(prompt),
+            50.,
+        ),
         (
             "Cancel",
             Control::Cancel {

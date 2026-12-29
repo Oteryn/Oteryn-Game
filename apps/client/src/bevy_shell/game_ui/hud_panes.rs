@@ -21,12 +21,16 @@ use bevy::{
     prelude::*,
     ui_widgets::{Activate, Button},
 };
+use containers::{ContainerPanes, ContainerPart, Part};
 use oteryn_client_ui_bevy as source;
 
+pub(super) mod containers;
 pub(super) mod context_menu;
 mod dock;
 pub(in crate::bevy_shell) mod float;
+mod heights;
 pub(super) mod scroll;
+mod widget;
 
 /// These actions stay accessible when the list is scrolled or its filters are hidden.
 #[derive(Component, Clone, Copy)]
@@ -65,46 +69,8 @@ pub(in crate::bevy_shell) enum Widget {
     Skills,
     Vip,
     AnalyticsSelector,
-}
-impl Widget {
-    pub(super) const ALL: [Self; 5] = [
-        Self::BattleList,
-        Self::Containers,
-        Self::Skills,
-        Self::Vip,
-        Self::AnalyticsSelector,
-    ];
-    pub(super) fn title(self) -> &'static str {
-        match self {
-            Self::BattleList => "Battle List",
-            Self::Containers => "Containers",
-            Self::Skills => "Skills",
-            Self::Vip => "VIP",
-            Self::AnalyticsSelector => "Analytics Selector",
-        }
-    }
-    /// The initial content height of the QML widget; `None` sizes to the content.
-    pub(super) fn content_height(self) -> Option<f32> {
-        match self {
-            Self::BattleList => Some(75.),
-            Self::Skills | Self::Vip => Some(200.),
-            Self::AnalyticsSelector => Some(super::otui::SELECTOR_H - HEADER - BORDER),
-            Self::Containers => None,
-        }
-    }
-    /// Tibia sidebars.json opens battleList, container, skills and vip; analysers stay closed.
-    fn open_by_default(self) -> bool {
-        !matches!(self, Self::AnalyticsSelector)
-    }
-    /// The settings panel id that also decides whether the widget is shown.
-    fn panel(self) -> Option<&'static str> {
-        match self {
-            Self::BattleList => Some("battle"),
-            Self::Vip => Some("vip"),
-            Self::Containers => Some("inventory"),
-            Self::Skills | Self::AnalyticsSelector => None,
-        }
-    }
+    /// The window of one open container, by its number.
+    Container(u8),
 }
 /// The column a widget is docked in.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
@@ -130,6 +96,10 @@ pub(super) struct Entry {
     pub height: Option<f32>,
     /// Floating in its own window instead of its dock.
     pub floating: bool,
+    /// A container window got its first place already and is only moved by the player.
+    pub placed: bool,
+    /// A locked container window cannot be dragged.
+    pub locked: bool,
 }
 /// The open set, order, dock, minimised state and content height of every widget, and the
 /// optional sidebars.
@@ -189,6 +159,7 @@ impl SidebarWidgets {
         let prev_dock = self.entries[index].dock;
         self.entries[index].dock = dock;
         self.entries[index].floating = false;
+        self.entries[index].placed = matches!(widget, Widget::Container(_));
         let at = self.reorder(index, dock, before);
         if index != at || dock != prev_dock {
             self.placements.push((widget, dock, before));
@@ -251,6 +222,8 @@ struct Resize {
 }
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 enum TitleButton {
+    /// Locks a container window in its place or frees it again.
+    Lock(Widget),
     Float(Widget),
     Minimise(Widget),
     Close(Widget),
@@ -319,6 +292,7 @@ pub(super) fn install(app: &mut App) {
     app.add_message::<bevy::input::keyboard::KeyboardInput>()
         .init_resource::<SidebarWidgets>()
         .init_resource::<dock::Persistence>()
+        .init_resource::<containers::ContainerPanes>()
         .add_message::<bevy::window::WindowResized>()
         .add_systems(PostUpdate, context_menu::close)
         .add_systems(Last, dock::persist)
@@ -329,7 +303,13 @@ pub(super) fn install(app: &mut App) {
                 sidebar_arrows,
                 scroll::repeat,
                 scroll::shade,
-                (project, float::project).chain(),
+                (
+                    containers::place,
+                    project,
+                    float::project,
+                    containers::locks,
+                )
+                    .chain(),
                 float::escape,
                 super::super::ui::toolbar::grid::project,
             ),
@@ -388,17 +368,26 @@ pub(super) fn frame(
         .observe(move_start)
         .observe(carry::follow)
         .observe(move_end)
+        .observe(containers::title_click)
         .id();
+    let container = match widget {
+        Widget::Container(view) => Some(view),
+        _ => None,
+    };
     let badge = match widget {
         Widget::BattleList => "widget-battle",
-        Widget::Containers => "widget-container",
+        Widget::Containers | Widget::Container(_) => "widget-container",
         Widget::Skills => "widget-skills",
         Widget::Vip => "control-vip",
         Widget::AnalyticsSelector => "control-analysers",
     };
-    let icon = art::fixed(commands, &skins.font, badge, Vec2::splat(12.));
-    commands.entity(icon).try_insert(Pickable::IGNORE);
-    commands.entity(bar).add_child(icon);
+    if let Some(view) = container {
+        containers::holder(commands, bar, view, Part::Icon);
+    } else {
+        let icon = art::fixed(commands, &skins.font, badge, Vec2::splat(12.));
+        commands.entity(icon).try_insert(Pickable::IGNORE);
+        commands.entity(bar).add_child(icon);
+    }
     let font = source::font(skins.font.clone(), false);
     let title = commands
         .spawn((
@@ -415,6 +404,17 @@ pub(super) fn frame(
         .entity(title)
         .try_insert((Pickable::IGNORE, TextColor(Color::srgb_u8(224, 222, 216))));
     commands.entity(bar).add_child(title);
+    if let Some(view) = container {
+        commands
+            .entity(title)
+            .try_insert(ContainerPart(view, Part::Title));
+        let lock = art::fixed(commands, &skins.font, "widget-lock", Vec2::splat(12.));
+        commands
+            .entity(lock)
+            .try_insert((TitleButton::Lock(widget), Button));
+        commands.entity(bar).add_child(lock);
+        containers::holder(commands, bar, view, Part::Tools);
+    }
     if widget == Widget::BattleList {
         for (marker, key, label) in [
             (BattleHeader::Menu, "battle-sort", "Battle list menu"),
@@ -448,13 +448,22 @@ pub(super) fn frame(
         (TitleButton::Minimise(widget), "widget-minimise"),
         (TitleButton::Close(widget), "widget-close"),
     ] {
+        // The inventory binds the close button of a container to the container it shows.
+        if let (Some(view), TitleButton::Close(_)) = (container, button) {
+            containers::holder(commands, bar, view, Part::Close);
+            continue;
+        }
         let slot = art::fixed(commands, &skins.font, key, Vec2::splat(12.));
         commands.entity(slot).try_insert((button, Button));
         commands.entity(bar).add_child(slot);
     }
     let scrollable = matches!(
         widget,
-        Widget::BattleList | Widget::Skills | Widget::Vip | Widget::AnalyticsSelector
+        Widget::BattleList
+            | Widget::Skills
+            | Widget::Vip
+            | Widget::AnalyticsSelector
+            | Widget::Container(_)
     );
     let body = commands
         .spawn((
@@ -545,7 +554,18 @@ pub(super) fn frame(
         .observe(resize)
         .observe(resize_end)
         .id();
-    commands.entity(outer).add_children(&[bar, body, handle]);
+    commands.entity(outer).add_children(&[bar, body]);
+    if let Some(view) = container {
+        commands.entity(body).try_insert((
+            ContainerPart(view, Part::Body),
+            Name::new(format!("inventory.container.{view}.body")),
+        ));
+        commands
+            .entity(content)
+            .try_insert(ContainerPart(view, Part::Content));
+        containers::holder(commands, outer, view, Part::Pages);
+    }
+    commands.entity(outer).add_child(handle);
     if scrollable {
         scroll::spawn(commands, outer, Some(widget), scroll_target);
     }
@@ -618,7 +638,18 @@ fn sidebar_arrows(
 
 /// Whether `widget` is shown: its own open flag and, for battle, VIP and containers, the
 /// settings panel that the control buttons toggle.
-fn shown(owner: &HostOwner, state: &SidebarWidgets, widget: Widget) -> bool {
+fn shown(
+    owner: &HostOwner,
+    state: &SidebarWidgets,
+    panes: Option<&ContainerPanes>,
+    widget: Widget,
+) -> bool {
+    if let Widget::Container(view) = widget {
+        return panes.is_some_and(|panes| panes.views.contains_key(&view));
+    }
+    if widget == Widget::Containers && panes.is_some_and(|panes| panes.idle) {
+        return false;
+    }
     let Some(entry) = state.entry(widget) else {
         return false;
     };
@@ -652,6 +683,11 @@ fn activate(
         return;
     };
     match *button {
+        TitleButton::Lock(widget) => {
+            if let Some(entry) = state.entry_mut(widget) {
+                entry.locked = !entry.locked;
+            }
+        }
         TitleButton::Float(widget) => {
             if let Some(entry) = state.entry_mut(widget) {
                 entry.floating = !entry.floating;
@@ -669,7 +705,9 @@ fn activate(
 /// Battle and VIP close through the same owner the control buttons use, so the VIP
 /// subscription ends and the setting is saved.
 fn close(owner: &mut HostOwner, state: &mut SidebarWidgets, widget: Widget) {
-    if let Some(id @ ("battle" | "vip")) = widget.panel() {
+    if let Widget::Container(view) = widget {
+        containers::close(owner, view);
+    } else if let Some(id @ ("battle" | "vip")) = widget.panel() {
         if owner.settings.preferences.panel_visible(id)
             || owner
                 .play
@@ -686,6 +724,7 @@ fn close(owner: &mut HostOwner, state: &mut SidebarWidgets, widget: Widget) {
 mod carry;
 mod drag;
 use drag::{cancel, move_end, move_start, resize, resize_end, resize_start};
+use heights::body_height;
 
 /// The container content seen on the last frame.
 #[derive(Default)]
@@ -711,57 +750,6 @@ fn containers_revealed(owner: &HostOwner, seen: &mut Seen) -> bool {
     revealed
 }
 
-// OTUI gives the outer size. Older profiles store a 75px body for the
-// default collapsed list. Keep custom sizes and independent floating layouts.
-fn body_height(widget: Widget, saved: f32, floating: bool, available: f32) -> f32 {
-    if Some(saved) != widget.content_height() {
-        return saved;
-    }
-    let outer = match widget {
-        Widget::BattleList if !floating && available >= 720. => super::otui::BATTLE_H,
-        Widget::Skills => super::otui::SKILLS_H,
-        Widget::Vip => super::otui::VIP_H,
-        Widget::AnalyticsSelector => super::otui::SELECTOR_H,
-        _ => return saved,
-    };
-    (outer - HEADER - BORDER).max(MIN_CONTENT)
-}
-
-#[cfg(test)]
-#[test]
-fn selector_scroll_viewport_keeps_the_nine_standard_tools_visible() {
-    let widget = Widget::AnalyticsSelector;
-    let saved = widget.content_height().unwrap_or_default();
-    for floating in [false, true] {
-        let body = body_height(widget, saved, floating, 900.);
-        let frame = HEADER + BORDER;
-        assert_eq!(body + frame, 237.);
-        let last_bottom = super::otui::SELECTOR_Y - HEADER + 9. * 20. + 8. * 2.;
-        assert!(body >= last_bottom && body <= last_bottom + 2. + 22.);
-        assert_eq!(body_height(widget, 180., floating, 900.), 180.);
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn native_height_respects_manual_heights_and_floating_battle_lists() {
-    for id in [Widget::Skills, Widget::Vip] {
-        assert_eq!(body_height(id, 200., false, 900.) + HEADER + BORDER, 150.);
-        assert_eq!(body_height(id, 200., true, 900.) + HEADER + BORDER, 150.);
-        assert_eq!(body_height(id, 189., false, 900.), 189.);
-    }
-    let list = Widget::BattleList;
-    for viewport in [900., 1152., 1440.] {
-        assert_eq!(
-            body_height(list, 75., false, viewport) + HEADER + BORDER,
-            166.
-        );
-    }
-    assert_eq!(body_height(list, 75., false, 540.), 75.);
-    assert_eq!(body_height(list, 99., false, 1152.), 99.);
-    assert_eq!(body_height(list, 75., true, 1152.), 75.);
-}
-
 /// Applies the widget state: open and minimised widgets, content heights, the order of every
 /// widget pane and the optional sidebars.
 // Disjoint node roles of one widget are updated together from one state snapshot.
@@ -771,7 +759,7 @@ fn project(
     owner: NonSend<HostOwner>,
     mut state: ResMut<SidebarWidgets>,
     mut seen: Local<Seen>,
-    layouts: Option<Res<WindowLayouts>>,
+    (layouts, panes): (Option<Res<WindowLayouts>>, Option<Res<ContainerPanes>>),
     sidebar: Option<Res<super::Sidebar>>,
     #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
     #[cfg(feature = "live-ui")] names: Query<&Name>,
@@ -809,7 +797,7 @@ fn project(
         state.set_open(Widget::Containers, true);
     }
     for (frame, mut node) in &mut nodes.p0() {
-        let display = if shown(&owner, &state, frame.0) {
+        let display = if shown(&owner, &state, panes.as_deref(), frame.0) {
             Display::Flex
         } else {
             Display::None
@@ -856,8 +844,9 @@ fn project(
         let (height, grow) = if fills {
             (Val::Auto, 1.)
         } else {
+            let container = containers::body(body.0, entry.height, panes.as_deref());
             (
-                entry.height.map_or(Val::Auto, |height| {
+                container.or(entry.height).map_or(Val::Auto, |height| {
                     let adjusted = if compact && body.0 == Widget::BattleList {
                         height
                     } else {

@@ -119,6 +119,8 @@ pub struct Console {
     draft_ended: bool,
     /// The latest NPC conversation, kept for the NPC tab after the conversation closed.
     pub npc_lines: Vec<String>,
+    /// How many lines the NPCs said so far.
+    npc_serial: u64,
     /// The lines of the NPCs tab, the player's own among them.
     pub npc_log: Vec<NpcEntry>,
     /// How many of them this session has seen.
@@ -169,6 +171,7 @@ impl Default for Console {
             drafts: 0,
             draft_ended: false,
             npc_lines: Vec::new(),
+            npc_serial: 0,
             npc_log: Vec::new(),
             npc_entries: 0,
             dialog: Default::default(),
@@ -480,6 +483,11 @@ impl Console {
             self.open_channel(ChannelTab::Private(id));
         }
     }
+    /// The kept NPC lines and how many lines arrived so far, repeated ones included.
+    pub fn npc_replies(&self) -> (u64, &[String]) {
+        (self.npc_serial, &self.npc_lines)
+    }
+
     /// Select the next (or previous) tab, wrapping around.
     pub fn cycle(&mut self, forward: bool) {
         let count = self.tab_count();

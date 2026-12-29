@@ -1,4 +1,4 @@
-//! The menu of a container's Sort button (`showContainersContextMenu` of `game_containers`).
+//! The menu button in the title of a container window (`showContainersContextMenu` of `game_containers`).
 use super::super::install::{ToolUi, sort_container};
 use super::*;
 use crate::bevy_shell::{
@@ -9,7 +9,7 @@ use bevy::ui::{InteractionDisabled, UiGlobalTransform};
 use oteryn_client_runtime::container_sort::SortKey;
 use oteryn_session::{ItemHandle, container_tree::ContainerView};
 
-/// The Sort button of a container window.
+/// The menu button in the title of a container window.
 #[derive(Component)]
 pub(super) struct Launch {
     pub generation: u64,
@@ -98,7 +98,10 @@ pub(super) fn open(
         handle: launch.handle,
         kind,
     };
-    let sorting = |kind| (!mode.active()).then(|| entry(kind));
+    let selected = play.link.container_sort_panel().selected;
+    let sorting = |kind| {
+        (!mode.active() && (selected || !matches!(kind, Kind::Sort(..)))).then(|| entry(kind))
+    };
     let mut rows = Vec::new();
     for (key, [up, down]) in [
         (
@@ -182,11 +185,33 @@ pub(super) fn open(
         ),
         Some(entry(Kind::MoveNested)),
     ));
+    let kinds: Vec<_> = rows
+        .iter()
+        .filter_map(|(_, entry)| entry.as_ref().map(|entry: &Entry| entry.kind))
+        .collect();
     let scale = scale.as_deref();
     let at = context_menu::below(node, place, scale);
     let opened = context_menu::open(&mut commands, &skins, (at, scale), rows);
-    for entity in opened.entries {
-        commands.entity(entity).observe(choose);
+    for (entity, kind) in opened.entries.into_iter().zip(kinds) {
+        let name = match kind {
+            // `bulk` shows the destinations.
+            Kind::MoveContents => {
+                bulk::entry(&mut commands, entity, launch.generation, &view);
+                continue;
+            }
+            Kind::Sort(..) => "sort",
+            Kind::ContainersFirst => "containers-first",
+            Kind::Nested => "sort-nested",
+            Kind::Manual => "manual-sort",
+            Kind::MoveNested => "move-nested",
+        };
+        commands
+            .entity(entity)
+            .try_insert(Name::new(format!(
+                "inventory.container.{}.{name}",
+                launch.view
+            )))
+            .observe(choose);
     }
 }
 
@@ -197,7 +222,6 @@ fn choose(
     owner: NonSend<HostOwner>,
     mut ui: ResMut<InventoryUi>,
     tool: Option<ResMut<ToolUi>>,
-    mut picker: ResMut<bulk::Picker>,
 ) {
     let Ok(entry) = entries.get(event.entity) else {
         return;
@@ -242,7 +266,6 @@ fn choose(
             let window = ui.window(&view);
             window.move_nested = !window.move_nested;
         }
-        Kind::MoveContents => bulk::begin(&owner, &ui, &mut picker, entry.generation, &view),
-        Kind::Nested | Kind::Manual | Kind::ContainersFirst => {}
+        Kind::MoveContents | Kind::Nested | Kind::Manual | Kind::ContainersFirst => {}
     }
 }

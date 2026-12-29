@@ -1,6 +1,9 @@
 use super::*;
 mod destinations;
+mod pick;
 mod search;
+pub(in crate::bevy_shell) use pick::LootPick;
+pub(super) use pick::watch as watch_pick;
 pub(super) use search::project as filter_items;
 
 fn pl() -> bool {
@@ -57,6 +60,9 @@ fn label_for(label: &str) -> &str {
         "Saved filter mode not available" => "Brak danych o filtrze",
         "Saved destination not available" => "Brak danych o pojemniku",
         "No carried containers available" => "Nie masz dostępnych pojemników",
+        "You can only select containers you carry in your inventory." => {
+            "Możesz wybrać tylko pojemniki ze swojego ekwipunku."
+        }
         "No carried items available" => "Nie masz dostępnych przedmiotów",
         "Last confirmed result:" => "Ostatni wynik",
         "No items reported" => "Brak przedmiotów",
@@ -156,6 +162,7 @@ pub(super) fn render(
     widgets: &mut Widgets,
     key: Key,
     panel: &Panel,
+    names: &item_facts::Names,
 ) {
     if let Some(content) = widgets.content.take() {
         commands.entity(content).despawn();
@@ -308,8 +315,10 @@ pub(super) fn render(
                 "Add to accepted"
             },
             &format!("quick_loot.add.{name}"),
+            names,
         );
         for definition in entries {
+            let item = item_facts::label(names, *definition);
             filter_button(
                 commands,
                 skins,
@@ -318,7 +327,7 @@ pub(super) fn render(
                 FilterAction::Remove(mode, *definition),
                 &if pl() {
                     format!(
-                        "Usuń #{definition} ({})",
+                        "Usuń {item} ({})",
                         if mode == Mode::Skip {
                             "pomijane"
                         } else {
@@ -326,9 +335,10 @@ pub(super) fn render(
                         }
                     )
                 } else {
-                    format!("Remove #{definition} from {name}")
+                    format!("Remove {item} from {name}")
                 },
                 &format!("quick_loot.remove.{name}.{definition}"),
+                names,
             );
         }
     }
@@ -794,6 +804,7 @@ fn filter_button(
     action: FilterAction,
     label: &str,
     name: &str,
+    names: &item_facts::Names,
 ) {
     let entity = commands
         .spawn((
@@ -810,29 +821,34 @@ fn filter_button(
         ))
         .observe(filter_activate)
         .id();
-    match action {
-        FilterAction::Add(_, item) => {
-            commands
-                .entity(entity)
-                .try_insert(search::Item(item.item_definition_ref.to_string()));
+    let item = match action {
+        FilterAction::Add(_, item) => Some((item.item_definition_ref.get(), item.appearance_id)),
+        FilterAction::Remove(_, definition) => Some((definition, 0)),
+        FilterAction::Choose(..) => None,
+    };
+    if let Some((definition, seen)) = item {
+        commands.entity(entity).try_insert((
+            search::Item {
+                number: definition.to_string(),
+                name: item_facts::label(names, definition).to_lowercase(),
+            },
+            Node {
+                width: percent(100.),
+                height: px(36.),
+                margin: UiRect::bottom(px(2.)),
+                flex_shrink: 0.,
+                padding: px(4.).horizontal(),
+                column_gap: px(6.),
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ));
+        let appearance = Some(seen)
+            .filter(|seen| *seen != 0)
+            .or_else(|| crate::play::PlayLink::definition_appearance(definition));
+        if let Some(appearance) = appearance {
+            item_facts::picture(commands, entity, appearance, 1, false);
         }
-        FilterAction::Remove(_, id) => {
-            commands
-                .entity(entity)
-                .try_insert(search::Item(id.to_string()));
-        }
-        FilterAction::Choose(..) => {}
-    }
-    if !matches!(action, FilterAction::Choose(..)) {
-        commands.entity(entity).try_insert(Node {
-            width: percent(100.),
-            height: px(36.),
-            margin: UiRect::bottom(px(2.)),
-            flex_shrink: 0.,
-            padding: px(4.).horizontal(),
-            align_items: AlignItems::Center,
-            ..default()
-        });
     }
     let caption = commands
         .spawn(source::button_caption(label_for(label), skins.font.clone()))
@@ -876,6 +892,7 @@ fn filter_activate(
         FilterAction::Choose(mode, choices) => {
             commands.entity(choices).despawn_children();
             let items = carried(&owner);
+            let names = item_facts::names(&play.link);
             if items.is_empty() {
                 text(&mut commands, &skins, choices, "No carried items available");
             }
@@ -887,12 +904,12 @@ fn filter_activate(
                     *key,
                     FilterAction::Add(mode, item),
                     &format!(
-                        "{} #{} ×{}",
-                        if pl() { "Przedmiot" } else { "Item" },
-                        item.item_definition_ref,
+                        "{} ×{}",
+                        item_facts::label(&names, item.item_definition_ref.get()),
                         item.count
                     ),
                     &format!("quick_loot.pick.{}", item.handle),
+                    &names,
                 );
             }
         }

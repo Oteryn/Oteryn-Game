@@ -25,7 +25,7 @@ fn row((name, handle): (&str, u8), quantity: u32) -> StashRow {
 }
 
 fn label((name, _): (&str, u8), quantity: u32) -> String {
-    format!("{name} (r1) × {quantity}")
+    format!("{} × {quantity}", item_facts::key_label(name))
 }
 
 /// The server's stash: `execute` and `browse` in the item dispatch's gameplay_transport/stash.rs,
@@ -90,7 +90,7 @@ fn field(app: &mut App) -> Option<Entity> {
 /// Takes five maces out of the second row that the search left, as the player types it.
 fn withdraw_five(played: &mut Played, maces: u32) -> TestResult {
     played.press(&label(MACE, maces))?;
-    played.reads(&format!("Withdraw {}", MACE.0))?;
+    played.reads("Withdraw mace")?;
     played.reads(&format!("Amount (1–{maces})"))?;
     played.client.option_type("the amount", field, "5")?;
     played.press("Withdraw (Enter)")?;
@@ -137,19 +137,26 @@ fn a_searched_row_gives_the_typed_amount_and_a_full_backpack_keeps_it() -> TestR
                 |app| {
                     let world = app.world_mut();
                     world
-                        .query::<(Entity, &Field)>()
+                        .query_filtered::<Entity, With<Search>>()
                         .iter(world)
-                        .find_map(|(entity, field)| {
-                            matches!(field, Field::Search).then_some(entity)
-                        })
+                        .next()
                 },
                 "club",
             )?;
-            played.press("Apply filters")?;
-            assert_eq!(
-                played.sent(COMMAND_TYPE_STASH_INTENT)?,
-                request(StashAction::Browse, "club")?
-            );
+            // The search goes out by itself once the player stops typing; a slow frame may let
+            // the first letters go out before.
+            let mut typed = 1;
+            loop {
+                let sent = played.sent(COMMAND_TYPE_STASH_INTENT)?;
+                if sent == request(StashAction::Browse, "club")? {
+                    break;
+                }
+                let earlier = (typed..4).find(|length| {
+                    request(StashAction::Browse, &"club"[..*length])
+                        .is_ok_and(|request| request == sent)
+                });
+                typed = earlier.ok_or("a request for another text")? + 1;
+            }
             played.texts("the rings filtered out", |texts| {
                 texts.contains(&label(MACE, 30)) && !texts.contains(&label(RINGS, 7))
             })?;

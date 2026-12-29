@@ -41,6 +41,9 @@ pub(super) struct PresentationCache {
     items: BTreeMap<(u16, u32, u32), Vec<Draw>>,
     #[cfg(test)]
     counts: [usize; 3], // asset loads, base unpacks, atlas packs
+    /// Appearances a fixture without asset files declares as containers.
+    #[cfg(all(test, bevy_shell))]
+    pub(super) fixture_containers: std::collections::BTreeSet<u16>,
     /// Generated bundles carry their own entry pins.
     #[cfg(test)]
     pub(crate) graphics_pins: Option<oteryn_client_assets::tibia_graphics::GraphicsPins>,

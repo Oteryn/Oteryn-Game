@@ -13,6 +13,10 @@ pub(super) fn move_start(
         return;
     }
     if let Ok(mut bar) = bars.get_mut(event.entity) {
+        if state.entry(bar.widget).is_some_and(|entry| entry.locked) {
+            event.propagate(false);
+            return;
+        }
         bar.pointer = Some(event.pointer.id);
         // A floating module's title also moves its window; a drop on a pane docks it.
         if !state.entry(bar.widget).is_some_and(|entry| entry.floating) {
@@ -78,7 +82,9 @@ impl Widget {
     fn limits(self, content: Option<f32>) -> (f32, f32) {
         let low = match self {
             Self::BattleList | Self::Skills => 80.,
-            Self::Containers | Self::Vip | Self::AnalyticsSelector => MIN_CONTENT,
+            Self::Containers | Self::Container(_) | Self::Vip | Self::AnalyticsSelector => {
+                MIN_CONTENT
+            }
         };
         let high = match (self, content) {
             (Self::Skills, Some(content)) if content > 0. => content.clamp(low, MAX_CONTENT),
@@ -121,6 +127,7 @@ pub(super) fn resize(
     bodies: Query<(&Body, &ComputedNode)>,
     scale: Res<UiScale>,
     layouts: Option<Res<WindowLayouts>>,
+    panes: Option<Res<ContainerPanes>>,
     mut state: ResMut<SidebarWidgets>,
 ) {
     let Ok(handle) = handles.get(event.entity) else {
@@ -138,11 +145,15 @@ pub(super) fn resize(
     }
     if let Some(entry) = state.entry_mut(handle.widget) {
         let zoom = dock::zoom(layouts.as_deref(), handle.widget);
-        let content = bodies
-            .iter()
-            .find(|(body, _)| body.0 == handle.widget)
-            .map(|(_, node)| node.content_size().y * node.inverse_scale_factor / zoom);
-        let (low, high) = handle.widget.limits(content);
+        let (low, high) = if matches!(handle.widget, Widget::Container(_)) {
+            handle.widget.range(panes.as_deref())
+        } else {
+            let content = bodies
+                .iter()
+                .find(|(body, _)| body.0 == handle.widget)
+                .map(|(_, node)| node.content_size().y * node.inverse_scale_factor / zoom);
+            handle.widget.limits(content)
+        };
         entry.height = Some((start + event.distance.y / (scale.0 * zoom)).clamp(low, high));
     }
     event.propagate(false);

@@ -22,7 +22,7 @@ fn a_rebuild_keeps_the_scroll_offset_of_a_container_window() -> Result {
     replace_views(&outbox, changed);
     app.update();
     let new = body_scroll(&mut app, 0)?;
-    assert_ne!(old, new, "the window was rebuilt");
+    assert_eq!(old, new, "the window keeps its scrolled body");
     assert_eq!(
         app.world()
             .get::<ScrollPosition>(new)

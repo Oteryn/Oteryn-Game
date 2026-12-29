@@ -147,6 +147,7 @@ impl Outbox {
         mailbox.world_context.clear_targeting();
         mailbox.inventory = Default::default();
         mailbox.item_movement = Default::default();
+        mailbox.action_queue = Default::default();
         mailbox.item_count_selected = false;
         mailbox.container_manual_sort = Default::default();
         mailbox.inventory_shutdown = true;

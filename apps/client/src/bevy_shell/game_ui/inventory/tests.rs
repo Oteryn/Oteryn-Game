@@ -254,7 +254,7 @@ fn live_inventory_delta_updates_visible_cells_without_inventing_items() -> TestR
         app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .any(|text| text.0 == "Count: 12\nRight-click for Look and item actions")
+            .any(|text| text.0 == "Count: 12")
     );
     let changed = entry(11, 4)?;
     inventory(&outbox, vec![changed]);
@@ -780,7 +780,7 @@ fn configured_direct_click_opens_the_backpack_without_a_context_menu() -> TestRe
             app.insert_non_send(owner)
                 .init_resource::<InventoryUi>()
                 .insert_resource(UiScale(1.));
-            let entity = app.world_mut().spawn(slot).observe(actions::click).id();
+            let entity = app.world_mut().spawn(slot).observe(slot_click::click).id();
             app.world_mut().trigger(PointerClick {
                 entity,
                 button,
@@ -852,7 +852,7 @@ fn left_smart_inventory_click_looks_at_a_blocking_item() -> TestResult {
     app.insert_non_send(owner)
         .init_resource::<InventoryUi>()
         .insert_resource(UiScale(1.));
-    let entity = app.world_mut().spawn(slot).observe(actions::click).id();
+    let entity = app.world_mut().spawn(slot).observe(slot_click::click).id();
     app.world_mut().trigger(PointerClick {
         entity,
         button: PointerButton::Primary,

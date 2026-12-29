@@ -215,6 +215,10 @@ impl ReferencePreferences {
             self.keep_own_function_keys();
             self.adopt_otclient_defaults();
             self.take_map_defaults();
+            // The old default had no looting click; the right click loots since then.
+            if self.gameplay.loot_click == 0 {
+                self.gameplay.loot_click = super::gameplay::GameplayPreferences::default().loot_click;
+            }
             self.upgrade_to_v2();
         }
         if self.schema_version < 1 {

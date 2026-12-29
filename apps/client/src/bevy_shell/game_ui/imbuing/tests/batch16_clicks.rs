@@ -1,8 +1,8 @@
 //! The imbuing shrine opened, filled in and clicked over a real session.
-use super::super::{Control, Kind};
+use super::super::{super::projection::ItemArtwork, Control, Kind};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
-    game_ui::live_client_tests::Live,
+    game_ui::{item_facts::pictures_in, live_client_tests::Live},
 };
 use bevy::prelude::*;
 use oteryn_session::{
@@ -157,6 +157,8 @@ fn pick(live: &mut Live, item: u64, other: u64) -> TestResult {
         listed(&mut live.client.app, other).is_none(),
         "{other} beside {item}"
     );
+    let shown = listed(&mut live.client.app, item).ok_or("the item in the list")?;
+    assert_eq!(pictures_in(&live.client.app, shown).len(), 1, "its picture");
     live.client
         .option_press("the item", |app| listed(app, item))
 }
@@ -195,14 +197,12 @@ fn vampirism_goes_into_slot_two_for_its_price_and_is_cleared_again() -> TestResu
                 };
                 let id = asks(&mut live, COMMAND_TYPE_IMBUEMENT, SWORD, apply)?;
                 answers(&mut live, id, result, None)?;
-                live.shows(if result == ImbuementResult::Ok {
-                    "Imbuement operation succeeded."
-                } else {
-                    "Insufficient funds"
-                })?;
+                if result == ImbuementResult::InsufficientFunds {
+                    live.shows("Insufficient funds")?;
+                }
             }
 
-            press(&mut live, "Refresh item")?;
+            // The new slots are asked for without a click.
             let id = asks(
                 &mut live,
                 COMMAND_TYPE_IMBUEMENT,
@@ -211,6 +211,7 @@ fn vampirism_goes_into_slot_two_for_its_price_and_is_cleared_again() -> TestResu
             )?;
             let filled = window(3, &[(0, STRIKE, 1), (1, VAMPIRISM, 3)]);
             answers(&mut live, id, ImbuementResult::Ok, filled)?;
+            live.shows("Imbuement operation succeeded.")?;
             let slot = "Slot 2: family Vampirism, tier 3, 72000 seconds left";
             press(&mut live, slot)?;
             press(&mut live, "Clear slot…")?;
@@ -223,7 +224,16 @@ fn vampirism_goes_into_slot_two_for_its_price_and_is_cleared_again() -> TestResu
                 ImbuementAction::Clear { slot: 1 },
             )?;
             answers(&mut live, id, ImbuementResult::Ok, None)?;
+            let id = asks(
+                &mut live,
+                COMMAND_TYPE_IMBUEMENT,
+                SWORD,
+                ImbuementAction::Query,
+            )?;
+            let cleared = window(3, &[(0, STRIKE, 1)]);
+            answers(&mut live, id, ImbuementResult::Ok, cleared)?;
             live.shows("Imbuement operation succeeded.")?;
+            live.shows("Slot 2: empty")?;
         }
         Ok(())
     })
@@ -316,6 +326,13 @@ fn protection_is_asked_for_slot_two_and_its_refusal_shown() -> TestResult {
             "Vampirism — tier 3 — 250000 gold — 100% success — Insufficient gold (premium required)",
         )?;
         live.shows("25 × Vampire Teeth")?;
+        live.client.wait("the picture of the teeth", |app| {
+            let world = app.world_mut();
+            world
+                .query::<&ItemArtwork>()
+                .iter(world)
+                .any(|artwork| artwork.key.0 == 9685)
+        })?;
         press(&mut live, "Request protection")?;
         let id = asks(
             &mut live,

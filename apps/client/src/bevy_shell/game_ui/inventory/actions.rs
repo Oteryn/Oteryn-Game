@@ -1,7 +1,7 @@
 use super::extras::ItemExtras;
 use super::*;
 use crate::bevy_shell::game_ui::modal::ModalGuard;
-use bevy::picking::events::{PointerClick, PointerDragDrop, PointerDragStart};
+use bevy::picking::events::{PointerDragDrop, PointerDragStart};
 pub(super) fn escape(
     guard: ModalGuard,
     overlays: Query<Entity, (With<super::super::GameModal>, With<super::view::Projection>)>,
@@ -25,7 +25,11 @@ pub(super) fn escape(
             }
             play.link.item_drag_abort();
         }
+        ui.stow = None;
         ui.dragged = None;
+    }
+    if ui.looked_with_both && !buttons.any_pressed([MouseButton::Left, MouseButton::Right]) {
+        ui.looked_with_both = false;
     }
     let lost_focus = windows.single().is_ok_and(|window| !window.focused);
     if ui.dragged.is_some_and(|slot| {
@@ -56,138 +60,6 @@ pub(super) fn select(
     {
         select_slot(*slot, &owner, &mut ui);
     }
-}
-#[allow(clippy::too_many_arguments)]
-pub(super) fn click(
-    event: On<PointerClick>,
-    guard: ModalGuard,
-    slots: Query<&Slot>,
-    owner: NonSend<HostOwner>,
-    scale: Res<UiScale>,
-    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
-    keys: Option<Res<ButtonInput<KeyCode>>>,
-    mut ui: ResMut<InventoryUi>,
-) {
-    if !guard.allows(event.entity) {
-        return;
-    }
-    use bevy::picking::pointer::PointerButton;
-    if ui.prompt.is_some() {
-        return;
-    }
-    let Ok(slot) = slots.get(event.entity) else {
-        return;
-    };
-    if slot.current_item(&owner).is_none() {
-        return;
-    }
-    // OTClient: Shift alone with either button looks at the item, in every scheme.
-    let held = |wanted: [KeyCode; 2]| keys.as_ref().is_some_and(|keys| keys.any_pressed(wanted));
-    if matches!(
-        event.button,
-        PointerButton::Primary | PointerButton::Secondary
-    ) && held([KeyCode::ShiftLeft, KeyCode::ShiftRight])
-        && !held([KeyCode::ControlLeft, KeyCode::ControlRight])
-        && !held([KeyCode::AltLeft, KeyCode::AltRight])
-    {
-        let look = oteryn_client_ui::world_interaction::menu::Action::Look;
-        choose(Control::Context(*slot, look), &owner, &mut ui);
-        return;
-    }
-    // As on the map, Classic opens the menu with Ctrl and either button.
-    let classic_menu = owner.settings.preferences.controls.scheme
-        == crate::play::MouseScheme::Classic
-        && matches!(
-            event.button,
-            PointerButton::Primary | PointerButton::Secondary
-        )
-        && keys
-            .as_ref()
-            .is_some_and(|keys| keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]));
-    // OTClient: outside Classic, Ctrl alone with either button uses the item, and a container
-    // opens. Left Smart does so only with a container outside other containers; for any other
-    // item it opens the menu.
-    let ctrl_use = owner.settings.preferences.controls.scheme != crate::play::MouseScheme::Classic
-        && matches!(
-            event.button,
-            PointerButton::Primary | PointerButton::Secondary
-        )
-        && held([KeyCode::ControlLeft, KeyCode::ControlRight])
-        && !held([KeyCode::ShiftLeft, KeyCode::ShiftRight])
-        && !held([KeyCode::AltLeft, KeyCode::AltRight]);
-    let smart_menu = ctrl_use
-        && owner.settings.preferences.controls.scheme == crate::play::MouseScheme::LeftSmart
-        && !(matches!(slot.location, Location::Equipment(_)) && is_container(*slot, &owner));
-    let menu_click = classic_menu || smart_menu;
-    let direct = !menu_click
-        && (ctrl_use
-            || matches!(
-                (owner.settings.preferences.controls.scheme, event.button),
-                (crate::play::MouseScheme::Classic, PointerButton::Secondary)
-                    | (crate::play::MouseScheme::LeftSmart, PointerButton::Primary)
-            ));
-    if menu_click || !direct && event.button == PointerButton::Secondary {
-        select_slot(*slot, &owner, &mut ui);
-        let mut position = event.pointer.position;
-        if let Ok(window) = windows.single() {
-            position.x = position
-                .x
-                .clamp(0., (window.width() - 145. * scale.0).max(0.));
-            position.y = position.y.clamp(
-                0.,
-                (window.height()
-                    - super::dialogs::menu_height(*slot, ItemExtras::of(*slot, &owner)) * scale.0)
-                    .max(0.),
-            );
-        }
-        ui.menu = Some((*slot, position));
-    } else if direct || event.button == PointerButton::Primary && event.count >= 2 {
-        use oteryn_client_ui::world_interaction::menu::Action;
-        let (Some(item), Some(play)) = (slot.current_item(&owner), owner.play.as_ref()) else {
-            return;
-        };
-        let main = play
-            .link
-            .inventory_panel()
-            .inventory
-            .and_then(|inv| inv.main_backpack)
-            .is_some_and(|pack| pack.handle == item.handle);
-        let known_container = direct
-            && play.link.container_panel().views.is_some_and(|set| {
-                set.views
-                    .iter()
-                    .any(|view| view.container_handle == item.handle)
-            });
-        let action = direct
-            .then(|| play.view.scene().smart_item_action(item.appearance_id))
-            .flatten();
-        let control = if main || known_container || action == Some(Action::Open) {
-            Control::Open(*slot)
-        } else {
-            Control::Context(
-                *slot,
-                match action {
-                    Some(Action::Look)
-                        if owner.settings.preferences.controls.scheme
-                            == crate::play::MouseScheme::LeftSmart =>
-                    {
-                        Action::Look
-                    }
-                    Some(Action::UseWith) => Action::UseWith,
-                    _ => Action::Use,
-                },
-            )
-        };
-        choose(control, &owner, &mut ui);
-    }
-}
-fn is_container(slot: Slot, owner: &HostOwner) -> bool {
-    use oteryn_client_ui::world_interaction::menu::Action;
-    slot.current_item(owner)
-        .zip(owner.play.as_ref())
-        .is_some_and(|(item, play)| {
-            play.view.scene().smart_item_action(item.appearance_id) == Some(Action::Open)
-        })
 }
 pub(super) fn drag_start(
     event: On<PointerDragStart>,
@@ -331,13 +203,24 @@ pub(super) fn choose(control: Control, owner: &HostOwner, ui: &mut InventoryUi) 
             {
                 use oteryn_client_ui::stash::Intent;
                 match control {
+                    // OTClient's `stashItem` stows one piece at once and asks for a part of more.
+                    Control::Stow(_)
+                        if offered.stow
+                            && item.count.get() > 1
+                            && play.link.stash_panel().actions_selected =>
+                    {
+                        ui.stow = Some(Prompt {
+                            generation: owner.generation(),
+                            item: DragItem {
+                                equipped: matches!(slot.location, Location::Equipment(_)),
+                                handle: item.handle,
+                                count: item.count.get(),
+                            },
+                            destination: ItemMoveDestination::MainBackpack,
+                        });
+                    }
                     Control::Stow(_) if offered.stow => {
-                        // The server takes a part of a stack only with the stash actions.
-                        if offered.stow_matching && item.count.get() > 1 {
-                            super::amount::ask_stow(owner, ui, slot);
-                        } else {
-                            play.link.stash_request(Intent::Stow(item.handle));
-                        }
+                        play.link.stash_request(Intent::Stow(item.handle));
                     }
                     Control::StowMatching(_) if offered.stow_matching => {
                         play.link.stash_request(Intent::StowMatching(item.handle));
@@ -469,9 +352,10 @@ pub(super) fn choose(control: Control, owner: &HostOwner, ui: &mut InventoryUi) 
         Control::Confirm(prompt) => super::amount::confirm(owner, ui, prompt),
         Control::Cancel { generation, prompt } if generation == owner.generation() => {
             if let Some(prompt) = prompt {
-                if prompt_current(prompt, owner, ui)
+                if ui.stow == Some(prompt) {
+                    ui.stow = None;
+                } else if prompt_current(prompt, owner, ui)
                     && let Some(play) = &owner.play
-                    && ui.stow.take().is_none()
                 {
                     play.link.item_move_confirm(None);
                 }
@@ -491,7 +375,7 @@ pub(super) fn prompt_current(prompt: Prompt, owner: &HostOwner, ui: &InventoryUi
                 || play.link.item_movement().prompt == Some((prompt.item, prompt.destination))
         })
 }
-fn select_slot(slot: Slot, owner: &HostOwner, ui: &mut InventoryUi) {
+pub(super) fn select_slot(slot: Slot, owner: &HostOwner, ui: &mut InventoryUi) {
     let Some(item) = slot.current_item(owner) else {
         return;
     };
@@ -515,7 +399,7 @@ fn begin_slot(slot: Slot, owner: &HostOwner, ui: &mut InventoryUi) {
         ui.menu = None;
     }
 }
-fn drop_slot(
+pub(super) fn drop_slot(
     source: Slot,
     target: Slot,
     owner: &HostOwner,
@@ -531,8 +415,7 @@ fn drop_slot(
         return;
     };
     let destination = target
-        .current(owner)
-        .and(target.destination)
+        .drop_destination(owner, source.item.map(|item| item.handle))
         .filter(|destination| {
             !matches!(destination, ItemMoveDestination::Ground(_))
                 || super::world_drag::world_input_allowed(owner)
@@ -602,14 +485,15 @@ fn inventory_right_click_places_popup_at_scaled_cursor() -> Result<(), Box<dyn s
         .ok_or("occupied slot")?;
     let mut pointer = super::tests::pointer();
     pointer.position = Vec2::new(400., 200.);
-    app.world_mut().trigger(PointerClick {
-        entity,
-        pointer,
-        button: PointerButton::Secondary,
-        hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
-        duration: std::time::Duration::ZERO,
-        count: 1,
-    });
+    app.world_mut()
+        .trigger(bevy::picking::events::PointerClick {
+            entity,
+            pointer,
+            button: PointerButton::Secondary,
+            hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+            duration: std::time::Duration::ZERO,
+            count: 1,
+        });
     app.update();
     let node = app
         .world_mut()
@@ -713,14 +597,15 @@ fn activate_carried_rotate(
         .iter(app.world())
         .find_map(|(entity, slot)| (slot.item == Some(item)).then_some(entity))
         .ok_or("occupied container slot")?;
-    app.world_mut().trigger(PointerClick {
-        entity,
-        pointer: super::tests::pointer(),
-        button: PointerButton::Secondary,
-        hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
-        duration: std::time::Duration::ZERO,
-        count: 1,
-    });
+    app.world_mut()
+        .trigger(bevy::picking::events::PointerClick {
+            entity,
+            pointer: super::tests::pointer(),
+            button: PointerButton::Secondary,
+            hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+            duration: std::time::Duration::ZERO,
+            count: 1,
+        });
     app.update();
     let rotate = app
         .world_mut()

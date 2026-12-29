@@ -1,4 +1,8 @@
 use super::*;
+use bevy::picking::{
+    events::{Pointer, PointerClick},
+    pointer::{Location, PointerButton, PointerId},
+};
 
 #[test]
 fn managed_category_picker_blocks_submission_after_premium_expires() -> TestResult {
@@ -112,14 +116,37 @@ fn managed_category_picker_blocks_submission_after_premium_expires() -> TestResu
         .ok_or("category picker")?;
     app.world_mut().trigger(Activate { entity: picker });
     app.update();
-    let choice = button_with_caption(&mut app, "Container #42 (10)")?;
+    assert!(app.world().resource::<LootPick>().active());
+    let crosshair = app
+        .world_mut()
+        .query::<(Entity, &Name)>()
+        .iter(app.world())
+        .find_map(|(entity, name)| (name.as_str() == "quick_loot.crosshair").then_some(entity))
+        .ok_or("crosshair")?;
     observe_premium(&app, &mut commands, false)?;
-    app.world_mut().trigger(Activate { entity: choice });
+    app.world_mut().trigger(PointerClick {
+        entity: crosshair,
+        pointer: Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: bevy::camera::NormalizedRenderTarget::None {
+                    width: 620,
+                    height: 400,
+                },
+                position: Vec2::ZERO,
+            },
+        ),
+        button: PointerButton::Primary,
+        hit: bevy::picking::backend::HitData::new(Entity::PLACEHOLDER, 0., None, None),
+        duration: std::time::Duration::ZERO,
+        count: 1,
+    });
     assert!(
         commands.try_recv().is_err(),
         "expired Premium must block the assignment"
     );
     app.world_mut().flush();
+    assert!(!app.world().resource::<LootPick>().active());
     assert!(
         app.world_mut()
             .query::<&Text>()

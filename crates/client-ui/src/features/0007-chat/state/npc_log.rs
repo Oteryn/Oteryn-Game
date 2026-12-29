@@ -48,6 +48,7 @@ impl Console {
     }
 
     fn npc_spoke(&mut self, lines: &[String], speaker: &NpcSpeaker) {
+        self.npc_serial = self.npc_serial.saturating_add(lines.len() as u64);
         for text in lines {
             self.npc_entry(NpcEntry {
                 speaker: speaker.name.clone(),

@@ -51,7 +51,7 @@ impl PlayLink {
         single: bool,
     ) {
         let mut mailbox = lock(&self.mailbox);
-        if mailbox.inventory_shutdown || mailbox.logout_pending() || mailbox.item_movement.pending {
+        if mailbox.inventory_shutdown || mailbox.logout_pending() {
             return;
         }
         let counted = mailbox.item_count_selected;
@@ -85,7 +85,7 @@ impl PlayLink {
     }
     pub fn item_move_confirm(&self, count: Option<u32>) {
         let mut mailbox = lock(&self.mailbox);
-        if mailbox.inventory_shutdown || mailbox.logout_pending() || mailbox.item_movement.pending {
+        if mailbox.inventory_shutdown || mailbox.logout_pending() {
             return;
         }
         let request = if let Some(count) = count {
@@ -138,8 +138,7 @@ pub(in crate::play) fn send_move(
     request: Option<oteryn_client_runtime::inventory::MoveRequest>,
 ) {
     if let Some(request) = request {
-        mailbox.item_movement.pending = false;
-        super::protocol::register_move(mailbox, commands, request, super::protocol::Feedback::Item);
+        mailbox.send_move_in_order(commands, request);
     }
 }
 
@@ -151,6 +150,28 @@ impl crate::play::PlayView {
         }
         let mailbox = lock(&link.mailbox);
         !mailbox.world_context.armed()
+    }
+    /// The picture of a shown ground item: its appearance, count and sub-type.
+    #[cfg(bevy_shell)]
+    pub(crate) fn ground_item_artwork(
+        &self,
+        item: crate::play::GroundItem,
+    ) -> Option<(u16, u32, u32)> {
+        use crate::play::GroundItem;
+        match item {
+            GroundItem::Map { item, .. } => (item.appearance_id != 0)
+                .then_some((item.appearance_id, item.count, item.sub_type)),
+            GroundItem::Entity { reference, quantity, .. } => self
+                .entities
+                .iter()
+                .find(|entity| entity.entity == reference)
+                .and_then(|entity| match entity.detail {
+                    oteryn_session::EntityDetail::ObjectWithAppearance { appearance_id, .. } => {
+                        Some((appearance_id.get(), quantity, 0))
+                    }
+                    _ => None,
+                }),
+        }
     }
     pub fn item_floor(&self) -> i16 {
         self.floor

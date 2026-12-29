@@ -4,7 +4,7 @@ mod tests;
 mod widgets;
 use super::{
     super::{owner::HostOwner, ui::Skins},
-    GameModal,
+    GameModal, item_facts,
     modal::ModalGuard,
 };
 use crate::play::feature_0098_quick_loot::view::QuickLootControl as Kind;
@@ -17,6 +17,7 @@ use oteryn_client_ui::quick_loot::{
     Action, Panel, QuickLootCategory as Category, QuickLootFilterMode as Mode,
     QuickLootRecipient as Recipient,
 };
+pub(in crate::bevy_shell) use widgets::LootPick;
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Key {
     generation: u64,
@@ -37,8 +38,18 @@ struct State {
 }
 pub(super) fn install(app: &mut App) {
     app.init_resource::<State>()
+        .init_resource::<LootPick>()
         .add_message::<bevy::input::keyboard::KeyboardInput>()
-        .add_systems(Update, (keyboard, project, widgets::filter_items).chain());
+        .add_systems(
+            Update,
+            (
+                keyboard,
+                project,
+                widgets::watch_pick,
+                widgets::filter_items,
+            )
+                .chain(),
+        );
 }
 fn inside(mut entity: Option<Entity>, ancestor: Entity, parents: &Query<&ChildOf>) -> bool {
     while let Some(current) = entity {
@@ -106,7 +117,12 @@ fn project(
     {
         focus.set(widgets.panel, FocusCause::Navigated);
     }
-    widgets::render(&mut commands, &skins, widgets, key, &panel);
+    let names = owner
+        .play
+        .as_ref()
+        .map(|play| item_facts::names(&play.link))
+        .unwrap_or_default();
+    widgets::render(&mut commands, &skins, widgets, key, &panel, &names);
     state.snapshot = Some((key, panel));
 }
 fn perform(owner: &HostOwner, state: &State, control: &Control) {

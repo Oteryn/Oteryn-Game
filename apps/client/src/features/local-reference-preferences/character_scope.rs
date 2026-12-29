@@ -66,6 +66,7 @@ impl SettingsState {
             self.help_report_pending = false;
             self.character = character;
             self.chat_mode_seen = None;
+            self.combat_modes_seen = None;
             self.feedback.clear();
             self.accept_replaced(preferences);
             return;
@@ -125,6 +126,7 @@ impl SettingsState {
         self.character = character;
         // The next play frame restores this character's saved chat mode.
         self.chat_mode_seen = None;
+        self.combat_modes_seen = None;
         self.battle_edit = crate::play::feature_0017_attack::view::next_edit();
         self.skills_edit = self.battle_edit;
         self.item_hotkeys_edit = self.battle_edit;

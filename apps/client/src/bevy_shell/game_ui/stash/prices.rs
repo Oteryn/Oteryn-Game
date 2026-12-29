@@ -74,7 +74,13 @@ pub(super) fn hover(
             .link
             .stash_request_prices(panel, row.0, dwell.requested);
         if dwell.requested {
-            quote = play.link.stash_price_feedback(row.0);
+            quote = play.link.stash_price_feedback(row.0).map(|quote| {
+                let item = panel.rows.iter().find(|item| item.handle == row.0);
+                item.map_or(quote.clone(), |item| {
+                    let name = item_facts::key_name(&state.names, &item.definition_key);
+                    quote.replacen(&item.definition_key, &name, 1)
+                })
+            });
             if quote.is_some() {
                 let top_left =
                     (transform.translation - bounds.size() * 0.5) * bounds.inverse_scale_factor;

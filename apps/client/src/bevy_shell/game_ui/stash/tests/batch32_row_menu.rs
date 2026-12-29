@@ -160,7 +160,7 @@ fn open(size: [u32; 2]) -> TestResult<Played> {
         serve(kind, payload, &mut refused)
     })?;
     played.client.press_chord("Ctrl+S")?;
-    played.reads("oteryn:item.weapon.club.mace (r1) × 7")?;
+    played.reads("mace × 7")?;
     Ok(played)
 }
 
@@ -347,6 +347,10 @@ fn the_left_release_after_the_row_menu_opened_leaves_the_menu_alone() -> TestRes
             for _ in 0..3 {
                 played.client.app.update();
             }
+            played.client.release_left()?;
+            for _ in 0..3 {
+                played.client.app.update();
+            }
             let rows = played.client.menu_rows();
             assert_eq!(
                 rows.first().map(String::as_str),
@@ -355,6 +359,9 @@ fn the_left_release_after_the_row_menu_opened_leaves_the_menu_alone() -> TestRes
             );
             let state = played.client.app.world().resource::<State>();
             assert!(state.amount.is_none(), "right first: {right_first}");
+            played.client.press_chord("Escape")?;
+            assert!(played.client.menu_rows().is_empty());
+            assert!(played.client.link()?.stash_panel().open);
         }
         Ok(())
     })

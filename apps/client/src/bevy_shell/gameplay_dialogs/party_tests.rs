@@ -297,6 +297,9 @@ fn marker_with_secondary_loot(nearby: bool) -> Result {
         let mut owner = app.world_mut().non_send_mut::<HostOwner>();
         let preferences = &mut owner.settings.preferences;
         preferences.gameplay.loot_click = u8::from(!nearby);
+        if !nearby {
+            preferences.controls.scheme = crate::play::MouseScheme::Classic;
+        }
         preferences.gameplay.secondary_click_loots_nearby = nearby;
         let preferences = preferences.clone();
         let play = owner.play.as_mut().ok_or("play")?;

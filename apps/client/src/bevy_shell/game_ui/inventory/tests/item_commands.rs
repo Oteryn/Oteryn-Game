@@ -184,6 +184,60 @@ fn item_menu_stow_puts_the_clicked_item_into_the_stash() -> TestResult {
     })
 }
 
+/// `stashItem` in the reference's `gameinterface.lua`: one piece goes at once, more ask first.
+#[test]
+fn stow_asks_how_many_of_a_stack_and_sends_that_amount() -> TestResult {
+    use oteryn_client_runtime::stash::stash::StashAction;
+    scenario(|| {
+        for (count, keys, expected) in [
+            (1, &[][..], StashAction::Stow(ITEM.try_into()?)),
+            (
+                5,
+                &[KeyCode::ArrowDown, KeyCode::ArrowDown, KeyCode::Enter][..],
+                StashAction::StowQuantity {
+                    handle: ITEM.try_into()?,
+                    amount: 3,
+                },
+            ),
+        ] {
+            let mut views = bag()?;
+            views.views[0].entries[1] = entry(ITEM, count)?;
+            let mut client = client_with(SIZES[0], crate::play::MouseScheme::Regular, views)?;
+            client.outbox.bevy_stash_actions_selected();
+            client.drain();
+            client.player_right_click("the item", item)?;
+            client.click("Stow", |app| button_captioned(app, "Stow"))?;
+            if !keys.is_empty() {
+                client.wait("the amount window", |app| {
+                    let world = app.world_mut();
+                    world
+                        .query_filtered::<(), With<super::super::amount::Field>>()
+                        .iter(world)
+                        .next()
+                        .is_some()
+                })?;
+            }
+            for key in keys {
+                for state in [
+                    bevy::input::ButtonState::Pressed,
+                    bevy::input::ButtonState::Released,
+                ] {
+                    let logical = match key {
+                        KeyCode::Enter => bevy::input::keyboard::Key::Enter,
+                        _ => bevy::input::keyboard::Key::ArrowDown,
+                    };
+                    client.key(*key, logical, state)?;
+                }
+            }
+            let outbox = client.outbox.clone();
+            let command =
+                client.command("stash", |command| outbox.stash_fixture_request(command))?;
+            assert_eq!(command.intent.action, expected);
+        }
+        Ok(())
+    })
+}
+
 /// The item's open menu in a session whose server supports trades between players.
 fn trading() -> TestResult<Client> {
     let mut client = client(SIZES[0], crate::play::MouseScheme::Regular)?;

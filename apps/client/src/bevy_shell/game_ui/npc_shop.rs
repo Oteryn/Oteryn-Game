@@ -11,6 +11,7 @@ mod amount;
 #[cfg(test)]
 mod batch10_options;
 mod conversation;
+mod goods;
 mod menu;
 #[cfg(test)]
 mod player_click_tests;
@@ -81,6 +82,10 @@ struct State {
     widgets: Option<widgets::Widgets>,
     rendered: Option<RenderedOffers>,
     sort: Sort,
+    /// The amount field starts again for the goods just chosen.
+    reset_amount: bool,
+    /// What the line texts were last made from.
+    lines: Option<goods::Shown>,
     sale_inventory: Option<(u32, u64)>,
     sales: std::collections::VecDeque<Quote>,
     pending: Option<submission::Pending>,
@@ -104,10 +109,7 @@ fn perform(owner: &mut HostOwner, state: &mut State, action: Action, amount: &st
     };
     if matches!(action.kind, Kind::Close) {
         let visible = play.link.npc_window_is_open();
-        state.sales.clear();
-        play.link.npc_dialogue_close();
-        state.selection = None;
-        state.conversation = conversation::Ui::default();
+        conversation::close(&play.link, state);
         return visible;
     }
     if !play.link.npc_shop_is_open() {
@@ -145,6 +147,7 @@ fn perform(owner: &mut HostOwner, state: &mut State, action: Action, amount: &st
                 return false;
             }
             state.selection = Some(quote);
+            state.reset_amount = true;
             state.feedback.clear();
             true
         }
@@ -291,16 +294,7 @@ fn catalogue_rows(
     #[cfg(test)]
     CATALOGUE_PASSES.with(|passes| passes.set(passes.get() + 1));
     let mut rows = shop.filtered_quotes(side, query);
-    if sort == Sort::Weight {
-        rows.sort_by_key(|quote| shop.total_weight(*quote, 1).unwrap_or(u128::MAX));
-    } else if sort == Sort::Price {
-        rows.sort_by_key(|quote| quote.price);
-    } else {
-        rows.sort_by_cached_key(|quote| {
-            shop.quote_name(*quote)
-                .map_or_else(|| format!("item #{}", quote.item), str::to_lowercase)
-        });
-    }
+    goods::sort(shop, side, sort, &mut rows);
     rows
 }
 
@@ -311,11 +305,12 @@ fn project(
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,
     mut state: ResMut<State>,
-    editors: Query<(&Field, &EditableText)>,
+    mut editors: Query<(&Field, &mut EditableText)>,
     panels: Query<Entity, With<Panel>>,
     mut focus: ResMut<InputFocus>,
     ancestry: Query<&ChildOf>,
-    mut text: Query<&mut Text>,
+    mut text: Query<&mut Text, Without<goods::Line>>,
+    mut lines: Query<(&goods::Line, &mut Text, &mut TextColor)>,
     controls: Query<(Entity, &Action)>,
     mut quantity: amount::Projection,
 ) {
@@ -365,13 +360,9 @@ fn project(
             .selection
             .filter(|q| !panel.live.weights.contains_key(&q.item))
             .or_else(|| {
-                (state.sort == Sort::Weight)
-                    .then(|| {
-                        panel.live.quotes().into_iter().find(|q| {
-                            Some(q.side) == state.side && !panel.live.weights.contains_key(&q.item)
-                        })
-                    })
-                    .flatten()
+                panel.live.quotes().into_iter().find(|q| {
+                    Some(q.side) == state.side && !panel.live.weights.contains_key(&q.item)
+                })
             });
         if let Some(quote) = needed {
             play.link.npc_request_weight(quote);
@@ -429,10 +420,18 @@ fn project(
         }
         _ => Some(catalogue_rows(&panel.live, *side, query, *sort)),
     };
-    if let Some(rows) = &changed_rows
-        && state.selection.is_some_and(|quote| !rows.contains(&quote))
-    {
-        state.selection = None;
+    if let Some(rows) = &changed_rows {
+        let clicked = state.selection.is_some()
+            && state.rendered.as_ref().map(|shown| shown.selection) != Some(state.selection);
+        let chosen = goods::pick(&panel.live, state.selection, clicked, rows);
+        if !state
+            .selection
+            .zip(chosen)
+            .is_some_and(|(old, new)| goods::same_goods(old, new))
+        {
+            state.reset_amount = true;
+        }
+        state.selection = chosen;
     }
     let replacing_rows = changed_rows.is_some();
     if let Some(rows) = changed_rows {
@@ -444,8 +443,10 @@ fn project(
             generation,
             &rows,
             &panel.live,
+            &goods::pictures(&panel.live, &play.link, &rows),
             state.selection,
         );
+        state.lines = Some(goods::shown(&panel.live));
         state.rendered = Some(RenderedOffers {
             sell_items: quotes
                 .iter()
@@ -460,7 +461,17 @@ fn project(
             rows,
         });
     }
+    if state.lines != Some(goods::shown(&panel.live)) {
+        state.lines = Some(goods::shown(&panel.live));
+        goods::relabel(&panel.live, &mut lines);
+    }
     let limit = amount::limit(&owner, &state, &panel);
+    for (field, mut editor) in &mut editors {
+        if *field == Field::Amount {
+            amount::settle(&mut state, &panel.live, limit, &mut editor);
+            amount = editor.value().to_string();
+        }
+    }
     quantity.update(
         &mut commands,
         widgets.amount,
@@ -478,7 +489,9 @@ fn project(
             Kind::Close => true,
             _ if panel.pending || panel.live.pending || state.pending.is_some() => false,
             Kind::Cyclopedia => state.selection.is_some() && play.link.inspection_panel().selected,
+            Kind::InspectAt(_) => play.link.inspection_panel().selected,
             Kind::Look => panel.selected && state.selection.is_some(),
+            Kind::LookAt(_) => panel.selected,
             Kind::BuyInBackpacks => {
                 panel.live.options_selected
                     && panel.live.selected
@@ -594,15 +607,8 @@ fn project(
                 .push_str(&format!(" · Free {}.{:02} oz", free / 100, free % 100));
         }
     }
-    let balance = panel
-        .live
-        .balances
-        .map(|balance| {
-            balance
-                .carried_gold
-                .saturating_add(balance.bank_gold)
-                .to_string()
-        })
+    let balance = goods::funds(&panel.live)
+        .map(|funds| funds.to_string())
         .unwrap_or_else(|| "Unknown".into());
     if let Ok(mut caption) = text.get_mut(widgets.balance) {
         caption.0 = balance;

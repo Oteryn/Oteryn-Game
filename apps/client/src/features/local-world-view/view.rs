@@ -91,6 +91,12 @@ impl PlayView {
         self.floor
     }
 
+    /// Declares an appearance a container in a test without asset files.
+    #[cfg(all(test, bevy_shell))]
+    pub(crate) fn fixture_container(&mut self, appearance: u16) {
+        self.scene.fixture_container(appearance);
+    }
+
     #[cfg(all(test, bevy_shell))]
     pub(crate) fn prepare_item_icons<'a>(
         &mut self,

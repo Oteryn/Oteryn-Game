@@ -113,16 +113,6 @@ pub(super) fn build(
         })
         .id();
     commands.entity(details).add_child(shop_controls);
-    let options = action(
-        commands,
-        skin,
-        shop_controls,
-        generation,
-        Kind::Options,
-        crate::bevy_shell::gameplay_dialogs::popup::context_caption("Options", "Opcje"),
-        130.,
-    );
-    commands.entity(options).observe(menu::options);
     if !options_selected {
         label(
             commands,
@@ -193,6 +183,19 @@ pub(super) fn build(
         ))
         .id();
     commands.entity(trade).add_child(rows);
+    let options = action(
+        commands,
+        skin,
+        trade,
+        generation,
+        Kind::Options,
+        crate::bevy_shell::gameplay_dialogs::popup::context_caption("Options", "Opcje"),
+        83.,
+    );
+    commands
+        .entity(options)
+        .try_insert(Name::new("npc-shop.options"))
+        .observe(menu::options);
     label(commands, skin, trade, "Search");
     field(commands, skin, trade, Field::Search, "", 80);
     label(commands, skin, trade, "Amount");
@@ -249,13 +252,16 @@ pub(super) fn build(
         conversation,
     }
 }
+// The list's own context: where it stands, what it lists and what is chosen.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn rows(
     commands: &mut Commands,
     skin: &Skins,
     parent: Entity,
     generation: u64,
     rows: &[Quote],
-    shop: &oteryn_client_ui::npc_shop::LiveShop,
+    shop: &LiveShop,
+    pictures: &std::collections::BTreeMap<u32, u16>,
     selection: Option<Quote>,
 ) {
     for quote in rows {
@@ -290,10 +296,15 @@ pub(super) fn rows(
             .observe(menu::offer)
             .id();
         commands.entity(parent).add_child(button);
+        let picture = pictures.get(&quote.item);
         let icon = commands
             .spawn((
                 source::frame(skin.inset.clone(), [1.; 4]),
-                Name::new("Item appearance unavailable"),
+                Name::new(if picture.is_some() {
+                    "npc-shop.picture"
+                } else {
+                    "Item appearance unavailable"
+                }),
                 crate::bevy_shell::ui::window_layout::Scaled::square(32.),
                 Node {
                     width: px(32.),
@@ -306,7 +317,26 @@ pub(super) fn rows(
                 Pickable::IGNORE,
             ))
             .id();
-        label(commands, skin, icon, "?");
+        if let Some(appearance) = picture {
+            commands.entity(icon).with_child((
+                super::super::projection::ItemArtwork {
+                    key: (*appearance, quote.count, 0),
+                    show_count: false,
+                },
+                ImageNode {
+                    color: Color::NONE,
+                    ..default()
+                },
+                Node {
+                    width: px(32.),
+                    height: px(32.),
+                    ..default()
+                },
+                Pickable::IGNORE,
+            ));
+        } else {
+            label(commands, skin, icon, "?");
+        }
         commands.entity(button).add_child(icon);
         let caption = commands
             .spawn((
@@ -320,23 +350,17 @@ pub(super) fn rows(
                 Pickable::IGNORE,
             ))
             .id();
-        label(
-            commands,
-            skin,
-            caption,
-            shop.quote_name(*quote).unwrap_or("Unknown item"),
-        );
-        label(
-            commands,
-            skin,
-            caption,
-            &format!(
-                "{} gold / {} items; limit {}",
-                quote.price,
-                quote.count,
-                shop.maximum_amount(*quote)
-            ),
-        );
+        let name = shop.quote_name(*quote).unwrap_or("Unknown item").to_owned();
+        for (price, text) in [(false, name), (true, goods::price(shop, *quote))] {
+            let text = label(commands, skin, caption, &text);
+            commands.entity(text).try_insert((
+                goods::Line {
+                    quote: *quote,
+                    price,
+                },
+                TextColor(goods::color(shop, *quote)),
+            ));
+        }
         commands.entity(button).add_child(caption);
     }
     if rows.is_empty() {

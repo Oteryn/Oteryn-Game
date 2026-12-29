@@ -145,10 +145,10 @@ impl PlayLink {
             action,
             selection,
         };
-        if commands
-            .send(crate::combat_input::PlayCommand::WorldContext(command))
-            .is_err()
-        {
+        if !mailbox.send_in_order(
+            commands,
+            crate::combat_input::PlayCommand::WorldContext(command),
+        ) {
             mailbox
                 .world_context
                 .set_feedback(tr!("Session unavailable").into(), std::time::Instant::now());

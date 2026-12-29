@@ -92,9 +92,11 @@ fn a_right_click_on_an_offer_looks_at_and_inspects_it_without_selecting_it() -> 
                 control(app, |kind| matches!(kind, Kind::LookAt(_))).is_some()
             })?;
             assert_eq!(client.menu_rows(), ["Look", "Inspect"]);
-            assert!(
-                client.app.world().resource::<State>().selection.is_none(),
-                "the right button selects nothing"
+            let chosen = client.app.world().resource::<State>().selection;
+            assert_eq!(
+                chosen.map(|quote| quote.item),
+                Some(3457),
+                "the right button keeps the choice"
             );
             client.choose("Look")?;
             let look = client.command("look", |command| match command {

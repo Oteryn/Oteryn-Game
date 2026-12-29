@@ -89,8 +89,11 @@ pub(in crate::bevy_shell) const SLOTS: &[(&str, &str)] = &[
     ("status-serene", "Sr"),
     ("widget-close", "×"),
     ("widget-float", "^"),
+    ("widget-lock", "L"),
     ("widget-maximise", "+"),
+    ("widget-menu", "≡"),
     ("widget-minimise", "−"),
+    ("widget-up", "▲"),
 ];
 
 /// The text fallback of a fixed slot.

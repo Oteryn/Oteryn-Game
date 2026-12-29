@@ -371,6 +371,9 @@ fn corpse_looting_schemes_route_the_selected_mouse_gesture()
             },
         }])?;
         host.settings.preferences.gameplay.loot_click = scheme;
+        if scheme == 1 {
+            host.settings.preferences.controls.scheme = crate::play::MouseScheme::Classic;
+        }
         view.set_preferences(host.settings.preferences.clone())?;
         let (link, mut commands, outbox) = play_channel();
         outbox.bevy_quick_loot_selected(true);

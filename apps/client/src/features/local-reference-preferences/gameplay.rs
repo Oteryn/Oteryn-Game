@@ -16,10 +16,10 @@ pub struct GameplayPreferences {
     pub confirm_stow_container: bool,
 }
 
+/// The values of `loot_click`; 0 leaves looting to the menu and 3 is the left click.
+pub(crate) const RIGHT_CLICK_LOOT: u8 = 1;
 #[cfg(any(test, bevy_shell))]
-const RIGHT_CLICK_LOOT: u8 = 1;
-#[cfg(any(test, bevy_shell))]
-const SHIFT_CLICK_LOOT: u8 = 2;
+pub(crate) const SHIFT_RIGHT_CLICK_LOOT: u8 = 2;
 #[cfg(any(test, bevy_shell))]
 const LEFT_CLICK_LOOT: u8 = 3;
 
@@ -27,7 +27,8 @@ impl Default for GameplayPreferences {
     fn default() -> Self {
         Self {
             allow_inspection: false,
-            loot_click: 0,
+            // OTClient `lootControlMode`: looting with the right click of Classic.
+            loot_click: RIGHT_CLICK_LOOT,
             sort_recursive: false,
             warn_recursive_sort: true,
             inspect_context_menu: true,
@@ -105,7 +106,7 @@ impl PlayView {
             // Classic controls also pick up a thing with the click that loots; the smart left
             // click does so when nothing else can be done with it.
             #[cfg(bevy_shell)]
-            if classic && matches!(mode, SHIFT_CLICK_LOOT | LEFT_CLICK_LOOT) {
+            if classic && matches!(mode, SHIFT_RIGHT_CLICK_LOOT | LEFT_CLICK_LOOT) {
                 return self.loot_item(link, tile, mode == LEFT_CLICK_LOOT);
             }
             return false;
@@ -114,12 +115,12 @@ impl PlayView {
         true
     }
 
-    /// How the player loots with a click.
+    /// How the player loots with a click. OTClient's `lootControlMode` belongs to Classic;
+    /// elsewhere the right click is the menu.
     #[cfg(any(test, bevy_shell))]
     fn loot_mode(&self, scheme: crate::play::MouseScheme) -> u8 {
         match self.preferences().gameplay.loot_click {
-            // Classic controls loot with the right button until the player chooses another way.
-            0 if scheme == crate::play::MouseScheme::Classic => RIGHT_CLICK_LOOT,
+            RIGHT_CLICK_LOOT if scheme != crate::play::MouseScheme::Classic => 0,
             mode => mode,
         }
     }
@@ -139,7 +140,7 @@ impl PlayView {
         let looting = matches!(
             (self.loot_mode(scheme), secondary, shortcut),
             (RIGHT_CLICK_LOOT, true, None)
-                | (SHIFT_CLICK_LOOT, true, Some(Modifier::Shift))
+                | (SHIFT_RIGHT_CLICK_LOOT, true, Some(Modifier::Shift))
                 | (LEFT_CLICK_LOOT, false, None)
         ) || (scheme, secondary, shortcut) == (MouseScheme::LeftSmart, false, None);
         // A plain click on a creature, player or NPC keeps its attack or greeting; only the
@@ -213,7 +214,12 @@ impl PlayView {
     #[cfg(bevy_shell)]
     pub(crate) fn secondary_click_reserved_for_loot(&self) -> bool {
         let gameplay = &self.preferences().gameplay;
-        gameplay.loot_click == RIGHT_CLICK_LOOT || gameplay.secondary_click_loots_nearby
+        self.right_click_loots() || gameplay.secondary_click_loots_nearby
+    }
+
+    #[cfg(bevy_shell)]
+    fn right_click_loots(&self) -> bool {
+        self.loot_mode(self.preferences().controls.scheme) == RIGHT_CLICK_LOOT
     }
 
     #[cfg(any(test, bevy_shell))]

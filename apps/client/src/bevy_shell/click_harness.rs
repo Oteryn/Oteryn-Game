@@ -246,8 +246,18 @@ impl Client {
     /// Drags from one control and releases over another, on top with the button still held.
     pub fn drag(
         &mut self,
+        from: (&str, impl Fn(&mut App) -> Option<Entity>),
+        to: (&str, impl Fn(&mut App) -> Option<Entity>),
+    ) -> TestResult {
+        self.drag_watched(from, to, |_| Ok(()))
+    }
+
+    /// As `drag`; `watch` sees the client over the target before the release.
+    pub fn drag_watched(
+        &mut self,
         (what, find): (&str, impl Fn(&mut App) -> Option<Entity>),
         (onto, target): (&str, impl Fn(&mut App) -> Option<Entity>),
+        watch: impl FnOnce(&mut App) -> TestResult,
     ) -> TestResult {
         let (_, end) = self.shown(onto, &target)?;
         let from = self.reach(what, find)?;
@@ -258,6 +268,7 @@ impl Client {
         }
         let entity = target(&mut self.app).ok_or_else(|| format!("{onto} vanished"))?;
         self.on_top(onto, entity)?;
+        watch(&mut self.app)?;
         self.button(ButtonState::Released)
     }
 }

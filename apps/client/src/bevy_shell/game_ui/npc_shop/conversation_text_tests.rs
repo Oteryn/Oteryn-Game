@@ -281,11 +281,10 @@ fn native_refusal_dialogue_reaches_the_transcript()
                 .ok_or("widgets")?
                 .conversation
                 .transcript;
-            let text = app.world().get::<Text>(transcript).ok_or("transcript")?;
+            let text = transcript_text(app.world(), transcript);
             assert!(
-                text.0.contains("Talk refused: Move closer to the NPC"),
-                "{}",
-                text.0
+                text.contains("Talk refused: Move closer to the NPC"),
+                "{text}"
             );
             Ok::<(), Error>(())
         })?

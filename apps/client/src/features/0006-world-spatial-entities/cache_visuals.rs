@@ -9,6 +9,10 @@ impl PresentationCache {
         if id == 7535 {
             return Some(Action::Use);
         }
+        #[cfg(test)]
+        if self.fixture_containers.contains(&id) {
+            return Some(Action::Open);
+        }
         let assets = self
             .assets
             .as_ref()?

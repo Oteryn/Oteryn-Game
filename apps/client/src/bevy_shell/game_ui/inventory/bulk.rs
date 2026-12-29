@@ -5,7 +5,7 @@ use bevy::{input_focus::tab_navigation::TabGroup, ui_widgets::ScrollArea};
 use oteryn_client_ui_bevy as source;
 use oteryn_session::container_tree::{ContainerPage, ContainerView};
 #[derive(Resource, Default)]
-pub(super) struct Picker {
+struct Picker {
     next: u64,
     pending: Option<Selection>,
     loading: Option<Transfer>,
@@ -58,33 +58,23 @@ pub(super) fn install(app: &mut App) {
             (escape, project).chain().after(super::view::project),
         );
 }
-// container.qml uses a configuration action in the sidebar header. No item-name/art inference.
-pub(super) fn header(
+/// Makes the menu entry `entity` ask where the contents of `source` go.
+pub(super) fn entry(
     commands: &mut Commands,
-    skins: &Skins,
-    parent: Entity,
+    entity: Entity,
     generation: u64,
     source: &ContainerView,
 ) {
-    if source.browse.is_some() || source.entries.is_empty() {
-        return;
-    }
-    let button = commands
-        .spawn((
-            source::button(skins.buttons.clone(), 80.),
+    commands
+        .entity(entity)
+        .try_insert((
             Name::new("inventory.bulk.open"),
             Open {
                 generation,
                 source: source.clone(),
             },
         ))
-        .observe(open)
-        .id();
-    let caption = commands
-        .spawn(source::button_caption("Move contents…", skins.font.clone()))
-        .id();
-    commands.entity(button).add_child(caption);
-    commands.entity(parent).add_child(button);
+        .observe(open);
 }
 fn allowed(owner: &HostOwner) -> bool {
     owner.phase == crate::bevy_shell::owner::Phase::Playing
@@ -109,7 +99,7 @@ fn open(
     }
 }
 /// Asks where the contents of this container go.
-pub(super) fn begin(
+fn begin(
     owner: &HostOwner,
     ui: &InventoryUi,
     picker: &mut Picker,
@@ -791,8 +781,14 @@ mod tests {
                 (
                     crate::bevy_shell::ui::setup,
                     move |mut commands: Commands, skins: Res<Skins>| {
-                        let parent = commands.spawn(Node::default()).id();
-                        header(&mut commands, &skins, parent, generation, &view);
+                        let button = commands
+                            .spawn(source::button(skins.buttons.clone(), 80.))
+                            .id();
+                        let caption = commands
+                            .spawn(source::button_caption("Move contents…", skins.font.clone()))
+                            .id();
+                        commands.entity(button).add_child(caption);
+                        entry(&mut commands, button, generation, &view);
                     },
                 )
                     .chain(),

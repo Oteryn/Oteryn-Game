@@ -17,6 +17,17 @@ pub(super) fn ctrl(keys: Option<&ButtonInput<KeyCode>>) -> bool {
     keys.is_some_and(|keys| keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]))
 }
 
+/// Whether the active quick-loot list names the item; `None` while either is unknown.
+fn listed(play: &crate::bevy_shell::owner::ActivePlay, definition: Option<u32>) -> Option<bool> {
+    use oteryn_client_ui::quick_loot::QuickLootFilterMode;
+    let panel = play.link.quick_loot_panel();
+    let list = match panel.active_filter_mode? {
+        QuickLootFilterMode::Skip => &panel.skipped,
+        QuickLootFilterMode::Accept => &panel.accepted,
+    };
+    Some(list.contains(&definition?))
+}
+
 fn rows(row: Choice, state: &State, owner: &HostOwner) -> Vec<(Item, Option<Choice>)> {
     let mut rows = Vec::new();
     let Some(panel) = &state.panel else {
@@ -51,18 +62,26 @@ fn rows(row: Choice, state: &State, owner: &HostOwner) -> Vec<(Item, Option<Choi
         let label = caption("Show in Market", "Pokaż na rynku");
         group(&[(StashRowAction::Market, label)]);
     }
-    // A row does not name its item, so whether the list has it is not known here.
     if state.loot_available {
-        group(&[
-            (
-                StashRowAction::LootAdd,
-                caption("Add to Loot List", "Dodaj do listy łupów"),
-            ),
-            (
-                StashRowAction::LootRemove,
-                caption("Remove from Loot List", "Usuń z listy łupów"),
-            ),
-        ]);
+        let add = (
+            StashRowAction::LootAdd,
+            caption("Add to Loot List", "Dodaj do listy łupów"),
+        );
+        let remove = (
+            StashRowAction::LootRemove,
+            caption("Remove from Loot List", "Usuń z listy łupów"),
+        );
+        let definition = crate::play::PlayLink::key_definition(&item.definition_key);
+        // An unknown list or item leaves both to the server.
+        match owner
+            .play
+            .as_ref()
+            .and_then(|play| listed(play, definition))
+        {
+            Some(false) => group(&[add]),
+            Some(true) => group(&[remove]),
+            None => group(&[add, remove]),
+        }
     }
     rows
 }

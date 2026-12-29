@@ -15,8 +15,6 @@ pub(super) mod menu;
 pub(super) mod portrait;
 #[path = "battle/row_widget.rs"]
 mod row_widget;
-#[path = "battle/secure_mode.rs"]
-mod secure_mode;
 #[derive(Component)]
 pub(super) struct RowCaption(EntityRef);
 use super::super::hud_panes::BattleHeader;
@@ -865,11 +863,10 @@ pub(super) fn request_pvp(link: &crate::play::PlayLink, secure: Option<bool>, ex
     ] {
         link.pvp_expert_edit(field, value);
     }
-    let cancel_target = if secure == Some(true) && !state.modes.secure {
-        secure_mode::forbidden_target(&link.battle_panel(), &link.party_skull_panel().icons)
-    } else {
-        None
-    };
+    // Turning secure mode on always ends the attack, whatever its target is.
+    let cancel_target = (secure == Some(true) && !state.modes.secure)
+        .then(|| link.battle_panel().combat.and_then(|combat| combat.target))
+        .flatten();
     link.pvp_expert_request(oteryn_client_ui::pvp_expert::Intent::Apply);
     if let Some(target) = cancel_target {
         // The target may have changed between the click and the mode request.

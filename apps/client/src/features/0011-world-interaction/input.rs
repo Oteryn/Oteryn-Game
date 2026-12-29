@@ -328,18 +328,15 @@ impl PlayView {
     }
 }
 
-/// Every click is sent, also while the server answers the last one; the text of the last answer
-/// stays.
+/// Every click is sent in its turn, also while the server answers the last one; the text of the
+/// last answer stays.
 fn send_world_context(
     mailbox: &mut crate::play::mailbox::Mailbox,
     link: &PlayLink,
     command: Command,
 ) -> bool {
-    if link
-        .commands
-        .send(crate::combat_input::PlayCommand::WorldContext(command))
-        .is_err()
-    {
+    let command = crate::combat_input::PlayCommand::WorldContext(command);
+    if !mailbox.send_in_order(&link.commands, command) {
         return false;
     }
     mailbox.world_context.pending = true;

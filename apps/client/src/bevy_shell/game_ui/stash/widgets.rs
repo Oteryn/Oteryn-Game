@@ -23,6 +23,7 @@ pub(super) fn build(
     state: &State,
     panel: &StashPanel,
     focus: &mut InputFocus,
+    search: Option<Entity>,
 ) -> Entity {
     let overlay = commands
         .spawn((
@@ -107,7 +108,11 @@ pub(super) fn build(
                         commands,
                         skins,
                         root,
-                        format!("{} {}", tr("Withdraw"), panel.rows[*index].definition_key),
+                        format!(
+                            "{} {}",
+                            tr("Withdraw"),
+                            item_facts::key_name(&state.names, &panel.rows[*index].definition_key)
+                        ),
                     );
                 }
                 "Withdraw (Enter)"
@@ -142,6 +147,7 @@ pub(super) fn build(
             ))
             .id();
         commands.entity(root).add_child(field);
+        super::amount::build(commands, skins, root, amount);
         focus.set(field, bevy::input_focus::FocusCause::Navigated);
         label(
             commands,
@@ -160,75 +166,52 @@ pub(super) fn build(
             true,
         );
     } else {
-        let supply = SupplyFilter::parse(&panel.category);
-        let category = if supply.special_label().is_some() {
-            ""
-        } else {
-            &supply.category
-        };
         let top = line(commands, root);
-        for (field, caption, value) in [
-            (Field::Search, "Search", panel.query.as_str()),
-            (Field::Category, "Category", category),
-            (Field::Trader, "Trader", panel.trader.as_str()),
-        ] {
-            let width = if matches!(field, Field::Search) {
-                160.
-            } else {
-                190.
-            };
-            let slot = commands
+        let slot = commands
+            .spawn((
+                ChildOf(top),
+                BackgroundColor(Color::srgb_u8(55, 55, 55)),
+                recessed(),
+                Node {
+                    width: px(160.),
+                    height: px(20.),
+                    border: px(1.).all(),
+                    padding: px(2.).horizontal(),
+                    align_items: AlignItems::Center,
+                    column_gap: px(4.),
+                    ..default()
+                },
+            ))
+            .id();
+        label(commands, skins, slot, "Search");
+        let search = search.unwrap_or_else(|| search_field(commands, skins, &panel.query));
+        commands.entity(slot).add_child(search);
+        let enabled = panel.selected && !panel.pending;
+        for combo in [Combo::Category, Combo::Trader, Combo::Order] {
+            let anchor = commands
                 .spawn((
                     ChildOf(top),
-                    BackgroundColor(Color::srgb_u8(55, 55, 55)),
-                    recessed(),
                     Node {
-                        width: px(width),
+                        width: px(190.),
                         height: px(20.),
-                        border: px(1.).all(),
-                        padding: px(2.).horizontal(),
-                        align_items: AlignItems::Center,
-                        column_gap: px(4.),
                         ..default()
                     },
                 ))
                 .id();
-            label(commands, skins, slot, caption);
-            let mut text = EditableText::new(value);
-            text.max_characters = Some(128);
-            let entity = commands
-                .spawn((
-                    field,
-                    TextInput,
-                    text,
-                    source::font(skins.font.clone(), false),
-                    TextColor(source::TEXT_COLOR),
-                    TextLayout::no_wrap(),
-                    TextCursorStyle::default(),
-                    TabIndex(0),
-                    Node {
-                        flex_grow: 1.,
-                        flex_basis: px(0.),
-                        min_width: px(0.),
-                        height: px(18.),
-                        overflow: Overflow::clip(),
-                        ..default()
-                    },
-                ))
-                .id();
-            commands.entity(slot).add_child(entity);
+            let trigger = button(
+                commands,
+                skins,
+                anchor,
+                state,
+                Kind::Menu(combo),
+                &combo.caption(panel),
+                enabled,
+            );
+            arrow(commands, trigger);
+            if state.selector == Some(combo) && enabled {
+                filters::open(commands, skins, anchor, state, combo, panel);
+            }
         }
-        let enabled = panel.selected && !panel.pending;
-        let caption = tr(supply.special_label().unwrap_or("Show All"));
-        button(
-            commands,
-            skins,
-            top,
-            state,
-            Kind::SupplyMenu,
-            caption,
-            enabled,
-        );
         let content = commands
             .spawn((
                 ChildOf(root),
@@ -247,7 +230,8 @@ pub(super) fn build(
             ))
             .id();
         let filters = line(commands, content);
-        supply_controls(commands, skins, content, filters, state, &supply, enabled);
+        let supply = SupplyFilter::parse(&panel.category);
+        supply_controls(commands, skins, filters, state, &supply, enabled);
         if !panel.carried.is_empty() {
             label(commands, skins, content, "Carried items");
             let carried = commands
@@ -273,12 +257,16 @@ pub(super) fn build(
                     Kind::Stow(row),
                     &format!(
                         "{} {} × {}",
-                        tr("Stow item"),
-                        item.item_definition_ref,
+                        tr("Stow"),
+                        item_facts::label(&state.names, item.item_definition_ref.get()),
                         item.count
                     ),
                     enabled,
                 );
+                let appearance = Some(item.appearance_id).filter(|id| *id != 0).or_else(|| {
+                    crate::play::PlayLink::definition_appearance(item.item_definition_ref.get())
+                });
+                picture_first(commands, entity, appearance);
                 if state
                     .carried_menu
                     .is_some_and(|(selected, _)| selected == row)
@@ -315,29 +303,6 @@ pub(super) fn build(
                 );
             }
         }
-        for (kind, caption) in [
-            (Kind::Filter, "Apply filters".to_owned()),
-            (
-                Kind::Reverse,
-                match (panel.sort, panel.reverse) {
-                    (oteryn_client_ui::stash::Sort::Name, false) => "Name: ascending",
-                    (oteryn_client_ui::stash::Sort::Name, true) => "Name: descending",
-                    (oteryn_client_ui::stash::Sort::Stock, false) => "Quantity: descending",
-                    (oteryn_client_ui::stash::Sort::Stock, true) => "Quantity: ascending",
-                }
-                .into(),
-            ),
-            (
-                Kind::Sort,
-                match panel.sort {
-                    oteryn_client_ui::stash::Sort::Name => "Sort: Name",
-                    oteryn_client_ui::stash::Sort::Stock => "Sort: Stock",
-                }
-                .to_owned(),
-            ),
-        ] {
-            button(commands, skins, filters, state, kind, &caption, enabled);
-        }
         let list = commands
             .spawn((
                 ScrollArea,
@@ -360,16 +325,27 @@ pub(super) fn build(
         }
         for (visible, index) in rows.into_iter().enumerate() {
             let row = &panel.rows[index];
-            // Definition keys are the available names; no appearance binding is sent.
             let entity = button(
                 commands,
                 skins,
                 list,
                 state,
                 Kind::Row(visible),
-                &oteryn_client_ui::stash::row_label(row),
+                &format!(
+                    "{} × {}{}",
+                    item_facts::key_name(&state.names, &row.definition_key),
+                    row.quantity,
+                    if row.migration_required {
+                        tr(" · migration required")
+                    } else {
+                        ""
+                    }
+                ),
                 enabled && row.quantity > 0,
             );
+            let appearance = crate::play::PlayLink::key_definition(&row.definition_key)
+                .and_then(crate::play::PlayLink::definition_appearance);
+            picture_first(commands, entity, appearance);
             commands.entity(entity).observe(menu::open).try_insert((
                 Row(row.handle),
                 TabIndex(0),
@@ -442,7 +418,6 @@ pub(super) fn build(
 fn supply_controls(
     commands: &mut Commands,
     skins: &Skins,
-    root: Entity,
     filters: Entity,
     state: &State,
     supply: &SupplyFilter,
@@ -473,31 +448,57 @@ fn supply_controls(
             commands.entity(entity).try_insert(Checked);
         }
     }
+}
 
-    let menu = line(commands, root);
-    commands.entity(menu).try_insert((
-        SupplyMenu,
-        Node {
-            display: Display::None,
-            column_gap: px(5.),
-            flex_wrap: FlexWrap::Wrap,
-            ..default()
-        },
-    ));
-    for (selection, caption) in [
-        (SupplySelection::ShowAll, "Show All"),
-        (SupplySelection::Delivery, "Show Delivery Items"),
-        (SupplySelection::Imbuement, "Show Imbuement Items"),
-    ] {
-        button(
-            commands,
-            skins,
-            menu,
-            state,
-            Kind::Supply(selection),
-            caption,
-            enabled,
-        );
+fn search_field(commands: &mut Commands, skins: &Skins, value: &str) -> Entity {
+    let mut text = EditableText::new(value);
+    text.max_characters = Some(128);
+    commands
+        .spawn((
+            Search,
+            TextInput,
+            text,
+            source::font(skins.font.clone(), false),
+            TextColor(source::TEXT_COLOR),
+            TextLayout::no_wrap(),
+            TextCursorStyle::default(),
+            TabIndex(0),
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_width: px(0.),
+                height: px(18.),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ))
+        .id()
+}
+
+/// The mark of a button that opens a list.
+fn arrow(commands: &mut Commands, button: Entity) {
+    for i in 0..4 {
+        let line = i as f32;
+        commands.entity(button).with_child((
+            Node {
+                position_type: PositionType::Absolute,
+                right: px(6. + line),
+                top: px(8. + line),
+                width: px(7. - 2. * line),
+                height: px(1.),
+                ..default()
+            },
+            BackgroundColor(source::TEXT_COLOR),
+            Pickable::IGNORE,
+        ));
+    }
+}
+
+/// The picture of the item before the caption of its button.
+fn picture_first(commands: &mut Commands, button: Entity, appearance: Option<u16>) {
+    if let Some(appearance) = appearance {
+        let picture = item_facts::picture(commands, button, appearance, 1, false);
+        commands.entity(button).insert_children(0, &[picture]);
     }
 }
 
@@ -511,7 +512,7 @@ fn label(commands: &mut Commands, skins: &Skins, parent: Entity, value: impl Int
     commands.entity(parent).add_child(text);
 }
 // Every button carries the exact displayed session and projection revision.
-fn button(
+pub(super) fn button(
     commands: &mut Commands,
     skins: &Skins,
     parent: Entity,
@@ -521,16 +522,15 @@ fn button(
     enabled: bool,
 ) -> Entity {
     let width = match kind {
-        Kind::SupplyMenu => 190.,
+        Kind::Menu(_) => 190.,
+        Kind::Pick(..) => 186.,
         Kind::PreviewContainer => 175.,
         Kind::ManageContainers => 140.,
         Kind::Close => 110.,
-        Kind::Previous | Kind::Next | Kind::Refresh | Kind::Filter => 88.,
-        Kind::Market | Kind::Sort => 110.,
-        Kind::Reverse => 145.,
-        Kind::Stow(_) => 143.,
-        Kind::Supply(SupplySelection::ExcludeDelivery | SupplySelection::ExcludeImbuement) => 177.,
-        Kind::Supply(_) => 175.,
+        Kind::Previous | Kind::Next | Kind::Refresh => 88.,
+        Kind::Market => 110.,
+        Kind::Stow(_) => 180.,
+        Kind::Supply(_) => 177.,
         _ => 130.,
     };
     let mut entity = commands.spawn((
@@ -545,12 +545,17 @@ fn button(
         entity.try_insert(InteractionDisabled);
     }
     let entity = entity.observe(activate).id();
-    if matches!(kind, Kind::Row(_)) {
+    if matches!(kind, Kind::Row(_) | Kind::Stow(_)) {
         commands.entity(entity).try_insert(Node {
-            width: percent(100.),
-            min_height: px(28.),
+            width: if matches!(kind, Kind::Row(_)) {
+                percent(100.)
+            } else {
+                px(width)
+            },
+            min_height: px(36.),
             height: Val::Auto,
-            padding: px(4.).all(),
+            padding: px(2.).all(),
+            column_gap: px(6.),
             flex_shrink: 0.,
             align_items: AlignItems::Center,
             ..default()
@@ -587,7 +592,7 @@ fn line(commands: &mut Commands, parent: Entity) -> Entity {
     entity
 }
 
-fn tr(text: &str) -> &str {
+pub(super) fn tr(text: &str) -> &str {
     if !polish() {
         return text;
     }
@@ -603,23 +608,21 @@ fn tr(text: &str) -> &str {
             "Góra/dół: ±10 · PageUp: maksimum · PageDown: minimum"
         }
         "Search" => "Szukaj",
-        "Category" => "Kategoria",
-        "Trader" => "Kupiec",
+        "No Trader Selected" => "Bez kupca",
+        "Sell to" => "Sprzedaje się u:",
+        "Name (A-Z)" => "Nazwa (A-Z)",
+        "Name (Z-A)" => "Nazwa (Z-A)",
+        "Quantity (High to Low)" => "Ilość (malejąco)",
+        "Quantity (Low to High)" => "Ilość (rosnąco)",
+        " · migration required" => " · wymaga migracji",
+        "Stow" => "Odłóż",
         "Carried items" => "Przedmioty w ekwipunku",
-        "Stow item" => "Odłóż",
         "Stow contents" => "Odłóż zawartość",
         "Stow everything in this container?" => "Odłożyć całą zawartość tego pojemnika?",
         "Stow quantity" => "Podaj ilość",
         "Stow stack" => "Odłóż stos",
         "Stow all matching" => "Odłóż wszystkie tego typu",
         "Preview whole container" => "Podgląd pojemnika",
-        "Apply filters" => "Filtruj",
-        "Name: ascending" => "Nazwa rosnąco",
-        "Name: descending" => "Nazwa malejąco",
-        "Quantity: descending" => "Ilość malejąco",
-        "Quantity: ascending" => "Ilość rosnąco",
-        "Sort: Name" => "Sortuj wg nazwy",
-        "Sort: Stock" => "Sortuj wg ilości",
         "No matching items" => "Brak pasujących przedmiotów",
         "Page" => "Strona",
         "Manage Containers" => "Zarządzaj pojemnikami",
@@ -633,6 +636,25 @@ fn tr(text: &str) -> &str {
         "You can’t use stash right now." => "Nie możesz teraz korzystać z magazynu.",
         "You can't use stash right now." => "Nie możesz teraz korzystać z magazynu.",
         "Show All" => "Pokaż wszystko",
+        "Show Ammunition" => "Pokaż amunicję",
+        "Show Amulets" => "Pokaż amulety",
+        "Show Armors" => "Pokaż zbroje",
+        "Show Axes" => "Pokaż topory",
+        "Show Boots" => "Pokaż buty",
+        "Show Clubs" => "Pokaż broń obuchową",
+        "Show Containers" => "Pokaż pojemniki",
+        "Show Distance Weapons" => "Pokaż broń dystansową",
+        "Show Fist Weapons" => "Pokaż broń do walki wręcz",
+        "Show Food" => "Pokaż jedzenie",
+        "Show Helmets/Hats" => "Pokaż hełmy i czapki",
+        "Show Legs" => "Pokaż spodnie",
+        "Show Others" => "Pokaż pozostałe",
+        "Show Potions" => "Pokaż mikstury",
+        "Show Rings" => "Pokaż pierścienie",
+        "Show Runes" => "Pokaż runy",
+        "Show Shields" => "Pokaż tarcze",
+        "Show Swords" => "Pokaż miecze",
+        "Show Wands/Rods" => "Pokaż różdżki i kostury",
         "Show Delivery Items" => "Pokaż przedmioty do dostawy",
         "Show Imbuement Items" => "Pokaż materiały do nasycania",
         "Exclude Delivery Items" => "Ukryj przedmioty do dostawy",

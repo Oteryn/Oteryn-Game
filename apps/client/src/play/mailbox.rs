@@ -13,6 +13,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
+mod action_queue;
 mod activity_scope;
 mod diagonal;
 mod end_state;
@@ -156,6 +157,7 @@ pub(super) struct Mailbox {
     pub(super) world_context: oteryn_client_ui::world_interaction::menu::State,
     pub(super) inventory: oteryn_client_ui::inventory::InventoryPanel,
     pub(super) inventory_shutdown: bool,
+    pub(super) action_queue: action_queue::ActionQueue,
     pub(super) item_movement: oteryn_client_ui::inventory::movement::Movement,
     pub(super) rune_use_selected: bool,
     pub(super) item_count_selected: bool,

@@ -17,20 +17,21 @@ fn control(app: &mut App, kind: Kind) -> Option<Entity> {
         .find_map(|(entity, control)| (control.kind == kind).then_some(entity))
 }
 
-/// The slot rows from the first to the last one.
-fn rows(app: &mut App) -> Vec<String> {
+/// The worn slots of the window: the pictures in each and whether it is the chosen one.
+fn worn(app: &mut App) -> Vec<(Vec<u16>, bool)> {
     let world = app.world_mut();
-    let mut rows: Vec<_> = world
-        .query::<(&Control, &Children)>()
+    let mut cells: Vec<_> = world
+        .query::<(Entity, &Control, Has<Outline>)>()
         .iter(world)
-        .filter_map(|(control, children)| match control.kind {
-            Kind::Select(index) => Some((index, children.first().copied()?)),
+        .filter_map(|(entity, control, chosen)| match control.kind {
+            Kind::Select(index) => Some((index, entity, chosen)),
             _ => None,
         })
         .collect();
-    rows.sort_unstable_by_key(|(index, _)| *index);
-    rows.into_iter()
-        .filter_map(|(_, label)| world.get::<Text>(label).map(|text| text.0.clone()))
+    cells.sort_unstable_by_key(|(index, ..)| *index);
+    cells
+        .into_iter()
+        .map(|(_, entity, chosen)| (item_facts::pictures_in(app, entity), chosen))
         .collect()
 }
 
@@ -54,7 +55,7 @@ fn expect_request(client: &mut Client) -> TestResult {
 }
 
 #[test]
-fn inspecting_a_player_lists_every_worn_slot_of_the_reply() -> TestResult {
+fn inspecting_a_player_shows_every_worn_slot_of_the_reply() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let target = actor(EntityKind::Player, TARGET, "Partner", [101, 100]);
@@ -89,18 +90,25 @@ fn inspecting_a_player_lists_every_worn_slot_of_the_reply() -> TestResult {
             })
             .into();
             response(client.link()?, &equipment)?;
-            client.wait("the equipment list", |app| rows(app).len() == 3)?;
+            client.wait("the equipment list", |app| worn(app).len() == 3)?;
+            // Head, right hand and backpack, each with the picture of its item.
+            let picture = |definition| {
+                crate::play::PlayLink::definition_appearance(definition)
+                    .into_iter()
+                    .collect::<Vec<_>>()
+            };
+            assert!(!picture(41).is_empty(), "the test items have pictures");
             assert_eq!(
-                rows(&mut client.app),
+                worn(&mut client.app),
                 [
-                    "> Slot 1: Steel Helmet ×1",
-                    "Slot 4: Spike Sword ×1",
-                    "Slot 10: Backpack ×1",
+                    (picture(41), true),
+                    (picture(44), false),
+                    (picture(50), false),
                 ]
             );
             assert!(visible(&mut client.app).contains("Inspecting Steel Helmet"));
 
-            client.click_scrolled("the weapon row", |app| control(app, Kind::Select(1)))?;
+            client.click_scrolled("the weapon slot", |app| control(app, Kind::Select(1)))?;
             client.wait("the weapon's own text", |app| {
                 let text = visible(app);
                 text.contains("Inspecting Spike Sword")
@@ -113,7 +121,7 @@ fn inspecting_a_player_lists_every_worn_slot_of_the_reply() -> TestResult {
             expect_request(&mut client)?;
             response(client.link()?, &Reply::refused(6))?;
             client.option_reads("Permission denied")?;
-            assert!(rows(&mut client.app).is_empty(), "no equipment is left");
+            assert!(worn(&mut client.app).is_empty(), "no equipment is left");
         }
         Ok(())
     })

@@ -122,3 +122,35 @@ fn a_minimised_inventory_takes_no_click_where_its_slots_were() -> TestResult {
         Ok(())
     })
 }
+
+/// OTClient keeps `mainpanel_shrink_inventory` and reads it when the game starts.
+#[test]
+fn the_inventory_opens_the_way_the_player_left_it() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[1], |_, _| Ok(()))?;
+        client.click("the minimise button", minimise)?;
+        client.wait("the saved small panel", |app| {
+            app.world()
+                .non_send::<HostOwner>()
+                .settings
+                .preferences
+                .inventory_minimised
+        })?;
+
+        let mut client = Client::new(SIZES[1], |owner, _| {
+            owner.settings.preferences.inventory_minimised = true;
+            Ok(())
+        })?;
+        client.wait("the small panel after the login", |app| {
+            app.world().resource::<EquipmentWidget>().minimised
+        })?;
+        client.click("the maximise button", minimise)?;
+        client.wait("the saved full panel", |app| {
+            !app.world()
+                .non_send::<HostOwner>()
+                .settings
+                .preferences
+                .inventory_minimised
+        })
+    })
+}

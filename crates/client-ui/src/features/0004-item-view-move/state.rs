@@ -17,7 +17,7 @@ pub struct Movement {
 }
 impl Movement {
     pub fn begin(&mut self, item: DragItem) -> bool {
-        if self.pending || self.prompt.is_some() {
+        if self.prompt.is_some() {
             return false;
         }
         self.dragged = Some(item);
@@ -31,9 +31,6 @@ impl Movement {
         let item = self.dragged.take()?;
         self.feedback = None;
         let Some(destination) = destination else {
-            self.feedback = Some(tr!(
-                "Move cancelled: choose inventory, an equipment slot, an open container or map tile"
-            ));
             return None;
         };
         if item.count > 1
@@ -71,7 +68,7 @@ impl Movement {
     pub fn cancel(&mut self) {
         self.dragged = None;
         self.prompt = None;
-        self.feedback = Some(tr!("Move cancelled"));
+        self.feedback = None;
     }
 }
 
@@ -97,7 +94,8 @@ mod tests {
         let request = state.confirm(7).ok_or("count")?;
         assert_eq!((request.source, request.count), (item.handle, Some(7)));
         assert!(state.pending);
-        assert!(!state.begin(item));
+        // The next stack can be taken before the server answers this move.
+        assert!(state.begin(item));
         Ok(())
     }
     #[test]
@@ -134,7 +132,7 @@ mod tests {
             }
         );
         state.cancel();
-        assert_eq!(state.feedback, Some("Move cancelled"));
+        assert_eq!(state.feedback, None);
         Ok(())
     }
     #[test]

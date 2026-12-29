@@ -26,6 +26,7 @@ pub struct SettingsState {
     pending_chat_mode: Option<bool>,
     /// The play session (by its mailbox) whose chat mode was restored, and the mode last seen.
     chat_mode_seen: Option<((usize, u64), oteryn_client_ui::chat::ComposerMode)>,
+    combat_modes_seen: Option<combat_modes::Seen>,
     room_retry: [Option<std::time::Instant>; 8],
     unconfirmed_rooms: [Option<bool>; 8],
     restore_closed_rooms: bool,
@@ -103,6 +104,8 @@ mod chat_context;
 
 #[path = "character_scope.rs"]
 mod character_scope;
+#[path = "combat_modes.rs"]
+mod combat_modes;
 
 #[cfg(test)]
 #[path = "tests/e2e_n05.rs"]

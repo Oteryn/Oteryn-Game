@@ -11,16 +11,20 @@ mod bulk;
 #[cfg(test)]
 mod bulk_tests;
 mod dialogs;
+mod drag_picture;
+mod drop_target;
 mod expiry;
 mod extras;
 #[cfg(test)]
 mod manual_sort_tests;
 mod presentation;
+mod slot_click;
 mod sort_menu;
 #[cfg(test)]
 mod tests;
 mod tooltips;
 mod view;
+mod window_drop;
 mod world_drag;
 pub(in crate::bevy_shell) use world_drag::ItemPointerCapture;
 
@@ -184,9 +188,11 @@ struct InventoryUi {
     pending_amount_confirm: Option<Prompt>,
     dragged: Option<Slot>,
     prompt: Option<Prompt>,
-    /// The amount that the item menu's Stow asks for; its destination is not used.
-    stow: Option<Prompt>,
     ground_source: Option<world_drag::GroundSource>,
+    /// The amount window asks how much of this item to stow.
+    stow: Option<Prompt>,
+    /// Both buttons looked at an item and one of them is still down.
+    looked_with_both: bool,
 }
 impl InventoryUi {
     /// The presentation state of an open container window.
@@ -271,10 +277,17 @@ pub(super) fn install(app: &mut App) {
                 .chain()
                 .after(view::project),
         );
-    app.add_systems(Update, expiry::project.after(view::project));
+    app.add_systems(Update, expiry::project.after(view::project))
+        .add_systems(
+            Update,
+            (drag_picture::picture, drag_picture::borders)
+                .chain()
+                .after(view::project),
+        );
     amount::install(app);
     bulk::install(app);
     world_drag::install(app);
+    app.add_observer(window_drop::drop);
 }
 /// Minimal real state for raw-input caller fixtures; production always installs the full module.
 #[cfg(test)]
@@ -322,6 +335,41 @@ pub(super) fn current_drag_item(
             && item.item_definition_ref == source.item.item_definition_ref
             && item.sub_type == source.item.sub_type
     })
+}
+
+/// The item of a slot, for a window that lets the player point at one.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct ItemUnder<'w, 's> {
+    slots: Query<'w, 's, &'static Slot>,
+    parents: Query<'w, 's, &'static ChildOf>,
+}
+impl ItemUnder<'_, '_> {
+    /// The item of the slot that this entity is or lies in.
+    pub(super) fn handle(
+        &self,
+        entity: Entity,
+        owner: &HostOwner,
+    ) -> Option<oteryn_session::ItemHandle> {
+        let slot = self.slots.get(entity).ok().or_else(|| {
+            self.parents
+                .iter_ancestors(entity)
+                .find_map(|parent| self.slots.get(parent).ok())
+        })?;
+        slot.current(owner)?.map(|item| item.handle)
+    }
+}
+/// The slot that shows this item, for the tests of other windows.
+#[cfg(test)]
+pub(super) fn slot_showing(app: &mut App, handle: oteryn_session::ItemHandle) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &Slot, &ComputedNode)>()
+        .iter(world)
+        .find_map(|(entity, slot, node)| {
+            (slot.item.is_some_and(|item| item.handle == handle)
+                && node.size().cmpgt(Vec2::ZERO).all())
+            .then_some(entity)
+        })
 }
 
 /// Every item this session carries: the backpack, its entries, equipment and open containers.

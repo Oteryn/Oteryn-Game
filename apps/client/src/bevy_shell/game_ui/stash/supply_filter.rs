@@ -1,13 +1,5 @@
-use bevy::prelude::Component;
-
-#[derive(Component)]
-pub(super) struct SupplyMenu;
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum SupplySelection {
-    ShowAll,
-    Delivery,
-    Imbuement,
     ExcludeDelivery,
     ExcludeImbuement,
 }
@@ -38,19 +30,8 @@ impl SupplyFilter {
         filter
     }
 
-    pub(super) fn special_label(&self) -> Option<&'static str> {
-        match self.category.as_str() {
-            value if value.eq_ignore_ascii_case("delivery") => Some("Show Delivery Items"),
-            value if value.eq_ignore_ascii_case("imbuement") => Some("Show Imbuement Items"),
-            _ => None,
-        }
-    }
-
     pub(super) fn select(&mut self, selection: SupplySelection) {
         match selection {
-            SupplySelection::ShowAll => self.category.clear(),
-            SupplySelection::Delivery => self.category = "delivery".into(),
-            SupplySelection::Imbuement => self.category = "imbuement".into(),
             SupplySelection::ExcludeDelivery => self.exclude_delivery = !self.exclude_delivery,
             SupplySelection::ExcludeImbuement => self.exclude_imbuement = !self.exclude_imbuement,
         }

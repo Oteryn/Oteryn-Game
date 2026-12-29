@@ -105,7 +105,7 @@ fn shift_click_looks_at_the_item_in_a_bag_and_in_an_equipment_slot() -> TestResu
             for (scheme, handle, right) in [
                 (MouseScheme::Regular, INNER, false),
                 (MouseScheme::Regular, WEAPON, true),
-                (MouseScheme::Classic, INNER, true),
+                (MouseScheme::Classic, INNER, false),
                 (MouseScheme::LeftSmart, WEAPON, false),
             ] {
                 let mut client = client(size, scheme)?;
@@ -239,6 +239,134 @@ fn open_in_new_window_keeps_the_first_bag_window() -> TestResult {
         );
         client.shown("the item in the first window", |app| holding(app, 7))?;
         client.shown("the item in the second window", |app| holding(app, 30))?;
+        Ok(())
+    })
+}
+
+/// The appearance that the client under test takes for a container.
+fn as_container(client: &mut Client) -> TestResult {
+    let look = entry(INNER, 1)?.appearance_id;
+    client
+        .app
+        .world_mut()
+        .non_send_mut::<HostOwner>()
+        .play
+        .as_mut()
+        .ok_or("play")?
+        .view
+        .fixture_container(look);
+    client.drain();
+    Ok(())
+}
+
+fn context(client: &mut Client) -> TestResult<Action> {
+    client.command("world context", |command| match command {
+        PlayCommand::WorldContext(command) => Some(command.action),
+        _ => None,
+    })
+}
+
+/// `gameinterface.lua:1252,1499`: Ctrl+Shift+click opens the container in a window of its own.
+#[test]
+fn control_shift_click_opens_the_bag_in_a_new_window() -> TestResult {
+    scenario(|| {
+        for scheme in [
+            MouseScheme::Regular,
+            MouseScheme::Classic,
+            MouseScheme::LeftSmart,
+        ] {
+            let mut client = client(SIZES[1], scheme)?;
+            as_container(&mut client)?;
+            client.key(KeyCode::ControlLeft, Key::Control, ButtonState::Pressed)?;
+            client.key(KeyCode::ShiftLeft, Key::Shift, ButtonState::Pressed)?;
+            client.click("the bag in the bag", |app| holding(app, INNER))?;
+            let intent = client.command("container", |command| match command {
+                PlayCommand::ContainerView(intent) => Some(intent),
+                _ => None,
+            })?;
+            assert_eq!(
+                intent,
+                ContainerViewIntent::Open {
+                    handle: INNER.try_into()?,
+                    replace_view: None,
+                },
+                "{scheme:?}"
+            );
+        }
+        Ok(())
+    })
+}
+
+/// `uiitem.lua:165`: both buttons look at the item once, and the second release does nothing.
+#[test]
+fn both_buttons_of_classic_look_at_an_item_once() -> TestResult {
+    scenario(|| {
+        for right_first in [false, true] {
+            let mut client = client(SIZES[1], MouseScheme::Classic)?;
+            client.drain();
+            client.hold_left_past_right("the item", |app| holding(app, INNER), right_first)?;
+            client.release_left()?;
+            assert_eq!(context(&mut client)?, Action::Look);
+            assert_eq!(client.link()?.queued_actions(), 0, "only one look");
+            // The next plain right click uses the item again, after the answer to the look.
+            client.player_right_click("the item", |app| holding(app, INNER))?;
+            assert_eq!(client.link()?.queued_actions(), 1);
+        }
+        Ok(())
+    })
+}
+
+/// `gameinterface.lua:1274`: with looting on the right click, Shift opens and uses instead.
+#[test]
+fn classic_shift_right_click_uses_the_item_while_the_right_click_loots() -> TestResult {
+    scenario(|| {
+        for (loot, wanted) in [(1, Action::Use), (2, Action::Look), (3, Action::Look)] {
+            let mut client = client(SIZES[1], MouseScheme::Classic)?;
+            client
+                .app
+                .world_mut()
+                .non_send_mut::<HostOwner>()
+                .settings
+                .preferences
+                .gameplay
+                .loot_click = loot;
+            client.drain();
+            client.key(KeyCode::ShiftLeft, Key::Shift, ButtonState::Pressed)?;
+            client.player_right_click("the item", |app| holding(app, INNER))?;
+            assert_eq!(context(&mut client)?, wanted, "loot click {loot}");
+        }
+        assert_eq!(
+            crate::play::ReferencePreferences::default()
+                .gameplay
+                .loot_click,
+            1,
+            "OTClient loots with the right click by default"
+        );
+        Ok(())
+    })
+}
+
+/// OTClient has no double click on an item.
+#[test]
+fn a_regular_double_click_on_an_item_does_nothing() -> TestResult {
+    scenario(|| {
+        let mut client = client(SIZES[1], MouseScheme::Regular)?;
+        client.drain();
+        for _ in 0..2 {
+            client.click("the item", |app| holding(app, INNER))?;
+        }
+        for _ in 0..3 {
+            client.app.update();
+        }
+        while let Ok(command) = client.commands.try_recv() {
+            assert!(
+                !matches!(
+                    command,
+                    PlayCommand::WorldContext(_) | PlayCommand::ContainerView(_)
+                ),
+                "the double click sent {command:?}"
+            );
+        }
         Ok(())
     })
 }

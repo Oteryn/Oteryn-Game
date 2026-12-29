@@ -32,6 +32,7 @@ pub(in crate::bevy_shell::game_ui::npc_shop) fn build(
                 ..default()
             },
         ))
+        .observe(history::click)
         .id();
     commands.entity(transcript_parent).add_child(transcript);
     let controls = commands

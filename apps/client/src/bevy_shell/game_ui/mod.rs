@@ -3,6 +3,7 @@ pub(in crate::bevy_shell) mod otui {
     include!(concat!(env!("OUT_DIR"), "/sidebar.rs"));
 }
 mod actions;
+mod amount_slider;
 mod analyser;
 mod bestiary;
 mod bosstiary;
@@ -40,6 +41,7 @@ pub(super) use inventory::ItemPointerCapture;
 #[cfg(test)]
 pub(super) use inventory::initialize_item_pointer_test_state;
 pub(super) mod item_details;
+mod item_facts;
 mod journal;
 pub(super) mod layout;
 #[cfg(test)]
@@ -62,6 +64,7 @@ mod proficiency;
 mod projection;
 pub(super) use projection::project;
 mod quick_loot;
+pub(super) use quick_loot::LootPick;
 #[cfg(test)]
 mod refusal_tests;
 mod reward_wall;

@@ -88,17 +88,24 @@ pub(super) fn keyboard(
         if key.state != bevy::input::ButtonState::Pressed {
             continue;
         }
-        let delta = match key.key_code {
-            KeyCode::ArrowUp | KeyCode::ArrowRight => Some(1),
-            KeyCode::ArrowDown | KeyCode::ArrowLeft => Some(-1),
-            KeyCode::PageUp => Some(10),
-            KeyCode::PageDown => Some(-10),
-            _ => None,
+        // `handleItemInteraction` in OTClient's `gameinterface.lua`; a held key repeats.
+        let step = match key.key_code {
+            KeyCode::ArrowUp | KeyCode::ArrowRight => 1,
+            KeyCode::ArrowDown | KeyCode::ArrowLeft => -1,
+            KeyCode::PageUp => 10,
+            KeyCode::PageDown => -10,
+            _ => 0,
         };
-        if delta.is_some() {
-            change_count(&owner, &mut ui, field.0, delta);
-            // Here and not later: the field also moves its cursor for the key.
-            set_editor(&mut editor, &value(&ui));
+        if step != 0 {
+            let typed = editor.value().to_string();
+            if typed != value(&ui) {
+                set_draft(&owner, &mut ui, field.0, typed);
+            }
+            change_count(&owner, &mut ui, field.0, Some(step));
+            // The key also moved the caret, and `edited` must not bring the old amount back.
+            let raw = value(&ui);
+            set_editor(&mut editor, &raw);
+            editor.pending_edits.clear();
             continue;
         }
         if key.repeat {

@@ -8,6 +8,8 @@ mod action_key_interfaces;
 #[path = "bar_hotkeys.rs"]
 mod bar_hotkeys;
 
+#[path = "combat_modes.rs"]
+mod combat_modes;
 #[path = "contexts.rs"]
 mod contexts;
 #[path = "hud_options.rs"]

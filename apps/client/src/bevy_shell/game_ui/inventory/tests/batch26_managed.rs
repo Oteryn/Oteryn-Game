@@ -10,33 +10,11 @@ use oteryn_session::{
 
 const QUESTION: &str = "Move 9 stacks to managed destinations? Includes nested contents.";
 
-/// The Move contents button of the window that shows this item.
-fn move_contents_of(app: &mut App, item: u64) -> Option<Entity> {
-    let mut above = cell(app, item);
-    while let Some(entity) = above {
-        let world = app.world();
-        let mut open = vec![entity];
-        while let Some(entity) = open.pop() {
-            if world
-                .get::<Name>(entity)
-                .is_some_and(|name| name.as_str() == "inventory.bulk.open")
-            {
-                return Some(entity);
-            }
-            if let Some(children) = world.get::<Children>(entity) {
-                open.extend(children.iter());
-            }
-        }
-        above = world.get::<ChildOf>(entity).map(ChildOf::parent);
-    }
-    None
-}
-
 /// Asks for the managed move of the bag; returns the number of the preview command.
 fn preview(live: &mut Live) -> TestResult<u64> {
-    let find = |app: &mut App| move_contents_of(app, 21);
-    live.client.scroll_sidebar_to("Move contents", find)?;
-    live.client.click("Move contents", find)?;
+    open_menu(live, 5)?;
+    live.client
+        .click("Move contents", |app| named(app, "inventory.bulk.open"))?;
     press(live, "Managed destinations")?;
     let (id, payload) = live.request(COMMAND_TYPE_MANAGED_CONTAINER_MOVE)?;
     let wanted = Request::Preview {

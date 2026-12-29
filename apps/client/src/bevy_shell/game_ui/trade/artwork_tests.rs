@@ -215,7 +215,8 @@ async fn exercise_trade_artwork() -> TestResult {
     app.update();
     assert_eq!(session.player_trade_state().as_ref(), Some(&updated));
     assert_projection(&app, &updated);
-    rendered_row(&mut app, Kind::Inspect(true, 0))?;
+    // The offered item is the first of its contents and shows once.
+    assert!(control(&mut app, Kind::Inspect(true, 0)).is_err());
     let offer = rendered_row(&mut app, Kind::Look(true))?;
     app.world_mut().trigger(Activate { entity: offer });
     let PlayCommand::PlayerTrade(command) = commands.try_recv()? else {

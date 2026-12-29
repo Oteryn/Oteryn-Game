@@ -24,7 +24,7 @@ fn browse_pagination_uses_server_indexes_and_rejects_stale_page_buttons() -> Res
     });
     replace_views(&outbox, page_views.clone());
     app.update();
-    assert!(has_text(&mut app, "Browse Field (30/61)"));
+    assert!(has_text(&mut app, "Browse Field"));
     assert!(has_text(&mut app, "Page 2 of 3"));
     // Change the authoritative page while its old Previous control still exists.
     page_views.views[0].browse.as_mut().ok_or("browse")?.index = 0;
@@ -150,7 +150,7 @@ fn browse_field_close_removes_window_and_previous_status() -> Result {
         };
         push(2, field.clone());
         app.update();
-        assert!(has_text(&mut app, "Browse Field (2/31)"));
+        assert!(has_text(&mut app, "Browse Field"));
         assert!(has_text(&mut app, "Opened"));
         if message == "The server refused the field action." {
             click(&mut app, "inventory.container.0.next")?;
@@ -192,7 +192,7 @@ fn browse_field_close_removes_window_and_previous_status() -> Result {
         field.views.remove(0);
         push(4, field);
         app.update();
-        assert!(!has_text(&mut app, "Browse Field (2/31)"));
+        assert!(click(&mut app, "inventory.container.0.close").is_err());
         assert!(has_text(&mut app, "Closed"));
         assert!(!has_text(&mut app, message), "{message} survived close");
     }
@@ -271,7 +271,7 @@ fn browse_field_close_preserves_other_fields_stale_result() -> Result {
     })]);
     app.update();
 
-    assert!(has_text(&mut app, "Browse Field (0/61)"));
+    assert!(has_text(&mut app, "Browse Field"));
     assert!(has_text(&mut app, "Container is no longer visible"));
     Ok(())
 }

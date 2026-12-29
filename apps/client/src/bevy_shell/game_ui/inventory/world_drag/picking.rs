@@ -318,8 +318,28 @@ impl DropCapture<'_, '_> {
             return true;
         }
         if !matches!(source(event.original_event_target(),&self.tree),Some((Source::Carried(current),_))if current==target)
-            || self.release_point(event, owner).is_none()
         {
+            return false;
+        }
+        self.window(event, owner, target)
+    }
+    /// The release at `position` of the window in physical pixels.
+    pub(in crate::bevy_shell::game_ui::inventory) fn physical(&self, position: Vec2) -> Vec2 {
+        self.windows
+            .single()
+            .map_or(position, |(_, window)| position * window.scale_factor())
+    }
+    /// Binds a release that `target` takes although the pointer is beside it.
+    pub(in crate::bevy_shell::game_ui::inventory) fn window(
+        &mut self,
+        event: &On<PointerDragDrop>,
+        owner: &HostOwner,
+        target: Slot,
+    ) -> bool {
+        if self.gesture.is_none() {
+            return true;
+        }
+        if self.release_point(event, owner).is_none() {
             return false;
         }
         if matches!(target.destination, Some(ItemMoveDestination::Ground(_)))

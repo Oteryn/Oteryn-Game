@@ -2,6 +2,65 @@
 use super::*;
 use oteryn_client_ui::container_tree::pages::PageAction;
 
+/// The places of the weapon and the shield among the equipment slots.
+const WEAPON: usize = 4;
+const SHIELD: usize = 5;
+
+/// `onFreeCapacityChange`: thousands of ounces from 100000, whole ounces from 1000, tenths
+/// from 100 and hundredths below; `free` counts hundredths.
+fn free_capacity(free: u32) -> String {
+    let decimals = |parts: u32, digits: usize| {
+        let base = 10_u32.pow(u32::try_from(digits).unwrap_or(0));
+        let text = format!("{}.{:0digits$}", parts / base, parts % base);
+        text.trim_end_matches('0').trim_end_matches('.').to_owned()
+    };
+    match free {
+        10_000_000.. => format!("{}k", (free / 100_000).min(9999)),
+        100_000.. => (free / 100).to_string(),
+        10_000.. => decimals(free / 10, 1),
+        _ => decimals(free, 2),
+    }
+}
+
+/// The weapon a monk holds in both hands: a faint mirrored picture, never an item to take.
+#[derive(Component)]
+pub(in crate::bevy_shell::game_ui::inventory) struct Mirrored;
+
+fn mirror(commands: &mut Commands, cell: Entity, item: ItemEntry) {
+    let icon = commands
+        .spawn((
+            Mirrored,
+            ItemIcon(item),
+            ImageNode {
+                color: Color::NONE,
+                ..default()
+            },
+            Node {
+                position_type: PositionType::Absolute,
+                width: px(32.),
+                height: px(32.),
+                ..default()
+            },
+            bevy::ui::UiTransform::from_scale(Vec2::new(-1., 1.)),
+            Pickable::IGNORE,
+        ))
+        .id();
+    // Half of the slot's own colour over the picture shows it at half opacity.
+    let veil = commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100.),
+                height: percent(100.),
+                ..default()
+            },
+            BackgroundColor(Color::srgba_u8(66, 66, 65, 128)),
+            Pickable::IGNORE,
+        ))
+        .id();
+    commands.entity(cell).add_children(&[icon, veil]);
+}
+
 pub(super) fn equipment_grid(
     commands: &mut Commands,
     skins: &Skins,
@@ -14,7 +73,7 @@ pub(super) fn equipment_grid(
     let cap = snapshot
         .inventory
         .capacity
-        .map_or_else(|| "—".to_owned(), |capacity| capacity.free_oz().to_string());
+        .map_or_else(|| "—".to_owned(), |capacity| free_capacity(capacity.free));
     let minimised = snapshot.widget.minimised;
     let size = if minimised { MINIMISED } else { EQUIPMENT };
     let area = commands
@@ -170,6 +229,13 @@ pub(super) fn equipment_grid(
             commands
                 .entity(cell)
                 .try_insert(super::super::expiry::EquipmentCell);
+            if index == SHIELD
+                && snapshot.monk
+                && slot.item.is_none()
+                && let Some(weapon) = snapshot.slots.get(WEAPON).and_then(|slot| slot.item)
+            {
+                mirror(commands, cell, weapon);
+            }
         }
         if let Some((caption, value)) = stat {
             stat_box(
@@ -277,24 +343,30 @@ pub(super) fn grid(
         );
     }
     if location == Location::Inventory {
-        // Empty wells are decorative until the server supplies a real container capacity.
-        // Never send a manual sort request for an unreported index.
+        // The backpack's size is unknown until it is opened: an empty well takes a drop for the
+        // backpack, never for a slot the server has not reported.
         let visible = capacity.div_ceil(COLUMNS).max(BACKPACK_ROWS) * COLUMNS;
+        let destination = match destination {
+            Some(ItemMoveDestination::Container(handle, _)) => {
+                Some(ItemMoveDestination::Container(handle, None))
+            }
+            destination => destination,
+        };
         for _ in capacity..visible {
-            let well = commands
-                .spawn((
-                    Name::new("Backpack well"),
-                    source::frame(skins.inset.clone(), [1.; 4]),
-                    BackgroundColor(Color::srgb_u8(66, 66, 65)),
-                    Node {
-                        width: px(CELL),
-                        height: px(CELL),
-                        ..default()
-                    },
-                    Pickable::IGNORE,
-                ))
-                .id();
-            commands.entity(grid).add_child(well);
+            let well = slot_node(
+                commands,
+                skins,
+                grid,
+                Slot {
+                    generation,
+                    location,
+                    item: None,
+                    destination,
+                },
+                selection,
+                None,
+            );
+            commands.entity(well).try_insert(Name::new("Backpack well"));
         }
     }
 }
@@ -326,9 +398,10 @@ pub(super) fn slot_node(
                 ..default()
             },
             BorderColor::all(if selected { Color::WHITE } else { Color::NONE }),
+            bevy::picking::hover::Hovered::default(),
         ))
         .observe(actions::select)
-        .observe(actions::click)
+        .observe(slot_click::click)
         .observe(actions::drag_start)
         .observe(actions::drag_drop)
         .id();
@@ -365,46 +438,120 @@ pub(super) fn slot_node(
     entity
 }
 
-pub(super) fn container(
+/// How many slots the window of `view` shows.
+pub(super) fn shown_slots(
+    view: &oteryn_session::container_tree::ContainerView,
+    snapshot: &Snapshot,
+) -> usize {
+    let page = snapshot.containers.page(view);
+    usize::from(page.map_or(view.capacity, |page| page.page_size.min(view.capacity)))
+        .max(snapshot.containers.visible_rows(view).len())
+}
+/// A row inside a pane part that goes away with the next projection.
+fn part_row(commands: &mut Commands, parent: Entity) -> Entity {
+    let row = commands
+        .spawn((
+            Projection,
+            Node {
+                column_gap: px(2.),
+                align_items: AlignItems::Center,
+                flex_shrink: 0.,
+                ..default()
+            },
+            Pickable::IGNORE,
+        ))
+        .id();
+    commands.entity(parent).add_child(row);
+    row
+}
+/// The slots, centred in the window.
+fn part_body(commands: &mut Commands, parent: Entity) -> Entity {
+    let body = commands
+        .spawn((
+            Projection,
+            Node {
+                width: percent(100.),
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
+        .id();
+    commands.entity(parent).add_child(body);
+    body
+}
+fn title_button(
     commands: &mut Commands,
     skins: &Skins,
     parent: Entity,
+    name: String,
+    key: &'static str,
+    bundle: impl Bundle,
+) -> Entity {
+    let button = super::super::super::art::fixed(commands, &skins.font, key, Vec2::splat(12.));
+    commands
+        .entity(button)
+        .try_insert((Name::new(name), Button, bundle));
+    commands.entity(parent).add_child(button);
+    button
+}
+/// The container's own picture, or the badge when the client has not seen its item.
+fn title_picture(commands: &mut Commands, skins: &Skins, parent: Entity, item: Option<ItemEntry>) {
+    let row = part_row(commands, parent);
+    let picture = match item {
+        Some(item) => commands
+            .spawn((
+                ItemIcon(item),
+                ImageNode {
+                    color: Color::NONE,
+                    ..default()
+                },
+                Node {
+                    width: px(12.),
+                    height: px(12.),
+                    ..default()
+                },
+            ))
+            .id(),
+        None => super::super::super::art::fixed(
+            commands,
+            &skins.font,
+            "widget-container",
+            Vec2::splat(12.),
+        ),
+    };
+    commands.entity(picture).try_insert(Pickable::IGNORE);
+    commands.entity(row).add_child(picture);
+}
+
+/// Fills the window of one open container (`containers.lua` `onContainerOpen`).
+pub(super) fn container(
+    commands: &mut Commands,
+    skins: &Skins,
+    panes: &mut Panes,
     view: &oteryn_session::container_tree::ContainerView,
     snapshot: &Snapshot,
     scene: &crate::scene::Scene,
 ) {
+    let id = view.view_id;
+    let (Some(icon), Some(tools), Some(close), Some(content), Some(pages)) = (
+        panes.part(id, Part::Icon),
+        panes.part(id, Part::Tools),
+        panes.part(id, Part::Close),
+        panes.part(id, Part::Content),
+        panes.part(id, Part::Pages),
+    ) else {
+        return;
+    };
     let page = snapshot.containers.page(view);
-    let needs_refresh = snapshot.containers.page_needs_refresh(view.view_id);
-    let title = if let Some(page) = view.browse {
-        format!("Browse Field ({}/{})", view.entries.len(), page.total)
-    } else {
-        let name = snapshot
-            .windows
-            .get(&view.view_id)
-            .and_then(|window| window.name.as_deref());
-        let fallback = format!("Container #{}", view.view_id + 1);
-        let name = name.unwrap_or(&fallback);
-        if needs_refresh {
-            name.to_owned()
-        } else {
-            let total = page.map_or(view.entries.len(), |page| usize::from(page.total));
-            format!("{name} ({total}/{})", view.capacity)
-        }
-    };
-    let panel = if snapshot.manual_sort && view.browse.is_none() {
-        // Tibia Global renders container names orange while Manual Sort Mode is on.
-        let [r, g, b] = oteryn_client_ui::container_manual_sort::ACTIVE_TITLE_RGB;
-        titled_panel(commands, skins, parent, &title, Color::srgb_u8(r, g, b))
-    } else {
-        panel(commands, skins, parent, &title)
-    };
-    let row = commands
-        .spawn(Node {
-            column_gap: px(3.),
-            ..default()
-        })
-        .id();
-    commands.entity(panel).add_child(row);
+    let needs_refresh = snapshot.containers.page_needs_refresh(id);
+    let window = snapshot.windows.get(&id);
+    panes.title(
+        id,
+        presentation::title(view, window),
+        snapshot.manual_sort && view.browse.is_none(),
+    );
+    title_picture(commands, skins, icon, window.and_then(|window| window.item));
     // A carried top-level container has no Up; one lying on the ground opens its tile's browse field.
     let carried = snapshot
         .inventory
@@ -421,104 +568,89 @@ pub(super) fn container(
     let up = if view.parent_handle.is_some() {
         Some(Control::Up {
             generation: snapshot.generation,
-            view: view.view_id,
+            view: id,
             handle: view.container_handle,
         })
     } else if snapshot.browse && view.browse.is_none() && !carried {
         Some(Control::GroundUp {
             generation: snapshot.generation,
-            view: view.view_id,
+            view: id,
             handle: view.container_handle,
         })
     } else {
         None
     };
-    // Up, Close, Sort and Move contents share the 162 px inside a docked container window.
-    if let Some(up) = up {
-        button(commands, skins, row, "Up", up, 16.);
+    let row = part_row(commands, tools);
+    if view.browse.is_none() {
+        let menu = title_button(
+            commands,
+            skins,
+            row,
+            format!("inventory.container.{id}.menu"),
+            "widget-menu",
+            sort_menu::Launch {
+                generation: snapshot.generation,
+                view: id,
+                handle: view.container_handle,
+            },
+        );
+        commands.entity(menu).observe(sort_menu::open);
     }
-    button(
+    if let Some(up) = up {
+        let up = title_button(
+            commands,
+            skins,
+            row,
+            format!("inventory.container.{id}.up"),
+            "widget-up",
+            up,
+        );
+        commands.entity(up).observe(super::super::activate);
+    }
+    let row = part_row(commands, close);
+    let close = title_button(
         commands,
         skins,
         row,
-        "Close",
+        format!("inventory.container.{id}.close"),
+        "widget-close",
         Control::Close {
             generation: snapshot.generation,
-            view: view.view_id,
+            view: id,
             handle: view.container_handle,
         },
-        30.,
     );
-    if view.browse.is_none() {
-        let sort = commands
-            .spawn((
-                source::button(skins.buttons.clone(), 24.),
-                super::super::sort_menu::Launch {
-                    generation: snapshot.generation,
-                    view: view.view_id,
-                    handle: view.container_handle,
-                },
-            ))
-            .observe(super::super::sort_menu::open)
-            .id();
-        if !snapshot.sort_available {
-            commands
-                .entity(sort)
-                .try_insert(bevy::ui::InteractionDisabled);
-        }
-        let caption = commands
-            .spawn(source::button_caption("Sort", skins.font.clone()))
-            .id();
-        commands.entity(sort).add_child(caption);
-        commands.entity(row).add_child(sort);
-    }
-    super::super::bulk::header(commands, skins, row, snapshot.generation, view);
+    commands.entity(close).observe(super::super::activate);
+    let row = part_row(commands, pages);
     if let Some(page) = page {
         page_controls(
             commands,
             skins,
-            panel,
+            row,
             snapshot.generation,
             view,
             page,
             needs_refresh,
         );
+    } else if let Some(page) = view.browse {
+        presentation::browse_pages(commands, skins, row, snapshot.generation, view, page);
     }
-    let body = presentation::body(
-        commands,
-        skins,
-        panel,
-        snapshot.generation,
-        view,
-        snapshot.windows.get(&view.view_id),
-        snapshot.manual_sort,
-    );
-    commands.entity(body).try_insert(presentation::Body(
-        view.view_id,
-        view.container_handle,
-        presentation::page_offset(&snapshot.containers, view),
-    ));
     let mut entries = snapshot.containers.visible_rows(view).to_vec();
-    if !snapshot.manual_sort
-        && snapshot
-            .windows
-            .get(&view.view_id)
-            .is_some_and(|window| window.containers_first)
-    {
+    if !snapshot.manual_sort && window.is_some_and(|window| window.containers_first) {
         entries.sort_by_key(|item| scene.container_flag(item.appearance_id) != Some(true));
     }
+    let body = part_body(commands, content);
     grid(
         commands,
         skins,
         body,
         snapshot.generation,
         Location::Container {
-            view: view.view_id,
+            view: id,
             handle: view.container_handle,
         },
         &entries,
-        usize::from(page.map_or(view.capacity, |page| page.page_size.min(view.capacity)))
-            .max(entries.len()),
+        shown_slots(view, snapshot),
         (!needs_refresh).then_some(ItemMoveDestination::Container(
             view.container_handle,
             page.map(|page| u32::from(page.offset)),
@@ -527,34 +659,38 @@ pub(super) fn container(
     );
 }
 
-pub(super) fn corpse(commands: &mut Commands, skins: &Skins, parent: Entity, snapshot: &Snapshot) {
-    let Some(corpse) = snapshot.containers.corpse() else {
-        return;
-    };
-    let Some(handle) = corpse.container_handle else {
-        return;
-    };
-    let panel = panel(
+/// The opened corpse has a window of its own; the server takes no items into it.
+pub(super) fn corpse(
+    commands: &mut Commands,
+    skins: &Skins,
+    panes: &mut Panes,
+    snapshot: &Snapshot,
+) -> Option<Shape> {
+    let corpse = snapshot.containers.corpse()?;
+    let handle = corpse.container_handle?;
+    let icon = panes.part(CORPSE, Part::Icon)?;
+    let close = panes.part(CORPSE, Part::Close)?;
+    let content = panes.part(CORPSE, Part::Content)?;
+    panes.title(CORPSE, "Corpse".into(), false);
+    title_picture(commands, skins, icon, None);
+    let row = part_row(commands, close);
+    let close = title_button(
         commands,
         skins,
-        parent,
-        &format!("Corpse ({})", corpse.entries.len()),
-    );
-    button(
-        commands,
-        skins,
-        panel,
-        "Close",
+        row,
+        "inventory.corpse.close".into(),
+        "widget-close",
         Control::CloseCorpse {
             generation: snapshot.generation,
             handle,
         },
-        42.,
     );
+    commands.entity(close).observe(super::super::activate);
+    let body = part_body(commands, content);
     grid(
         commands,
         skins,
-        panel,
+        body,
         snapshot.generation,
         Location::Corpse(handle),
         &corpse.entries,
@@ -562,6 +698,8 @@ pub(super) fn corpse(commands: &mut Commands, skins: &Skins, parent: Entity, sna
         None,
         snapshot.selection,
     );
+    let rows = super::rows(corpse.entries.len());
+    Some(Shape { filled: rows, rows })
 }
 
 #[derive(Component)]
@@ -576,20 +714,12 @@ struct PageButton {
 fn page_controls(
     commands: &mut Commands,
     skins: &Skins,
-    parent: Entity,
+    row: Entity,
     generation: u64,
     view: &oteryn_session::container_tree::ContainerView,
     page: oteryn_session::container_tree::ContainerPage,
     needs_refresh: bool,
 ) {
-    let row = commands
-        .spawn(Node {
-            align_items: AlignItems::Center,
-            column_gap: px(3.),
-            ..default()
-        })
-        .id();
-    commands.entity(parent).add_child(row);
     let width = u16::from(page.page_size);
     if !needs_refresh {
         let count = page.total.div_ceil(width).max(1);
@@ -597,7 +727,7 @@ fn page_controls(
             commands,
             skins,
             row,
-            &format!("Page {}/{}", page.offset / width + 1, count),
+            &format!("Page {} of {}", page.offset / width + 1, count),
         );
     }
     for (action, available, name, caption, button_width) in [

@@ -22,6 +22,8 @@ use oteryn_session::{
 };
 
 mod batch32_right_click;
+mod batch34_goods;
+mod batch34_talk;
 mod menus;
 
 const NPC: EntityRef = EntityRef {

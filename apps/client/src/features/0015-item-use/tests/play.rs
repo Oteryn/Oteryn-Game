@@ -67,6 +67,10 @@ fn a_use_with_click_goes_out_before_the_answer_to_the_last_click() -> Result<(),
             if command.action == Action::UseOn(source)
     ));
     assert!(!link.use_with_armed());
+    assert!(
+        link.world_context_feedback()
+            .is_some_and(|text| text.contains("waiting"))
+    );
     Ok(())
 }
 

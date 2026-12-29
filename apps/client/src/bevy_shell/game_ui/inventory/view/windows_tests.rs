@@ -440,10 +440,7 @@ fn review_3557_bulk_action_stays_visible_across_container_pages() -> Result<(), 
         };
         let tail = views.views[0].entries[12];
         let (mut app, mut peer, task) = fixture(&[606], &Default::default(), &views).await?;
-        assert!(
-            page_button(&mut app, "inventory.bulk.open").is_some(),
-            "first page"
-        );
+        assert!(offers_move_contents(&mut app)?, "first page");
         let next = page_button(&mut app, "inventory.container.page.next").ok_or("Next page")?;
         app.world_mut().trigger(Activate { entity: next });
         command(&mut peer, 6375, &[4, 12, 0, 12]).await?;
@@ -464,10 +461,7 @@ fn review_3557_bulk_action_stays_visible_across_container_pages() -> Result<(), 
         )
         .await?;
         until(&mut app, |app| slot(app, tail).is_some()).await?;
-        assert!(
-            page_button(&mut app, "inventory.bulk.open").is_some(),
-            "second page"
-        );
+        assert!(offers_move_contents(&mut app)?, "second page");
         task.abort();
         Ok(())
     })
@@ -489,7 +483,7 @@ fn move_contents_after_seek_sends_every_stack_in_the_container() -> Result<(), E
         views.views[0].entries = vec![tail];
         send_page(&mut peer, 1, 1, 1, 12, 12, &views).await?;
         until(&mut app, |app| slot(app, tail).is_some()).await?;
-        activate_named(&mut app, "inventory.bulk.open")?;
+        move_contents(&mut app)?;
         app.update();
         activate_named(&mut app, "inventory.bulk.destination")?;
 
@@ -671,12 +665,7 @@ fn rate_limited_background_seek_retries_without_staling_the_unchanged_bag() -> R
         .await?;
         wait_for_page_result(&mut app).await?;
         let feedback = "Container page request refused. Retrying…";
-        assert!(
-            app.world_mut()
-                .query::<&Text>()
-                .iter(app.world())
-                .any(|text| text.0 == feedback)
-        );
+        assert_eq!(play_link(&app)?.container_panel().feedback, Some(feedback));
         let stayed_fresh = !play_link(&app)?.container_panel().page_needs_refresh(4);
         let retry = tokio::time::timeout(Duration::from_secs(2), poll_frame(&mut app, &mut peer))
             .await
@@ -757,6 +746,25 @@ fn activate_named(app: &mut App, name: &str) -> Result<(), Error> {
     let entity = page_button(app, name).ok_or_else(|| format!("missing button {name}"))?;
     app.world_mut().trigger(Activate { entity });
     Ok(())
+}
+
+/// Chooses "Move Contents ..." in the menu of the first bag's window.
+fn move_contents(app: &mut App) -> Result<(), Error> {
+    activate_named(app, "inventory.container.4.menu")?;
+    app.update();
+    activate_named(app, "inventory.bulk.open")
+}
+fn offers_move_contents(app: &mut App) -> Result<bool, Error> {
+    activate_named(app, "inventory.container.4.menu")?;
+    app.update();
+    let offered = page_button(app, "inventory.bulk.open").is_some();
+    let world = app.world_mut();
+    let layer = world
+        .query_filtered::<Entity, With<crate::bevy_shell::game_ui::hud_panes::context_menu::CursorAnchor>>()
+        .single(world)?;
+    world.despawn(layer);
+    app.update();
+    Ok(offered)
 }
 
 async fn send_page(

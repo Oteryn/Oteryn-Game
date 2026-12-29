@@ -1,6 +1,6 @@
 //! The modular dock: the sidebar modules are saved per character, follow Reset window layout
 //! and take their zoom from the shared window layer (`module.*` window ids).
-use super::{Dock, Entry, MAX_CONTENT, MIN_CONTENT, SidebarWidgets, Widget};
+use super::{Dock, Entry, SidebarWidgets, Widget};
 use crate::bevy_shell::{
     owner::HostOwner,
     ui::window_layout::{LayoutReset, WindowLayouts},
@@ -22,6 +22,7 @@ impl Widget {
             Self::Skills => "module.skills",
             Self::Vip => "module.vip",
             Self::AnalyticsSelector => "module.analytics_selector",
+            Self::Container(view) => super::containers::window_id(view),
         }
     }
     fn from_window_id(id: &str) -> Option<Self> {
@@ -47,6 +48,10 @@ struct SavedEntry {
     height: Option<f32>,
     #[serde(default)]
     floating: bool,
+    #[serde(default)]
+    placed: bool,
+    #[serde(default)]
+    locked: bool,
 }
 #[derive(Serialize, Deserialize)]
 struct Saved {
@@ -70,6 +75,8 @@ impl Default for SidebarWidgets {
                     minimised: false,
                     height: widget.content_height(),
                     floating: false,
+                    placed: false,
+                    locked: false,
                 })
                 .collect(),
             left: false,
@@ -92,6 +99,22 @@ impl PartialEq for SidebarWidgets {
 }
 
 impl SidebarWidgets {
+    /// Whether the player left every fixed module in its default place, with or without the second
+    /// right sidebar. The first place of a container window is not a choice of the player.
+    fn pristine(&self, extra: bool) -> bool {
+        let fixed = |entries: &[Entry]| {
+            entries
+                .iter()
+                .filter(|entry| !matches!(entry.widget, Widget::Container(_)))
+                .copied()
+                .collect::<Vec<_>>()
+        };
+        let default = Self::default();
+        fixed(&self.entries) == fixed(&default.entries)
+            && !self.left
+            && self.extra == extra
+            && self.floating.is_empty()
+    }
     /// A missing file is the character's first start: the Global default dock.
     pub(in crate::bevy_shell) fn load(path: &Path) -> io::Result<Self> {
         let Some(revision) = read_revision(path)? else {
@@ -120,6 +143,7 @@ impl SidebarWidgets {
                 Dock::Extra if !saved.extra => Dock::Right,
                 dock => dock,
             };
+            let (low, high) = widget.range(None);
             entries.push(Entry {
                 widget,
                 dock,
@@ -128,9 +152,11 @@ impl SidebarWidgets {
                 height: saved_entry
                     .height
                     .filter(|height| height.is_finite())
-                    .map(|height| height.clamp(MIN_CONTENT, MAX_CONTENT))
+                    .map(|height| height.clamp(low, high))
                     .or(widget.content_height()),
                 floating: saved_entry.floating,
+                placed: saved_entry.placed,
+                locked: saved_entry.locked,
             });
         }
         let defaults = Self::default();
@@ -228,6 +254,12 @@ impl SidebarWidgets {
             if edit.floating != previous.floating {
                 active.floating = edit.floating;
             }
+            if edit.placed != previous.placed {
+                active.placed = edit.placed;
+            }
+            if edit.locked != previous.locked {
+                active.locked = edit.locked;
+            }
         }
         let placements = edited
             .placements
@@ -255,6 +287,8 @@ impl SidebarWidgets {
                     minimised: entry.minimised,
                     height: entry.height,
                     floating: entry.floating,
+                    placed: entry.placed,
+                    locked: entry.locked,
                 })
                 .collect(),
             floating: self.floating.iter().map(|id| (*id).into()).collect(),
@@ -386,12 +420,8 @@ impl Persistence {
 /// has room for it. The second right sidebar, which such a screen used to start with, goes when
 /// the player left it empty and changed nothing else.
 fn wide_layout(mut snapshot: SidebarWidgets, width: f32) -> SidebarWidgets {
-    let first = snapshot.saved_revision.is_none() && snapshot == SidebarWidgets::default();
-    let former = snapshot
-        == SidebarWidgets {
-            extra: true,
-            ..default()
-        };
+    let first = snapshot.saved_revision.is_none() && snapshot.pristine(false);
+    let former = snapshot.pristine(true);
     if width >= 1600. && (first || former) {
         snapshot.left = true;
         snapshot.extra = false;
@@ -449,7 +479,7 @@ pub(super) fn persist(
             .single()
             .is_ok_and(|w| w.width() / scale.as_deref().map_or(1., |s| s.0.max(0.01)) >= 1600.)
         && !state.user_layout
-        && *widgets == SidebarWidgets::default()
+        && widgets.pristine()
     {
         widgets.left = true;
     }
@@ -576,6 +606,7 @@ mod staging_tests {
             .entries
             .into_iter()
             .map(|e| e.widget)
+            .filter(|widget| !matches!(widget, Container(_)))
             .collect();
         assert_eq!(
             order,

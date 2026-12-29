@@ -546,6 +546,15 @@ fn an_existing_outgoing_offer_cannot_be_replaced_through_the_picker() -> TestRes
     update(&outbox, offered);
     app.update();
     assert!(control(&mut app, Kind::Offer).is_err());
+    // Accept shows, but waits for the offer of the partner.
+    let accept = control(&mut app, Kind::Accept)?;
+    assert!(
+        app.world()
+            .get::<bevy::ui::InteractionDisabled>(accept)
+            .is_some()
+    );
+    app.world_mut().trigger(Activate { entity: accept });
+    assert!(commands.try_recv().is_err());
     let cancel = control(&mut app, Kind::Cancel)?;
     app.world_mut().trigger(Activate { entity: cancel });
     let PlayCommand::PlayerTrade(command) = commands.try_recv()? else {
@@ -556,16 +565,10 @@ fn an_existing_outgoing_offer_cannot_be_replaced_through_the_picker() -> TestRes
 }
 
 #[test]
-fn labelled_offer_inspection_routes_each_side_and_displays_server_description() -> TestResult {
-    for (caption, counter) in [("Inspect yours", false), ("Inspect theirs", true)] {
+fn each_offer_slot_looks_at_its_own_side_and_displays_server_description() -> TestResult {
+    for counter in [false, true] {
         let (mut app, mut commands, outbox) = app()?;
-        let inspect = app
-            .world_mut()
-            .query::<(&Text, &ChildOf)>()
-            .iter(app.world())
-            .find(|(text, _)| text.0 == caption)
-            .map(|(_, parent)| parent.parent())
-            .ok_or("labelled inspection button absent")?;
+        let inspect = control(&mut app, Kind::Look(counter))?;
         app.world_mut().trigger(Activate { entity: inspect });
         app.world_mut().trigger(Activate { entity: inspect });
         let PlayCommand::PlayerTrade(command) = commands.try_recv()? else {
@@ -643,13 +646,15 @@ fn trade_contents_decode_render_and_indexed_inspection_use_the_retained_snapshot
     link.bevy_item_details_selected(true);
     assert!(!link.inspection_panel().open);
     app.update();
-    assert!(
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|text| text.0.contains("fish ×7"))
-    );
+    // The picture is unknown here, so the cell itself writes the count.
     let child = control(&mut app, Kind::Inspect(false, 1))?;
+    let cell = app.world().get::<Children>(child).ok_or("cell")?;
+    assert!(
+        cell.iter()
+            .filter_map(|part| app.world().get::<Text>(part))
+            .any(|text| text.0 == "7")
+    );
+    assert!(app.world().get::<OfferSlot>(child).is_some());
     app.world_mut().trigger(Activate { entity: child });
     let PlayCommand::ServerMechanic(command) = commands.try_recv()? else {
         return Err("inspection command absent".into());

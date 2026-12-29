@@ -1,6 +1,6 @@
 use super::{super::projection::ItemArtwork, *};
 use bevy::{
-    input_focus::tab_navigation::TabGroup,
+    input_focus::tab_navigation::{TabGroup, TabIndex},
     ui::InteractionDisabled,
     ui_widgets::{Button, ScrollArea},
 };
@@ -83,51 +83,39 @@ pub(super) fn build(
             column_gap: px(0.),
             ..default()
         });
-        let slots = row(commands, side);
-        for index in 0..2 {
-            slot(
-                commands,
-                skins,
-                slots,
-                Action {
-                    generation,
-                    revision,
-                    kind: Kind::Look(counter),
-                },
-                (index == 0).then_some(offer).flatten(),
-                panel,
-            );
-        }
-        if let Some(state) = state {
-            contents(
-                commands,
-                skins,
-                side,
+        // Every item of the offer has one cell, as in `playertrade.lua`: the offered item, then
+        // what it holds. The place in the list is the number that looks at a held item.
+        let cells = row(commands, side);
+        commands.entity(cells).try_insert(Node {
+            width: percent(100.),
+            flex_wrap: FlexWrap::Wrap,
+            column_gap: px(2.),
+            row_gap: px(1.),
+            ..default()
+        });
+        let contents = state
+            .map(|state| state.contents[usize::from(counter)].as_slice())
+            .unwrap_or_default();
+        let held = (0..=u8::MAX)
+            .zip(contents)
+            .filter(|(_, node)| node.parent.is_some())
+            .map(|(index, node)| (Kind::Inspect(counter, index), Some(node.item)));
+        for (kind, item) in std::iter::once((Kind::Look(counter), offer)).chain(held) {
+            let action = Action {
                 generation,
                 revision,
-                panel,
-                counter,
-                &state.contents[usize::from(counter)],
-                None,
-            );
+                kind,
+            };
+            slot(commands, skins, cells, action, item, panel);
         }
-    }
-    // Keep inspection discoverable and keyboard reachable even without artwork.
-    let inspections = row(commands, root);
-    for (counter, caption) in [(false, "Inspect yours"), (true, "Inspect theirs")] {
-        button(
-            commands,
-            skins,
-            inspections,
-            Action {
+        if contents.len() < 2 {
+            let action = Action {
                 generation,
                 revision,
                 kind: Kind::Look(counter),
-            },
-            caption,
-            80.,
-            panel,
-        );
+            };
+            slot(commands, skins, cells, action, None, panel);
+        }
     }
     // Server Look text is bounded by the protocol, but may still be longer than
     // the sidebar. Keep the canonical action row reachable below its scroll area.
@@ -154,32 +142,11 @@ pub(super) fn build(
         revision,
         kind,
     };
-    if trade_phase(panel) == TradePhase::Ready {
-        button(
-            commands,
-            skins,
-            footer,
-            action(Kind::Accept),
-            "Accept",
-            76.,
-            panel,
-        );
-    }
     if trade_phase(panel).active() {
-        let caption = if state.is_some_and(|s| s.counter.is_some()) {
-            "Reject"
-        } else {
-            "Cancel"
-        };
-        button(
-            commands,
-            skins,
-            footer,
-            action(Kind::Cancel),
-            caption,
-            76.,
-            panel,
-        );
+        // Accept waits, greyed out, for the offer of the partner.
+        for (kind, caption) in [(Kind::Accept, "Accept"), (Kind::Cancel, "Reject")] {
+            button(commands, skins, footer, action(kind), caption, 76., panel);
+        }
     } else {
         button(
             commands,
@@ -307,16 +274,6 @@ fn button(
     panel: &PlayerTradePanel,
 ) -> Entity {
     let mut button = commands.spawn((source::button(skins.buttons.clone(), width), action));
-    if matches!(action.kind, Kind::Inspect(..)) {
-        button.try_insert(Node {
-            width: percent(100.),
-            min_height: px(20.),
-            padding: UiRect::all(px(2.)),
-            flex_shrink: 0.,
-            align_items: AlignItems::Center,
-            ..default()
-        });
-    }
     if !trade_action_enabled(panel, action.kind.action()) {
         button.try_insert(InteractionDisabled);
     }
@@ -324,12 +281,6 @@ fn button(
     let label = commands
         .spawn(source::button_caption(caption, skins.font.clone()))
         .id();
-    if matches!(action.kind, Kind::Inspect(..)) {
-        commands.entity(label).try_insert(Node {
-            width: percent(100.),
-            ..default()
-        });
-    }
     commands.entity(button).add_child(label);
     commands.entity(parent).add_child(button);
     button
@@ -355,7 +306,8 @@ fn slot(
         },
     ));
     if offer.is_some() {
-        slot.try_insert((Button, action)).observe(activate);
+        slot.try_insert((Button, TabIndex(0), action))
+            .observe(activate);
         if !trade_action_enabled(panel, action.kind.action()) {
             slot.try_insert(InteractionDisabled);
         }
@@ -401,24 +353,10 @@ fn artwork(commands: &mut Commands, offer: Offer, show_count: bool) -> Option<En
     )
 }
 
+/// What the server says of the trade: the look at an offer, a refusal, the end.
 fn status(panel: &PlayerTradePanel) -> String {
     let mut lines = Vec::new();
-    if panel.pending || panel.items.pending {
-        lines.push("Please wait.".to_owned());
-    }
     if let Some(state) = &panel.state {
-        lines.push(
-            match trade_phase(panel) {
-                TradePhase::Offered => "Waiting for an offer.",
-                TradePhase::Ready if state.accepted[0] => "Waiting for partner.",
-                TradePhase::Ready if state.accepted[1] => "Your partner has accepted.",
-                TradePhase::Ready => "Review both offers before accepting.",
-                TradePhase::Transferring => "Transferring trade.",
-                TradePhase::Inactive => "Trade closed.",
-                TradePhase::Unknown => "Trade unavailable.",
-            }
-            .to_owned(),
-        );
         for text in [&state.message, &state.look] {
             if !text.is_empty() {
                 lines.push(text.clone());
@@ -431,67 +369,4 @@ fn status(panel: &PlayerTradePanel) -> String {
         lines.push(feedback.to_owned());
     }
     lines.join("\n")
-}
-
-// Parent links, rather than item handles, define both display nesting and look indices.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the retained sidebar's existing widget context"
-)]
-fn contents(
-    commands: &mut Commands,
-    skins: &Skins,
-    parent: Entity,
-    generation: u64,
-    revision: u64,
-    panel: &PlayerTradePanel,
-    counter: bool,
-    tree: &[oteryn_client_ui::player_trade::player_trade::ContentsItem],
-    parent_index: Option<u8>,
-) {
-    for (index, node) in tree
-        .iter()
-        .enumerate()
-        .filter(|(_, node)| node.parent == parent_index)
-    {
-        let Ok(index) = u8::try_from(index) else {
-            return;
-        };
-        let button = button(
-            commands,
-            skins,
-            parent,
-            Action {
-                generation,
-                revision,
-                kind: Kind::Inspect(counter, index),
-            },
-            &format!("{} ×{}", node.name, node.item.count),
-            76.,
-            panel,
-        );
-        if let Some(icon) = artwork(commands, node.item, false) {
-            commands.entity(button).insert_children(0, &[icon]);
-        }
-        let nested = commands
-            .spawn(Node {
-                flex_direction: FlexDirection::Column,
-                width: percent(100.),
-                padding: UiRect::left(px(4.)),
-                ..default()
-            })
-            .id();
-        commands.entity(parent).add_child(nested);
-        contents(
-            commands,
-            skins,
-            nested,
-            generation,
-            revision,
-            panel,
-            counter,
-            tree,
-            Some(index),
-        );
-    }
 }

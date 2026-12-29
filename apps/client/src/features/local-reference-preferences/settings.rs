@@ -89,6 +89,8 @@ mod ui_geometry;
 pub(crate) use bindings::parse_action_chord;
 pub use bindings::{ChordUse, PreferenceBinding, PreferenceInput, preference_bindings};
 pub use controls::{ControlPreferences, MousePreset, MouseScheme, MovementKeys, RotationModifier};
+#[cfg(bevy_shell)]
+pub(crate) use gameplay::{RIGHT_CLICK_LOOT, SHIFT_RIGHT_CLICK_LOOT};
 pub use help::{HelpTopic, help_text};
 pub use presentation::{VipListPreferences, VipSort};
 pub use profile_contexts::HotkeyProfiles;
@@ -137,6 +139,17 @@ pub struct StashFilterPreferences {
     pub category: String,
     pub trader: String,
     pub reverse: bool,
+}
+/// The combat modes of one character, in the numbers the fight mode commands carry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SavedCombatModes {
+    pub fight: u8,
+    pub chase: u8,
+    pub secure: bool,
+    /// Known only in a session with expert PvP modes.
+    #[serde(default)]
+    pub expert: Option<u8>,
 }
 /// Visual style of the entry screens and in-game interface.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -205,6 +218,13 @@ pub struct ReferencePreferences {
     /// The chat mode the character last chose; `None` keeps the console default.
     #[serde(default)]
     pub chat_mode: Option<ChatMode>,
+    /// Fight, chase, secure and PvP mode this character last played with; `None` keeps the
+    /// server's modes.
+    #[serde(default)]
+    pub combat_modes: Option<SavedCombatModes>,
+    /// The inventory panel was left minimised.
+    #[serde(default)]
+    pub inventory_minimised: bool,
     #[serde(default)]
     pub manual_hotkey_profile: bool,
     #[serde(default = "enabled")]
@@ -428,6 +448,8 @@ impl Default for ReferencePreferences {
             chat_drag_locked: false,
             toolbar_folded: false,
             chat_mode: None,
+            combat_modes: None,
+            inventory_minimised: false,
             manual_hotkey_profile: false,
             confirm_store_purchase: true,
             confirm_copy_link: true,

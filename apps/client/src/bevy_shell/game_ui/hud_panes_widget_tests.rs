@@ -103,7 +103,11 @@ fn one_fixed_right_sidebar_holds_the_panel_then_the_default_widgets() -> TestRes
         ]
     );
 
-    let titles: Vec<&str> = Widget::ALL.iter().map(|widget| widget.title()).collect();
+    let titles: Vec<&str> = Widget::ALL
+        .iter()
+        .filter(|widget| !matches!(widget, Widget::Container(_)))
+        .map(|widget| widget.title())
+        .collect();
     assert_eq!(
         titles,
         [
@@ -277,6 +281,7 @@ fn widgets_reorder_before_another_widget_or_at_the_end_of_a_dock() {
     let order: Vec<_> = state
         .entries
         .iter()
+        .filter(|entry| !matches!(entry.widget, Widget::Container(_)))
         .map(|entry| (entry.widget, entry.dock))
         .collect();
     assert_eq!(

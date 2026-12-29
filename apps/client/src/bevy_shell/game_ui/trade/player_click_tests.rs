@@ -167,3 +167,90 @@ fn accept_never_takes_a_counter_offer_that_changed_under_the_pointer() -> TestRe
         Ok(())
     })
 }
+
+fn cell(app: &mut App, kind: Kind) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query_filtered::<(Entity, &Action), With<OfferSlot>>()
+        .iter(world)
+        .find_map(|(entity, action)| (action.kind == kind).then_some(entity))
+}
+
+/// A click on a cell looks at the item in it; Accept stands greyed until the partner offers.
+#[test]
+fn a_click_on_a_held_item_looks_at_it_and_accept_waits_for_the_partner() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut ready = both_offers(FIRST, 1)?;
+            let own = ready.own.ok_or("own offer")?;
+            let held = player_trade::Offer {
+                definition: 42,
+                count: 7,
+                ..own
+            };
+            ready.contents[0] = vec![
+                player_trade::ContentsItem {
+                    item: own,
+                    parent: None,
+                    name: "backpack".into(),
+                },
+                player_trade::ContentsItem {
+                    item: held,
+                    parent: Some(0),
+                    name: "fish".into(),
+                },
+            ];
+            let waiting = player_trade::State {
+                trade_id: None,
+                counter: None,
+                contents: Default::default(),
+                phase: 1,
+                ..ready.clone()
+            };
+            let mut client = Client::new(size, |_, outbox| {
+                outbox.bevy_trade_initialize(Some(waiting));
+                Ok(())
+            })?;
+            let accept = |app: &mut App| captioned(app, "Accept");
+            client.scroll_sidebar_to("accept", accept)?;
+            let (greyed, place) = client.shown("the greyed accept", accept)?;
+            assert!(
+                client
+                    .app
+                    .world()
+                    .get::<bevy::ui::InteractionDisabled>(greyed)
+                    .is_some()
+            );
+            client.player_click_at(place.center())?;
+            client.app.update();
+            while let Ok(command) = client.commands.try_recv() {
+                assert!(
+                    !matches!(command, PlayCommand::PlayerTrade(_)),
+                    "accepted without an offer of the partner: {command:?}"
+                );
+            }
+
+            client.link()?.bevy_item_details_selected(true);
+            publish(&client.outbox, 2, ready);
+            client.app.update();
+            let fish = |app: &mut App| cell(app, Kind::Inspect(false, 1));
+            client.scroll_sidebar_to("the fish", fish)?;
+            client.click("the fish", fish)?;
+            let payload = client.command("the look at the fish", |command| match command {
+                PlayCommand::ServerMechanic(command) if command.capability == 132 => {
+                    Some(command.payload)
+                }
+                _ => None,
+            })?;
+            assert_eq!(
+                oteryn_client_ui::inspection::decode_request(&payload)
+                    .map_err(|error| format!("{error:?}"))?,
+                oteryn_client_ui::inspection::Request::Trade {
+                    counter: false,
+                    index: 1
+                }
+            );
+        }
+        Ok(())
+    })
+}

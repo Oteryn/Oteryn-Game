@@ -155,6 +155,14 @@ fn activate(
 }
 
 fn option(app: &mut App, caption: &str) -> std::result::Result<(), Error> {
+    let options = app
+        .world_mut()
+        .query::<(Entity, &Action)>()
+        .iter(app.world())
+        .find_map(|(entity, action)| matches!(action.kind, Kind::Options).then_some(entity))
+        .ok_or("missing options button")?;
+    app.world_mut().trigger(Activate { entity: options });
+    app.update();
     let button = app
         .world_mut()
         .query::<(&Text, &ChildOf)>()
@@ -281,21 +289,10 @@ async fn play(selected: bool) -> std::result::Result<(), Error> {
     install(&mut app);
     app.update();
     if selected {
-        activate(&mut app, |kind| matches!(kind, Kind::Options), "options")?;
         option(&mut app, "Buy with Backpack")?;
     } else {
-        activate(&mut app, |kind| matches!(kind, Kind::Options), "options")?;
-        assert!(
-            app.world_mut()
-                .query::<&Text>()
-                .iter(app.world())
-                .all(|text| text.0 != "Buy with Backpack")
-        );
-        activate(
-            &mut app,
-            |kind| matches!(kind, Kind::SortName),
-            "order by name",
-        )?;
+        assert!(option(&mut app, "Buy with Backpack").is_err());
+        option(&mut app, "Ignore Capacity")?;
     }
     activate(
         &mut app,
@@ -342,7 +339,6 @@ async fn play(selected: bool) -> std::result::Result<(), Error> {
         "sell tab",
     )?;
     if selected {
-        activate(&mut app, |kind| matches!(kind, Kind::Options), "options")?;
         option(&mut app, "Sell Equipped")?;
     }
     activate(&mut app, |kind| matches!(kind, Kind::SellAll), "sell all")?;

@@ -8,11 +8,15 @@ use bevy::{
 #[derive(Component)]
 pub(in crate::bevy_shell::game_ui::quick_loot) struct Search;
 #[derive(Component)]
-pub(in crate::bevy_shell::game_ui::quick_loot) struct Item(pub String);
+pub(in crate::bevy_shell::game_ui::quick_loot) struct Item {
+    pub number: String,
+    /// In lower case.
+    pub name: String,
+}
 
 fn empty_field() -> EditableText {
     let mut field = EditableText::new("");
-    field.max_characters = Some(10);
+    field.max_characters = Some(40);
     field
 }
 
@@ -32,12 +36,7 @@ pub(super) fn spawn(commands: &mut Commands, skins: &Skins, parent: Entity) {
         BorderColor::all(Color::srgb_u8(23, 23, 23)),
         BackgroundColor(Color::srgb_u8(59, 59, 59)),
     ));
-    text(
-        commands,
-        skins,
-        line,
-        if pl() { "Szukaj ID" } else { "Find ID" },
-    );
+    text(commands, skins, line, if pl() { "Szukaj" } else { "Find" });
     let field = empty_field();
     let input = commands
         .spawn((
@@ -89,14 +88,14 @@ pub(in crate::bevy_shell::game_ui::quick_loot) fn project(
         return;
     }
     let value = search.value().to_string();
-    let query = value.trim().trim_start_matches('#');
+    let query = value.trim().to_lowercase();
     for (item, mut node) in &mut rows {
         if search.is_changed() || item.is_added() {
-            let display = if item.0.contains(query) {
-                Display::Flex
-            } else {
-                Display::None
+            let shown = match query.strip_prefix('#') {
+                Some(number) => item.number.contains(number),
+                None => item.number.contains(&query) || item.name.contains(&query),
             };
+            let display = if shown { Display::Flex } else { Display::None };
             if node.display != display {
                 node.display = display;
             }

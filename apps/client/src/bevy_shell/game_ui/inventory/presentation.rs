@@ -1,6 +1,5 @@
-//! Session-local container geometry and authoritative browse-page navigation.
+//! Session-local container window state and authoritative browse-page navigation.
 use super::*;
-use bevy::ui_widgets::ScrollArea;
 use oteryn_client_ui_bevy as source;
 use oteryn_session::{
     ItemHandle,
@@ -10,13 +9,13 @@ use oteryn_session::{
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Window {
-    /// The body's scroll offset, carried over a rebuild.
-    pub scroll: IVec2,
     pub handle: ItemHandle,
-    pub minimized: bool,
+    /// The rows that held an item when the container was opened: its window's first height.
+    pub filled: u8,
     pub containers_first: bool,
     pub move_nested: bool,
-    pub rows: u8,
+    /// The container's own item, for the picture in the title.
+    pub item: Option<ItemEntry>,
     pub name: Option<String>,
     name_requested: bool,
 }
@@ -28,38 +27,47 @@ struct Binding {
 #[derive(Component, Clone, Copy)]
 struct Action {
     generation: u64,
-    target: Target,
-}
-#[derive(Clone, Copy)]
-enum Target {
-    Container(Binding, Kind),
-}
-#[derive(Clone, Copy)]
-enum Kind {
-    Minimize,
-    ContainersFirst,
-    MoveNested,
-    Resize(i8),
-    Page(BrowseFieldPage, u16),
+    binding: Binding,
+    page: BrowseFieldPage,
+    index: u16,
 }
 
 impl Window {
     pub(super) fn new(view: &ContainerView) -> Self {
         Self {
             handle: view.container_handle,
-            minimized: false,
+            filled: u8::try_from(view.entries.len().div_ceil(4))
+                .unwrap_or(u8::MAX)
+                .max(1),
             containers_first: false,
             move_nested: true,
-            rows: view.capacity.div_ceil(4).min(5),
+            item: None,
             name: None,
             name_requested: false,
-            scroll: IVec2::ZERO,
         }
     }
 }
-/// A container window's scrolling body.
-#[derive(Component)]
-pub(super) struct Body(pub u8, pub oteryn_session::ItemHandle, pub u16);
+/// `containers.lua` writes the name with a capital and cuts it after 14 letters.
+pub(super) fn title(view: &ContainerView, window: Option<&Window>) -> String {
+    if view.browse.is_some() {
+        return "Browse Field".into();
+    }
+    let Some(name) = window.and_then(|window| window.name.as_deref()) else {
+        return format!("Container #{}", view.view_id + 1);
+    };
+    let mut letters = name.chars();
+    let name: String = letters
+        .next()
+        .into_iter()
+        .flat_map(char::to_uppercase)
+        .chain(letters)
+        .collect();
+    if name.chars().count() > 14 {
+        name.chars().take(14).chain("...".chars()).collect()
+    } else {
+        name
+    }
+}
 /// The first item shown: another page is another list and starts at the top.
 pub(super) fn page_offset(
     panel: &oteryn_client_ui::container_tree::ContainerPanel,
@@ -102,7 +110,6 @@ pub(super) fn retain(ui: &mut InventoryUi, owner: &HostOwner, views: Option<&Con
         if manual_sort {
             window.containers_first = false;
         }
-        window.rows = window.rows.clamp(1, view.capacity.div_ceil(4));
         if view.browse.is_some() {
             continue;
         }
@@ -131,178 +138,62 @@ pub(super) fn retain(ui: &mut InventoryUi, owner: &HostOwner, views: Option<&Con
         }
     }
 }
-fn row(commands: &mut Commands, parent: Entity) -> Entity {
-    let row = commands
-        .spawn(Node {
-            column_gap: px(3.),
-            ..default()
-        })
-        .id();
-    commands.entity(parent).add_child(row);
-    row
-}
-fn action(
+/// The page row of a browse field window.
+pub(super) fn browse_pages(
     commands: &mut Commands,
     skins: &Skins,
-    parent: Entity,
-    name: &str,
-    caption: &str,
-    action: Action,
-) {
-    let Target::Container(binding, _) = action.target;
-    let (name, width) = (
-        format!("inventory.container.{}.{}", binding.view, name),
-        50.,
-    );
-    let entity = commands
-        .spawn((
-            Name::new(name),
-            action,
-            source::button(skins.buttons.clone(), width),
-        ))
-        .observe(activate)
-        .id();
-    let text = commands
-        .spawn(source::button_caption(caption, skins.font.clone()))
-        .id();
-    commands.entity(entity).add_child(text);
-    commands.entity(parent).add_child(entity);
-}
-pub(super) fn body(
-    commands: &mut Commands,
-    skins: &Skins,
-    panel: Entity,
+    row: Entity,
     generation: u64,
     view: &ContainerView,
-    window: Option<&Window>,
-    manual_sort: bool,
-) -> Entity {
-    let fallback = Window::new(view);
-    let window = window.unwrap_or(&fallback);
-    let controls = row(commands, panel);
-    let binding = Binding {
-        view: view.view_id,
-        handle: view.container_handle,
-    };
-    let bound = Action {
-        generation,
-        target: Target::Container(binding, Kind::Minimize),
-    };
-    let caption = if window.minimized {
-        "Restore"
-    } else {
-        "Minimize"
-    };
-    action(commands, skins, controls, "minimize", caption, bound);
-    if view.browse.is_none() && !window.minimized {
-        let options = row(commands, panel);
-        for (name, caption, kind) in [
-            (
-                "containers-first",
-                if window.containers_first {
-                    "Containers first: on"
-                } else {
-                    "Containers first: off"
-                },
-                Kind::ContainersFirst,
-            ),
-            (
-                "move-nested",
-                if window.move_nested {
-                    "Move nested: on"
-                } else {
-                    "Move nested: off"
-                },
-                Kind::MoveNested,
-            ),
-        ] {
-            if manual_sort && matches!(kind, Kind::ContainersFirst) {
-                continue;
-            }
-            action(
-                commands,
-                skins,
-                options,
-                name,
-                caption,
+    page: BrowseFieldPage,
+) {
+    let capacity = u16::from(view.capacity.max(1));
+    let text = format!(
+        "Page {} of {}",
+        page.index / capacity + 1,
+        page.total.max(1).div_ceil(capacity)
+    );
+    super::view::label(commands, skins, row, &text);
+    for (name, caption, index) in [
+        ("previous", "Previous", page.index.checked_sub(capacity)),
+        (
+            "next",
+            "Next",
+            page.index
+                .checked_add(capacity)
+                .filter(|index| *index < page.total),
+        ),
+    ] {
+        let Some(index) = index else { continue };
+        let entity = commands
+            .spawn((
+                Name::new(format!("inventory.container.{}.{name}", view.view_id)),
                 Action {
-                    target: Target::Container(binding, kind),
-                    ..bound
+                    generation,
+                    binding: Binding {
+                        view: view.view_id,
+                        handle: view.container_handle,
+                    },
+                    page,
+                    index,
                 },
-            );
-        }
+                source::button(skins.buttons.clone(), 50.),
+            ))
+            .observe(activate)
+            .id();
+        let text = commands
+            .spawn(source::button_caption(caption, skins.font.clone()))
+            .id();
+        commands.entity(entity).add_child(text);
+        commands.entity(row).add_child(entity);
     }
-    for (name, caption, delta) in [("shrink", "− row", -1), ("grow", "+ row", 1)] {
-        if !window.minimized
-            && (1..=i16::from(view.capacity.div_ceil(4)))
-                .contains(&(i16::from(window.rows) + i16::from(delta)))
-        {
-            let resize = Action {
-                target: Target::Container(binding, Kind::Resize(delta)),
-                ..bound
-            };
-            action(commands, skins, controls, name, caption, resize);
-        }
-    }
-    if !window.minimized
-        && let Some(page) = view.browse
-    {
-        let capacity = u16::from(view.capacity);
-        let text = format!(
-            "Page {} of {}",
-            page.index / capacity + 1,
-            page.total.max(1).div_ceil(capacity)
-        );
-        super::view::label(commands, skins, panel, &text);
-        let controls = row(commands, panel);
-        for (name, caption, index) in [
-            ("previous", "Previous", page.index.checked_sub(capacity)),
-            (
-                "next",
-                "Next",
-                page.index
-                    .checked_add(capacity)
-                    .filter(|index| *index < page.total),
-            ),
-        ] {
-            if let Some(index) = index {
-                let kind = Kind::Page(page, index);
-                let page = Action {
-                    target: Target::Container(binding, kind),
-                    ..bound
-                };
-                action(commands, skins, controls, name, caption, page);
-            }
-        }
-    }
-    let body = commands
-        .spawn((
-            Name::new(format!("inventory.container.{}.body", view.view_id)),
-            Node {
-                display: if window.minimized {
-                    Display::None
-                } else {
-                    Display::Flex
-                },
-                height: px(f32::from(window.rows) * 37. - 3.),
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                flex_shrink: 0.,
-                ..default()
-            },
-            ScrollArea,
-            ScrollPosition(window.scroll.as_vec2()),
-        ))
-        .id();
-    commands.entity(panel).add_child(body);
-    body
 }
 fn activate(
     event: On<Activate>,
     guard: ModalGuard,
     controls: Query<&Action>,
     owner: NonSend<HostOwner>,
-    mut ui: ResMut<InventoryUi>,
+    ui: Res<InventoryUi>,
 ) {
     if !guard.allows(event.entity)
         || owner.phase != crate::bevy_shell::owner::Phase::Playing
@@ -325,51 +216,25 @@ fn activate(
     if play.view.gameplay_input_blocked(&play.link) {
         return;
     }
-    let intent = match action.target {
-        Target::Container(binding, kind) => {
-            let panel = play.link.container_panel();
-            let Some(view) = panel.views.as_ref().and_then(|views| {
-                views.views.iter().find(|view| {
-                    view.view_id == binding.view && view.container_handle == binding.handle
-                })
-            }) else {
-                return;
-            };
-            if let Kind::Page(current, index) = kind {
-                let capacity = u16::from(view.capacity);
-                if panel.pending
-                    || view.browse != Some(current)
-                    || !index.is_multiple_of(capacity)
-                    || index >= current.total
-                {
-                    return;
-                }
-                BrowseFieldIntent::Seek {
-                    view_id: binding.view,
-                    index,
-                }
-            } else {
-                let window = ui
-                    .windows
-                    .entry(binding.view)
-                    .or_insert_with(|| Window::new(view));
-                if let Kind::Resize(delta) = kind {
-                    window.rows = (i16::from(window.rows) + i16::from(delta))
-                        .clamp(1, i16::from(view.capacity.div_ceil(4)))
-                        as u8;
-                } else if matches!(kind, Kind::ContainersFirst) {
-                    window.containers_first =
-                        !play.link.container_manual_sort_active() && !window.containers_first;
-                } else if matches!(kind, Kind::MoveNested) {
-                    window.move_nested = !window.move_nested;
-                } else {
-                    window.minimized = !window.minimized;
-                }
-                return;
-            }
-        }
+    let panel = play.link.container_panel();
+    let Some(view) = panel.views.as_ref().and_then(|views| {
+        views.views.iter().find(|view| {
+            view.view_id == action.binding.view && view.container_handle == action.binding.handle
+        })
+    }) else {
+        return;
     };
-    if let Ok(payload) = encode_browse_field_intent(&intent) {
+    if panel.pending
+        || view.browse != Some(action.page)
+        || !action.index.is_multiple_of(u16::from(view.capacity))
+        || action.index >= action.page.total
+    {
+        return;
+    }
+    if let Ok(payload) = encode_browse_field_intent(&BrowseFieldIntent::Seek {
+        view_id: action.binding.view,
+        index: action.index,
+    }) {
         play.link.browse_field_request(payload);
     }
 }
