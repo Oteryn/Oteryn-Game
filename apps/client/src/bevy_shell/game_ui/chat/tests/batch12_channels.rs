@@ -350,3 +350,66 @@ fn an_ignored_player_s_private_message_is_not_shown_until_the_player_is_allowed(
         Ok(())
     })
 }
+
+/// `onTalk` drops the line itself, so nothing of it is left once the player is allowed again.
+#[test]
+fn a_message_that_arrived_while_the_player_was_ignored_stays_hidden() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut live = join(
+                size,
+                &[
+                    line_extended::CAPABILITY_CHAT_PRIVATE_ECHO_V1,
+                    line_extended::CAPABILITY_CHAT_LINE_SEQUENCE_V1,
+                ],
+            )?;
+            add_ally(&mut live, "Ignored Players:", |link| {
+                link.chat_panel().console.communication.ignored.len() == 1
+            })?;
+            private_message(&mut live, 1, "Ally", "cheap gold")?;
+            private_message(&mut live, 2, "Bob", "are you there?")?;
+            live.client
+                .wait("Bob's tab", |app| tab(app, &conversation("Bob")).is_some())?;
+            add_ally(&mut live, "Allowed Players:", |link| {
+                link.chat_panel().console.communication.whitelist.len() == 1
+            })?;
+            private_message(&mut live, 3, "Ally", "sorry")?;
+            for shown in [conversation("Ally"), local()] {
+                open(&mut live, &shown)?;
+                live.client.wait("Ally's line", |app| shows(app, "sorry"))?;
+                assert!(!shows(&live.client.app, "cheap gold"));
+            }
+        }
+        Ok(())
+    })
+}
+
+/// OTClient lists the name as it was typed and finds it in any case (`isIgnored`).
+#[test]
+fn the_ignore_list_shows_the_typed_capitals_and_matches_any_case() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut live = join(size, &[line_extended::CAPABILITY_CHAT_LINE_SEQUENCE_V1])?;
+            add_ally(&mut live, "Ignored Players:", |link| {
+                link.chat_panel().console.communication.ignored.len() == 1
+            })?;
+            private_message(&mut live, 1, "ALLY", "cheap gold")?;
+            private_message(&mut live, 2, "Bob", "are you there?")?;
+            open(&mut live, &local())?;
+            live.client
+                .wait("Bob's line", |app| shows(app, "are you there?"))?;
+            assert!(!shows(&live.client.app, "cheap gold"));
+            live.client.click("the Ignore List button", |app| {
+                named(app, "chat.ignore-list")
+            })?;
+            live.client.shown("the name as it was typed", |app| {
+                in_column(app, "Ignored Players:", |world, entity| {
+                    world
+                        .get::<Text>(entity)
+                        .is_some_and(|text| text.0 == "Ally")
+                })
+            })?;
+        }
+        Ok(())
+    })
+}

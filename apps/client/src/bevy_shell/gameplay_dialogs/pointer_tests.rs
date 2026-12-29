@@ -390,7 +390,7 @@ fn each_social_entry_of_a_right_clicked_player_acts_on_that_player() -> TestResu
             );
             choose(&mut client, plain, "Ignore Friend")?;
             let ignored = client.link()?.chat_panel().console.communication.ignored;
-            assert_eq!(ignored.into_iter().collect::<Vec<_>>(), ["friend"]);
+            assert_eq!(ignored.iter().collect::<Vec<_>>(), ["Friend"]);
         }
         Ok(())
     })

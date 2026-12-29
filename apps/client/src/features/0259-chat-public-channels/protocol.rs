@@ -8,6 +8,7 @@ impl Outbox {
         state: Option<(ChatRoomSet, Vec<ChatLine>)>,
     ) {
         let mut mailbox = lock(&self.0);
+        let own = mailbox.party.own_character_name.clone();
         mailbox.chat_public.selected = selected;
         if let Some((rooms, lines)) = state {
             mailbox
@@ -15,6 +16,7 @@ impl Outbox {
                 .console
                 .metadata
                 .observe(&lines, receipt_time());
+            mailbox.chat.console.judge_arrivals(&own);
             mailbox.chat.received = mailbox.chat.received.wrapping_add(mailbox.chat.pending_lines);
             mailbox.chat.pending_lines = 0;
             mailbox.chat.lines = lines.clone();
@@ -30,11 +32,13 @@ impl Outbox {
 
     pub(in crate::play) fn chat_public_state(&self, rooms: ChatRoomSet, lines: Vec<ChatLine>) {
         let mut mailbox = lock(&self.0);
+        let own = mailbox.party.own_character_name.clone();
         mailbox
             .chat
             .console
             .metadata
             .observe(&lines, receipt_time());
+        mailbox.chat.console.judge_arrivals(&own);
         mailbox.chat.received = mailbox.chat.received.wrapping_add(mailbox.chat.pending_lines);
         mailbox.chat.pending_lines = 0;
         mailbox.chat.lines = lines.clone();
