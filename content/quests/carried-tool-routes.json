@@ -182,7 +182,21 @@
     "oteryn:quest-callback/ice-islands/obelisk-2",
     "oteryn:quest-callback/ice-islands/obelisk-3",
     "oteryn:quest-callback/ice-islands/obelisk-4",
-    "oteryn:quest-callback/ice-islands/ship-mast"
+    "oteryn:quest-callback/ice-islands/ship-mast",
+    "oteryn:quest-callback/authored-royal-bounacean-advisor/kettle-bark",
+    "oteryn:quest-callback/authored-royal-bounacean-advisor/kettle-fingers",
+    "oteryn:quest-callback/authored-royal-bounacean-advisor/kettle-teeth",
+    "oteryn:quest-callback/between-the-lines-deer",
+    "oteryn:quest-callback/deeplings-crystalvortex",
+    "oteryn:quest-callback/deeplings-statue",
+    "oteryn:quest-callback/treasure-hunt/mac-noodles-door",
+    "oteryn:quest-callback/authored-scatterbrained-s2-2437",
+    "oteryn:quest-callback/authored-scatterbrained-s2-2435",
+    "oteryn:quest-callback/authored-scatterbrained-s2-2433",
+    "oteryn:quest-callback/authored-scatterbrained-s2-2346",
+    "oteryn:quest-callback/authored-scatterbrained-s2-2429",
+    "oteryn:quest-callback/authored-scatterbrained-s2-2430",
+    "oteryn:quest-callback/authored-scatterbrained-s4"
   ],
   "action_prefix": "oteryn:quest-callback/tibia-tales/sanctify-grave-",
   "actions": [
