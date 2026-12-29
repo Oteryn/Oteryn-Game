@@ -2127,12 +2127,12 @@ mod tests {
             .ok_or("Cael has no focus entry")?;
         use crate::content::npc_catalogue::quest_shops;
         let shops = quest_shops::shops()?;
-        for (item, price, tome_count) in [
-            (2965, 5000, 6),
-            (2966, 1000, 6),
-            (10216, 2500, 11),
-            (10288, 5000, 12),
-        ] {
+        // The dragon statue (i10216) and throne (i10288) kits are not sold: Cael makes them
+        // from a red lantern and a red cloth (npc-callbacks/m39-stories.json, Fandom).
+        for kit in ["oteryn:item.tibia.i10216", "oteryn:item.tibia.i10288"] {
+            assert!(cael.offers().iter().all(|offer| offer.item.key != kit));
+        }
+        for (item, price, tome_count) in [(2965, 5000, 6), (2966, 1000, 6)] {
             let item = format!("oteryn:item.tibia.i{item}");
             let Some(offer) = cael
                 .offers()
