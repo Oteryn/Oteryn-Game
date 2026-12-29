@@ -84,9 +84,9 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     claims(w.h, w.admitted, &[], 0).await?;
     assert!(loot(w).await?.is_empty());
 
-    // Walk through the open pit (605), then west and south to the second
+    // The ramp lands east of the upward tile. Walk west and south to the second
     // drop (385). Each landing is on the next floor of region x129-y124.
-    for landing in [tile(33173, 31900, -8), tile(33164, 31932, -9)] {
+    for landing in [tile(33174, 31900, -8), tile(33164, 31932, -9)] {
         walk_to(w.owner, w.admitted, landing).await?;
         if landing.floor == -8 {
             open_edron_orc_cave(w.owner, w.admitted).await?;
