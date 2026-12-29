@@ -170,8 +170,26 @@ async fn scenario(admin: &str, mission_tracking: bool) -> TestResult {
     .map_err(debug)?;
     let mut input = u32::try_from(command.len())?.to_be_bytes().to_vec();
     input.extend(command);
-    let (_, output) =
-        super::weather_wire_fixtures::fixture_access::serve_input(&owner, admitted, &input).await?;
+    let reference = crate::foundation::CommandRef::new(
+        admitted.game_session_id,
+        crate::foundation::CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
+    );
+    let (served, reached) = crate::durability::with_store_commit_ack_loss(
+        crate::durability::observe_store_command_commit(
+            reference,
+            |_| {},
+            super::weather_wire_fixtures::fixture_access::serve_input(&owner, admitted, &input),
+        ),
+    )
+    .await;
+    assert!(
+        reached,
+        "lost the quest tracker write COMMIT acknowledgment"
+    );
+    let saved: i32 = sqlx::query_scalar("SELECT jsonb_array_length(selection) FROM game_character_quest_tracker WHERE mission_tracking=$1")
+        .bind(mission_tracking).fetch_one(&harness.pool).await?;
+    assert_eq!(saved, 1);
+    let (_, output) = served?;
     let before = tracked(&output, MessageType::StateDelta)?;
     assert_eq!(before.len(), 1, "TRACK matched a visible journal entry");
     assert_eq!(before[0].quest_index, quest_index);

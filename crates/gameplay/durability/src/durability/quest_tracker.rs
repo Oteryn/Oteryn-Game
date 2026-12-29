@@ -14,7 +14,7 @@ use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct QuestTrackerEntry {
     pub quest_key: String,
     // Mission indices are local to the catalogue that projected the mission.
@@ -36,7 +36,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
-        let Some(selection) = selection else {
+        let Some(mut selection) = selection else {
             return self
                 .run_pooled_read(&mut (), move |connection, deadline, ()| {
                     Box::pin(async move {
@@ -60,32 +60,56 @@ impl DurabilityRoot {
                 })
                 .await;
         };
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if assert_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
-                        return Ok(None);
-                    }
-                    let character = fence.character_id.as_bytes().as_slice();
-                    sqlx::query(
-                            "INSERT INTO game_character_quest_tracker \
-                             (character_id, mission_tracking, selection) VALUES (encode($1,'hex')::uuid,$2,$3) \
-                             ON CONFLICT (character_id, mission_tracking) DO UPDATE \
+        let mut execute = async |observe: bool| {
+            let recovery = recovery.clone();
+            let node = node.clone();
+            self.issue_semantic_pass_in_turn()
+                .await?
+                .run_with_context(&mut selection, move |holder, deadline, selection| {
+                    Box::pin(async move {
+                        let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                        assert_recovery_fence(&mut tx, &recovery).await?;
+                        lock_admission_relations(&mut tx).await?;
+                        if assert_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
+                            return if observe { Err(DurabilityError::CommitOutcomeUnknown) } else { Ok(false) };
+                        }
+                        let character = fence.character_id.as_bytes().as_slice();
+                        if observe {
+                            let saved = sqlx::query_scalar::<_, Json<Vec<QuestTrackerEntry>>>(
+                                "SELECT selection FROM game_character_quest_tracker
+                                 WHERE character_id=encode($1,'hex')::uuid AND mission_tracking=$2",
+                            )
+                            .bind(character)
+                            .bind(mission_tracking)
+                            .fetch_optional(&mut *tx)
+                            .await?;
+                            commit_semantic_read(tx, deadline).await?;
+                            return Ok(saved.is_some_and(|saved| saved.0 == *selection));
+                        }
+                        sqlx::query(
+                            "INSERT INTO game_character_quest_tracker
+                             (character_id, mission_tracking, selection) VALUES (encode($1,'hex')::uuid,$2,$3)
+                             ON CONFLICT (character_id, mission_tracking) DO UPDATE
                              SET selection = EXCLUDED.selection",
                         )
                         .bind(character)
                         .bind(mission_tracking)
-                        .bind(Json(&selection))
+                        .bind(Json(&*selection))
                         .execute(&mut *tx)
                         .await?;
-                    commit_semantic_transaction(tx, deadline).await?;
-                    Ok(Some(selection))
+                        commit_semantic_transaction(tx, deadline).await?;
+                        Ok(true)
+                    })
                 })
-            })
-            .await
+                .await
+        };
+        let saved = match execute(false).await {
+            Err(
+                error @ (DurabilityError::CommitOutcomeUnknown
+                | DurabilityError::RootPassDeadlineExceeded),
+            ) => execute(true).await.map_err(|_| error)?,
+            result => result?,
+        };
+        Ok(saved.then_some(selection))
     }
 }

@@ -1789,8 +1789,8 @@ pub trait FreshAdmissionAuthority {
         _admitted: AdmittedSession,
         _mission_tracking: bool,
         _selection: Vec<crate::durability::quest_tracker::QuestTrackerEntry>,
-    ) -> impl Future<Output = bool> {
-        std::future::ready(false)
+    ) -> impl Future<Output = Option<bool>> {
+        std::future::ready(Some(false))
     }
 
     /// QUEST-LOG-WIRE-1: the session's quest copy with the quest log content, unless the copy

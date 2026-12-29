@@ -666,7 +666,8 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<Vec<crate::durability::quest_tracker::QuestTrackerEntry>> {
         let mut entries = self
             .quest_tracker_preference(admitted, mission_tracking, None)
-            .await?;
+            .await
+            .ok()??;
         if mission_tracking
             && entries.len() > oteryn_protocol_oteryn::quest_log::MAX_FREE_TRACKED_MISSIONS
             && !self
@@ -683,10 +684,18 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         admitted: connection::AdmittedSession,
         mission_tracking: bool,
         selection: Vec<crate::durability::quest_tracker::QuestTrackerEntry>,
-    ) -> bool {
-        self.quest_tracker_preference(admitted, mission_tracking, Some(selection))
+    ) -> Option<bool> {
+        use crate::durability::DurabilityError;
+        match self
+            .quest_tracker_preference(admitted, mission_tracking, Some(selection))
             .await
-            .is_some()
+        {
+            Ok(saved) => Some(saved.is_some()),
+            Err(
+                DurabilityError::CommitOutcomeUnknown | DurabilityError::RootPassDeadlineExceeded,
+            ) => None,
+            Err(_) => Some(false),
+        }
     }
 
     async fn observe_quest_log(
