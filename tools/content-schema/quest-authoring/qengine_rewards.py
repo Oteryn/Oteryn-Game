@@ -3527,9 +3527,9 @@ def build():
             reward["requires_premium"] = True
         if reward["outfit"]:
             reward["forbids_addons"] = [reward["outfit"]]
-            reward["achievement_progress"] = [
-                {"key": "oteryn:achievement/of_wolves_and_bears", "target": 2}
-            ]
+            reward["addon_only"] = True
+            reward["achievement"] = "oteryn:achievement/of_wolves_and_bears"
+            reward["achievement_requires_full_outfit"] = True
         if stage == "hat":
             reward["creation_sex"] = "male"
             female = deepcopy(reward)
@@ -3539,6 +3539,37 @@ def build():
                 "From now on, you shall be known as |PLAYERNAME|, the wolf girl. You shall be fast and smart as Morgrar, the great white wolf. He shall guide your path."
             ]
             callbacks.append(female)
+    # Ceiron.lua:124-129, 184-194. A filled sample cannot be collected twice.
+    # Never sell a replacement after that use or while either skin is carried.
+    lost_skin = [
+        storage(hat, 3, 3, preserve=True),
+        storage(druid + "ceirons_waterskin", 0, 0, preserve=True),
+    ]
+    absent = [
+        {"item": f"oteryn:item.tibia.i{item}", "minimum": 0, "maximum": 0}
+        for item in (5938, 5939)
+    ]
+    for word, topic, line in [
+        ("ceiron's waterskin", 0, "Have you lost my waterskin?"),
+        ("yes", 12, "I can give you a new one, but I fear that I have to take a small fee for it. Would you like to buy a waterskin for 1000 gold?"),
+    ]:
+        source_offer("ceiron", [word], topic, 12 if topic == 0 else 13, lost_skin)
+        offers[-1].update(reply=[line], inventory=absent, requires_premium=True)
+    add(
+        "l7-druid-replace-waterskin", general, "ceiron", ["yes"], lost_skin,
+        give=(5938, 1), topic=13, fee={"gold": 1000, "include_bank": True},
+    )
+    callbacks[-1].update(
+        repeatable=True, inventory=absent, requires_premium=True,
+        reply=["Here, take my waterskin and try to fill it with water from this special trickle."],
+    )
+    for low, high, greeting in [
+        (0, 8, "GRRRRRRRRRRRRR"),
+        (9, 10, "Interesting. A human who can speak the language of wolves."),
+    ]:
+        source_offer("a_majestic_warwolf", ["hi", "hello", "hail"], 0, 0,
+                     [storage(hat, low, low, high, preserve=True)])
+        offers[-1]["reply"] = [greeting]
     assassin = prefix + "u7_8/assassin_outfits/"
     base = assassin + "assassin_base_outfit"
     first = assassin + "assassin_first_addon"
@@ -3656,8 +3687,8 @@ def build():
                 "gregor": "63-211",
                 "sam": "67-88",
                 "ustan": "63-85",
-                "ceiron": "60-187",
-                "a_majestic_warwolf": "64-75",
+                "ceiron": "60-194",
+                "a_majestic_warwolf": "48-75",
                 "vescu": "56-189",
                 "erayo": "57-114",
                 "atrad": "60-105",
@@ -3670,6 +3701,8 @@ def build():
                     "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
                     "https://tibia.fandom.com/index.php?curid=8781&oldid=974990",
                 ])
+                if callback["key"].endswith("-replace-waterskin"):
+                    callback["sources"].append("https://tibia.fandom.com/wiki/Ceiron%27s_Waterskin")
                 if callback["outfit"]:
                     callback["sources"].append(
                         "https://tibia.fandom.com/index.php?curid=62870&oldid=753005"
@@ -5861,7 +5894,7 @@ def build():
     dream_document = {"schema": 1, "tracks": dream_tracks, "callbacks": dream_callbacks}
     validate_callbacks(dream_document)
     declarations = [row for row in declarations if row not in dream_tracks]
-    classic_routes = ("kilmaresh-wanted-", "sven-", "l12-cave-explorer-", "l12-spike-", "l2-battle-mage-", "l7-druid-hat-female")
+    classic_routes = ("kilmaresh-wanted-", "sven-", "l12-cave-explorer-", "l12-spike-", "l2-battle-mage-", "l7-druid-hat-female", "l7-druid-replace-waterskin")
     classic_callbacks = [
         row
         for row in callbacks

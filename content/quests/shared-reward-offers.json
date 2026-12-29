@@ -122,6 +122,50 @@
       ]
     },
     {
+      "npc": "oteryn:npc.a_majestic_warwolf",
+      "keywords": [
+        "hi",
+        "hello",
+        "hail"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/druid_outfits/druid_hat_addon",
+          "minimum": 0,
+          "maximum": 8,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "GRRRRRRRRRRRRR"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.a_majestic_warwolf",
+      "keywords": [
+        "hi",
+        "hello",
+        "hail"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/druid_outfits/druid_hat_addon",
+          "minimum": 9,
+          "maximum": 10,
+          "set": 9,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Interesting. A human who can speak the language of wolves."
+      ]
+    },
+    {
       "npc": "oteryn:npc.a_sweaty_cyclops",
       "keywords": [
         "bast skirt"
@@ -1847,6 +1891,46 @@
     {
       "npc": "oteryn:npc.ceiron",
       "keywords": [
+        "ceiron's waterskin"
+      ],
+      "topic": 0,
+      "next_topic": 12,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/druid_outfits/druid_hat_addon",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/druid_outfits/ceirons_waterskin",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Have you lost my waterskin?"
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i5938",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "item": "oteryn:item.tibia.i5939",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true
+    },
+    {
+      "npc": "oteryn:npc.ceiron",
+      "keywords": [
         "chain",
         "wolf tooth chain"
       ],
@@ -2056,6 +2140,46 @@
         "I would be deeply grateful if you could support me in this matter and collect a sample of the blooming Griffinclaw for me. ...",
         "Have you understood everything I told you and will fullfil this task for me?"
       ]
+    },
+    {
+      "npc": "oteryn:npc.ceiron",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 12,
+      "next_topic": 13,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/druid_outfits/druid_hat_addon",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/druid_outfits/ceirons_waterskin",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "I can give you a new one, but I fear that I have to take a small fee for it. Would you like to buy a waterskin for 1000 gold?"
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i5938",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "item": "oteryn:item.tibia.i5939",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true
     },
     {
       "npc": "oteryn:npc.chavis",

@@ -121,14 +121,34 @@
         {
           "track": "oteryn:quest-progress/quest/u7_8/druid_outfits/griffinclaw_flower",
           "minimum": 0,
-          "maximum": 0,
+          "maximum": 1,
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/druid_outfits/druid_hat_addon",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/druid_outfits/griffinclaw_harvest_time",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          },
+          "effect": {
+            "kind": "set_now"
+          }
         }
       ],
       "offerings": [],
       "return_on_failure": false,
-      "failure_message": null,
+      "failure_message": "You just collected a fragile griffinclaw. At least wait for the rest of the plant to recover a bit before gathering more.",
       "sources": [
+        "https://tibia.fandom.com/wiki/Blooming_Griffinclaw",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/druid_outfits_quest/globalevents_druid_outfits_blooming_griffinclaw.lua:1-40:sha256:dfbb19aaa00c71ea6b8bdebbfcdc23e617464af4f061ebf3d9da729f0bcb5b11",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_botanist.lua:19-31:sha256:937824de4ec311cf13633cedaee60bfdaaa0472b4baea8e84875c09afe39108b",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/druid_outfits_quest/globalevents_druid_outfits_blooming_griffinclaw.lua:1-40:sha256:dfbb19aaa00c71ea6b8bdebbfcdc23e617464af4f061ebf3d9da729f0bcb5b11",

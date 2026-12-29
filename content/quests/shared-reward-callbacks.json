@@ -7502,7 +7502,7 @@
         "outfit": "oteryn:outfit.druid",
         "addons": 1
       },
-      "achievement": null,
+      "achievement": "oteryn:achievement/of_wolves_and_bears",
       "reply": [
         "Excellent! Like promised, here are your bear paws."
       ],
@@ -7519,12 +7519,8 @@
           "addons": 1
         }
       ],
-      "achievement_progress": [
-        {
-          "key": "oteryn:achievement/of_wolves_and_bears",
-          "target": 2
-        }
-      ]
+      "addon_only": true,
+      "achievement_requires_full_outfit": true
     },
     {
       "key": "oteryn:quest-reward/l7-druid-body-start",
@@ -7587,7 +7583,7 @@
         "Crunor be praised! You found my beloved chain! |PLAYERNAME|, you really earned my respect and I consider you as a friend from now on. Remind me to tell you about Faolan sometime."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-187:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-194:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
         "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
         "https://tibia.fandom.com/index.php?curid=8781&oldid=974990"
       ]
@@ -7623,7 +7619,7 @@
         "Thank you so much. I can't wait to wear it around my neck again, it was a special present from Faolan."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-187:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-194:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
         "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
         "https://tibia.fandom.com/index.php?curid=8781&oldid=974990"
       ]
@@ -7658,7 +7654,7 @@
         "I'm very impressed, |PLAYERNAME|. With this task you have proven that you are not only on the right side, but also quite powerful. If you are ready to help me again, just ask me for a task."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-187:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-194:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
         "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
         "https://tibia.fandom.com/index.php?curid=8781&oldid=974990"
       ]
@@ -7688,7 +7684,7 @@
         "Good! I will eagerly await your return."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-187:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-194:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
         "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
         "https://tibia.fandom.com/index.php?curid=8781&oldid=974990"
       ]
@@ -7723,7 +7719,7 @@
         "Crunor be praised! The Griffinclaw really exists! Now, I will make sure that it will not become extinct. If you are ready to help me again, just ask me for a task."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-187:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-194:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
         "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
         "https://tibia.fandom.com/index.php?curid=8781&oldid=974990"
       ]
@@ -7751,12 +7747,12 @@
         "outfit": "oteryn:outfit.druid",
         "addons": 2
       },
-      "achievement": null,
+      "achievement": "oteryn:achievement/of_wolves_and_bears",
       "reply": [
         "From now on, you shall be known as |PLAYERNAME|, the bear warrior. You shall be strong and proud as Angros, the great dark bear. He shall guide your path."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/a_majestic_warwolf.lua:64-75:sha256:9fa8cee3622cacee85aec7770960d7d1bf46d25569f3a6ef857d0605bc842572",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/a_majestic_warwolf.lua:48-75:sha256:9fa8cee3622cacee85aec7770960d7d1bf46d25569f3a6ef857d0605bc842572",
         "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
         "https://tibia.fandom.com/index.php?curid=8781&oldid=974990",
         "https://tibia.fandom.com/index.php?curid=62870&oldid=753005"
@@ -7768,12 +7764,8 @@
           "addons": 2
         }
       ],
-      "achievement_progress": [
-        {
-          "key": "oteryn:achievement/of_wolves_and_bears",
-          "target": 2
-        }
-      ],
+      "addon_only": true,
+      "achievement_requires_full_outfit": true,
       "creation_sex": "male"
     },
     {
@@ -7811,7 +7803,7 @@
         "Alright then. Take this botanist's container and return to me once you were able to retrieve a sample. Don't lose patience!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-187:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-194:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
         "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
         "https://tibia.fandom.com/index.php?curid=8781&oldid=974990"
       ],
@@ -7842,7 +7834,7 @@
         "Right, I will keep my promise. Faolan roams Tibia freely, but her favourite sleeping cave is on Cormaya. I will cast a spell on you that enables you to speak the wolf language for a while."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-187:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-194:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
         "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
         "https://tibia.fandom.com/index.php?curid=8781&oldid=974990"
       ]
@@ -7877,7 +7869,7 @@
         "Good work, |PLAYERNAME|! This water looks indeed extremely clear. I will examine it right away. If you are ready to help me again, just ask me for a task."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-187:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-194:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
         "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
         "https://tibia.fandom.com/index.php?curid=8781&oldid=974990"
       ]
@@ -7911,7 +7903,7 @@
         "Great! Here, take my waterskin and try to fill it with water from this special trickle. Don't lose my waterskin, I will not accept some random dirty waterskin."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-187:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-194:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
         "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
         "https://tibia.fandom.com/index.php?curid=8781&oldid=974990"
       ]
