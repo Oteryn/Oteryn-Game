@@ -29,6 +29,7 @@ use std::{
 
 mod batch18_music;
 mod batch27_cancel;
+mod batch27_launcher;
 mod stay_signed_in;
 
 /// The folder of the recorded browser page, set only in the second run.
