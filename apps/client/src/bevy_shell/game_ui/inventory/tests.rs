@@ -513,6 +513,10 @@ mod batch20_expiry;
 mod batch25_parcel;
 #[path = "tests/batch27_house.rs"]
 mod batch27_house;
+#[path = "tests/batch29_inbox.rs"]
+mod batch29_inbox;
+#[path = "tests/batch29_repair.rs"]
+mod batch29_repair;
 #[path = "tests/batch31_manual_sort.rs"]
 mod batch31_manual_sort;
 #[path = "tests/extras.rs"]
