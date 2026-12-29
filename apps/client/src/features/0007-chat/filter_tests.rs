@@ -279,10 +279,10 @@ fn party_loot_routes_to_loot_or_server_log_without_personal_credit() {
         .local_preferences
         .game_window
         .loot_messages = false;
-    let hidden = "Loot of Bear: 1 × honeycomb";
-    receive(hidden, 3, None);
+    let off_screen = "Loot of Bear: 1 × honeycomb";
+    receive(off_screen, 3, None);
     open(ChannelTab::Loot);
-    assert!(!panel_text(&link.chat_panel()).contains(hidden));
+    assert!(panel_text(&link.chat_panel()).contains(off_screen));
 }
 
 #[test]

@@ -594,13 +594,11 @@ impl Mailbox {
                             oteryn_client_ui::boss_defeated::defeat_text(creature),
                         ),
                         oteryn_session::ServerMessage::LeaderMonsterKilled { .. } => continue,
-                        oteryn_session::ServerMessage::PartyLoot(loot)
-                            if self.local_preferences.game_window.loot_messages =>
-                        {
+                        oteryn_session::ServerMessage::PartyLoot(loot) => {
+                            // As in OTClient, the loot option hides the screen label only.
                             self.chat.console.push_party_loot(&loot.text, received);
                             continue;
                         }
-                        oteryn_session::ServerMessage::PartyLoot(_) => continue,
                     };
                     self.chat.console.push_notice(class, &text, received);
                 }
