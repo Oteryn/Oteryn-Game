@@ -217,7 +217,10 @@ fn stateless_callback(name: &str, trigger: Position, destination: Position) -> T
     if let Some(position) = callback.selector.position {
         assert_eq!(position, trigger);
     }
-    assert!(callback.storage.is_empty());
+    let guardian = matches!(callback.selector.unique, Some(2254 | 2255));
+    if !guardian {
+        assert!(callback.storage.is_empty());
+    }
     assert!(callback.offerings.is_empty());
     assert!(callback.item_on_target.is_none());
     assert_eq!(callback.teleport, Some(destination));
@@ -448,6 +451,23 @@ fn stateless_callback(name: &str, trigger: Position, destination: Position) -> T
                 .position(),
             local(destination)
         );
+        // The two Guardian arrivals also record the discovery. All other passages
+        // remain stateless, and the same command must preserve either result.
+        let before = if guardian {
+            assert_eq!(callback.achievements, ["oteryn:achievement/lucid_dreamer"]);
+            assert_eq!(callback.storage.len(), 1);
+            let after = owner
+                .root
+                .read_character_quest_state(&authority, fence.character_id)
+                .await
+                .map_err(debug)?;
+            let track = &callback.storage[0].track;
+            assert_eq!(before.tracks().get(track), None);
+            assert_eq!(after.tracks().get(track), Some(&1));
+            after
+        } else {
+            before
+        };
         assert_eq!(
             owner
                 .root
@@ -460,10 +480,14 @@ fn stateless_callback(name: &str, trigger: Position, destination: Position) -> T
             sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts")
                 .fetch_one(&h.pool)
                 .await?;
-        assert_eq!(
-            receipts, 0,
-            "stateless travel must not fabricate quest progress"
-        );
+        if guardian {
+            assert_eq!(receipts, 1);
+        } else {
+            assert_eq!(
+                receipts, 0,
+                "stateless travel must not fabricate quest progress"
+            );
+        }
         // Retrying the same client command cannot teleport twice or add receipts.
         let replay = wire(&owner, &mut admitted, command, kind, payload).await?;
         assert_eq!(replay, reply);
@@ -485,6 +509,16 @@ fn stateless_callback(name: &str, trigger: Position, destination: Position) -> T
                 .map_err(debug)?,
             before
         );
+        if guardian {
+            let counts: (i64, i64) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM game_character_quest_receipts), \
+                        (SELECT count(*) FROM game_account_achievements WHERE achievement_key=$1)",
+            )
+            .bind(&callback.achievements[0])
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(counts, (1, 1), "one Guardian discovery after replay");
+        }
         println!(
             "POSTGRES_CASE_COMPLETED {name} duration={:?}",
             started.elapsed()
