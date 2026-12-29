@@ -297,6 +297,8 @@ def chest_transitions() -> set[str]:
 PREMIUM_CLAIMS = {
     "kv.bananapremium", "kv.honeyflower", "kv.stealhring1", "kv.stealhring2",
     "kv.trollcave1", "kv.weddingring1", "kv.weddingring2",
+    # Elephant Tusk Quest, https://tibia.fandom.com/index.php?curid=3832&oldid=683843 (premium=yes).
+    "quest.u7_5.elephant_tusk",
 }
 
 
