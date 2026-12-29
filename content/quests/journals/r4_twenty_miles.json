@@ -23,7 +23,17 @@
             },
             {
               "value": 2,
-              "text": "Find the five piles of bones and lay the seamen's skulls to rest on the altars. Then return to the Guardian."
+              "pieces": [
+                {
+                  "text": "Find the five piles of bones and lay the seamen's skulls to rest on the altars. Then return to the Guardian. Souls at rest "
+                },
+                {
+                  "track": "oteryn:quest-progress/qc/twenty_miles/skulls"
+                },
+                {
+                  "text": "/5."
+                }
+              ]
             },
             {
               "value": 3,
@@ -79,7 +89,17 @@
             },
             {
               "value": 16,
-              "text": "Repair the broken altars with the blue slab on the left, yellow in the middle and red on the right. Report to the Guardian."
+              "pieces": [
+                {
+                  "text": "Repair the broken altars with the blue slab on the left, yellow in the middle and red on the right. Report to the Guardian. Altars repaired "
+                },
+                {
+                  "track": "oteryn:quest-progress/qc/twenty_miles/slabs"
+                },
+                {
+                  "text": "/3."
+                }
+              ]
             },
             {
               "value": 17,
@@ -97,34 +117,49 @@
               "value": 20,
               "pieces": [
                 {
-                  "text": "Use the Sea Ear on the five statues in the Sunken City. Return later if a statue is silent. Report to the Guardian when each part of the song shows 1. "
+                  "text": "Use the Sea Ear on the five statues in the Sunken City. Return later if a statue is silent. Report to the Guardian once you know all five verses. "
                 },
                 {
-                  "track": "oteryn:quest-progress/qc/twenty_miles/song1"
-                },
-                {
-                  "text": " / "
-                },
-                {
-                  "track": "oteryn:quest-progress/qc/twenty_miles/song2"
+                  "percentage": {
+                    "track": "oteryn:quest-progress/qc/twenty_miles/song1",
+                    "total": 1
+                  }
                 },
                 {
                   "text": " / "
                 },
                 {
-                  "track": "oteryn:quest-progress/qc/twenty_miles/song3"
+                  "percentage": {
+                    "track": "oteryn:quest-progress/qc/twenty_miles/song2",
+                    "total": 1
+                  }
                 },
                 {
                   "text": " / "
                 },
                 {
-                  "track": "oteryn:quest-progress/qc/twenty_miles/song4"
+                  "percentage": {
+                    "track": "oteryn:quest-progress/qc/twenty_miles/song3",
+                    "total": 1
+                  }
                 },
                 {
                   "text": " / "
                 },
                 {
-                  "track": "oteryn:quest-progress/qc/twenty_miles/song5"
+                  "percentage": {
+                    "track": "oteryn:quest-progress/qc/twenty_miles/song4",
+                    "total": 1
+                  }
+                },
+                {
+                  "text": " / "
+                },
+                {
+                  "percentage": {
+                    "track": "oteryn:quest-progress/qc/twenty_miles/song5",
+                    "total": 1
+                  }
                 }
               ]
             },
