@@ -241,16 +241,22 @@ pub(super) fn keyboard(
     mut keys: MessageReader<KeyboardInput>,
     focus: Res<InputFocus>,
     guard: ModalGuard,
-    fields: Query<(Entity, &Field)>,
-    dialogs: Query<(Entity, &Dialog)>,
+    (fields, dialogs): (Query<(Entity, &Field)>, Query<(Entity, &Dialog)>),
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
+    mut opened: Local<Option<u64>>,
 ) {
     let Some(draft) = &state.draft else {
+        *opened = None;
         keys.clear();
         return;
     };
     let serial = draft.serial;
+    // The Enter that opened the dialog must not save it as well.
+    if opened.replace(serial) != Some(serial) {
+        keys.clear();
+        return;
+    }
     if !current(&owner, draft)
         || !dialogs
             .iter()

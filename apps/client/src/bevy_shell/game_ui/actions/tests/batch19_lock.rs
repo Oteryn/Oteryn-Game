@@ -75,3 +75,22 @@ fn a_slot_moves_with_the_pointer_only_while_its_bar_is_unlocked() -> TestResult 
         Ok(())
     })
 }
+
+#[test]
+fn enter_on_a_focused_bar_lock_unlocks_the_bar_and_leaves_the_chat_off() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
+        let locked = client.link()?.bar_layout().rows[0].locked;
+        client.enter_on("the lock of the first bar", |app| {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &ActionControl)>()
+                .iter(world)
+                .find_map(|(entity, control)| {
+                    matches!(control, ActionControl::Lock(0)).then_some(entity)
+                })
+        })?;
+        assert_ne!(client.link()?.bar_layout().rows[0].locked, locked);
+        client.enter_opens_chat()
+    })
+}

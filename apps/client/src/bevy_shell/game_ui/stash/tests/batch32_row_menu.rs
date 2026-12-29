@@ -135,22 +135,54 @@ fn chosen(played: &mut Played) -> TestResult<Vec<u8>> {
     }
 }
 
-/// Chooses from the menu of the third row and checks the command.
-fn choose(played: &mut Played, caption: &str, action: u64) -> TestResult {
-    let third = |app: &mut App| {
-        let world = app.world_mut();
-        world
-            .query::<(Entity, &Row)>()
-            .iter(world)
-            .find_map(|(entity, row)| (row.0 == [23; 16]).then_some(entity))
-    };
+/// The client with the stash open on the three rows.
+fn open(size: [u32; 2]) -> TestResult<Played> {
+    let inventory =
+        item_view::encode_character_inventory(&item_view::CharacterInventory::default())
+            .map_err(fault)?;
+    let corpse =
+        item_view::encode_open_container(&item_view::OpenContainer::default()).map_err(fault)?;
+    let domains = [
+        (item_view::STATE_DOMAIN_CHARACTER_INVENTORY, &inventory),
+        (item_view::STATE_DOMAIN_OPEN_CONTAINER, &corpse),
+    ]
+    .map(|(domain_id, payload)| DomainSnapshot {
+        domain_id,
+        revision: 1,
+        snapshot_type: 1,
+        payload,
+    });
+    let mut refused = false;
+    let mut played = Played::new(size, &CAPABILITIES, &domains, move |kind, payload| {
+        serve(kind, payload, &mut refused)
+    })?;
+    played.client.press_chord("Ctrl+S")?;
+    played.reads("oteryn:item.weapon.club.mace (r1) × 7")?;
+    Ok(played)
+}
+
+fn third(app: &mut App) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &Row)>()
+        .iter(world)
+        .find_map(|(entity, row)| (row.0 == [23; 16]).then_some(entity))
+}
+
+/// Waits for the server's answers and scrolls to the third row.
+fn at_rest(played: &mut Played) -> TestResult {
     played.client.wait("the stash at rest", |app| {
         Live::play(app).is_some_and(|play| {
             let panel = play.link.stash_panel();
             panel.rows.len() == 3 && !panel.pending
         })
     })?;
-    played.client.option_reach("the third row", third)?;
+    played.client.option_reach("the third row", third)
+}
+
+/// Chooses from the menu of the third row and checks the command.
+fn choose(played: &mut Played, caption: &str, action: u64) -> TestResult {
+    at_rest(played)?;
     played.client.player_right_click("the third row", third)?;
     played.press(caption)?;
     assert_eq!(chosen(played)?, intent(action)?, "{caption}");
@@ -165,28 +197,8 @@ fn the_menu_of_the_third_row_names_that_item_to_quick_loot_and_the_market() -> T
             page: 0,
         })
         .map_err(fault)?;
-        let inventory =
-            item_view::encode_character_inventory(&item_view::CharacterInventory::default())
-                .map_err(fault)?;
-        let corpse = item_view::encode_open_container(&item_view::OpenContainer::default())
-            .map_err(fault)?;
-        let domains = [
-            (item_view::STATE_DOMAIN_CHARACTER_INVENTORY, &inventory),
-            (item_view::STATE_DOMAIN_OPEN_CONTAINER, &corpse),
-        ]
-        .map(|(domain_id, payload)| DomainSnapshot {
-            domain_id,
-            revision: 1,
-            snapshot_type: 1,
-            payload,
-        });
         for size in SIZES {
-            let mut refused = false;
-            let mut played = Played::new(size, &CAPABILITIES, &domains, move |kind, payload| {
-                serve(kind, payload, &mut refused)
-            })?;
-            played.client.press_chord("Ctrl+S")?;
-            played.reads("oteryn:item.weapon.club.mace (r1) × 7")?;
+            let mut played = open(size)?;
 
             choose(&mut played, "Loot add", LOOT_ADD)?;
             played.reads("Stash row action refused. Refresh the stash and try again.")?;
@@ -213,6 +225,23 @@ fn the_menu_of_the_third_row_names_that_item_to_quick_loot_and_the_market() -> T
             rest.retain(|payload| !hint(payload));
             assert!(rest.is_empty(), "{rest:?}");
         }
+        Ok(())
+    })
+}
+
+/// The release of the right button opens the menu and does not withdraw, although the left button
+/// presses the row as well.
+#[test]
+fn a_right_release_beside_a_held_left_button_only_opens_the_row_menu() -> TestResult {
+    scenario(|| {
+        let mut played = open(SIZES[0])?;
+        at_rest(&mut played)?;
+        played
+            .client
+            .hold_left_past_right("the third row", third, true)?;
+        let state = played.client.app.world().resource::<State>();
+        assert_eq!(state.row_menu, Some([23; 16]));
+        assert!(state.amount.is_none(), "the right button withdraws");
         Ok(())
     })
 }

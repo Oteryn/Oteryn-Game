@@ -92,6 +92,10 @@ impl HostOwner {
             reconnect::Step::Wait(seconds) => {
                 lfmt!("Connection lost. Trying to reconnect in {}s.", seconds)
             }
+            reconnect::Step::Expired => {
+                self.finish_admission(Err(reconnect_refused()), None);
+                return;
+            }
             reconnect::Step::Attempt => {
                 // Every attempt is a fresh entry; Reentry keeps only the two public ids. The
                 // player can switch the option off during the wait.

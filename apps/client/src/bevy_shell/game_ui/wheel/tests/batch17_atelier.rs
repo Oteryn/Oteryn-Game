@@ -241,3 +241,40 @@ fn a_gem_is_revealed_and_destroyed_only_after_it_is_unlocked() -> TestResult {
         Ok(())
     })
 }
+
+/// The toolbar closes the Wheel and the Atelier with it, so an open review must end as well: it
+/// would keep the reopened Wheel locked.
+#[test]
+fn closing_the_wheel_by_its_toolbar_button_ends_the_gem_review() -> TestResult {
+    scenario(|| {
+        let mut board = Board {
+            revision: 3,
+            gems: vec![gem(KEPT, 0)],
+            refusals: 0,
+        };
+        let mut played = Played::new(SIZES[1], &[6, 148], &[], move |kind, payload| {
+            board.answer(kind, payload)
+        })?;
+        played.open("wheel")?;
+        shows(
+            &mut played,
+            "Wheel preview unavailable for the current scope or state.",
+        )?;
+        played.press("Gem Atelier / Workshop")?;
+        chosen(&mut played, "Lesser gem 0A0A")?;
+        played.press("Reveal gem")?;
+        let question = "Reveal one quality 1 gem?";
+        shows(&mut played, question)?;
+        assert!(played.client.link()?.wheel_panel().gems.review.is_some());
+
+        played.open("wheel")?;
+        played.texts("the closed Atelier", |texts| {
+            !texts.iter().any(|text| text.contains(question))
+        })?;
+        let closed = played.client.link()?.wheel_panel();
+        assert!(!closed.open, "the second click left the Wheel open");
+        assert!(closed.gems.review.is_none(), "the review was left behind");
+        assert!(played.unread(COMMAND_TYPE_ATELIER_MUTATE).is_empty());
+        Ok(())
+    })
+}

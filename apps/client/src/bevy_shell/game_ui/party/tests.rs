@@ -595,6 +595,7 @@ fn stale_revision_selection_pending_capability_and_top_modal_never_dispatch() ->
 }
 mod batch31_notices;
 mod context;
+mod enter_key;
 mod refresh;
 
 #[test]

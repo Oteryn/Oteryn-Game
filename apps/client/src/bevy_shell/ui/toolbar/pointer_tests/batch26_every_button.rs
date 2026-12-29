@@ -6,6 +6,7 @@ use crate::{
     bevy_shell::{game_ui::PreyTracker, owner::BossTab, ui::toolbar::grid::entries},
     play::{FeatureForm, PlayLink},
 };
+use bevy::picking::events::PointerClick;
 use std::collections::BTreeMap;
 
 const PARTS: usize = 4;
@@ -311,5 +312,54 @@ fn a_dimmed_dialog_fences_the_buttons_of_the_other_windows() -> TestResult {
         client.wait("only the report to close", |app| {
             changed(app, &before) == ["forge"]
         })
+    })
+}
+
+/// Every entity a pointer click reached.
+#[derive(Resource, Default)]
+struct Clicked(Vec<Entity>);
+
+/// The Premium overview has no key; its button is the player's way in. The button takes the click
+/// for itself, opens the window and asks the server once.
+#[test]
+fn the_premium_button_consumes_the_click_and_opens_the_overview() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[1], |owner, outbox| {
+            owner.settings.preferences.toolbar_order = Some(vec!["premium".into()]);
+            outbox.premium_game_initialize(true);
+            Ok(())
+        })?;
+        client.app.init_resource::<Clicked>().add_observer(
+            |click: On<PointerClick>, mut clicked: ResMut<Clicked>| clicked.0.push(click.entity),
+        );
+        client.reach("premium", |app| find(app, "premium"))?;
+        let button = find(&mut client.app, "premium").ok_or("the Premium button")?;
+        let around = client
+            .app
+            .world()
+            .get::<ChildOf>(button)
+            .ok_or("the grid of the button")?
+            .parent();
+        assert!(!form_open(client.link()?, "Oteryn Premium overview"));
+        client.drain();
+        client.click("premium", |app| find(app, "premium"))?;
+        let clicked = &client.app.world().resource::<Clicked>().0;
+        assert!(clicked.contains(&button), "{clicked:?}");
+        assert!(!clicked.contains(&around), "the click went past the button");
+
+        client.wait("the Premium overview", |app| {
+            text(app, "Oteryn Premium overview")
+        })?;
+        assert!(form_open(client.link()?, "Oteryn Premium overview"));
+        let read = |command| match command {
+            PlayCommand::Feature(command) if command.capability == 97 => Some(command),
+            _ => None,
+        };
+        let command = client.command("Premium overview", read)?;
+        assert_eq!((command.kind, command.payload.as_slice()), (113, &[5][..]));
+        while let Ok(command) = client.commands.try_recv() {
+            assert!(read(command).is_none(), "the overview was read twice");
+        }
+        Ok(())
     })
 }

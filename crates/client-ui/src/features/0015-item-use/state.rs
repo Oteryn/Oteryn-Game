@@ -19,7 +19,9 @@ impl State {
     pub fn armed(&self) -> bool {
         self.trading.is_some() || self.targeting_action().is_some()
     }
+    /// Takes the crosshair away, of a use as well as of a trade.
     pub fn clear_targeting(&mut self) {
+        self.trading = None;
         self.targeting = None;
         self.targeting_definition = None;
     }

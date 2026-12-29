@@ -112,3 +112,17 @@ fn stop_button_cancels_the_attack_and_the_server_clears_the_red_frame() -> TestR
         Ok(())
     })
 }
+
+#[test]
+fn enter_on_a_focused_battle_row_attacks_and_leaves_the_chat_off() -> TestResult {
+    scenario(|| {
+        let mut client = meet(EntityKind::Creature, SIZES[0])?;
+        client.enter_on("the second battle row", |app| attack_control(app, WANTED))?;
+        let target = client.command("attack", |command| match command {
+            PlayCommand::Battle(CombatCommand::Attack(target)) => Some(target),
+            _ => None,
+        })?;
+        assert_eq!(target, WANTED);
+        client.enter_opens_chat()
+    })
+}

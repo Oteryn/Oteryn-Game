@@ -220,7 +220,12 @@ pub(super) fn perform(
             d.feedback = "Apply to clear the selected weapon’s committed perks.".into();
         }
         Kind::Apply | Kind::SaveClose => {
-            if d.base.as_ref() != panel.weapon_entry() {
+            // New experience, as the progress read brings it, does not change the reviewed build.
+            if d.base
+                .as_ref()
+                .zip(panel.weapon_entry())
+                .is_none_or(|(base, current)| !same_catalogue(base, current, false))
+            {
                 d.feedback = "Server state changed; reset and review the draft again.".into();
                 return;
             }

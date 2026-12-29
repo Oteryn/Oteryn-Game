@@ -11,10 +11,7 @@ use super::{
     GameModal,
     modal::ModalGuard,
 };
-use bevy::picking::{
-    events::{PointerClick, PointerPress},
-    pointer::PointerButton,
-};
+use bevy::picking::{events::PointerClick, pointer::PointerButton};
 use bevy::{input_focus::InputFocus, prelude::*, text::EditableText, ui_widgets::Activate};
 use oteryn_client_ui::stash::{
     ContainerStow, Intent, StashPanel, stash::StashRowAction, visible_rows, visible_withdraw,
@@ -352,13 +349,6 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
         }
     }
     state.filter = None;
-}
-/// Bevy's button activates after a press of any mouse button. Only the primary one withdraws;
-/// this runs after the button's own global observer and takes the press back.
-fn primary_row_press(event: On<PointerPress>, mut commands: Commands) {
-    if event.button != PointerButton::Primary {
-        commands.entity(event.entity).remove::<bevy::ui::Pressed>();
-    }
 }
 fn open_row_menu(
     mut event: On<PointerClick>,

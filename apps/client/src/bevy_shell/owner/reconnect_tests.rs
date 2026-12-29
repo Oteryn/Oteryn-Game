@@ -362,3 +362,22 @@ fn a_reconnect_past_its_limit_ends_in_the_login_form() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn an_overdue_reconnect_does_not_start_after_its_limit() -> TestResult {
+    test_thread(|| {
+        let stack = Stack::start_two_channels()?;
+        let mut owner = signed_in(&stack)?;
+        stack.finish();
+        end_play(&mut owner, LOST)?;
+        assert_retry_in(&owner, 3);
+        // The client stood still from here until the five minutes were over.
+        let late = Instant::now() + seconds(301);
+        owner.poll_reconnect(late);
+        assert!(!attempting(&owner), "an attempt started after the limit");
+        assert!(!owner.reconnect.waiting());
+        assert_stopped(&mut owner, late + seconds(200));
+        owner.close();
+        Ok(())
+    })
+}

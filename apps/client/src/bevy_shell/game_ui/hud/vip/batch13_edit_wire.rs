@@ -336,3 +336,20 @@ fn a_vip_removed_by_its_menu_leaves_after_the_reply() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn enter_on_a_focused_contact_opens_its_dialog_and_leaves_the_chat_off() -> TestResult {
+    scenario(|| {
+        let mut live = vip_list(SIZES[0], &list(&[&plain(ALICE, "Alice")]))?;
+        live.client
+            .enter_on("the row of Alice", |app| row(app, ALICE))?;
+        live.client.wait("the dialog of Alice", |app| {
+            app.world()
+                .resource::<State>()
+                .draft
+                .as_ref()
+                .and_then(|draft| draft.contact.as_ref())
+                .is_some_and(|contact| contact.entry == ALICE)
+        })
+    })
+}

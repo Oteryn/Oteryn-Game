@@ -33,6 +33,8 @@ pub(super) enum Step {
     /// The countdown changed to this many seconds.
     Wait(u64),
     Attempt,
+    /// The time for a reconnect is up; a due attempt did not start in it.
+    Expired,
 }
 
 /// The attempts after one lost connection. It holds times only, no session material.
@@ -72,6 +74,11 @@ impl Schedule {
         let Some(due) = run.due else {
             return Step::Idle;
         };
+        // A client that was paused can come back long after the attempt was due.
+        if now > run.deadline {
+            self.run = None;
+            return Step::Expired;
+        }
         if now >= due {
             run.due = None;
             run.shown = None;

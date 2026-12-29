@@ -370,15 +370,11 @@ pub(super) fn build(
                 &oteryn_client_ui::stash::row_label(row),
                 enabled && row.quantity > 0,
             );
-            commands
-                .entity(entity)
-                .observe(primary_row_press)
-                .observe(open_row_menu)
-                .try_insert((
-                    Row(row.handle),
-                    TabIndex(0),
-                    bevy::picking::hover::Hovered::default(),
-                ));
+            commands.entity(entity).observe(open_row_menu).try_insert((
+                Row(row.handle),
+                TabIndex(0),
+                bevy::picking::hover::Hovered::default(),
+            ));
             if state.row_menu == Some(row.handle) {
                 let menu = line(commands, list);
                 for (action, caption, available) in [

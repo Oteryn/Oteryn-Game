@@ -160,14 +160,31 @@ impl PlayLink {
         let Some(item) = lock(&self.mailbox).world_context.trading.take() else {
             return false;
         };
-        if let Some(partner) = partner()
-            && self.player_trade_choose_partner(partner)
-            && self.player_trade_dispatch_bound(
-                &self.player_trade_panel(),
-                TradeAction::Select(item),
-            )
+        let Some(partner) = partner() else {
+            return true;
+        };
+        // One lock from the choice to the offer: another player's incoming offer
+        // must not take the clicked player's place in between.
+        let mut mailbox = lock(&self.mailbox);
+        let shared_frontend = mailbox.shared_frontend;
+        let panel = &mut mailbox.player_trade;
+        if !picker::select_partner(panel, partner) {
+            return true;
+        }
+        panel.open |= shared_frontend;
+        if trade_action_enabled(panel, TradeAction::Select(item))
+            && let Some(row) = picker::rows(&panel.items)
+                .iter()
+                .position(|(_, entry)| entry.handle == item)
+            && picker::select_item(panel, row)
+            && let Some(command) = picker::offer_selected(panel)
+            && self
+                .commands
+                .send(PlayCommand::PlayerTrade(command))
+                .is_err()
         {
-            self.player_trade_dispatch_bound(&self.player_trade_panel(), TradeAction::Offer);
+            panel.pending = false;
+            panel.feedback = Some(tr!("The session has ended"));
         }
         true
     }

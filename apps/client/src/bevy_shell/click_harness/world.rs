@@ -54,7 +54,7 @@ impl Client {
     }
 
     /// One right button change as the window backend reports it, then one frame.
-    fn right_button(&mut self, state: ButtonState) -> TestResult {
+    pub(super) fn right_button(&mut self, state: ButtonState) -> TestResult {
         let world = self.app.world_mut();
         let window = world
             .query_filtered::<Entity, With<PrimaryWindow>>()

@@ -3,7 +3,7 @@ use crate::{
     bevy_shell::owner::{ActivePlay, Phase},
     play::{PlayView, play_channel},
 };
-use bevy::asset::AssetPlugin;
+use bevy::{asset::AssetPlugin, input::keyboard::KeyboardInput, input_focus::FocusedInput};
 
 mod batch10_side_bars;
 mod batch12_text;
@@ -740,7 +740,7 @@ fn unlocked_action_slot_still_executes_ordinary_activation() -> TestResult {
         KeyboardInput {
             key_code: KeyCode::Enter,
             logical_key: bevy::input::keyboard::Key::Enter,
-            state: ButtonState::Pressed,
+            state: bevy::input::ButtonState::Pressed,
             text: None,
             repeat: false,
             window,

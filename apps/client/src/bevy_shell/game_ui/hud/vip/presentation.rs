@@ -189,23 +189,6 @@ pub(super) fn click(
     }
 }
 
-pub(super) fn key(
-    mut event: On<bevy::input_focus::FocusedInput<bevy::input::keyboard::KeyboardInput>>,
-    rows: Query<(), With<Row>>,
-    mut commands: Commands,
-) {
-    if rows.contains(event.focused_entity)
-        && event.input.state == bevy::input::ButtonState::Pressed
-        && !event.input.repeat
-        && matches!(event.input.key_code, KeyCode::Enter | KeyCode::Space)
-    {
-        event.propagate(false);
-        commands.trigger(Activate {
-            entity: event.focused_entity,
-        });
-    }
-}
-
 // Independent ECS roles: list ordering, artwork, captions and the contextual action strip.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn project(
