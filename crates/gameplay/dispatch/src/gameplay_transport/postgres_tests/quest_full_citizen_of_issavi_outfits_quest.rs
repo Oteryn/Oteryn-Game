@@ -119,16 +119,18 @@ async fn exercise(
         assert_eq!(quantity(h, item).await?, i64::from(cost.count));
         assert_unearned(h, &base.quest, &wanted.track).await?;
     }
-    let offer = talk(owner, admitted, npc, 604, "wanted").await?;
+    // Each token USE closed its connection and released NPC focus.
+    assert_eq!(talk(owner, admitted, npc, 604, "hi").await?, greeting);
+    let offer = talk(owner, admitted, npc, 605, "wanted").await?;
     assert!(offer.iter().any(|line| line.contains("Sapphire Blade")));
     assert_unearned(h, &base.quest, &wanted.track).await?;
-    let accepted = talk(owner, admitted, npc, 605, "yes").await?;
+    let accepted = talk(owner, admitted, npc, 606, "yes").await?;
     assert!(accepted.iter().any(|line| line.contains("Kallimae")));
     talk_expecting(
         owner,
         admitted,
         npc,
-        606,
+        607,
         "wanted",
         NpcIntentDisposition::Rejected,
     )
