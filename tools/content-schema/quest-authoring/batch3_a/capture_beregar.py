@@ -65,6 +65,9 @@ def capture(donor):
 
     # Keyword-handler child context is encoded in session-only topics.
     def keyword_text(line):
+        # Fandom, The Hidden City of Beregar Quest/Spoiler, Pythius transcript.
+        if line == 71:
+            return "BOON AND BANE. I HAVE CHOSEN THIS LIFE VOLUNTARILY AND NEVER REGRETTED IT. MY {TREASURE} IS GROWING BIGGER EACH DAY."
         return c.strings("pythius_the_rotten", line, line)[-1]
     r("pythius_the_rotten", "treasure", 48, ["treasure"], effects=[topic(7101)], replies=[keyword_text(48)])
     r("pythius_the_rotten", "treasure-yes", 49, ["yes"], effects=[topic(0)], topics=[7101], replies=[keyword_text(49)])

@@ -1,6 +1,7 @@
 //! Slice. Royal Rescue's crane and the mine side rewards are outside this route.
-//! Independent Premium characters exercise the Mistrock clue, the sub-100
-//! lair without mine errands, and the existing level 130 boots journey.
+//! Premium characters travel from Mistrock through Fenrock to the lair at
+//! levels 99 and 100 with a pick and mug. A level 130 character takes the
+//! mine missions and defeats Pythius. Travel between distant sites is staged.
 use super::{
     AdmittedSession, ComposedFreshAdmission, TestResult, beregar_railway_fixtures as railway,
     classic_quests_fixtures::{install_positions, talk},
@@ -8,9 +9,10 @@ use super::{
     npc_placement_fixtures::published,
     quest_world_callbacks_fixtures::{input_item, scenario, scenario::quest_npc_scenario, wire},
 };
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::world_callbacks::{self, Offering, Position};
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, encode_step_intent};
+use oteryn_protocol_oteryn::{world_object::UseDisposition, world_spatial_entities::EntityRef};
 use std::{sync::Arc, time::Instant};
 
 fn contact(key: &str) -> TestResult<Position> {
@@ -20,11 +22,167 @@ fn contact(key: &str) -> TestResult<Position> {
     Ok(p)
 }
 
+async fn opening(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    h: &Harness,
+    npc: EntityRef,
+) -> TestResult {
+    use super::l6_world_pickups_fixtures::{NativeCrop, native_scene};
+    use super::quest_world_callbacks_fixtures::callback;
+    let crack = callback("the_hidden_city_of_beregar/fenrock-pick-entrance")?;
+    let discovery = callback("the_hidden_city_of_beregar/discover-ore-wagon")?;
+    let target = crack.selector.position.ok_or("crack")?;
+    let landing = crack.teleport.ok_or("Fenrock landing")?;
+    let wagon = discovery.selector.position.ok_or("discovery")?;
+    talk(owner, a, npc, 4100, "hi").await?;
+    let clue = talk(owner, a, npc, 4101, "mistrock").await?;
+    assert!(clue.iter().any(|line| line.contains("Fenrock")));
+    let stage = async |key: &str| -> TestResult<i64> {
+        Ok(
+            sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE track_key=$1")
+                .bind(key)
+                .fetch_one(&h.pool)
+                .await?,
+        )
+    };
+    assert_eq!(stage(&crack.storage[0].track).await?, 1);
+    talk(owner, a, npc, 4102, "bye").await?;
+    macro_rules! crop {
+        ($at:expr,$file:literal) => {{
+            let pos = $at;
+            NativeCrop {
+                bytes: include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../../content/world/placements/region-",
+                    $file,
+                    ".b3"
+                )),
+                region: (u8::try_from(-pos.floor)?, pos.x / 256, pos.y / 256),
+                bounds: (pos.x - 1, pos.y - 1, pos.x + 2, pos.y + 2),
+                start: (pos.x, pos.y),
+                expected: vec![],
+            }
+        }};
+    }
+    let world = native_scene(
+        owner
+            .active_generation
+            .and_then(|g| g.native_gameplay())
+            .ok_or("native")?,
+        vec![
+            crop!(target, "z09-x127-y122"),
+            crop!(landing, "z10-x127-y122"),
+            crop!(wagon, "z09-x127-y123"),
+        ],
+        &[],
+    )?;
+    owner.movement_cells =
+        Arc::new(world.movement_cells(&owner.movement_cells).map_err(debug)?).into();
+    let actor = a.runtime_actor.ok_or("actor")?;
+    let approach = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+        .into_iter()
+        .map(|(x, y)| Position {
+            x: target.x.saturating_add_signed(x),
+            y: target.y.saturating_add_signed(y),
+            ..target
+        })
+        .find(|p| super::classic_quest_native_fixtures::walkable(owner, *p))
+        .ok_or("Fenrock approach")?;
+    super::l6_native_signs_fixtures::relocate(owner, actor, a.game_session_id, approach).await?;
+    let fence = owner
+        .current_quest_fence(a.game_session_id)
+        .await
+        .map_err(debug)?
+        .ok_or("fence")?;
+    let pick = Offering {
+        position: approach,
+        item: crack.item_on_target.as_ref().ok_or("pick")?.item.clone(),
+        count: 1,
+    };
+    input_item(owner, fence.item_fence(), &pick, 499, true).await?;
+    owner.admit_quest_session(a).await;
+    super::qd_world_fixtures::select_talk_capabilities(
+        owner,
+        a,
+        &[3, 4, 6, 11, 12, 13, 15, 16, 17, 18],
+    )?;
+    assert_eq!(
+        super::classic_quest_native_fixtures::use_tool(
+            owner,
+            a,
+            3456,
+            target,
+            u8::try_from(crack.selector.ordinal.ok_or("crack ordinal")?)?,
+            0
+        )
+        .await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(
+        super::l6_paradox_native_fixtures::at(owner, a).await?,
+        landing
+    );
+    let (at, direction) = [
+        (1, 0, StepDirection::West),
+        (-1, 0, StepDirection::East),
+        (0, 1, StepDirection::North),
+        (0, -1, StepDirection::South),
+    ]
+    .into_iter()
+    .map(|(x, y, d)| {
+        (
+            Position {
+                x: wagon.x.saturating_add_signed(x),
+                y: wagon.y.saturating_add_signed(y),
+                ..wagon
+            },
+            d,
+        )
+    })
+    .find(|(p, _)| super::classic_quest_native_fixtures::walkable(owner, *p))
+    .ok_or("wagon approach")?;
+    super::l6_native_signs_fixtures::relocate(owner, actor, a.game_session_id, at).await?;
+    step(owner, a, direction).await?;
+    assert_eq!(stage(&discovery.storage[0].track).await?, 1);
+    Ok(())
+}
+
+async fn step(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    direction: StepDirection,
+) -> TestResult {
+    let actor = a.runtime_actor.ok_or("actor")?;
+    owner.clock_origin -= std::time::Duration::from_secs(2);
+    wire(
+        owner,
+        a,
+        a.continuity.next_command_id,
+        1,
+        encode_step_intent(direction),
+    )
+    .await?;
+    assert!(
+        crate::gameplay_transport::within_operation(
+            tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW,
+            owner.settle_step_publications(actor, a.game_session_id)
+        )
+        .await?
+    );
+    Ok(())
+}
+
 async fn lair(
+    can_enter: bool,
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
+    let keys = ["oteryn:npc.maris_mistrock", "oteryn:npc.pythius_the_rotten"];
+    let p = contact(keys[1])?;
+    let [maris, npc] = install_positions(owner, a, keys, [contact(keys[0])?, p]).await?;
+    opening(owner, a, h, maris).await?;
     let rows =
         world_callbacks::resolved_callbacks(owner.quest_catalogue.as_ref().ok_or("catalogue")?)?;
     let dungeon = rows
@@ -32,16 +190,32 @@ async fn lair(
         .find(|r| r.key.ends_with("/beregar/pythius-dungeon"))
         .ok_or("dungeon")?
         .clone();
+    let chamber = rows
+        .iter()
+        .find(|r| r.key.ends_with("/beregar/open-pythius-portal"))
+        .ok_or("chamber")?
+        .clone();
+    let entrance = rows
+        .iter()
+        .find(|r| r.key.ends_with("/beregar/fight-pythius"))
+        .ok_or("fight")?
+        .clone();
+    let exit = rows
+        .iter()
+        .find(|r| r.key.ends_with("/beregar/reward-room"))
+        .ok_or("exit")?
+        .clone();
     let portal = dungeon.selector.position.ok_or("dungeon tile")?;
     let native = owner
         .active_generation
         .and_then(|g| g.native_gameplay())
         .ok_or("native")?;
+    native
+        .install_companion_policies(&mut *owner.runtime.lock().await)
+        .map_err(debug)?;
     let world = railway::world(native)?;
     owner.movement_cells =
         Arc::new(world.movement_cells(&owner.movement_cells).map_err(debug)?).into();
-    let key = "oteryn:npc.pythius_the_rotten";
-    let p = contact(key)?;
     let actor = a.runtime_actor.ok_or("actor")?;
     super::l6_native_signs_fixtures::relocate(
         owner,
@@ -50,12 +224,6 @@ async fn lair(
         Position { x: p.x + 1, ..p },
     )
     .await?;
-    let [npc] = install_positions(owner, a, [key], [p]).await?;
-    super::qd_world_fixtures::select_talk_capabilities(
-        owner,
-        a,
-        &[3, 4, 6, 11, 12, 13, 15, 16, 17, 18],
-    )?;
     let fence = owner
         .current_quest_fence(a.game_session_id)
         .await
@@ -105,21 +273,7 @@ async fn lair(
         },
     )
     .await?;
-    wire(
-        owner,
-        a,
-        a.continuity.next_command_id,
-        1,
-        encode_step_intent(StepDirection::North),
-    )
-    .await?;
-    assert!(
-        crate::gameplay_transport::within_operation(
-            tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW,
-            owner.settle_step_publications(actor, a.game_session_id)
-        )
-        .await?
-    );
+    step(owner, a, StepDirection::North).await?;
     assert_eq!(
         super::l6_paradox_native_fixtures::at(owner, a).await?,
         dungeon.teleport.ok_or("landing")?
@@ -130,6 +284,97 @@ async fn lair(
             .fetch_one(&h.pool)
             .await?;
     assert_eq!(entered, 1);
+    let stone = chamber.selector.native.ok_or("stone")?;
+    super::l6_native_signs_fixtures::relocate(
+        owner,
+        actor,
+        a.game_session_id,
+        Position {
+            x: stone.position.x + 1,
+            y: stone.position.y - 1,
+            ..stone.position
+        },
+    )
+    .await?;
+    let result = super::classic_quest_native_fixtures::use_tool(
+        owner,
+        a,
+        3456,
+        stone.position,
+        stone.ordinal,
+        0,
+    )
+    .await?;
+    let opened: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_character_quest_tracks WHERE track_key=$1 AND value>0)",
+    )
+    .bind(&chamber.storage[0].track)
+    .fetch_one(&h.pool)
+    .await?;
+    if !can_enter {
+        assert_ne!(result, UseDisposition::Committed);
+        assert!(!opened, "level 99 must not open the chamber");
+        return Ok(());
+    }
+    assert_eq!(result, UseDisposition::Committed);
+    assert!(opened);
+    let encounter = entrance.effects.encounter.as_ref().ok_or("encounter")?;
+    let player = &encounter.players[0];
+    super::l6_native_signs_fixtures::relocate(
+        owner,
+        actor,
+        a.game_session_id,
+        Position {
+            x: player.from.x + 1,
+            ..player.from
+        },
+    )
+    .await?;
+    step(owner, a, StepDirection::West).await?;
+    assert_eq!(
+        super::l6_paradox_native_fixtures::at(owner, a).await?,
+        player.to
+    );
+    let subjects = owner
+        .runtime
+        .lock()
+        .await
+        .current_live_creature_census()
+        .map_err(debug)?;
+    assert_eq!(subjects.len(), 1);
+    let doorway = exit.selector.position.ok_or("escape tile")?;
+    super::l6_native_signs_fixtures::relocate(
+        owner,
+        actor,
+        a.game_session_id,
+        Position {
+            y: doorway.y - 1,
+            ..doorway
+        },
+    )
+    .await?;
+    step(owner, a, StepDirection::South).await?;
+    assert_eq!(
+        super::l6_paradox_native_fixtures::at(owner, a).await?,
+        exit.teleport.ok_or("escape landing")?
+    );
+    assert!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .current_live_creature_census()
+            .map_err(debug)?
+            .is_empty()
+    );
+    let fighting: i64 =
+        sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE track_key=$1")
+            .bind(&exit.storage[0].track)
+            .fetch_one(&h.pool)
+            .await?;
+    assert_eq!(fighting, 0);
+    let boots:i64=sqlx::query_scalar("SELECT count(*) FROM game_item_instances WHERE lifecycle=1 AND definition_production_key='oteryn:item.tibia.i9019'").fetch_one(&h.pool).await?;
+    assert_eq!(boots, 0);
     Ok(())
 }
 
@@ -140,17 +385,13 @@ fn play() -> TestResult {
         y: maris.y - 1,
         ..maris
     };
-    // The same clue is refused without Premium and committed once with it.
-    for name in ["npcfix-m38-mistrock-free", "npcfix-m38-mistrock"] {
-        scenario(name, approach, false)?;
-    }
-    quest_npc_scenario(
-        contact("oteryn:npc.pythius_the_rotten")?,
-        Some(99),
-        true,
-        16,
-        |owner, a, h| Box::pin(lair(owner, a, h)),
-    )?;
+    scenario("npcfix-m38-mistrock-free", approach, false)?;
+    quest_npc_scenario(approach, Some(99), true, 16, |owner, a, h| {
+        Box::pin(lair(false, owner, a, h))
+    })?;
+    quest_npc_scenario(approach, Some(100), true, 16, |owner, a, h| {
+        Box::pin(lair(true, owner, a, h))
+    })?;
     // This route prepares three gear wheels, cake, ale, mug and pick. It earns
     // the ring, fights Pythius, checks one pair, refuses a second USE and equips it.
     let entry = railway::lift_callback()?.selector.position.ok_or("lift")?;

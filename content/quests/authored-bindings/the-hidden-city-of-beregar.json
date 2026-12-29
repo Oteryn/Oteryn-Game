@@ -522,24 +522,39 @@
               "reversible": false,
               "passages": [],
               "teleport": {
-                "x": 32577,
-                "y": 31403,
+                "x": 32552,
+                "y": 31378,
                 "floor": -15
               },
               "storage": [
                 {
-                  "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/pythius_defeated",
+                  "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/pythius_fight",
                   "minimum": 1,
                   "maximum": 1,
-                  "set": 1,
-                  "read_only": true
+                  "set": 0
                 }
               ],
               "offerings": [],
+              "requires_world_admission": true,
               "return_on_failure": true,
               "failure_message": "Sorry, not possible.",
+              "effects": {
+                "creature_removal": {
+                  "minimum": {
+                    "x": 32559,
+                    "y": 31399,
+                    "floor": -15
+                  },
+                  "maximum": {
+                    "x": 32573,
+                    "y": 31413,
+                    "floor": -15
+                  }
+                }
+              },
               "sources": [
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/creaturescripts_pythius_the_rotten_kill.lua:2-8",
+                "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Pythius_the_Rotten",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/moviments_pythius_boss_teleport.lua:49-67",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:270-273"
               ]
             }
