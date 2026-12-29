@@ -23,6 +23,8 @@ fn start_from_the_launcher(client: &mut Client) -> TestResult {
         .run_system_once(setup)
         .map_err(|error| format!("{error:?}"))?
         .map_err(|error| format!("{error:?}"))?;
+    // The new fields take the saved settings.
+    world.non_send_mut::<HostOwner>().request_login();
     world
         .run_system_once(start_launcher_login)
         .map_err(|error| format!("{error:?}"))?;
