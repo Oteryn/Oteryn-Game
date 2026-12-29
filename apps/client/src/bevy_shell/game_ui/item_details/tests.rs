@@ -873,5 +873,7 @@ fn deny_pending_consent(keypad: bool) -> TestResult {
 
 #[path = "tests/batch24_player.rs"]
 mod batch24_player;
+#[path = "tests/batch29_consent.rs"]
+mod batch29_consent;
 #[path = "tests/global_access.rs"]
 mod global_access;

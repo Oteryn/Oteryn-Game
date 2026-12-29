@@ -10,6 +10,8 @@ mod account_friends;
 mod batch29_cast;
 mod batch29_hireling;
 mod batch29_hotkeys;
+mod batch29_memorial;
+mod batch29_premium;
 mod batch29_spells;
 mod boss_rewards;
 mod every_form;
