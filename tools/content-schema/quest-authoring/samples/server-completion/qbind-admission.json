@@ -32,21 +32,34 @@
                     "give": null,
                     "key": "oteryn:quest-reward/m01c-pilgrimage-s1",
                     "keywords": [
+                      "mission",
                       "pilgrimage",
                       "quest"
                     ],
+                    "map_mark": {
+                      "kind": "cross",
+                      "position": {
+                        "floor": -6,
+                        "x": 32345,
+                        "y": 32363
+                      },
+                      "text": "Whiteflower Temple (Norf)"
+                    },
                     "next_topic": 0,
                     "npc": "oteryn:npc.guide_jonathan",
                     "outfit": null,
                     "quest": "oteryn:quest.pilgrimage_of_ashes",
                     "reply": [
-                      "Visit Norf at the Whiteflower Temple and ask about your mission."
+                      "On the Pilgrimage of Ashes, each of the five blessings costs 1000 gold less. You need Premium to reach the last one.",
+                      "Follow the white flowers south of Thais to the Whiteflower Temple. I marked it on your map. Ask Norf about your mission."
                     ],
                     "requires_premium": false,
                     "sources": [
                       "content/quests/definitions/quests-00100-00199.json:s1",
                       "content/npcs/definitions/npcs-00500-00999.json:oteryn:npc.guide_jonathan",
-                      "https://www.tibiawiki.com.br/index.php?oldid=432012"
+                      "https://www.tibiawiki.com.br/index.php?oldid=432012",
+                      "https://tibia.fandom.com/wiki/Pilgrimage_of_Ashes_Quest/Spoiler",
+                      "content/world/npc-placements/placements-00500-00999.json:oteryn:npc_placement.norf.x32345_y32363_z6"
                     ],
                     "storage": [
                       {
@@ -90,7 +103,8 @@
                     "sources": [
                       "content/quests/definitions/quests-00100-00199.json:s2",
                       "content/npcs/definitions/npcs-00500-00999.json:oteryn:npc.norf",
-                      "https://www.tibiawiki.com.br/index.php?oldid=432012"
+                      "https://www.tibiawiki.com.br/index.php?oldid=432012",
+                      "https://tibia.fandom.com/wiki/Pilgrimage_of_Ashes_Quest/Spoiler"
                     ],
                     "storage": [
                       {
@@ -134,7 +148,8 @@
                     "sources": [
                       "content/quests/definitions/quests-00100-00199.json:s3",
                       "content/npcs/definitions/npcs-00500-00999.json:oteryn:npc.humphrey",
-                      "https://www.tibiawiki.com.br/index.php?oldid=432012"
+                      "https://www.tibiawiki.com.br/index.php?oldid=432012",
+                      "https://tibia.fandom.com/wiki/Pilgrimage_of_Ashes_Quest/Spoiler"
                     ],
                     "storage": [
                       {
@@ -172,13 +187,14 @@
                     "outfit": null,
                     "quest": "oteryn:quest.pilgrimage_of_ashes",
                     "reply": [
-                      "In Kazordoon, visit Kawill in the earth temple first."
+                      "For the Spark of the Phoenix, visit Kawill in the earth temple of Kazordoon, then Pydar in the fire temple."
                     ],
                     "requires_premium": false,
                     "sources": [
                       "content/quests/definitions/quests-00100-00199.json:s4",
                       "content/npcs/definitions/npcs-00000-00499.json:oteryn:npc.edala",
-                      "https://www.tibiawiki.com.br/index.php?oldid=432012"
+                      "https://www.tibiawiki.com.br/index.php?oldid=432012",
+                      "https://tibia.fandom.com/wiki/Pilgrimage_of_Ashes_Quest/Spoiler"
                     ],
                     "storage": [
                       {
@@ -222,7 +238,8 @@
                     "sources": [
                       "content/quests/definitions/quests-00100-00199.json:s5",
                       "content/npcs/definitions/npcs-00500-00999.json:oteryn:npc.kawill",
-                      "https://www.tibiawiki.com.br/index.php?oldid=432012"
+                      "https://www.tibiawiki.com.br/index.php?oldid=432012",
+                      "https://tibia.fandom.com/wiki/Pilgrimage_of_Ashes_Quest/Spoiler"
                     ],
                     "storage": [
                       {
@@ -260,13 +277,14 @@
                     "outfit": null,
                     "quest": "oteryn:quest.pilgrimage_of_ashes",
                     "reply": [
-                      "Visit Eremo on his island off Cormaya."
+                      "Sail from Edron to Cormaya. Ask Pemaret for passage to Eremo’s island."
                     ],
                     "requires_premium": false,
                     "sources": [
                       "content/quests/definitions/quests-00100-00199.json:s6",
                       "content/npcs/definitions/npcs-00500-00999.json:oteryn:npc.pydar",
-                      "https://www.tibiawiki.com.br/index.php?oldid=432012"
+                      "https://www.tibiawiki.com.br/index.php?oldid=432012",
+                      "https://tibia.fandom.com/wiki/Pilgrimage_of_Ashes_Quest/Spoiler"
                     ],
                     "storage": [
                       {
@@ -304,13 +322,14 @@
                     "outfit": null,
                     "quest": "oteryn:quest.pilgrimage_of_ashes",
                     "reply": [
-                      "Return to Guide Jonathan with all five blessings intact."
+                      "Return to Guide Jonathan with all five blessings intact and ask about your mission."
                     ],
                     "requires_premium": true,
                     "sources": [
                       "content/quests/definitions/quests-00100-00199.json:s7",
                       "content/npcs/definitions/npcs-00000-00499.json:oteryn:npc.eremo",
-                      "https://www.tibiawiki.com.br/index.php?oldid=432012"
+                      "https://www.tibiawiki.com.br/index.php?oldid=432012",
+                      "https://tibia.fandom.com/wiki/Pilgrimage_of_Ashes_Quest/Spoiler"
                     ],
                     "storage": [
                       {
@@ -354,6 +373,7 @@
                     },
                     "key": "oteryn:quest-reward/m01c-pilgrimage-s8",
                     "keywords": [
+                      "mission",
                       "pilgrimage",
                       "quest"
                     ],
@@ -362,13 +382,15 @@
                     "outfit": null,
                     "quest": "oteryn:quest.pilgrimage_of_ashes",
                     "reply": [
-                      "Your pilgrimage is complete."
+                      "You have returned with all five blessings intact. Your pilgrimage is complete.",
+                      "Only adventurers below level 25 receive a refund of 20 platinum coins. Future blessings cost the full price."
                     ],
                     "requires_premium": false,
                     "sources": [
                       "content/quests/definitions/quests-00100-00199.json:s8",
                       "content/npcs/definitions/npcs-00500-00999.json:oteryn:npc.guide_jonathan",
-                      "https://www.tibiawiki.com.br/index.php?oldid=432012"
+                      "https://www.tibiawiki.com.br/index.php?oldid=432012",
+                      "https://tibia.fandom.com/wiki/Pilgrimage_of_Ashes_Quest/Spoiler"
                     ],
                     "storage": [
                       {
@@ -683,7 +705,7 @@
     },
     {
       "quest": "oteryn:quest.authored.the_great_expedition",
-      "reason": "no qualified terminal release binding; native stage evidence missing for s1, s2, s3, s4, s5, s6; reward delivery binding missing"
+      "reason": "no qualified terminal release binding; native stage evidence missing for s2, s3, s4, s5, s6; reward delivery binding missing"
     },
     {
       "quest": "oteryn:quest.authored.the_lightbearer",
@@ -1475,7 +1497,7 @@
     },
     {
       "quest": "oteryn:quest.the_scatterbrained_sorcerer_quest",
-      "reason": "no qualified terminal release binding; native stage evidence missing for s1, s2, s3, s4, s5, s6, s7, s8; reward delivery binding missing"
+      "reason": "no qualified terminal release binding; native stage evidence missing for s2, s3, s4, s5, s6, s7, s8; reward delivery binding missing"
     },
     {
       "quest": "oteryn:quest.the_secret_library_quest",
