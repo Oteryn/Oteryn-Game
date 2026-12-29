@@ -50,13 +50,42 @@ fn pvp_death_captures_the_largest_harm_total_as_the_most_damage_dealer() -> Test
                 .bind(id(41).as_slice()).bind(id(attacker).as_slice()).bind(id(77).as_slice())
                 .bind([7_u8; 32].as_slice()).bind(ordinal).bind(damage).execute(&mut *tx).await?;
         }
+        // Both historical receipts precede this life. The old attacker damage
+        // would otherwise give the final-blow attacker the most-damage credit.
+        sqlx::query(
+            "INSERT INTO game_character_death_receipts(
+             death_occurrence_id,command_binding,policy_digest,character_id,
+             original_character_revision,committed_character_revision,level_before,level_after,
+             experience_before,experience_after,experience_lost,blessings_before,blessings_after,
+             lost_item_ids,death_world_id,death_channel_id,death_spatial_position,
+             death_map_revision,respawn_position,death_policy_revision,profile_revision,
+             ruleset_revision,content_revision,simulation_revision,evidence_revision,
+             declaration_revision,policy_revision,reward_revision,committed_at)
+             SELECT game_character_uuid_v7(), decode('01','hex'), decode(repeat('01',32),'hex'),
+               character_id, 1000, 1001, 20, 20, 0, 0, 0, '{}', '{}', '{}', world_id,
+               encode($2,'hex')::uuid, decode('01','hex'), 'fixture', decode('01','hex'),
+               'fixture','fixture','fixture','fixture','fixture','fixture','fixture','fixture',
+               'fixture', floor(extract(epoch FROM clock_timestamp()-interval '1 minute')*1000)::bigint
+             FROM game_character_roots WHERE character_id IN (encode($1,'hex')::uuid, encode($3,'hex')::uuid)",
+        )
+        .bind(id(41).as_slice()).bind(id(43).as_slice()).bind(id(60).as_slice())
+        .execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_character_pvp_harm(game_session_id,command_id,ordinal,victim,attacker,binding,damage,unjustified,created_at)
+             VALUES(encode($3,'hex')::uuid,1,3,encode($1,'hex')::uuid,encode($2,'hex')::uuid,$4,900,true,clock_timestamp()-interval '2 minutes')")
+            .bind(id(41).as_slice()).bind(id(60).as_slice()).bind(id(77).as_slice())
+            .bind([7_u8; 32].as_slice()).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_character_revenge_marks(victim_character_id,killer_character_id,death_occurrence_id,created_at,expires_at)
+             SELECT d.character_id, encode($1,'hex')::uuid, d.death_occurrence_id,
+                    statement_timestamp(), statement_timestamp()+interval '7 days'
+             FROM game_character_death_receipts d WHERE d.character_id=encode($2,'hex')::uuid")
+            .bind(id(41).as_slice()).bind(id(60).as_slice()).execute(&mut *tx).await?;
         tx.commit().await?;
         let mut request = death_request(90)?;
         for attacker in [60, 61] {
             request.pvp_contributors.push(PvpDeathContributor {
                 character_id: CharacterId::from_bytes(id(attacker)).map_err(debug)?,
                 kind: PvpContributorKind::Damage,
-                unjustified: true,
+                unjustified: attacker != 60,
             });
         }
         request.public_cause = Some(
@@ -82,6 +111,12 @@ fn pvp_death_captures_the_largest_harm_total_as_the_most_damage_dealer() -> Test
             (0, "Pvpci".into(), Some(1), Some("Pvpcj".into())),
             "the final blow stays ordinal 0 and the larger harm total is the most-damage dealer"
         );
+        let avenged: bool = sqlx::query_scalar(
+            "SELECT avenged_at IS NOT NULL FROM game_character_revenge_marks
+             WHERE victim_character_id=encode($1,'hex')::uuid AND killer_character_id=encode($2,'hex')::uuid",
+        )
+        .bind(id(60).as_slice()).bind(id(41).as_slice()).fetch_one(&harness.pool).await?;
+        assert!(avenged, "the reverse mark closes with the avenging death");
         drop(owner);
         drop(authority);
         drop(seal);

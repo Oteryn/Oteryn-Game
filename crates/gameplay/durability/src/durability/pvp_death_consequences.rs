@@ -139,6 +139,23 @@ pub(super) async fn apply_pvp_death_in_transaction(
             && retro.is_none_or(|death| death.world.uses_frag_penalties())
             && frag_owner;
         let increment = if retro.is_some() {
+        if frag_owner && contributor.kind == PvpContributorKind::Damage {
+            sqlx::query(
+                "UPDATE game_character_revenge_marks SET avenged_at=statement_timestamp()
+                 WHERE victim_character_id=encode($1,'hex')::uuid AND killer_character_id=encode($2,'hex')::uuid
+                   AND avenged_at IS NULL AND death_occurrence_id=(
+                     SELECT death_occurrence_id FROM game_character_revenge_marks
+                     WHERE victim_character_id=encode($1,'hex')::uuid AND killer_character_id=encode($2,'hex')::uuid
+                       AND avenged_at IS NULL AND expires_at>statement_timestamp()
+                     ORDER BY created_at,death_occurrence_id LIMIT 1
+                   )",
+            )
+            .bind(contributor.character_id.as_bytes().as_slice())
+            .bind(victim.as_bytes().as_slice())
+            .execute(&mut **tx)
+            .await
+            .map_err(DurabilityError::from)?;
+        }
             DAMAGE_POINTS_MILLI
         } else {
             contributor_points(contributor.kind, damage_count)
