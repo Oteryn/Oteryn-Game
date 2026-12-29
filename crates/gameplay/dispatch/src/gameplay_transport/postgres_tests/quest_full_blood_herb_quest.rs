@@ -1,9 +1,9 @@
 //! Prepare a combat level and the approach below the western ramp. No quest state is seeded.
 use super::blood_herb_quest_journey_fixtures::cell;
 use super::desert_earned_route_fixtures::{step, walk_to_adjacent};
-use super::explorer_brooch_journey_fixtures::{assert_at, chest, rewards, use_expect};
-use super::fixture::{Harness, debug};
-use super::reward_journey_fixtures::{admit, assert_hidden_journal, reconnect};
+use super::explorer_brooch_journey_fixtures::{assert_at, chest, relog, rewards, use_expect};
+use super::fixture::{Harness, debug, id};
+use super::reward_journey_fixtures::{admit, assert_hidden_journal};
 use super::{AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult};
 use crate::foundation::{ChannelContentPin, MovementLocalPosition};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
@@ -16,7 +16,8 @@ use oteryn_gameplay_quests::quest::{
 };
 use oteryn_protocol_oteryn::world_object::UseDisposition::{Committed, NothingToUse, TooFar};
 use oteryn_protocol_oteryn::world_spatial::{
-    CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1, StepDirection::West,
+    CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1,
+    StepDirection::{SouthEast, West},
 };
 use std::sync::Arc;
 
@@ -111,14 +112,26 @@ async fn play(h: &Harness) -> TestResult {
         .movement_cells(activation.qualified_room().movement_cells())
         .map_err(debug)?;
     let start = local(approach);
+    let frame = world.frame_binding_digest(world_id);
+    let map = world.map_revision_digest();
+    let (x, y, floor) = (start.x, start.y, start.floor);
+    let entry = activation
+        .qualified_room()
+        .bundle_view(
+            cells.clone(),
+            frame,
+            map,
+            crate::content::NativeEntryStart { x, y, floor },
+        )
+        .ok_or("source bundle admission room")?;
     let pin = ChannelContentPin::from_activation(
         world_id,
-        1,
+        activation.activation_sequence(),
         generation.identity().server_artifact_digest(),
         generation.identity().client_artifact_digest(),
-        activation.frame_binding().digest(),
-        world.map_revision_digest(),
-        (start.x, start.y, start.floor),
+        frame,
+        map,
+        (x, y, floor),
     );
     let mut deps = Dependencies::with_content_and_capacity(
         pin,
@@ -174,9 +187,31 @@ async fn play(h: &Harness) -> TestResult {
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
-    super::tutorial_vitals_fixture::publish_native_activation(h, &activation).await?;
+    sqlx::query(
+        "INSERT INTO game_control_scope_grants
+         VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)",
+    )
+    .bind(id(42).as_slice())
+    .bind(id(43).as_slice())
+    .execute(&h.pool)
+    .await?;
+    sqlx::query(
+        "SELECT game_content_record_activation(
+            encode($1,'hex')::uuid, encode($2,'hex')::uuid, $3::text::numeric, NULL, $4, $5, $6
+        )",
+    )
+    .bind(id(42).as_slice())
+    .bind(id(43).as_slice())
+    .bind(activation.activation_sequence().to_string())
+    .bind(generation.identity().server_artifact_digest().as_slice())
+    .bind(generation.identity().client_artifact_digest().as_slice())
+    .bind(frame.as_slice())
+    .execute(&h.pool)
+    .await?;
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(generation);
+    owner.rooms = crate::gameplay_transport::SeamRooms::new(Some(&entry), Some(&entry));
+    owner.test_step_wait_receipts = Some(true);
     owner.movement_cells = (&cells).into();
     owner.quest_catalogue = Some(Arc::new(loaded.catalogue().clone()));
     owner.quest_log_content = Some(QuestLogLines::new(log).ok_or("quest log bounds")?);
@@ -212,14 +247,16 @@ async fn play(h: &Harness) -> TestResult {
     step(&mut owner, &mut admitted, West).await?;
     assert_at(&owner, &admitted, landing).await?;
     check(&admitted, false).await?;
+    // Skirt the return ramp east of the landing before planning a flat walk.
+    step(&mut owner, &mut admitted, SouthEast).await?;
     walk_to_adjacent(&mut owner, &mut admitted, spider_position).await?;
     kill_spider(&mut owner, &mut admitted).await?;
     check(&admitted, false).await?;
-    assert!(
-        !walk_to_adjacent(&mut owner, &mut admitted, local(tree))
-            .await?
-            .is_empty()
-    );
+    let path = walk_to_adjacent(&mut owner, &mut admitted, local(tree)).await?;
+    let last = path
+        .last()
+        .ok_or("expected a walk from the spider to the tree")?;
+    let saved = cell(u16::try_from(last.x)?, u16::try_from(last.y)?, tree.floor);
     assert_hidden_journal(&owner, &mut admitted, index).await?;
     check(&admitted, false).await?;
     use_expect(&mut owner, &mut admitted, &target, Committed).await?;
@@ -234,7 +271,9 @@ async fn play(h: &Harness) -> TestResult {
         (CLAIM, "oteryn:item.tibia.i3734", 1, None)
     );
     assert_hidden_journal(&owner, &mut admitted, index).await?;
-    reconnect(&owner, &mut admitted, h).await?;
+    // The combat journey helper advances the fixture clock past the fight lock
+    // and checks the saved position and successor lease on fresh admission.
+    admitted = relog(&mut owner, h, admitted, saved).await?;
     check(&admitted, true).await?;
     assert_hidden_journal(&owner, &mut admitted, index).await?;
     assert_eq!(rewards(h, &admitted).await?, minted);
