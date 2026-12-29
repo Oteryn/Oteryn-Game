@@ -80,6 +80,15 @@
       ],
       "guards": [
         {
+          "kind": "level",
+          "op": "ge",
+          "value": 250
+        },
+        {
+          "kind": "premium",
+          "value": true
+        },
+        {
           "kind": "storage",
           "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission",
           "op": "ge",
@@ -98,7 +107,8 @@
       ],
       "effects": [],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kesar_the_younger_day.lua:75"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kesar_the_younger_day.lua:75",
+        "https://tibia.fandom.com/index.php?curid=109438&oldid=1194880"
       ]
     },
     {
@@ -135,6 +145,15 @@
       ],
       "guards": [
         {
+          "kind": "level",
+          "op": "ge",
+          "value": 250
+        },
+        {
+          "kind": "premium",
+          "value": true
+        },
+        {
           "kind": "storage",
           "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission",
           "op": "ge",
@@ -164,7 +183,8 @@
         }
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kesar_the_younger_day.lua:90"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kesar_the_younger_day.lua:90",
+        "https://tibia.fandom.com/index.php?curid=109438&oldid=1194880"
       ]
     },
     {
@@ -176,6 +196,15 @@
         "help"
       ],
       "guards": [
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 250
+        },
+        {
+          "kind": "premium",
+          "value": true
+        },
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission",
@@ -194,7 +223,8 @@
       ],
       "effects": [],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kesar_the_younger_day.lua:103"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kesar_the_younger_day.lua:103",
+        "https://tibia.fandom.com/index.php?curid=109438&oldid=1194880"
       ]
     },
     {
@@ -206,6 +236,15 @@
         "help"
       ],
       "guards": [
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 250
+        },
+        {
+          "kind": "premium",
+          "value": true
+        },
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission",
@@ -231,7 +270,8 @@
         }
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kesar_the_younger_day.lua:109"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kesar_the_younger_day.lua:109",
+        "https://tibia.fandom.com/index.php?curid=109438&oldid=1194880"
       ]
     },
     {
@@ -243,6 +283,15 @@
         "help"
       ],
       "guards": [
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 250
+        },
+        {
+          "kind": "premium",
+          "value": true
+        },
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission",
@@ -287,7 +336,8 @@
         }
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kesar_the_younger_day.lua:127"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kesar_the_younger_day.lua:127",
+        "https://tibia.fandom.com/index.php?curid=109438&oldid=1194880"
       ]
     },
     {
@@ -300,6 +350,15 @@
       ],
       "guards": [
         {
+          "kind": "level",
+          "op": "ge",
+          "value": 250
+        },
+        {
+          "kind": "premium",
+          "value": true
+        },
+        {
           "kind": "storage",
           "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission",
           "op": "ge",
@@ -310,6 +369,12 @@
           "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline",
           "op": "ge",
           "value": 13
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/kings_council",
+          "op": "ge",
+          "value": 1
         }
       ],
       "reply": [
@@ -317,7 +382,8 @@
       ],
       "effects": [],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kesar_the_younger_day.lua:129"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kesar_the_younger_day.lua:129",
+        "https://tibia.fandom.com/index.php?curid=109438&oldid=1194880"
       ]
     },
     {
@@ -330,10 +396,31 @@
       ],
       "guards": [
         {
+          "kind": "level",
+          "op": "ge",
+          "value": 250
+        },
+        {
+          "kind": "premium",
+          "value": true
+        },
+        {
           "kind": "storage",
           "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission",
           "op": "ge",
           "value": 5
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline",
+          "op": "ge",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline",
+          "op": "lt",
+          "value": 13
         }
       ],
       "reply": [
@@ -341,7 +428,8 @@
       ],
       "effects": [],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kesar_the_younger_day.lua:135"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kesar_the_younger_day.lua:135",
+        "https://tibia.fandom.com/index.php?curid=109438&oldid=1194880"
       ]
     },
     {
@@ -418,6 +506,70 @@
         10
       ],
       "keyword_mode": "exact"
+    },
+    {
+      "key": "oteryn:quest-npc/the_order_of_the_stag/kesar_the_younger_day/help-underlevel",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "npc": "oteryn:npc.kesar_the_younger_day",
+      "trigger": "say",
+      "keywords": [
+        "help"
+      ],
+      "guards": [
+        {
+          "kind": "level",
+          "op": "lt",
+          "value": 250
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission",
+          "op": "ge",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "Talk to me again once you have proven yourself to Bounac."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kesar_the_younger_day.lua:152",
+        "https://tibia.fandom.com/index.php?curid=109438&oldid=1194880"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/the_order_of_the_stag/kesar_the_younger_day/help-free-account",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "npc": "oteryn:npc.kesar_the_younger_day",
+      "trigger": "say",
+      "keywords": [
+        "help"
+      ],
+      "guards": [
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 250
+        },
+        {
+          "kind": "premium",
+          "value": false
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission",
+          "op": "ge",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "Talk to me again once you have proven yourself to Bounac."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kesar_the_younger_day.lua:152",
+        "https://tibia.fandom.com/index.php?curid=109438&oldid=1194880"
+      ]
     },
     {
       "key": "oteryn:quest-npc/the_order_of_the_stag/kesar_the_younger_day/lion-prerequisite",
