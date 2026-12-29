@@ -529,6 +529,8 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestR
         kit: None,
         path: Vec::new(),
         walked: 0,
+        fed: false,
+        hungry: Vec::new(),
     };
     let started = std::time::Instant::now();
     let mut queue: std::collections::VecDeque<Vec<&Item>> =
@@ -538,7 +540,17 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestR
         verdict::Harness::global().progress("item-sweep-login");
         let budget = Duration::from_secs(600);
         match verdict::indexed_timeout(budget, verdict::observe(sweep.login(&group))).await {
-            Ok(Ok(Granted::Yes)) => lost = 0,
+            Ok(Ok(Granted::Yes)) => {
+                lost = 0;
+                let left: Vec<_> = group
+                    .iter()
+                    .copied()
+                    .filter(|item| sweep.hungry.contains(&item.id))
+                    .collect();
+                if !left.is_empty() {
+                    queue.push_front(left);
+                }
+            }
             Ok(Ok(Granted::No(error))) => {
                 // One Item that the node cannot make refuses the whole request.
                 if let [item] = group[..] {
@@ -565,7 +577,7 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestR
                     halve(&mut queue, &group);
                 }
                 lost += 1;
-                if lost == 6 {
+                if lost == 12 {
                     evidence(&format!("item_sweep stopped open={}", queue.len()));
                     break;
                 }
@@ -623,6 +635,18 @@ struct Sweep<'a> {
     /// The street along which the tested Items are left behind.
     path: Vec<StepDirection>,
     walked: usize,
+    /// This login's character has eaten.
+    fed: bool,
+    /// The foods that a full character has left for a later login.
+    hungry: Vec<u32>,
+}
+
+/// The answer to a USE that is no failure in itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Used {
+    Done,
+    /// "You are full."
+    Full,
 }
 
 impl Sweep<'_> {
@@ -643,6 +667,8 @@ impl Sweep<'_> {
             return Ok(Granted::No(error.to_string()));
         }
         self.weaken().await?;
+        self.fed = false;
+        self.hungry.clear();
         let mut client = connect_character(self.clients, 0x15, CHARACTER).await?;
         for item in group {
             self.try_item(&mut client, item).await?;
@@ -659,6 +685,8 @@ impl Sweep<'_> {
         let mut database = sqlx::PgConnection::connect(self.clients.url).await?;
         let changed = sqlx::query(
             "UPDATE game_character_last_positions SET health = 50, mana = 0,
+                 rest = CASE WHEN rest IS NULL THEN NULL
+                     ELSE ARRAY[rest[1], 0, rest[3], rest[4]] END,
                  write_sequence = write_sequence + 1
              WHERE character_id = encode($1, 'hex')::uuid AND world_id = encode($2, 'hex')::uuid",
         )
@@ -712,7 +740,17 @@ impl Sweep<'_> {
             return Ok(());
         };
         let used = step(use_it(client, item, key, entry.handle)).await?;
-        self.tally.row(item.id, "use", used);
+        if matches!(used, Ok(Used::Full)) && self.fed {
+            // The foods before it filled this login's stomach: eat it in a later one.
+            self.hungry.push(item.id);
+            return Ok(());
+        }
+        self.fed |= item.food;
+        self.tally.row(
+            item.id,
+            "use",
+            used.and_then(|used| full_row_a17::require(used == Used::Done, used)),
+        );
         Ok(())
     }
 
@@ -887,16 +925,17 @@ async fn readable(client: &mut DevClientSession) -> TestResult<BTreeMap<&'static
                 &[],
             )
             .await?;
-        let display = skill_display::SkillDisplay::decode(&reply.payload).ok_or_else(|| {
-            format!(
-                "skill display unreadable: {:?} {:?}",
-                reply.status, reply.payload
-            )
-        })?;
-        if let Some(levels) = display.current_levels {
+        // Under load the query is also refused without a word, as the combat pages are.
+        let display = skill_display::SkillDisplay::decode(&reply.payload);
+        if let Some(levels) = display.as_ref().and_then(|display| display.current_levels) {
             break levels;
         }
         asked += 1;
+        evidence(&format!(
+            "item_sweep skills refused attempt={asked} status={:?} empty={}",
+            reply.status,
+            reply.payload.is_empty()
+        ));
         if asked == 6 {
             return Err(format!("no live skills in {asked} answers").into());
         }
@@ -1094,7 +1133,7 @@ async fn use_it(
     item: &Item,
     key: NonZeroU32,
     handle: ItemHandle,
-) -> TestResult {
+) -> TestResult<Used> {
     let before = pool(client)?;
     let (reply, mut disposition, _) =
         character_prep::use_item_unless_busy(client, handle, Duration::from_secs(10)).await?;
@@ -1107,10 +1146,14 @@ async fn use_it(
             .1;
     }
     if !item.food && item.potion.is_none() {
-        return full_row_a17::require(
+        full_row_a17::require(
             !(item.action || item.rune) || acts(disposition),
             ("Crystal has an action for it", disposition, reply.status),
-        );
+        )?;
+        return Ok(Used::Done);
+    }
+    if item.food && disposition == UseDisposition::Full {
+        return Ok(Used::Full);
     }
     full_row_a17::require(disposition == UseDisposition::Committed, disposition)?;
     let left = item.count() - 1;
@@ -1119,7 +1162,7 @@ async fn use_it(
     })
     .await?;
     let Some(restores) = item.potion else {
-        return Ok(());
+        return Ok(Used::Done);
     };
     client.service_liveness(Duration::from_millis(500)).await?;
     let after = pool(client)?;
@@ -1131,7 +1174,7 @@ async fn use_it(
             ("restored", gained, "authored", low, high),
         )?;
     }
-    Ok(())
+    Ok(Used::Done)
 }
 
 /// The answer to a USE of an Item that does something: also the one that asks for a target or
