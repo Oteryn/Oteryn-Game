@@ -130,6 +130,13 @@ async fn play(
         talk_expecting(owner, a, npc, 605, "yes", Rejected).await?,
         trade.failure_reply
     );
+    assert_eq!(
+        owner
+            .states
+            .npc_conversations
+            .fixture_quest_topic(a.game_session_id)?,
+        0
+    );
     assert_eq!(progress().await?.unwrap_or_default(), 0);
     assert_eq!(quantity(h, &rod.item).await?, 0);
     let fence = owner

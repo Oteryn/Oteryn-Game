@@ -87,6 +87,7 @@
         "yes"
       ],
       "topic": 3,
+      "failure_topic": 0,
       "next_topic": 0,
       "storage": [
         {
