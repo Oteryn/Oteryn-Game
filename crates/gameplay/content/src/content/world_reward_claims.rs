@@ -1937,6 +1937,31 @@ mod container_tests {
     }
 
     #[test]
+    fn nested_letter_is_bound_to_its_own_account_and_carrier() {
+        let mut source = authored("kv.ironhelmet").expect("account source");
+        let decode = |source: &Value| {
+            candidate(source.as_object().expect("definition"), &|_| true).expect("decoded")
+        };
+        let parsed = decode(&source).expect("reward bag");
+        let children = &parsed.placements[0].contents;
+        let letter = children
+            .last()
+            .expect("letter")
+            .text
+            .as_deref()
+            .expect("account");
+        assert!(letter.starts_with("Dear Muriel!") && letter.ends_with("Arcian"));
+        let recipe = &mut source["native_contents"]["placements"][0]["contents"];
+        let last = children.len() - 1;
+        recipe[0]["text"] = recipe[last]
+            .as_object_mut()
+            .expect("letter")
+            .remove("text")
+            .expect("account");
+        assert!(decode(&source).is_err(), "wrong carrier");
+    }
+
+    #[test]
     fn authored_book_text_requires_exact_source_body_and_carrier() {
         let source = authored("dreamers_challenge.bplong_sword").expect("book source");
         let parsed = candidate(source.as_object().expect("definition"), &|_| true)
