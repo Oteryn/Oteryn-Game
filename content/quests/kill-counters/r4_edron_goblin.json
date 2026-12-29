@@ -3,13 +3,12 @@
   "rows": [
     {
       "kind": "counter",
-      "transition": "oteryn:quest-transition/chosen-source/edron_goblin_quest/s2",
+      "transition": "oteryn:quest-transition/native-kills/edron-goblin-survey",
       "creature": "oteryn:creature.goblin",
       "quest": "oteryn:quest.edron_goblin_quest",
       "track": "oteryn:quest-progress/chosen-source/edron_goblin_quest/s2",
       "gate": "oteryn:quest-progress/chosen-source/edron_goblin_quest/s1",
       "maximum": 10,
-      "authored_stage": true,
       "note": "quests-00000-00099.json record 30 s2 and shared-access-callbacks.json m01b/edron-goblin/s3/edrongoblin1 require ten Goblins for the chosen survey only. Tibia Fandom Edron Goblin Quest/Spoiler describes the encounter. Crystal 201189f8 data-global/startup/tables/chest.lua:835-848 leaves the two chests independent."
     }
   ]
