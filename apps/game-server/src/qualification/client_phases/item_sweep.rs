@@ -553,6 +553,7 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestR
         kit: None,
         path: Vec::new(),
         walked: 0,
+        strayed: false,
         fed: false,
         hungry: Vec::new(),
     };
@@ -601,7 +602,7 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestR
                     halve(&mut queue, &group);
                 }
                 lost += 1;
-                if lost == 12 {
+                if lost == 30 {
                     evidence(&format!("item_sweep stopped open={}", queue.len()));
                     break;
                 }
@@ -659,6 +660,8 @@ struct Sweep<'a> {
     /// The street along which the tested Items are left behind.
     path: Vec<StepDirection>,
     walked: usize,
+    /// No step leads on from where the character stands: the next login starts in the town.
+    strayed: bool,
     /// This login's character has eaten.
     fed: bool,
     /// The foods that a full character has left for a later login.
@@ -677,7 +680,20 @@ impl Sweep<'_> {
     /// Get the Items, come back with little health and mana, and test each of them.
     async fn login(&mut self, group: &[&Item]) -> TestResult<Granted> {
         let grants: Vec<_> = group.iter().map(|item| (item.id, item.count())).collect();
-        let mut client = connect_character(self.clients, 0x15, CHARACTER).await?;
+        if self.strayed {
+            character_prep::place_released_character(
+                self.clients,
+                CHARACTER,
+                "item_sweep",
+                TOWN,
+                "back-to-the-street",
+            )
+            .await?;
+            self.strayed = false;
+            self.path.clear();
+            self.walked = 0;
+        }
+        let mut client = self.connect().await?;
         if self.kit.is_none() {
             self.undress(&mut client).await?;
             self.kit = Some(());
@@ -693,7 +709,7 @@ impl Sweep<'_> {
         self.weaken().await?;
         self.fed = false;
         self.hungry.clear();
-        let mut client = connect_character(self.clients, 0x15, CHARACTER).await?;
+        let mut client = self.connect().await?;
         for item in group {
             self.try_item(&mut client, item).await?;
         }
@@ -701,6 +717,24 @@ impl Sweep<'_> {
         self.drop_all(&mut client).await?;
         harness_support::seed_logout(&mut client).await?;
         Ok(Granted::Yes)
+    }
+
+    /// After a session that the server closed, the next joins are refused for a while. That says
+    /// nothing about the Items of this login, so the join is tried again.
+    async fn connect(&self) -> TestResult<DevClientSession> {
+        let mut attempt = 0;
+        loop {
+            attempt += 1;
+            match connect_character(self.clients, 0x15, CHARACTER).await {
+                Err(error) if attempt < 10 && error.to_string().contains("join_snapshot") => {
+                    evidence(&format!(
+                        "item_sweep join refused attempt={attempt} {error}"
+                    ));
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                }
+                result => return result,
+            }
+        }
     }
 
     /// A released character with little health and mana, so that a potion shows its whole effect.
@@ -871,7 +905,9 @@ impl Sweep<'_> {
             self.path.clear();
             self.walked = 0;
         }
-        Err("eight steps in a row were refused".into())
+        self.strayed = true;
+        let at = client.world_spatial().actor_position;
+        Err(format!("eight steps in a row were refused at {at:?}").into())
     }
 }
 
