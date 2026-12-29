@@ -180,8 +180,8 @@ tokio::task_local! {
 
 /// A carried letter or parcel moved onto a mailbox tile posts it, as Canary `Tile::addThing`
 /// hands the thing to the tile's mailbox (`tile.cpp:1695`) and `Mailbox::sendItem` moves it into
-/// the recipient's Inbox (`mailbox.cpp:74`). `None` for an item that is no unstamped letter or
-/// parcel in the sender's custody: that move drops it on the tile as any other move does.
+/// the recipient's Inbox (`mailbox.cpp:74`). Ordinary non-mail items return `None` so
+/// the regular ground move can continue.
 pub async fn post_moved(
     owner: &Hosted<'_, '_, '_, '_, impl MailHost>,
     fence: CurrentCharacterItemFence,
@@ -287,7 +287,9 @@ fn wire_post_outcome(outcome: MailPostOutcome) -> MailOutcome {
             MailPostRefusal::RecipientCannotReceiveParcels => {
                 MailOutcome::RecipientCannotReceiveParcels
             }
-            MailPostRefusal::NotMailable => MailOutcome::NotMailable,
+            MailPostRefusal::NotMailable | MailPostRefusal::UnsupportedSource => {
+                MailOutcome::NotMailable
+            }
             MailPostRefusal::RecipientInboxFull => MailOutcome::RecipientInboxFull,
             MailPostRefusal::Exhausted => MailOutcome::Exhausted,
             MailPostRefusal::MailboxOutOfReach

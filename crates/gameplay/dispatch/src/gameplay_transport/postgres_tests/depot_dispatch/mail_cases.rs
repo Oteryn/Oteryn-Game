@@ -245,6 +245,74 @@ pub(super) async fn exercise_royal(
     Ok(())
 }
 
+pub(super) async fn reject_nested_parcel(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    pool: &sqlx::PgPool,
+    parcel: [u8; 16],
+    label: [u8; 16],
+    bag: [u8; 16],
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let fence = admitted.item_fence.ok_or("fence")?;
+    let name: String = sqlx::query_scalar(
+        "SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .fetch_one(pool)
+    .await?;
+    let move_item = |command_id, item, target| {
+        owner.move_loop_item(
+            actor,
+            UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id,
+                item_fence: Some(fence),
+            },
+            LoopMove {
+                item: ItemKey::Instance(item),
+                count: None,
+                target,
+                slot: None,
+            },
+        )
+    };
+    let in_bag = |parent| LoopTarget::Container(ItemKey::Instance(parent));
+    assert_eq!(
+        move_item(480, label, in_bag(parcel)).await,
+        LoopMoveResult::Committed
+    );
+    set_text(pool, label, &name).await?;
+    assert_eq!(
+        move_item(481, parcel, in_bag(bag)).await,
+        LoopMoveResult::Committed
+    );
+    let mailbox = LoopTarget::Ground(WorldTilePosition {
+        x: 8,
+        y: 0,
+        floor: -7,
+    });
+    assert_eq!(
+        move_item(482, parcel, mailbox).await,
+        LoopMoveResult::Refused(LoopMoveRefusal::Rejected),
+        "the addressed nested parcel must stay in its bag",
+    );
+    assert_eq!(state(pool, parcel).await?.1, 0);
+    let parent: String = sqlx::query_scalar(
+        "SELECT parent_item_instance_id::text FROM game_item_nested_entries WHERE item_instance_id=encode($1,'hex')::uuid",
+    ).bind(parcel.as_slice()).fetch_one(pool).await?;
+    assert_eq!(parent.replace('-', ""), hex(bag));
+    assert_eq!(
+        move_item(483, parcel, LoopTarget::MainBackpack).await,
+        LoopMoveResult::Committed
+    );
+    assert_eq!(
+        move_item(484, label, LoopTarget::MainBackpack).await,
+        LoopMoveResult::Committed
+    );
+    Ok(())
+}
+
 pub(super) async fn exercise(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: crate::gameplay_transport::connection::AdmittedSession,
@@ -1255,7 +1323,8 @@ async fn post_parcel_and_observe_capacity(
     };
     use oteryn_protocol_oteryn::{
         ClientCommandValue, CommandStatus, MessageType, decode_command_result,
-        decode_snapshot_chunk, decode_wire_envelope, encode_client_command, item_view,
+        decode_snapshot_chunk, decode_state_delta, decode_wire_envelope, encode_client_command,
+        item_view,
         world_map::{self, MapDefinition, MapOrigin},
     };
     use tokio::io::AsyncWriteExt;
@@ -1340,6 +1409,8 @@ async fn post_parcel_and_observe_capacity(
         .map_err(debug)?;
         write_frame(&mut client, &frame).await?;
         let mut posted = false;
+        let mut inventory_refreshed = false;
+        let mut capacity_refreshed = false;
         tokio::time::timeout(std::time::Duration::from_secs(3), async {
             loop {
                 let frame = read_frame(&mut client).await?;
@@ -1351,6 +1422,21 @@ async fn post_parcel_and_observe_capacity(
                     assert_eq!(result.payload, [MailOutcome::Posted as u8]);
                     posted = true;
                 }
+                if envelope.message_type() == MessageType::StateDelta {
+                    let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+                    if delta.domain_id == item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
+                        assert!(posted, "inventory follows the posted reply");
+                        let inventory =
+                            item_view::decode_character_inventory(delta.payload).map_err(debug)?;
+                        assert!(
+                            inventory
+                                .entries
+                                .iter()
+                                .all(|entry| entry.item_definition_ref != parcel)
+                        );
+                        inventory_refreshed = true;
+                    }
+                }
                 if let Some(after) =
                     super::super::player_trade_fixtures::capacity_frame(&frame, selected)?
                 {
@@ -1360,6 +1446,9 @@ async fn post_parcel_and_observe_capacity(
                         after.free > before.free,
                         "posting the parcel frees carrying capacity"
                     );
+                    capacity_refreshed = true;
+                }
+                if inventory_refreshed && capacity_refreshed {
                     return Ok::<_, Box<dyn std::error::Error>>(());
                 }
             }
