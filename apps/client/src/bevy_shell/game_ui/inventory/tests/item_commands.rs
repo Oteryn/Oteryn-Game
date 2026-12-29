@@ -2,7 +2,9 @@
 use super::*;
 use crate::{
     bevy_shell::click_harness::{
-        Client, SIZES, TestResult, player_input::button_captioned, scenario,
+        Client, SIZES, TestResult,
+        player_input::{button_captioned, creature},
+        scenario,
     },
     combat_input::PlayCommand,
 };
@@ -10,10 +12,7 @@ use oteryn_client_runtime::{
     container_tree::{ContainerView, ContainerViews},
     world_interaction::{Action, Command, Selection, Target},
 };
-use oteryn_session::{
-    ActorPosition, EntityDetail, EntityKind, EntityRef, StepDirection, WorldSpatialEntity,
-    container_tree::ContainerViewIntent, item_movement::MoveRequest,
-};
+use oteryn_session::{container_tree::ContainerViewIntent, item_movement::MoveRequest};
 
 const BACKPACK: u64 = 40;
 const BAG: u64 = 50;
@@ -175,24 +174,6 @@ fn item_menu_offers_a_trade_of_the_clicked_item() -> TestResult {
         })?;
         Ok(())
     })
-}
-
-fn creature(id: u8, x: i32, y: i32) -> WorldSpatialEntity {
-    WorldSpatialEntity {
-        motion: None,
-        display_name: None,
-        kind: EntityKind::Creature,
-        entity: EntityRef {
-            identity: [id; 16],
-            generation: 3,
-        },
-        position: ActorPosition { x, y, floor: 7 },
-        detail: EntityDetail::Actor {
-            direction: StepDirection::South,
-            appearance_ref: 1,
-            health_percent: 100,
-        },
-    }
 }
 
 #[test]

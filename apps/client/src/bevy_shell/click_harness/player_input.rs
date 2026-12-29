@@ -21,6 +21,9 @@ use bevy::{
 use oteryn_input_actions::{
     ButtonState as PhysicalState, KeyCode as PhysicalKey, Modifiers, NormalizedInputEvent,
 };
+use oteryn_session::{
+    ActorPosition, EntityDetail, EntityKind, EntityRef, StepDirection, WorldSpatialEntity,
+};
 
 /// One key of the keyboard: Bevy's code, the USB code of the game's own input, the typed text.
 #[derive(Clone, Copy)]
@@ -35,7 +38,15 @@ impl PlayerKey {
     pub const KEYPAD_ENTER: Self = Self::new(KeyCode::NumpadEnter, 88, None);
     pub const O: Self = Self::new(KeyCode::KeyO, 18, Some("o"));
     pub const W: Self = Self::new(KeyCode::KeyW, 26, Some("w"));
-    pub const DIGIT_5: Self = Self::new(KeyCode::Digit5, 34, Some("5"));
+    pub const F5: Self = Self::new(KeyCode::F5, 62, None);
+
+    fn logical(self) -> Key {
+        match (self.code, self.text) {
+            (_, Some(text)) => Key::Character(text.into()),
+            (KeyCode::F5, None) => Key::F5,
+            _ => Key::Enter,
+        }
+    }
 
     const fn new(code: KeyCode, physical: u16, text: Option<&'static str>) -> Self {
         Self {
@@ -67,6 +78,25 @@ pub(in crate::bevy_shell) fn button_captioned(app: &mut App, caption: &str) -> O
         }
         None
     })
+}
+
+/// A creature the server shows on the tile.
+pub(in crate::bevy_shell) fn creature(id: u8, x: i32, y: i32) -> WorldSpatialEntity {
+    WorldSpatialEntity {
+        motion: None,
+        display_name: None,
+        kind: EntityKind::Creature,
+        entity: EntityRef {
+            identity: [id; 16],
+            generation: 3,
+        },
+        position: ActorPosition { x, y, floor: 7 },
+        detail: EntityDetail::Actor {
+            direction: StepDirection::South,
+            appearance_ref: 1,
+            health_percent: 100,
+        },
+    }
 }
 
 /// What `input::route` decides for a key event; the window backend's own key event cannot be
@@ -165,9 +195,7 @@ impl Client {
                 .map_err(|error| format!("{error:?}"))?;
             world.write_message(KeyboardInput {
                 key_code: key.code,
-                logical_key: key
-                    .text
-                    .map_or(Key::Enter, |text| Key::Character(text.into())),
+                logical_key: key.logical(),
                 state,
                 text: key
                     .text
