@@ -68,7 +68,9 @@ async fn journey(h: &Harness) -> TestResult {
         serde_json::json!({"min_level":0,"premium":false})
     );
     let claims = quest["claims"].as_array().ok_or("claims")?;
-    let mut palms = cases_including(|key| claims.iter().any(|c| c["key"] == key))?;
+    let belongs = |key: &str| claims.iter().any(|c| c["key"] == key);
+    let mut palms = cases_including(belongs)?;
+    palms.retain(|p| p.servable && belongs(&p.claim));
     palms.sort_by_key(|p| p.unique);
     assert_eq!(
         palms.iter().map(|p| p.unique).collect::<Vec<_>>(),
@@ -187,7 +189,7 @@ async fn journey(h: &Harness) -> TestResult {
     owner.admit_progression_session(&mut player).await;
     owner.admit_quest_session(&player).await;
     deps.initialize(&owner).await;
-    let [npc] = install_positions(&owner, &player, [&trade.npc], [willie]).await?;
+
     let check_pack = async |bananas, shields| -> TestResult {
         let bag = h
             .root
@@ -207,7 +209,7 @@ async fn journey(h: &Harness) -> TestResult {
     };
     check_pack(0, 0).await?;
     for (index, palm) in palms.iter().enumerate() {
-        let earned = i64::try_from(index)?;
+        let bananas = i64::try_from(index)? + 1;
         let (x, y, floor) = palm.position;
         let at = Position { x, y, floor };
         if palm.unique == 6017 {
@@ -245,66 +247,87 @@ async fn journey(h: &Harness) -> TestResult {
             use_object(&mut owner, &mut player, at, ordinal).await?,
             UseDisposition::Committed
         );
-        check_pack(1, earned).await?;
+        check_pack(bananas, 0).await?;
         assert_eq!(
             use_object(&mut owner, &mut player, at, ordinal).await?,
             UseDisposition::NothingToUse
         );
-        check_pack(1, earned).await?;
-        relocate(
-            &owner,
-            &player,
-            Position {
-                x: willie.x + 1,
-                ..willie
-            },
-        )
-        .await?;
-        let cmd = player.continuity.next_command_id;
-        let greeting = talk(&mut owner, &player, npc, cmd, "hi").await?;
-        assert!(
-            greeting
-                .iter()
-                .any(|s| s.contains("Hiho") && s.contains("trade")),
-            "{greeting:?}"
-        );
-        let prompt = ["Have you found a banana for me?"];
+        check_pack(bananas, 0).await?;
+    }
+    // Only the second palm requires Premium. Hand both bananas in as a free player.
+    owner.release_premium(id(40), session);
+    owner.premium_coordinator = Some(&free);
+    owner.admit_premium(id(40), session);
+    assert!(!owner.session_premium_gate(session).await.premium_current());
+    let [npc] = install_positions(&owner, &player, [&trade.npc], [willie]).await?;
+    relocate(
+        &owner,
+        &player,
+        Position {
+            x: willie.x + 1,
+            ..willie
+        },
+    )
+    .await?;
+    let cmd = player.continuity.next_command_id;
+    let greeting = talk(&mut owner, &player, npc, cmd, "hi").await?;
+    assert!(
+        greeting
+            .iter()
+            .any(|s| s.contains("Hiho") && s.contains("trade")),
+        "{greeting:?}"
+    );
+    let prompt = ["Have you found a banana for me?"];
+    assert_eq!(
+        talk(&mut owner, &player, npc, cmd + 1, "banana").await?,
+        prompt
+    );
+    assert_eq!(
+        talk(&mut owner, &player, npc, cmd + 2, "no").await?,
+        ["Too bad."]
+    );
+    check_pack(2, 0).await?;
+    for (offset, remaining, shields) in [(3, 1, 1), (5, 0, 2)] {
         assert_eq!(
-            talk(&mut owner, &player, npc, cmd + 1, "banana").await?,
+            talk(&mut owner, &player, npc, cmd + offset, "banana").await?,
             prompt
         );
         assert_eq!(
-            talk(&mut owner, &player, npc, cmd + 2, "no").await?,
-            ["Too bad."]
-        );
-        check_pack(1, earned).await?;
-        assert_eq!(
-            talk(&mut owner, &player, npc, cmd + 3, "banana").await?,
-            prompt
-        );
-        assert_eq!(
-            talk(&mut owner, &player, npc, cmd + 4, "yes").await?,
+            talk(&mut owner, &player, npc, cmd + offset + 1, "yes").await?,
             ["A banana! Great. Here, take this shield, I don't need it anyway."]
         );
-        check_pack(0, earned + 1).await?;
-        assert_eq!(
-            talk(&mut owner, &player, npc, cmd + 5, "banana").await?,
-            prompt
-        );
-        talk_expecting(
-            &mut owner,
-            &player,
-            npc,
-            cmd + 6,
-            "yes",
-            NpcIntentDisposition::Rejected,
-        )
-        .await?;
-        check_pack(0, earned + 1).await?;
-        talk(&mut owner, &player, npc, cmd + 7, "bye").await?;
-        player.continuity.next_command_id = cmd + 8;
+        check_pack(remaining, shields).await?;
     }
-    let claims:Vec<String>=sqlx::query_scalar("SELECT claim_production_key FROM game_reward_claims WHERE character_id=encode($1,'hex')::uuid ORDER BY claim_production_key LIMIT 3").bind(id(41).as_slice()).fetch_all(&h.pool).await?;
-    assert_eq!(claims, [palms[0].claim.as_str(), palms[1].claim.as_str()]);
+    assert_eq!(
+        talk(&mut owner, &player, npc, cmd + 7, "banana").await?,
+        prompt
+    );
+    talk_expecting(
+        &mut owner,
+        &player,
+        npc,
+        cmd + 8,
+        "yes",
+        NpcIntentDisposition::Rejected,
+    )
+    .await?;
+    check_pack(0, 2).await?;
+    let claims: Vec<String> = sqlx::query_scalar(
+        "SELECT claim_production_key FROM game_reward_claims
+         WHERE character_id=encode($1,'hex')::uuid ORDER BY claim_production_key LIMIT 5",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .fetch_all(&h.pool)
+    .await?;
+    // Each accepted repeatable trade has its own durable claim alongside the palms.
+    assert_eq!(claims.len(), 4);
+    let (exchanges, sources) = claims.split_at(2);
+    assert!(
+        exchanges
+            .iter()
+            .all(|key| key.starts_with("oteryn:quest-exchange/"))
+    );
+    assert_ne!(exchanges[0], exchanges[1]);
+    assert_eq!(sources, [palms[0].claim.as_str(), palms[1].claim.as_str()]);
     Ok(())
 }
