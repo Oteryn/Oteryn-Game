@@ -6,7 +6,6 @@ use super::{
         owner::{HostOwner, Phase},
         ui::Skins,
     },
-    GameModal,
     modal::ModalGuard,
 };
 use bevy::{

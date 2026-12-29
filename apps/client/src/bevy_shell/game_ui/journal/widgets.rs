@@ -9,7 +9,9 @@ use bevy::{
 use oteryn_client_ui::quest_log::QuestPanel;
 #[derive(Clone, Copy)]
 pub(super) struct Widgets {
+    /// The window, which goes when the tab changes, and the column its content is in.
     pub root: Entity,
+    pub body: Entity,
     pub search: Entity,
     pub rows: Entity,
     pub missions: Entity,
@@ -25,52 +27,51 @@ pub(super) fn build(
     book: &SpellbookState,
     catalogue: &oteryn_client_ui::spell_catalog::Panel,
 ) -> Widgets {
-    let root = commands
-        .spawn((
-            DraggableDialog,
-            TabGroup {
-                order: 2,
-                modal: true,
-            },
-            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
-            Node {
-                width: px(785.),
-                height: px(if key.tab == Tab::Quests { 550. } else { 620. }),
-                max_width: percent(96.),
-                max_height: percent(94.),
-                padding: UiRect {
-                    top: px(if key.tab == Tab::Spells { 34. } else { 24. }),
-                    bottom: px(10.),
-                    left: px(10.),
-                    right: px(10.),
-                },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(6.),
-                ..default()
-            },
-        ))
-        .id();
-    commands.entity(overlay).add_child(root);
-    source::dialog_caption(
-        commands,
-        root,
-        if key.tab == Tab::Quests {
-            labels::caption("Quest Log")
-        } else {
-            labels::caption("Spellbook — Magical Archive")
-        },
-        skin.font.clone(),
-    );
-    if key.tab == Tab::Spells {
-        use crate::bevy_shell::game_ui::cyclopedia_navigation::{Subject, bar};
-        bar(
+    let (panel, root) = if key.tab == Tab::Spells {
+        use crate::bevy_shell::game_ui::{cyclopedia_frame, cyclopedia_navigation::Subject};
+        let shown = cyclopedia_frame::panel(
             commands,
             skin,
-            root,
+            overlay,
             key.generation,
-            Subject::MagicalArchive,
+            (Subject::MagicalArchive, None),
         );
-    }
+        (shown.panel, shown.body)
+    } else {
+        let root = commands
+            .spawn((
+                DraggableDialog,
+                TabGroup {
+                    order: 2,
+                    modal: true,
+                },
+                crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
+                Node {
+                    width: px(785.),
+                    height: px(550.),
+                    max_width: percent(96.),
+                    max_height: percent(94.),
+                    padding: UiRect {
+                        top: px(24.),
+                        bottom: px(10.),
+                        left: px(10.),
+                        right: px(10.),
+                    },
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(6.),
+                    ..default()
+                },
+            ))
+            .id();
+        commands.entity(overlay).add_child(root);
+        source::dialog_caption(
+            commands,
+            root,
+            labels::caption("Quest Log"),
+            skin.font.clone(),
+        );
+        (root, root)
+    };
     let tabs = row(commands, root);
     action(
         commands,
@@ -372,7 +373,8 @@ pub(super) fn build(
     action(commands, skin, footer, key, Kind::Next, "Next", 90.);
     action(commands, skin, footer, key, Kind::Close, "Close", 80.);
     Widgets {
-        root,
+        root: panel,
+        body: root,
         search,
         rows,
         missions,

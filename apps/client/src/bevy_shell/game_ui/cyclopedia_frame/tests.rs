@@ -1,0 +1,229 @@
+//! The Cyclopedia window as the player uses it: its tab icons, Back, Close and the balances.
+use super::super::cyclopedia_navigation::SubjectButton;
+use super::*;
+use crate::{
+    bevy_shell::{
+        click_harness::{
+            Client, SIZES, TestResult, options_page::named, player_keys::button_captioned, scenario,
+        },
+        ui::{Control, toolbar::grid::ControlButton},
+    },
+    combat_input::PlayCommand,
+};
+use bevy::ui::InteractionDisabled;
+use oteryn_client_runtime::npc_shop::resources;
+use oteryn_session::{CommandStatus, GatedCommandResult};
+
+const WINDOW: &str = "cyclopedia.window";
+
+/// Clicks the Cyclopedia button of the control bar.
+pub(in crate::bevy_shell::game_ui) fn open(client: &mut Client) -> TestResult {
+    client.click("the Cyclopedia button", |app| {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &ControlButton)>()
+            .iter(world)
+            .find_map(|(entity, button)| {
+                matches!(button, ControlButton::Grid(Control::Shortcut("cyclopedia")))
+                    .then_some(entity)
+            })
+    })
+}
+
+/// Clicks a tab icon of the open tab `from`.
+pub(in crate::bevy_shell::game_ui) fn go(
+    client: &mut Client,
+    from: Subject,
+    to: Subject,
+) -> TestResult {
+    client.click(&format!("the {to:?} icon"), |app| {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &SubjectButton)>()
+            .iter(world)
+            .find_map(|(entity, button)| {
+                (button.from == from && button.to == Destination::Open(to)).then_some(entity)
+            })
+    })?;
+    client.wait("the tab", |app| open_tab(app) == Some(to))
+}
+
+/// The tab whose Close button is in the only Cyclopedia window.
+fn open_tab(app: &mut App) -> Option<Subject> {
+    let world = app.world_mut();
+    let tabs: Vec<Subject> = world
+        .query::<&Close>()
+        .iter(world)
+        .map(|close| close.from)
+        .collect();
+    match tabs[..] {
+        [tab] => Some(tab),
+        _ => None,
+    }
+}
+
+fn back(client: &Client, app_back: Entity) -> bool {
+    client
+        .app
+        .world()
+        .get::<InteractionDisabled>(app_back)
+        .is_none()
+}
+
+/// The text of a balance the player sees.
+fn balance(app: &mut App, wanted: Balance) -> Option<String> {
+    let world = app.world_mut();
+    world
+        .query::<(&Balance, &Text, &ComputedNode)>()
+        .iter(world)
+        .find(|(balance, _, node)| **balance == wanted && node.size().cmpgt(Vec2::ZERO).all())
+        .map(|(_, text, _)| text.0.clone())
+}
+
+#[test]
+fn every_tab_opens_in_the_same_window() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut client = Client::new(size, |_, outbox| {
+                outbox.bevy_journal_spellbook_select();
+                Ok(())
+            })?;
+            open(&mut client)?;
+            let (_, place) = client.shown(WINDOW, |app| named(app, WINDOW))?;
+            assert_eq!(place.size(), Vec2::new(700., 560.), "{size:?}");
+            let button = |app: &mut App| button_captioned(app, "Back");
+            let (entity, _) = client.shown("Back", button)?;
+            assert!(!back(&client, entity), "Back without a tab to go back to");
+            let visits = [
+                Subject::Character,
+                Subject::Items,
+                Subject::Map,
+                Subject::Houses,
+                Subject::MagicalArchive,
+            ];
+            for step in visits.windows(2) {
+                let [from, to] = step else { continue };
+                go(&mut client, *from, *to)?;
+                let (_, now) = client.shown(WINDOW, |app| named(app, WINDOW))?;
+                assert_eq!(now, place, "{to:?} moved the window");
+            }
+            for step in visits.windows(2).rev() {
+                let [from, _] = step else { continue };
+                client.click("Back", button)?;
+                client.wait("the tab before", |app| open_tab(app) == Some(*from))?;
+            }
+            let (entity, _) = client.shown("Back", button)?;
+            client.wait("Back without a tab to go back to", |app| {
+                app.world().get::<InteractionDisabled>(entity).is_some()
+            })?;
+            // Close ends the window, and the next one starts without a history.
+            go(&mut client, Subject::Character, Subject::Items)?;
+            client.click("Close", |app| {
+                let world = app.world_mut();
+                world
+                    .query_filtered::<Entity, With<Close>>()
+                    .iter(world)
+                    .next()
+            })?;
+            client.wait("no window", |app| named(app, WINDOW).is_none())?;
+            assert!(!client.link()?.inspection_panel().catalogue_open);
+            open(&mut client)?;
+            let (entity, _) = client.shown("Back", button)?;
+            assert!(!back(&client, entity), "the closed window kept its history");
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn a_tab_opened_from_outside_replaces_the_open_one() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut client = Client::new(size, |_, _| Ok(()))?;
+            open(&mut client)?;
+            client.shown(WINDOW, |app| named(app, WINDOW))?;
+            // As a link of another window does.
+            client.link()?.cyclopedia_atlas_open();
+            client.wait("the map in the window", |app| {
+                open_tab(app) == Some(Subject::Map)
+            })?;
+            assert!(!client.link()?.cyclopedia_character_panel().open);
+            client.click("Back", |app| button_captioned(app, "Back"))?;
+            client.wait("the character again", |app| {
+                open_tab(app) == Some(Subject::Character)
+            })?;
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn the_footer_asks_for_the_gold_and_shows_it() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut client = Client::new(size, |_, outbox| {
+                outbox.bevy_market_resources_selected();
+                Ok(())
+            })?;
+            client.drain();
+            open(&mut client)?;
+            let gold = |command: PlayCommand| match command {
+                PlayCommand::Feature(query)
+                    if query.kind == resources::COMMAND_TYPE_ATELIER_RESOURCES_QUERY =>
+                {
+                    Some(())
+                }
+                _ => None,
+            };
+            client.command("balance", gold)?;
+            assert_eq!(
+                balance(&mut client.app, Balance::Gold(Subject::Character)),
+                None,
+                "a balance the server has not sent"
+            );
+            client.outbox.market_funds_result(&GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Accepted,
+                payload: resources::encode_reply(&resources::ResourceBalances {
+                    bank_gold: 1_000_000,
+                    carried_gold: 234_567,
+                    ..default()
+                }),
+            });
+            client.wait("the gold", |app| {
+                balance(app, Balance::Gold(Subject::Character)).as_deref() == Some("1,234,567")
+            })?;
+            // The items tab shows none; the map asks again and keeps the last value meanwhile.
+            go(&mut client, Subject::Character, Subject::Items)?;
+            assert_eq!(
+                client
+                    .app
+                    .world_mut()
+                    .query::<&Balance>()
+                    .iter(client.app.world())
+                    .count(),
+                0
+            );
+            client.drain();
+            go(&mut client, Subject::Items, Subject::Map)?;
+            client.command("balance", gold)?;
+            client.wait("the gold on the map", |app| {
+                balance(app, Balance::Gold(Subject::Map)).as_deref() == Some("1,234,567")
+            })?;
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn gold_is_written_with_commas() {
+    for (value, text) in [
+        (0, "0"),
+        (999, "999"),
+        (1_000, "1,000"),
+        (12_345_678, "12,345,678"),
+    ] {
+        assert_eq!(comma(value), text);
+    }
+}

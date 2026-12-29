@@ -46,50 +46,15 @@ pub(in crate::bevy_shell::game_ui::feature_dialogs) fn build<const N: usize>(
     model: &Panel,
     message: &str,
 ) -> Entity {
-    let root = commands
-        .spawn((
-            GameModal,
-            crate::bevy_shell::ui::window_layout::WindowLayer("houses"),
-            GlobalZIndex(165),
-            TabGroup {
-                order: 3,
-                modal: true,
-            },
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-        ))
-        .id();
-    let panel = commands
-        .spawn((
-            crate::bevy_shell::window_drag::DraggableDialog,
-            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
-            Node {
-                width: px(crate::bevy_shell::game_ui::otui::BOSS_W),
-                max_width: percent(96.),
-                height: px(crate::bevy_shell::game_ui::otui::BOSS_H),
-                max_height: percent(94.),
-                overflow: Overflow::clip(),
-                padding: UiRect {
-                    top: px(34.),
-                    bottom: px(10.),
-                    left: px(14.),
-                    right: px(14.),
-                },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                ..default()
-            },
-        ))
-        .id();
-    commands.entity(root).add_child(panel);
-    use crate::bevy_shell::game_ui::cyclopedia_navigation::{Subject, bar};
-    bar(commands, skin, panel, generation, Subject::Houses);
+    use crate::bevy_shell::game_ui::{cyclopedia_frame::frame, cyclopedia_navigation::Subject};
+    let shown = frame(
+        commands,
+        skin,
+        "houses",
+        generation,
+        (Subject::Houses, None),
+    );
+    let (root, panel) = (shown.overlay, shown.body);
     let title = model.page.rows.get(model.index).map_or_else(
         || {
             if polish() {
@@ -111,11 +76,7 @@ pub(in crate::bevy_shell::game_ui::feature_dialogs) fn build<const N: usize>(
             }
         },
     );
-    let header = source::dialog_caption(commands, panel, &title, skin.font.clone());
-    commands
-        .entity(header)
-        .entry::<Node>()
-        .and_modify(|mut n| n.overflow = Overflow::clip());
+    label(commands, skin, panel, &title);
     let content = viewport(commands, panel, false);
     label(commands, skin, content, message);
     for (index, prompt) in [

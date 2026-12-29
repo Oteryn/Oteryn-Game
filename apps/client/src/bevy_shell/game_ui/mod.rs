@@ -13,6 +13,7 @@ pub(super) use chat::fixture_transcript_text;
 mod clipboard_writer;
 mod coin_market;
 mod cyclopedia;
+mod cyclopedia_frame;
 mod cyclopedia_items;
 mod cyclopedia_map;
 mod cyclopedia_navigation;

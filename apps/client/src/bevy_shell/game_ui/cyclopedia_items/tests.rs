@@ -162,7 +162,11 @@ fn cyclopedia_items_reaches_catalogue_and_renders_confirmed_details() -> TestRes
     // Topmost modal owns activation, even for a directly triggered Bevy event.
     let blocker = app
         .world_mut()
-        .spawn((GameModal, GlobalZIndex(200), Node::default()))
+        .spawn((
+            crate::bevy_shell::game_ui::GameModal,
+            GlobalZIndex(200),
+            Node::default(),
+        ))
         .id();
     click(&mut app, Action::Details)?;
     assert!(receiver.try_recv().is_err());

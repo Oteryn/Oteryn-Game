@@ -31,7 +31,6 @@ fn app(width: u32, height: u32, scale: f32) -> App {
 fn every_window_starts_at_its_global_size_and_has_a_minimum() -> TestResult {
     for (id, size) in [
         ("cyclopedia", Some(Vec2::new(700., 560.))),
-        ("cyclopedia_map", Some(Vec2::new(700., 560.))),
         ("wheel", Some(Vec2::new(1000., 645.))),
         ("store", Some(Vec2::new(780., 537.))),
         ("market", Some(Vec2::new(1000., 645.))),
@@ -954,7 +953,7 @@ fn concurrent_first_forge_resizes_merge_each_axis() -> TestResult {
 fn imported_sizes_survive_window_projection_defaults() -> TestResult {
     for (name, size) in [
         ("bestiary", otui::CYCLOPEDIA),
-        ("cyclopedia_items", otui::CYCLOPEDIA),
+        ("cyclopedia", otui::CYCLOPEDIA),
         ("quick_loot", otui::QUICKLOOT),
         ("reward_wall", otui::REWARDWALL),
         ("stash", otui::STASH),

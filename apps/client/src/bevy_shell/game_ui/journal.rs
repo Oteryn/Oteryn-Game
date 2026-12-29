@@ -294,7 +294,7 @@ fn project(
             &catalogue,
         );
         if key.tab == Tab::Spells && !book.selected {
-            fallback_controls(&mut commands, &skin, built.root, key);
+            fallback_controls(&mut commands, &skin, built.body, key);
         }
         if !owner.modal_active() {
             focus.set(built.search, FocusCause::Navigated);

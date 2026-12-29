@@ -12,55 +12,15 @@ pub(super) fn build(
     control: Control,
     (can_continue_drops, loot, filters): (bool, LootControls, Filters),
 ) -> Entity {
-    let overlay = commands
-        .spawn((
-            GameModal,
-            crate::bevy_shell::ui::window_layout::WindowLayer("cyclopedia_items"),
-            GlobalZIndex(170),
-            bevy::input_focus::tab_navigation::TabGroup {
-                order: 2,
-                modal: true,
-            },
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-        ))
-        .id();
-    let window = commands
-        .spawn((
-            crate::bevy_shell::window_drag::DraggableDialog,
-            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
-            Node {
-                width: px(super::super::otui::CYCLOPEDIA[0]),
-                height: px(super::super::otui::CYCLOPEDIA[1]),
-                max_width: percent(95.),
-                max_height: percent(94.),
-                padding: UiRect {
-                    top: px(34.),
-                    bottom: px(10.),
-                    left: px(14.),
-                    right: px(14.),
-                },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(6.),
-                ..default()
-            },
-        ))
-        .id();
-    commands.entity(overlay).add_child(window);
-    source::dialog_caption(
+    use crate::bevy_shell::game_ui::{cyclopedia_frame::frame, cyclopedia_navigation::Subject};
+    let shown = frame(
         commands,
-        window,
-        caption("Cyclopedia Items"),
-        skin.font.clone(),
+        skin,
+        "cyclopedia_items",
+        control.generation,
+        (Subject::Items, None),
     );
-    use crate::bevy_shell::game_ui::cyclopedia_navigation::{Subject, bar};
-    bar(commands, skin, window, control.generation, Subject::Items);
+    let (overlay, window) = (shown.overlay, shown.body);
     let controls = viewport(commands, window, true);
     label(
         commands,

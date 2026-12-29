@@ -9,7 +9,7 @@ use labels::{label_for, polish};
 
 use bevy::{
     input::keyboard::KeyboardInput,
-    input_focus::tab_navigation::{TabGroup, TabIndex},
+    input_focus::tab_navigation::TabIndex,
     text::TextCursorStyle,
     ui_widgets::{ScrollArea, TextInput},
 };

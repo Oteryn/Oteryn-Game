@@ -1,7 +1,6 @@
 use super::*;
 use crate::bevy_shell::gameplay_dialogs::popup::context_caption as localized;
 use bevy::{
-    input_focus::tab_navigation::TabGroup,
     ui::{Checked, InteractionDisabled},
     ui_widgets::ScrollArea,
 };
@@ -14,55 +13,18 @@ pub(super) struct Widgets {
     pub panel: Entity,
     pub content: Option<Entity>,
 }
-pub(super) fn build(commands: &mut Commands, skin: &Skins) -> Widgets {
-    let overlay = commands
-        .spawn((
-            GameModal,
-            crate::bevy_shell::ui::window_layout::WindowLayer("cyclopedia"),
-            GlobalZIndex(165),
-            TabGroup {
-                order: 2,
-                modal: true,
-            },
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-        ))
-        .id();
-    let panel = commands
-        .spawn((
-            crate::bevy_shell::window_drag::DraggableDialog,
-            Name::new("cyclopedia.window"),
-            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
-            // The tab grid takes its intrinsic height; the page below can shrink.
-            crate::bevy_shell::ui::window_layout::window(
-                "cyclopedia",
-                Node {
-                    max_width: percent(96.),
-                    max_height: percent(94.),
-                    padding: UiRect {
-                        top: px(34.),
-                        bottom: px(10.),
-                        left: px(14.),
-                        right: px(14.),
-                    },
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ),
-        ))
-        .id();
-    commands.entity(overlay).add_child(panel);
-    crate::bevy_shell::game_ui::cyclopedia_navigation::skin_window(commands, panel);
-    source::dialog_caption(commands, panel, "Cyclopedia", skin.font.clone());
+pub(super) fn build(commands: &mut Commands, skin: &Skins, generation: u64) -> Widgets {
+    use crate::bevy_shell::game_ui::{cyclopedia_frame::frame, cyclopedia_navigation::Subject};
+    let shown = frame(
+        commands,
+        skin,
+        "cyclopedia",
+        generation,
+        (Subject::Character, None),
+    );
     Widgets {
-        overlay,
-        panel,
+        overlay: shown.overlay,
+        panel: shown.body,
         content: None,
     }
 }
@@ -162,14 +124,6 @@ pub(super) fn render(
         })
         .id();
     commands.entity(parent).add_child(content);
-    use crate::bevy_shell::game_ui::cyclopedia_navigation::{Subject, bar};
-    bar(
-        commands,
-        skin,
-        content,
-        control.generation,
-        Subject::Character,
-    );
     let tabs = commands
         .spawn((
             Name::new("cyclopedia.tabs"),

@@ -1,7 +1,7 @@
 //! Capability-57 exploration: confirmed area/subarea footprints and visible POIs.
 mod captions;
 mod terrain;
-use super::{GameModal, modal::ModalGuard};
+use super::modal::ModalGuard;
 use crate::bevy_shell::{
     owner::{HostOwner, Phase},
     ui::Skins,
@@ -380,62 +380,15 @@ fn project(
     state.serial = state.serial.wrapping_add(1);
     // A Donate pressed in the replaced window stays armed for the redrawn one.
     state.donate = pressed.then_some(state.serial);
-    let root = commands
-        .spawn((
-            GameModal,
-            crate::bevy_shell::ui::window_layout::WindowLayer("cyclopedia_map"),
-            GlobalZIndex(165),
-            bevy::input_focus::tab_navigation::TabGroup {
-                order: 3,
-                modal: true,
-            },
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-        ))
-        .id();
-    let window = commands
-        .spawn((
-            crate::bevy_shell::window_drag::DraggableDialog,
-            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
-            Node {
-                width: px(crate::bevy_shell::game_ui::otui::BOSS_W),
-                max_width: percent(96.),
-                height: px(crate::bevy_shell::game_ui::otui::BOSS_H),
-                max_height: percent(94.),
-                overflow: Overflow::clip(),
-                padding: UiRect {
-                    top: px(34.),
-                    bottom: px(10.),
-                    left: px(14.),
-                    right: px(14.),
-                },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                ..default()
-            },
-        ))
-        .id();
-    commands.entity(root).add_child(window);
-    use crate::bevy_shell::game_ui::cyclopedia_navigation::{Subject, bar};
-    bar(
+    use super::{cyclopedia_frame::frame, cyclopedia_navigation::Subject};
+    let shown = frame(
         &mut commands,
         &skins,
-        window,
+        "cyclopedia_map",
         owner.generation(),
-        Subject::Map,
+        (Subject::Map, None),
     );
-    source::dialog_caption(
-        &mut commands,
-        window,
-        captions::caption("Cyclopedia Map"),
-        skins.font.clone(),
-    );
+    let (root, window) = (shown.overlay, shown.body);
     let body = commands
         .spawn((
             ChildOf(window),

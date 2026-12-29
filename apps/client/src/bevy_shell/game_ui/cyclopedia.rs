@@ -7,7 +7,6 @@ use super::{
         owner::{HostOwner, Phase},
         ui::Skins,
     },
-    GameModal,
     modal::ModalGuard,
 };
 use bevy::{input_focus::InputFocus, prelude::*, ui_widgets::Activate};
@@ -296,6 +295,7 @@ pub(super) fn install(app: &mut App) {
     app.init_resource::<super::cyclopedia_navigation::CharmPage>()
         .init_resource::<super::cyclopedia_navigation::History>()
         .add_systems(Last, super::cyclopedia_navigation::update_history)
+        .add_systems(Update, super::cyclopedia_frame::balances)
         .init_resource::<State>()
         .add_message::<bevy::input::keyboard::KeyboardInput>()
         .add_systems(
@@ -456,7 +456,7 @@ fn project(
     });
     let widgets = state
         .widgets
-        .get_or_insert_with(|| widgets::build(&mut commands, &skins));
+        .get_or_insert_with(|| widgets::build(&mut commands, &skins, owner.generation()));
     if let Some(content) = widgets.content.take() {
         if focus.get() != editor && inside(focus.get(), content, &parents) {
             focus.clear();
