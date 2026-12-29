@@ -6,7 +6,8 @@ const CAPTION_CHARS: usize = 128;
 const CAPTION_COLUMNS: usize = 20;
 pub const CAPTION_MAX_LINES: usize = CAPTION_CHARS.div_ceil(CAPTION_COLUMNS) + 1;
 
-/// Visible true locations; an off-window mark is never clamped onto a false tile.
+/// The pixels of the visible true locations; an off-window mark is never clamped onto a false
+/// tile.
 pub fn project(
     marks: &PersonalMapMarks,
     own: TileCoord,
@@ -14,28 +15,23 @@ pub fn project(
     floor: i16,
     zoom: i32,
 ) -> Vec<TileCoord> {
-    if zoom <= 0 {
-        return Vec::new();
-    }
     marks
         .0
         .iter()
         .filter(|mark| i16::from(mark.floor) == floor)
         .filter_map(|mark| {
+            use crate::minimap::{COLUMNS, HEIGHT, ROWS, TILE_PX, WIDTH, tile_px, tile_to_pixel};
             let x = i32::from(mark.x)
                 .checked_sub(anchor.x)?
-                .checked_sub(own.x)?
-                .div_euclid(zoom)
-                .checked_add((crate::minimap::COLUMNS / 2) as i32)?;
+                .checked_sub(own.x)?;
             let y = i32::from(mark.y)
                 .checked_sub(anchor.y)?
-                .checked_sub(own.y)?
-                .div_euclid(zoom)
-                .checked_add((crate::minimap::ROWS / 2) as i32)?;
-            (x >= 0
-                && x < crate::minimap::COLUMNS as i32
-                && y >= 0
-                && y < crate::minimap::ROWS as i32)
+                .checked_sub(own.y)?;
+            let icon = TILE_PX as i32;
+            let middle = (tile_px(zoom) - icon) / 2;
+            let x = tile_to_pixel(x, COLUMNS, zoom).saturating_add(middle);
+            let y = tile_to_pixel(y, ROWS, zoom).saturating_add(middle);
+            ((0..=WIDTH - icon).contains(&x) && (0..=HEIGHT - icon).contains(&y))
                 .then_some(TileCoord::new(x, y))
         })
         .collect()
@@ -91,13 +87,21 @@ mod tests {
         let anchor = TileCoord::new(31928, 31894);
         assert_eq!(
             project(&marks, own, anchor, 7, 1),
-            vec![TileCoord::new(15, 12)]
+            vec![TileCoord::new(60, 48)]
         );
         assert!(project(&marks, own, anchor, 8, 1).is_empty());
-        assert!(project(&marks, own, anchor, 7, 0).is_empty());
         assert_eq!(
             project(&marks, TileCoord::new(10, 10), anchor, 7, 2),
-            vec![TileCoord::new(20, 22)]
+            vec![TileCoord::new(80, 88)]
+        );
+        // In the middle of a tile of 32 pixels.
+        assert_eq!(
+            project(&marks, own, anchor, 7, -8),
+            vec![TileCoord::new(60, 48)]
+        );
+        assert_eq!(
+            project(&marks, TileCoord::new(19, 30), anchor, 7, -8),
+            vec![TileCoord::new(92, 48)]
         );
         assert!(project(&marks, TileCoord::new(0, 0), anchor, 7, 1).is_empty());
         assert!(project(&marks, TileCoord::new(i32::MIN, 0), anchor, 7, 1).is_empty());

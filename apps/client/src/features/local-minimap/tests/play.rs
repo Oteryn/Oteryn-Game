@@ -104,7 +104,7 @@ fn minimap_mark_click_uses_the_tile_projection_on_an_empty_pixel()
     assert_eq!(
         play.inputs.pop_front(),
         Some(Input::TargetWalk(ActorPosition {
-            x: 104,
+            x: 105,
             y: 200,
             floor: 7
         }))
@@ -411,8 +411,8 @@ fn persistent_minimap_pan_zoom_and_floor_selection_share_the_click_projection()
     assert_eq!(
         play.inputs.pop_front(),
         Some(Input::TargetWalk(ActorPosition {
-            x: 104,
-            y: 200,
+            x: 106,
+            y: 202,
             floor: 7
         }))
     );
@@ -792,17 +792,26 @@ fn zoomed_cells_retain_exploration_between_sampled_coordinates() -> Result<(), B
             label: "Zoom mark".into(),
         }];
         play.scene.set_minimap(true, play.minimap.clone(), 7)?;
-        let quads = mini(&play);
-        for position in [[60.0, 48.0], [64.0, 48.0], [68.0, 48.0]] {
+        // Each tile has its own pixels; at zoom 8 two tiles share one.
+        let side = (4 / zoom).max(1);
+        let last = (4 - side) as f32;
+        let quads = play.scene.sprites().instances();
+        for (left, size) in [(60., side as f32), (64., side as f32), (68., 4.)] {
+            let position = [left + last, 48. + last];
             assert_eq!(
-                quads.iter().filter(|q| q.position == position).count(),
-                2,
+                quads
+                    .iter()
+                    .filter(|q| q.position == position && q.size == [size; 2])
+                    .count(),
+                1,
                 "zoom {zoom} at {position:?}"
             );
         }
-        assert_eq!(
-            quads.iter().filter(|q| q.position == [60.0, 52.0]).count(),
-            1
+        // The other floor and the empty cells stay black.
+        assert!(
+            !quads
+                .iter()
+                .any(|q| q.position == [60., 52.] && q.size == [side as f32; 2])
         );
     }
     Ok(())
@@ -821,9 +830,26 @@ fn live_minimap_uses_the_same_palette_cell_at_every_zoom() -> Result<(), BatchEr
     {
         let mut map = crate::play::feature_local_minimap::state::lock(&play.minimap);
         map.zoom = 2;
+        map.tracking = false;
         map.x = 101;
     }
     play.rebuild()?;
-    assert!(mini(&play).iter().any(|q| q.uv == color.uv));
+    assert!(
+        play.scene()
+            .sprites()
+            .instances()
+            .iter()
+            .any(|q| q.uv == color.uv && q.position == [60., 48.])
+    );
+    // Close to the map the tile is a large square around the same middle.
+    crate::play::feature_local_minimap::state::lock(&play.minimap).zoom = -8;
+    play.rebuild()?;
+    assert!(
+        play.scene()
+            .sprites()
+            .instances()
+            .iter()
+            .any(|q| q.uv == color.uv && q.position == [46., 34.] && q.size == [32.; 2])
+    );
     Ok(())
 }

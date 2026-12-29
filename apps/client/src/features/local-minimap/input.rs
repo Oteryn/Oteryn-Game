@@ -19,9 +19,8 @@ impl PlayView {
         }
         let goal = {
             let map = super::state::lock(&self.minimap);
-            map.marker_at_pixel(x as i32, y as i32).or_else(|| {
-                map.position((x / f64::from(TILE_PX)) as i32, (y / f64::from(TILE_PX)) as i32)
-            })
+            map.marker_at_pixel(x as i32, y as i32)
+                .or_else(|| map.position(x as i32, y as i32))
         };
         if let Some((x, y, _)) = goal
             && self.out_of_walk_range(x, y)
@@ -193,6 +192,7 @@ impl PlayView {
             let mut map = super::state::lock(&self.minimap);
             match action {
                 Nav::Pan(x, y) => map.pan(x, y),
+                Nav::Shift(x, y) => map.shift(x, y),
                 Nav::Centre => {
                     map.tracking = true;
                     map.follow(self.own.x, self.own.y, self.floor);
@@ -216,7 +216,7 @@ impl PlayView {
     pub(crate) fn set_minimap_dragging(&mut self, dragging: bool) {
         super::state::lock(&self.minimap).dragging = dragging;
     }
-    /// Camera coordinates, floor, tiles per cell, and player-follow mode.
+    /// Camera coordinates, floor, zoom, and player-follow mode.
     pub fn minimap_camera(&self) -> (i32, i32, i16, i32, bool) {
         let map = super::state::lock(&self.minimap);
         (map.x, map.y, map.floor, map.zoom, map.tracking)
@@ -264,13 +264,11 @@ impl PlayView {
     pub(crate) fn minimap_mark_label(&self, x: i32, y: i32) -> Option<String> {
         let map = super::state::lock(&self.minimap);
         let pixel = TILE_PX as i32;
-        let covered = map.position(x / pixel, y / pixel);
         let shown = |at: (i32, i32, i16)| {
-            covered.is_some_and(|(left, top, floor)| {
-                at.2 == floor
-                    && (0..map.zoom).contains(&at.0.saturating_sub(left))
-                    && (0..map.zoom).contains(&at.1.saturating_sub(top))
-            })
+            at.2 == map.floor
+                && map.whole_icon(at.0, at.1).is_some_and(|[left, top]| {
+                    (left..left + pixel).contains(&x) && (top..top + pixel).contains(&y)
+                })
         };
         map.quest_marks
             .0

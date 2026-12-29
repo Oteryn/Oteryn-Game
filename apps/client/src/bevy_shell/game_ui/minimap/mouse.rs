@@ -72,12 +72,15 @@ pub(super) fn drag(
     } else {
         Vec2::ONE
     };
-    state.remainder -= event.delta / (4. * scale);
+    // The map follows the pointer at every zoom.
+    let zoom = play.view.minimap_camera().3;
+    let tiles_per_px = zoom.max(1) as f32 / oteryn_client_ui::minimap::tile_px(zoom) as f32;
+    state.remainder -= event.delta / scale * tiles_per_px;
     let delta = state.remainder.trunc();
     state.remainder -= delta;
     let _ = play
         .view
-        .navigate_minimap(crate::play::MinimapNavigation::Pan(
+        .navigate_minimap(crate::play::MinimapNavigation::Shift(
             delta.x as i32,
             delta.y as i32,
         ));

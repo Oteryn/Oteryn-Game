@@ -188,7 +188,10 @@ impl crate::play::PlayView {
 /// Sidebar navigation changes the same camera used for drawing and click-to-walk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MinimapNavigation {
+    /// Steps of the arrows: tiles, or more of them at once when the map is far.
     Pan(i32, i32),
+    /// Tiles.
+    Shift(i32, i32),
     Centre,
     ZoomIn,
     ZoomOut,
