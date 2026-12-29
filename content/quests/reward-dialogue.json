@@ -48,6 +48,12 @@
       "source": null
     },
     {
+      "npc": "oteryn:npc.hairycles",
+      "keyword": "mission",
+      "authored": "oteryn:quest-reward/ape-city/start",
+      "source": null
+    },
+    {
       "npc": "oteryn:npc.angus",
       "keyword": "join",
       "authored": "oteryn:quest-reward/explorer-society/enrol-angus",

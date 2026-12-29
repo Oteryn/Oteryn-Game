@@ -139,7 +139,13 @@ pub(super) fn alternate_opening(
     let opening = DIALOGUE
         .openings
         .iter()
-        .find(|row| row.npc == npc && row.keyword == text)?;
+        // Source NPC rules accept a keyword inside a sentence. Settle the
+        // Premium latch before the rule evaluates the in-memory account view.
+        .find(|row| {
+            row.npc == npc
+                && (row.keyword == text
+                    || (row.source.is_none() && crystal_keyword(text, row.keyword)))
+        })?;
     let has_source = match opening.source {
         Some(key) => catalogue.transition(key).is_some(),
         None => NpcRuleCatalog::runtime()
