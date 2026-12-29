@@ -91,6 +91,89 @@ fn name_field(app: &mut App) -> Option<Entity> {
         .find_map(|(entity, field)| (field.0 == 0).then_some(entity))
 }
 
+/// Two points previewed, refused without a name and then saved as "boss".
+fn save_build(client: &mut Client, presets: &Path) -> TestResult {
+    for points in 1..=2 {
+        client.click_scrolled("the first perk", |app| control(app, Kind::Node(ROOT)).ok())?;
+        preview(client, points)?;
+    }
+
+    save_named(client)?;
+    client.wait("the refusal of an empty name", |app| {
+        text_where(app, |text| text == "Use a preset name of 1 to 64 bytes").is_some()
+    })?;
+    assert!(!presets.exists(), "a build without a name was written");
+
+    client.click_scrolled("the preset name", name_field)?;
+    client.wait("the focus of the preset name", |app| {
+        let field = name_field(app);
+        field.is_some() && app.world().resource::<InputFocus>().get() == field
+    })?;
+    client.type_text(&[
+        (KeyCode::KeyB, "b"),
+        (KeyCode::KeyO, "o"),
+        (KeyCode::KeyS, "s"),
+        (KeyCode::KeyS, "s"),
+    ])?;
+    client.wait("the typed name", |app| {
+        name_field(app)
+            .and_then(|field| app.world().get::<EditableText>(field))
+            .is_some_and(|text| text.value() == "boss")
+    })?;
+    save_named(client)?;
+    client.wait("the saved build in the list", |app| {
+        control(app, Kind::Preset("boss".into())).is_ok()
+    })?;
+    assert!(presets.exists(), "the build was not written");
+    Ok(())
+}
+
+/// The build "boss" picked from the list, previewed and sent to the server.
+fn apply_build(client: &mut Client) -> TestResult {
+    client.click_scrolled("the build boss", |app| {
+        control(app, Kind::Preset("boss".into())).ok()
+    })?;
+    preview(client, 2)?;
+    assert!(text_where(&mut client.app, |text| text == "Selected: boss").is_some());
+    client.click_scrolled("Save", |app| control(app, Kind::Save).ok())?;
+    let saved = client.command("the allocation", |command| match command {
+        PlayCommand::Wheel(command) => Some(command),
+        _ => None,
+    })?;
+    let saved =
+        wheel::decode_wheel_request(&saved.payload).map_err(|error| format!("{error:?}"))?;
+    let mut points = [0; 36];
+    points[ROOT] = 2;
+    assert_eq!(
+        (saved.action, saved.expected_revision, saved.points),
+        (1, 2, points)
+    );
+    Ok(())
+}
+
+/// The failure with what the Wheel and the preset file held at that moment.
+fn told(who: &str, error: &dyn std::error::Error, client: &Client, presets: &Path) -> String {
+    let wheel = client.link().map(|link| {
+        let panel = link.wheel_panel();
+        format!(
+            "open {}, ready {}, pending {:?}, preview pending {}, points {:?}, book {:?}, \
+             fields {:?}, feedback {:?} {:?} {:?}",
+            panel.open,
+            panel.ready(),
+            panel.pending,
+            panel.diagram.pending.is_some(),
+            panel.points,
+            panel.preset_book,
+            panel.preset_fields,
+            panel.feedback,
+            panel.diagram.feedback,
+            panel.preset_feedback,
+        )
+    });
+    let file = std::fs::read_to_string(presets);
+    format!("{who}: {error}; the Wheel: {wheel:?}; the preset file: {file:?}")
+}
+
 /// Holds the folder of the settings in the process that runs the scenario: the presets belong to
 /// the user's configuration folder, which only the environment of a process can move.
 const CHILD: &str = "OTERYN_TEST_WHEEL_PRESETS";
@@ -106,13 +189,17 @@ fn a_named_build_is_applied_by_the_next_client() -> TestResult {
         }
         let output = child.args(["--exact", NAME, "--nocapture"]).output()?;
         let text = String::from_utf8_lossy(&output.stdout);
-        let ran = output.status.success() && text.contains("1 passed");
+        if output.status.success() && text.contains("1 passed") {
+            return Ok(());
+        }
+        // The harness prints an error escaped on one line, which a log may cut: the child's own
+        // lines go out as they are, and its error or panic comes first in the error too.
         let errors = String::from_utf8_lossy(&output.stderr);
-        return if ran {
-            Ok(())
-        } else {
-            Err(format!("{text}{errors}").into())
-        };
+        for line in errors.lines().chain(text.lines()) {
+            eprintln!("child: {line}");
+        }
+        let ended = output.status;
+        return Err(format!("the child ended with {ended}: {errors}{text}").into());
     };
     scenario(move || {
         let presets = settings_path()?.with_file_name("wheel-presets.json");
@@ -124,61 +211,14 @@ fn a_named_build_is_applied_by_the_next_client() -> TestResult {
             if presets.exists() {
                 std::fs::remove_file(&presets)?;
             }
-            let mut client = opened(size)?;
-            for points in 1..=2 {
-                client
-                    .click_scrolled("the first perk", |app| control(app, Kind::Node(ROOT)).ok())?;
-                preview(&mut client, points)?;
-            }
-
-            save_named(&mut client)?;
-            client.wait("the refusal of an empty name", |app| {
-                text_where(app, |text| text == "Use a preset name of 1 to 64 bytes").is_some()
-            })?;
-            assert!(!presets.exists(), "a build without a name was written");
-
-            client.click_scrolled("the preset name", name_field)?;
-            client.wait("the focus of the preset name", |app| {
-                let field = name_field(app);
-                field.is_some() && app.world().resource::<InputFocus>().get() == field
-            })?;
-            client.type_text(&[
-                (KeyCode::KeyB, "b"),
-                (KeyCode::KeyO, "o"),
-                (KeyCode::KeyS, "s"),
-                (KeyCode::KeyS, "s"),
-            ])?;
-            client.wait("the typed name", |app| {
-                name_field(app)
-                    .and_then(|field| app.world().get::<EditableText>(field))
-                    .is_some_and(|text| text.value() == "boss")
-            })?;
-            save_named(&mut client)?;
-            client.wait("the saved build in the list", |app| {
-                control(app, Kind::Preset("boss".into())).is_ok()
-            })?;
-            assert!(presets.exists(), "the build was not written");
+            let mut client = opened(size).map_err(|error| format!("the first client: {error}"))?;
+            save_build(&mut client, &presets)
+                .map_err(|error| told("the first client", &*error, &client, &presets))?;
             drop(client);
 
-            let mut client = opened(size)?;
-            client.click_scrolled("the build boss", |app| {
-                control(app, Kind::Preset("boss".into())).ok()
-            })?;
-            preview(&mut client, 2)?;
-            assert!(text_where(&mut client.app, |text| text == "Selected: boss").is_some());
-            client.click_scrolled("Save", |app| control(app, Kind::Save).ok())?;
-            let saved = client.command("the allocation", |command| match command {
-                PlayCommand::Wheel(command) => Some(command),
-                _ => None,
-            })?;
-            let saved = wheel::decode_wheel_request(&saved.payload)
-                .map_err(|error| format!("{error:?}"))?;
-            let mut points = [0; 36];
-            points[ROOT] = 2;
-            assert_eq!(
-                (saved.action, saved.expected_revision, saved.points),
-                (1, 2, points)
-            );
+            let mut client = opened(size).map_err(|error| format!("the next client: {error}"))?;
+            apply_build(&mut client)
+                .map_err(|error| told("the next client", &*error, &client, &presets))?;
         }
         Ok(())
     })

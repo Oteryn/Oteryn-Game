@@ -41,7 +41,7 @@ fn unpacked(path: &Path) -> TestResult<Vec<(String, String)>> {
     let mut files = Vec::new();
     for index in 0..archive.len() {
         let file = archive.by_index(index)?;
-        let name = file.name().to_owned();
+        let name = file.name()?.into_owned();
         files.push((name, std::io::read_to_string(file)?));
     }
     Ok(files)

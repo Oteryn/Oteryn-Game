@@ -19,9 +19,8 @@ fn start_from_the_launcher(client: &mut Client) -> TestResult {
         .single(world)?;
     world.entity_mut(dialog).despawn();
     world.insert_resource(LauncherLogin);
-    world
+    let () = world
         .run_system_once(setup)
-        .map_err(|error| format!("{error:?}"))?
         .map_err(|error| format!("{error:?}"))?;
     // The new fields take the saved settings.
     world.non_send_mut::<HostOwner>().request_login();
