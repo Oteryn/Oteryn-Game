@@ -890,8 +890,12 @@ fn tomb(
             .map(|r| r.get() - 1)
             .ok_or("item reference")
     };
-    let (bytes, mut pins) =
-        boot::tests::bundle_with_item_ids((&jar, compact(&jar)?), (&wall, compact(&wall)?));
+    let portal = "oteryn:item.tibia.i1949";
+    let (bytes, mut pins) = boot::tests::bundle_with_item_states(
+        (&jar, compact(&jar)?),
+        (&wall, compact(&wall)?),
+        &[(portal, compact(portal)?)],
+    );
     let mut manifest = bundle::read(&bytes)?.manifest;
     let mut stacks = BTreeMap::new();
     for (placement, palette) in bindings
@@ -904,6 +908,12 @@ fn tomb(
         stacks.insert((floor, x, y), (placement.ordinal, palette));
         stacks.insert((floor, x + 1, y), (0, 0));
     }
+    // Crystal 201189f8 world.otbm, both native entrance attributes.
+    for x in [32942, 32943] {
+        stacks.insert((-12, x, 32781), (0, 0));
+        stacks.insert((-12, x, 32782), (1, 5));
+        stacks.insert((-12, x, 32786), (0, 0));
+    }
     let mut sectors = BTreeMap::<_, Vec<_>>::new();
     let item = |palette| sector::Item {
         palette,
@@ -912,7 +922,11 @@ fn tomb(
     };
     for (&(floor, x, y), &(ordinal, palette)) in &stacks {
         let mut items = vec![item(0); usize::from(ordinal)];
-        items.push(item(palette));
+        let mut top = item(palette);
+        if palette == 5 {
+            top.attrs.teleport = Some((x, 32786, (-12i8).to_ne_bytes()[0]));
+        }
+        items.push(top);
         sectors
             .entry((floor, x / 32, y / 32))
             .or_default()
@@ -1048,6 +1062,24 @@ async fn ordered(
     );
     state.ok_or_else(|| "missing ordered use projection".into())
 }
+async fn cross_portal(
+    o: &ComposedFreshAdmission<'_, '_, '_>,
+    p: &mut AdmittedSession,
+    x: u16,
+    expected_y: u16,
+) -> TestResult {
+    let at = |y| Position { x, y, floor: -12 };
+    seat(o, p, at(32781)).await?;
+    step(
+        o,
+        p,
+        p.continuity.next_command_id,
+        oteryn_protocol_oteryn::world_spatial::StepDirection::South,
+    )
+    .await?;
+    position(o, p, at(expected_y)).await
+}
+
 async fn entry_credits(h: &Harness, p: &AdmittedSession) -> TestResult<i64> {
     let fence = p.item_fence.ok_or("fence")?;
     Ok(sqlx::query_scalar(
@@ -1125,6 +1157,7 @@ async fn jars(
         UseDisposition::RequirementNotMet
     );
     assert_eq!(ordered(o, p, o.reset_epoch).await?, Default::default());
+    cross_portal(o, p, 32942, 32782).await?;
     assert_eq!(entry_credits(h, p).await?, 0);
     for (i, jar) in binding.jars.iter().enumerate() {
         assert_eq!(jar_use(o, p, *jar).await?, UseDisposition::Committed);
@@ -1171,6 +1204,13 @@ async fn jars(
     };
     project(open, opened, false, false)?;
     assert!(mummy::active_spawn(open, Death::Boss));
+    cross_portal(o, p, 32943, 32786).await?;
+    let remaining = i64::from(open.completed) - 1;
+    assert_eq!(entry_credits(h, p).await?, remaining);
+    let pending: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_pending_arrivals")
+        .fetch_one(&h.pool)
+        .await?;
+    assert_eq!(pending, 0);
     let home = binding
         .homes()
         .find(|(_, key)| *key == mummy::BOSS)
@@ -1191,7 +1231,7 @@ async fn jars(
     super::world_journey_day::publish(h, p.world_id, next).await?;
     let fresh = ordered(o, p, next).await?;
     assert_eq!(fresh, Default::default());
-    assert_eq!(entry_credits(h, p).await?, i64::from(open.completed));
+    assert_eq!(entry_credits(h, p).await?, remaining);
     project(fresh, opened + mummy::BARRIER_MS + 1, true, false)?;
     Ok(())
 }

@@ -69,6 +69,7 @@ impl Placement {
 #[derive(Deserialize)]
 pub struct Bindings {
     pub premium: bool,
+    pub entrances: [Entrance; 2],
     pub jars: [Placement; RULES.steps as usize],
     pub walls: [Placement; 4],
     boss: [u16; 3],
@@ -125,4 +126,17 @@ pub fn walls(state: State, now: u64) -> (bool, bool) {
         let elapsed = now.saturating_sub(opened);
         (elapsed >= WALL_MS, elapsed >= BARRIER_MS)
     })
+}
+
+// Crystal 201189f8 world.otbm, signed bundle floors.
+#[derive(Clone, Copy, Deserialize)]
+pub struct Entrance {
+    pub from: (u16, u16, i8),
+    pub to: (u16, u16, i8),
+    pub appearance: u16,
+    pub ordinal: u8,
+}
+
+pub fn entry_route(at: (u16, u16, i8)) -> Option<&'static Entrance> {
+    bindings()?.entrances.iter().find(|route| route.from == at)
 }

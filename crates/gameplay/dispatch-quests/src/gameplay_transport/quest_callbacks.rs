@@ -1040,6 +1040,14 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .step_arena_portal(permit, actor, session, origin, entered)
             .await;
         let entered = self.step_arena_exit(permit, actor, session, entered).await;
+        let entered = if native(entered.position()).is_some_and(|at| {
+            oteryn_gameplay_world_change::counter::ordered_use::entry_route((at.x, at.y, at.floor))
+                .is_some()
+        }) {
+            Box::pin(self.step_world_change_entry(permit, actor, session, entered)).await
+        } else {
+            entered
+        };
         let entered = self
             .step_dynamic_quest_portal(permit, actor, session, origin, entered)
             .await;

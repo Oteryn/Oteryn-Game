@@ -106,6 +106,7 @@ impl State {
 }
 
 pub mod mummy;
+pub use mummy::entry_route;
 
 #[cfg(test)]
 mod tests {

@@ -1,5 +1,6 @@
 //! Native jar Use enters the same live control lane as other map callbacks.
 
+mod entrance;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId};
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use crate::map::boot::BundleMap;

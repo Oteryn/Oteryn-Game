@@ -1,5 +1,9 @@
 {
   "premium": true,
+  "entrances": [
+    {"from": [32942, 32782, -12], "to": [32942, 32786, -12], "appearance": 1949, "ordinal": 1},
+    {"from": [32943, 32782, -12], "to": [32943, 32786, -12], "appearance": 1949, "ordinal": 1}
+  ],
   "jars": [
     {
       "position": [
