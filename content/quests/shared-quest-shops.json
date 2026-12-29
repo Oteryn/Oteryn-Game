@@ -3932,6 +3932,150 @@
       ]
     },
     {
+      "npc": "oteryn:npc.kaya",
+      "service": "oteryn:service.quest_shop.kaya",
+      "offers": [
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3503",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 15,
+          "requirements": [],
+          "prices": [
+            {
+              "unit_price": 10,
+              "requirements": [
+                {
+                  "quest": "oteryn:quest.the_postman_missions_quest",
+                  "track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/rank",
+                  "initial": 0,
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3505",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 8,
+          "requirements": [],
+          "prices": [
+            {
+              "unit_price": 5,
+              "requirements": [
+                {
+                  "quest": "oteryn:quest.the_postman_missions_quest",
+                  "track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/rank",
+                  "initial": 0,
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3507",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 1,
+          "requirements": []
+        }
+      ],
+      "sources": [
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:831,833,835",
+        "https://www.tibiawiki.com.br/index.php?oldid=433364",
+        "https://www.tibiawiki.com.br/index.php?oldid=433362",
+        "https://www.tibiawiki.com.br/index.php?oldid=398199",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bertram.lua:64",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kevin.lua:212-213"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.lokur",
+      "service": "oteryn:service.quest_shop.lokur",
+      "offers": [
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3503",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 15,
+          "requirements": [],
+          "prices": [
+            {
+              "unit_price": 10,
+              "requirements": [
+                {
+                  "quest": "oteryn:quest.the_postman_missions_quest",
+                  "track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/rank",
+                  "initial": 0,
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3505",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 8,
+          "requirements": [],
+          "prices": [
+            {
+              "unit_price": 5,
+              "requirements": [
+                {
+                  "quest": "oteryn:quest.the_postman_missions_quest",
+                  "track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/rank",
+                  "initial": 0,
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3507",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 1,
+          "requirements": []
+        }
+      ],
+      "sources": [
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:831,833,835",
+        "https://www.tibiawiki.com.br/index.php?oldid=433364",
+        "https://www.tibiawiki.com.br/index.php?oldid=433362",
+        "https://www.tibiawiki.com.br/index.php?oldid=398199",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bertram.lua:64",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kevin.lua:212-213"
+      ]
+    },
+    {
       "npc": "oteryn:npc.nah_bob",
       "service": "oteryn:service.quest.djinn.nah_bob",
       "offers": [
