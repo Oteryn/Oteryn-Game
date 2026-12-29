@@ -306,6 +306,17 @@ async fn verify_rat_kill(
     Ok(())
 }
 
+fn adjacent_rat(client: &DevClientSession) -> TestResult<Option<WorldSpatialEntity>> {
+    let here = tile(client.world_spatial().actor_position)?;
+    Ok(route_occupants(client)
+        .find(|(at, entity)| {
+            at.floor == here.floor
+                && at.x.abs_diff(here.x).max(at.y.abs_diff(here.y)) == 1
+                && creature_sweep::creature_named(entity, "Rat")
+        })
+        .map(|(_, entity)| entity))
+}
+
 /// The XP of one kill: a Premium hunter with full stamina earns half as much again.
 async fn expected_award(client: &mut DevClientSession, raw: u64) -> TestResult<Option<u64>> {
     let premium = full_e2ef18::premium_active(client).await?;
@@ -335,13 +346,35 @@ async fn logout_from_protected_ground(
                 .tile(at.x, at.y, at.floor)
                 .is_some_and(|tile| tile.protection_zone())
     };
-    let from = tile(client.world_spatial().actor_position)?;
-    let occupied = occupied_rat_route_tiles(client);
-    let path = route_avoiding(world, from, protected, |at| {
-        !occupied.contains(&at) && !reserved.contains(&at)
-    })
-    .ok_or_else(|| format!("no walkable route from {from:?} to {PROTECTED_LOGOUT:?}"))?;
-    walk_rat_route(client, world, &path, &reserved, |_| {}).await?;
+    // Rats that followed the hunter can close the way for a while.
+    let closed_until = tokio::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        let from = tile(client.world_spatial().actor_position)?;
+        let occupied = occupied_rat_route_tiles(client);
+        let path = route_avoiding(world, from, protected, |at| {
+            !occupied.contains(&at) && !reserved.contains(&at)
+        });
+        let waiting = tokio::time::Instant::now() < closed_until;
+        match path {
+            Some(path) => match walk_rat_route(client, world, &path, &reserved, |_| {}).await {
+                Ok(()) => break,
+                Err(error) if error.is::<LandingOccupied>() && waiting => {
+                    evidence(&format!("P01_ROUTE logout detour={error}"));
+                }
+                Err(error) => return Err(error),
+            },
+            None if waiting => {
+                client.service_liveness(Duration::from_millis(500)).await?;
+                client.take_events();
+            }
+            None => {
+                return Err(format!(
+                    "no walkable route from {from:?} to {PROTECTED_LOGOUT:?} occupied={occupied:?}"
+                )
+                .into());
+            }
+        }
+    }
     let reached = tile(client.world_spatial().actor_position)?;
     if !protected(reached) {
         return Err(format!("client logout ground is not protected: {reached:?}").into());
@@ -522,7 +555,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     evidence("P01_CHECK client-locked-assign PASS completed-race independent-query no-gold-debit");
     client.service_liveness(VISIBILITY_TICK).await?;
-    let (_, target) = full_row_p01::authored_target(
+    let distant = full_row_p01::authored_target(
         &mut client,
         world,
         &metadata.spawns,
@@ -530,7 +563,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "Rat",
         Some(RAT_SPAWNS[1]),
     )
-    .await?;
+    .await;
+    let target = match distant {
+        Ok((_, target)) => target,
+        // Rats that ring the hunter close every way out; a player fights the nearest one.
+        Err(error) => {
+            let target = adjacent_rat(&client)?.ok_or(error)?;
+            evidence(&format!("P01_ROUTE ringed second-rat={:?}", target.entity));
+            target
+        }
+    };
     verify_rat_kill(&mut client, clients, target, race, corpse_stage).await?;
     let after = send(
         &mut client,

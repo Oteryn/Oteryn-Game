@@ -458,7 +458,7 @@ pub struct BaseDamageEvidence {
     pub critical: bool,
     pub augment_bps: u32,
     pub armor_blocked: i64,
-    /// Whether the hit belongs to the spell whose base damage is qualified.
+    /// Whether the hit belongs to a spell whose base damage is qualified.
     pub base: bool,
     /// The multiplied roll of a Harmony spender.
     pub harmony: Option<crate::spell::harmony_evidence::HarmonyRoll>,
@@ -1632,10 +1632,11 @@ impl PreparedMagnitudeOwner {
             Ok(value)
         };
         #[cfg(feature = "qualification-cast-evidence")]
-        let base = self
-            .selected_spell
-            .as_deref()
-            .is_some_and(|spell| spell.eq_ignore_ascii_case("greater tiger clash"));
+        let base = self.selected_spell.as_deref().is_some_and(|spell| {
+            // The spender under test and the builder that feeds it.
+            spell.eq_ignore_ascii_case("greater tiger clash")
+                || spell.eq_ignore_ascii_case("swift jab")
+        });
         #[cfg(feature = "qualification-cast-evidence")]
         let harmony = self
             .selected_spell
