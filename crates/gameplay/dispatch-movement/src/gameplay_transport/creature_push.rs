@@ -477,13 +477,14 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
         Moved
     }
 
-    /// Canary monster.cpp:275: a wild creature whose profile is pushable and can walk.
+    /// Crystal 201189f8 monster.cpp `isPushable`: the profile is pushable and can walk, for a
+    /// summon as for a wild creature; game.cpp:1686 skips that question for a familiar.
     fn creature_pushable(&self, runtime: &ChannelRuntimeV1, actor: ExactActorRef) -> bool {
         let Ok(snapshot) = runtime.companion_snapshot(actor) else {
             return false;
         };
-        if snapshot.state.master.is_some() || snapshot.state.policy.is_familiar {
-            return false;
+        if snapshot.state.policy.is_familiar {
+            return true;
         }
         let Some(content) = self.active_generation.and_then(|a| a.native_gameplay()) else {
             return false;

@@ -19,6 +19,17 @@
       "note": "A retained move into or out of an activity stayed unanswered for the whole recovery window; the connection ends."
     },
     {
+      "event": "activity_room_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "at",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A pinned boss room could not be built for its lever; names the source line and the refusal. No player identity."
+    },
+    {
       "event": "activity_settle_waits",
       "level": "warn",
       "span": false,
@@ -1451,6 +1462,17 @@
       ],
       "codes": [],
       "note": "The once-per-second proof read of a Channel failed. Logged once per run of failures; after ten seconds without a successful read the Channel takes no step. Error is a typed failure classification. No player identifiers."
+    },
+    {
+      "event": "page_read_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "at",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A read-only page failed on something other than a busy database; names the source line and the refusal. No player identity."
     },
     {
       "event": "pale_count_ejection_skipped",

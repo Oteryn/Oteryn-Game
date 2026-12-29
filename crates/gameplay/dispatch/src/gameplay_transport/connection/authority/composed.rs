@@ -2485,6 +2485,18 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             intent.target,
             oteryn_protocol_oteryn::world_object::UseTarget::ItemByDefinition(_)
         ) {
+            // A hotkey names the kind only; a kind without a cosmetic rule passes at once.
+            let before = current_write();
+            if let Some(outcome) = self
+                .use_cosmetic_item_impl(actor, command, intent.clone(), source)
+                .await
+                .map_err(|()| match current_write() {
+                    failure @ WriteState::ReceiptReadFailed(_) if before.is_not_issued() => failure,
+                    _ => legacy_error(()),
+                })?
+            {
+                return Ok(Some(outcome));
+            }
             return self
                 .use_event_item_impl(actor, command, intent, source, visible_target)
                 .await

@@ -62,3 +62,28 @@ fn source_spawn_surface_requires_proven_immovable_facts_and_keeps_known_absence(
     );
     Ok(())
 }
+
+#[test]
+fn a_forced_single_spawn_needs_only_an_existing_ground() -> TestResult {
+    let (_runtime, mut map, _, _) = super::source_teleport_tests::fixture()?;
+    let at = MovementLocalPosition {
+        x: 101,
+        y: 100,
+        floor: 13,
+    };
+    let mut tile = map.tile(at).ok_or("retained current tile")?;
+    tile.source_placement.exists = true;
+    tile.source_placement.ground = true;
+    tile.source_placement.immovable_solid = true;
+    tile.solid = true;
+    tile.admits = false;
+    map.tiles.insert((at.x, at.y, at.floor), Some(tile));
+    assert!(!map.admits(at));
+    assert_eq!(map.source_ground(at), Some(true));
+    tile.source_placement.ground = false;
+    map.tiles.insert((at.x, at.y, at.floor), Some(tile));
+    assert_eq!(map.source_ground(at), Some(false));
+    map.tiles.insert((at.x, at.y, at.floor), None);
+    assert_eq!(map.source_ground(at), None);
+    Ok(())
+}

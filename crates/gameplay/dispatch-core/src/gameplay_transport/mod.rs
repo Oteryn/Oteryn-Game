@@ -1770,6 +1770,23 @@ pub fn flag_checkout(error: crate::durability::DurabilityError) {
     flag_checkout_ref(&error);
 }
 
+/// Like [`flag_checkout`] for a read-only answer: a cancelled or timed-out statement is asked
+/// again too, and any other failure names itself in the log before the plain refusal.
+#[track_caller]
+pub fn flag_unread(error: crate::durability::DurabilityError) {
+    if transient_preparation(&error) {
+        flag_busy(HolderBusy::deadline());
+        return;
+    }
+    let at = std::panic::Location::caller();
+    operator_event(&format!(
+        "event=page_read_refused at={}:{} reason={}",
+        at.file(),
+        at.line(),
+        durability_error_token(&error),
+    ));
+}
+
 pub fn flag_checkout_ref(error: &crate::durability::DurabilityError) {
     if let Some(busy) = checkout_outcome(error) {
         flag_busy(busy);

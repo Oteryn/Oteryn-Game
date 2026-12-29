@@ -1,5 +1,7 @@
 use super::*;
-use crate::gameplay_transport::capabilities::PRODUCTION_OFFERED_CAPABILITIES;
+use crate::gameplay_transport::capabilities::{
+    BUNDLE_WORLD_OFFERED_CAPABILITIES, PRODUCTION_OFFERED_CAPABILITIES,
+};
 use oteryn_protocol_oteryn::zones_nologout::{ServerMessage, decode_server_message};
 use oteryn_protocol_oteryn::{
     decode_snapshot_body, decode_snapshot_chunk_framing, decode_state_delta,
@@ -461,7 +463,7 @@ fn house_exit_restarts_selected_achievement_notices() -> TestResult {
         (&[CAPABILITY_ACHIEVEMENT_NOTICES_V1][..], Some(0)),
         (&[][..], None),
     ] {
-        let selected = SelectedCapabilities::select(PRODUCTION_OFFERED_CAPABILITIES, requested)
+        let selected = SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, requested)
             .ok_or("House capability selection")?;
         let handed_off = crate::gameplay_transport::house_transfer::handoff_continuity(
             SessionContinuity::FRESH,

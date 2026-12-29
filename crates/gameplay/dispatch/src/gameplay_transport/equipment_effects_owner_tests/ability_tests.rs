@@ -1701,7 +1701,7 @@ fn equipment_effects_owner_worn_form_replaces_the_stored_form() -> TestResult {
         ),
         (
             50154,
-            2,
+            7,
             vec![(AbilitySkill::Fist, 3), (AbilitySkill::MagicLevel, 1)],
             0,
         ),

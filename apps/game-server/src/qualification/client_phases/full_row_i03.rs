@@ -60,7 +60,8 @@ async fn look_at_self(client: &mut DevClientSession) -> TestResult {
                 suffix == ")." || (suffix.starts_with(", ") && suffix.ends_with(")."))))
     {
         return Err(format!(
-            "expected self description with level {}; observed={observed:?}", stats.level
+            "expected self description with level {}; observed={observed:?}",
+            stats.level
         )
         .into());
     }
@@ -74,7 +75,9 @@ async fn look_at_starter_backpack(client: &mut DevClientSession) -> TestResult {
         .ok_or("starter backpack missing from inventory delta")?;
     let reference = provisioning::item_reference(&provisioning::item_index()?, 2854)?;
     if backpack.item_definition_ref != reference {
-        return Err(format!("expected starter backpack ref {reference}; observed={backpack:?}").into());
+        return Err(
+            format!("expected starter backpack ref {reference}; observed={backpack:?}").into(),
+        );
     }
     let definitions: serde_json::Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -82,9 +85,11 @@ async fn look_at_starter_backpack(client: &mut DevClientSession) -> TestResult {
     )))?;
     let semantics = definitions["records"]
         .as_array()
-        .and_then(|records| records.iter().find(|record| {
-            record["definition"]["identity"]["key"] == "oteryn:item.tibia.i2854"
-        }))
+        .and_then(|records| {
+            records
+                .iter()
+                .find(|record| record["definition"]["identity"]["key"] == "oteryn:item.tibia.i2854")
+        })
         .map(|record| &record["definition"]["semantics"])
         .ok_or("authored starter backpack definition missing")?;
     let name = semantics["presentation"]["value"]["name"]["value"]
@@ -99,9 +104,10 @@ async fn look_at_starter_backpack(client: &mut DevClientSession) -> TestResult {
     if item_observed.0 != CommandStatus::Accepted
         || !matches!(&item_observed.1, wire::ItemLookResult::Text(text) if text.lines().next() == Some(expected.as_str()))
     {
-        return Err(
-            format!("expected starter backpack description {expected:?}; observed={item_observed:?}").into(),
-        );
+        return Err(format!(
+            "expected starter backpack description {expected:?}; observed={item_observed:?}"
+        )
+        .into());
     }
     Ok(())
 }
@@ -226,7 +232,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     let path = route(world, start, |pos| approaches.contains_key(&pos))
         .ok_or("step=map-reading missing=reachable-authored-text-placement")?;
-    evidence(&format!("I03_CHECK near-map-reading walk_steps={}", path.len()));
+    evidence(&format!(
+        "I03_CHECK near-map-reading walk_steps={}",
+        path.len()
+    ));
     walk(&mut client, world, &path).await?;
     let arrived = tile(client.world_spatial().actor_position)?;
     let (at, key, text) = approaches
@@ -425,7 +434,10 @@ async fn expected_spellbook(client: &mut DevClientSession) -> TestResult<String>
 }
 
 fn spellbook_matches(value: &str, expected: &str) -> bool {
-    value == expected
+    // The ordinary description of the book comes first, the spell list follows.
+    value
+        .strip_suffix(expected)
+        .is_some_and(|item| item.starts_with("You see ") && item.ends_with('\n'))
 }
 #[cfg(test)]
 mod tests {
@@ -433,14 +445,19 @@ mod tests {
     #[test]
     fn review_second_spellbook_rejects_truncated_wrong_and_incomplete_lists() {
         let expected = "Spells for Level 8\n  alpha - A : 20\n  beta - B : 50%\n\n";
-        assert!(spellbook_matches(expected, expected));
+        let shown = |list: &str| format!("You see a spellbook.\n{list}");
+        assert!(spellbook_matches(&shown(expected), expected));
+        assert!(!spellbook_matches(expected, expected));
         assert!(!spellbook_matches(
-            "Spells for Level 8\n  alpha - A : 20\n\n",
+            &shown("Spells for Level 8\n  alpha - A : 20\n\n"),
             expected
         ));
-        assert!(!spellbook_matches(&expected.replace("50%", "50"), expected));
         assert!(!spellbook_matches(
-            &expected.replace("beta", "gamma"),
+            &shown(&expected.replace("50%", "50")),
+            expected
+        ));
+        assert!(!spellbook_matches(
+            &shown(&expected.replace("beta", "gamma")),
             expected
         ));
     }
