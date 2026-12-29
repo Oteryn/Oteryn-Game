@@ -1,0 +1,245 @@
+Source: tibiawiki.com.br page source, read 2026-12-29. Text by the TibiaWiki BR contributors.
+￼
+￼
+￼
+￼
+￼
+￼
+￼
+￼
+I Smell a Rat Quest
+￼
+Há algo de podre sob Thais, e não é só o esgoto! Infiltre-se na cidade dos ratos, liberte um rei esquecido e enfrente o poder da ganância. Nosso spoiler mostra o caminho!
+Saiba mais ➔
+￼
+Winter Update 2026
+￼
+Explore as novas quests, bosses, criaturas e equipamentos. Confira nossos spoilers e guias e prepare-se para o lançamento oficial do Update de Inverno 2026!
+Saiba mais ➔
+￼
+Banner's Return Quest
+￼
+Desvende a traição contra Banner e conquiste seu Omega Knight Outfit! Confira mapas e estratégias do boss em nosso guia com Modo História e Modo Expresso.
+Saiba mais ➔
+￼
+Exibir código-fonte para Ravenous Madness Quest
+← Ravenous Madness Quest
+￼
+￼
+Ir para navegação
+Ir para pesquisar
+Você não possui permissão para editar esta página, pelo seguinte motivo:
+A ação que você tentou executar está limitada a usuários de um dos seguintes grupos: Usuários, Membros_Honorários, Ajudantes, Editores, Revisores, Burocratas, Administradores.
+￼
+Você pode ver e copiar o código desta página.
+{{Infobox_Quest|List={{{1|}}}|GetValue={{{GetValue|}}}
+| name        = Ravenous Madness Quest
+| reward      = Knight: [[Protection Amulet]], Paladin: 25 [[Poison Arrow]]s e 25 [[Burst Arrow]]s, Druid: 10 [[Intense Healing Rune]]s, 10 [[Cure Poison Rune]]s e 10 [[Destroy Field Rune]]s, Sorcerer: 10 [[Fire Field Rune]]s, 10 [[Energy Field Rune]]s e 10 [[Poison Field Rune]]s, Monk: [[Power Ring]] .
+| city        = 
+| location    = [[Thais]], [[Thais Peninsula]] e [[Thais Wolf Den]]<noinclude>.</noinclude>
+| lvl         = 0
+| lvlreq      = 8
+| dif         = 3
+| duration    = Curta
+| premium     = não
+| team        = 
+| teamnote    = 
+| implemented = 13.32.14520
+| expanded1   = 15.00.249ccc
+| dangers     = [[Rabid Wolf]], [[Ragged Rabid Wolf]].
+| bosses      = [[Trollwut]].
+| imgleg      =
+| legend      = 
+| spoiler     =
+__NOTOC__
+{{Aviso Questline|questline=Tibia Tales}}
+= Método =
+Para começar esta quest, dirija-se à saída leste de Thais e busque pelo npc [[Hector the Mentor]] que está localizado em uma pequena montanha ao sul, ({{mapa|32478,32285,7:2|aqui}}). Fale '''Hi - Mission - Yes - Yes''', ele lhe dará a missão de matar 20 criaturas no local.
+
+'''Falando com Hector the Mentor'''
+
+{{Transcrições|npc=Hector the Mentor|texto=
+''Jogador:'' '''Hi'''<br/>
+'''Hector the Mentor:''' Hail, traveller and welcome! I can help you getting started, offer various services or you can assist me on my mission, what shall it be.<br/>
+''Jogador:'' '''Mission'''<br/>
+'''Hector the Mentor:''' Besides my main duty as an advisor for King Tibianus here in Thais, I also take care of new students as a mentor at the academy in Edron. ...<br/>
+'''Hector the Mentor:''' Some of my students were undertaking experiments related to geological studies, exploring the deeper recesses of this world. ...<br/>
+'''Hector the Mentor:''' I took some of them under my wings and we went here to explore the depths of a small cave as an excursion. Something I came to regret bitterly. ...<br/>
+'''Hector the Mentor:''' I am no fighter, nor are my students. When we went down there, there was no sign of danger at first, aside from a scribbled note at the entrance of the cave. ...<br/>
+'''Hector the Mentor:''' We are scientists, however, and a warning like that would not discourage us in the slightest. We continued until we reached a larger opening, which is where the warning became our cruel fate. ...<br/>
+'''Hector the Mentor:''' It's... hard to talk about it for me, just give me a short break. Will you?<br/>
+''Jogador:'' '''Yes'''<br/>
+'''Hector the Mentor:''' Thanks, that's better. Rabid wolves mangled the students furthest into the cave, when the others started to run towards the entrance. In the end only I made it as I was the slowest of all and not very far into this hole. ...<br/>
+'''Hector the Mentor:'''  I set up a temporary home here on this small peninsula since. To watch over any travellers, trying to enter the cave. I feel it to be my duty and the only thing I can do now. ...<br/>
+'''Hector the Mentor:''' These wolves weren't normal, however. They didn't just have the rabies, they were ferocious and strong. I get the feeling someone tempered with them. It's a looming threat to Thais and its surroundings that has to be stopped. ...<br/>
+'''Hector the Mentor:''' You look like a fierce one, strong enough to take on a wolf like that. If we could dispose of 20 of them, the immediate threat would be thwarted. ...<br/>
+'''Hector the Mentor:''' Finding the culprit of these ravenous disease would help us in countering this outbreak and maybe even find a vaccine. Would you mind venturing into the cave once again to find the cause of this and put an end to it?<br/>
+''Jogador:'' '''Yes'''<br/>
+'''Hector the Mentor:''' That would be excellent, I would be forever in your debt! Just follow the trail of bones other unfortunate individuals left, leading to the cave. ...<br/>
+'''Hector the Mentor:''' And please, be careful. These wolves are not to be trifled with.}}
+
+Agora, vá até a entrada da caverna na montanha onde há uma nota de aviso informando para tomar cuidado e sobre o perigo abaixo. 
+Ao descer, temos uma caverna dividida em duas partes, sendo a segunda acessada por um buraco ao norte da primeira parte. Elas estão repletas de Rabid Wolfs, alguns Raged Rabid Wolfs presos em celas e uma porta selada que não podemos entrar ainda. 
+Mate 20 criaturas no local e então retorne ao NPC Hector The Mentor para reportar a missão falando '''Hi - Mission'''.
+
+'''Reportando a Missão'''
+
+{{Transcrições|npc=Hector the Mentor|texto=
+''Jogador:'' '''Hi'''<br/>
+'''Hector the Mentor:''' Hail, traveller and welcome! I can help you getting started, offer various services or you can assist me on my mission, what shall it be.<br/>
+''Jogador:'' '''Mission'''<br/>
+'''Hector the Mentor:''' That's... truly a relief, I have to say. I am certain now that these beasts were maddened and drilled on purpose by another sinister individual. Find the cause of this and end it! ...<br/>
+'''Hector the Mentor:''' If there is anything you can gather down there that may have influenced the ravenous behaviour of these predators, show it to me. I think I have an idea...!}}
+
+Hector nos explica que existe algo influenciando o comportamento dos animais e que devemos encontrar e eliminar o que está causando esse problema. <br/>
+Devemos então voltar a segunda parte da caverna e entrarmos na porta selada.
+Ao entrarmos na sala encontramos a causa dos problemas. Um troll chamado Trollwut está utilizando um cogumelo que enlouquece os animais. Basta matá-lo e o seu questlog será atualizado. <br/>
+Após derrotar Trollwut, você conseguirá entrar na cela ao norte da sala. Nessa cela, terá o corpo de um monge que possui o Mushroom Madness. Também temos 5 celas, cada uma destinada a uma vocação diferente. Você estará habilitado a receber uma premiação baseado na sua vocação, sendo impossibilitado de abrir os demais portões.<br/>
+
+Abrindo o portão da sua respectiva vocação e clicando no esqueleto você receberá uma Grey Backpack contendo: 
+
+<gallery mode="nolines">
+Arquivo:RavenousMadness_Recompensa.png|Sala de Recompensas
+</gallery>
+
+'''Lado esquerdo da sala:''' 
+
+Oeste - '''Knight''': [[Protection Amulet]].<br/>
+Sudoeste - '''Monk''': [[Power Ring]].<br/>
+Norte - '''Paladin''': 25 [[Poison Arrow]]s e 25 [[Burst Arrow]]s.<br/>
+
+'''Lado direito da sala'''
+
+Leste - '''Druid''': 10 [[Intense Healing Rune]]s, 10 [[Cure Poison Rune]]s e 10 [[Destroy Field Rune]]s.<br/>
+Norte - '''Sorcerer''': 10 [[Fire Field Rune]]s, 10 [[Energy Field Rune]]s e 10 [[Poison Field Rune]]s.<br/>
+
+
+'''Reportando a Missão'''
+
+{{Transcrições|npc=Hector the Mentor|texto=
+''Jogador:'' '''Hi'''<br/>
+''Jogador:'' '''Mission'''<br/>
+'''Hector the Mentor:''' You found the culprit? A troll! What in the world... this one must have gone mad himself! And you found the substance he used to rattle the wolves' minds? ...<br/>
+'''Hector the Mentor:''' Most excellent! Well, I think I have an idea! Deliver this mushroom to Benjamin in Thais. He takes care of any postal services the citizens require. ...<br/>
+'''Hector the Mentor:''' Tell him to send it to the Edron Academy at the hands of Spectulus and he will make sure that this poisonous specimen will arrive safely and in time. ...
+'''Hector the Mentor:''' With the help of my dear friend and colleague we will find the root cause of this outbreak in no time and can begin developing a remedy! Thank you, your services are invaluable to the people of Thais!}}
+
+Agora você deve se dirigir ao NPC que vende Parcels, no Depot de Thais, Benjamin. Basta reportar Hi - Mission - Yes. Ele dirá que enviará o cogumelo encontrado para Spectulus e nos orienta a como ir para Edron, falando com o NPC do barco, Bluebeard. Após falar com Benjamin, seu questlog será atualizado e a missão estará completa.
+
+
+'''Reportando a Missão'''
+
+{{Transcrições|npc=Benjamin|texto=
+''Jogador:'' '''Hi'''<br/>
+'''Benjamin:''' Hello. How may I help you Leon Nake? Ask me for a trade if you want to buy something. I can also explain the mail system. Wait a second, did Hector send you? Tell me about this mission you have!<br/>
+''Jogador:'' '''Mission'''<br/>
+'''Benjamin:''' What's that? Hector sent you? This looks like an urgent matter, poisoning the wolves to make them even more aggressive, that's a dangerous scheme. ...<br/>
+'''Benjamin:''' I will get this delivered to Spectulus at the Edron Academy in no time. Thank you for helping us out! If you need anything else, just ask!<br/>
+''Jogador:'' '''Spectulus'''<br/>
+'''Benjamin:''' Nice fellow, I know him briefly from a few high-priority deliveries we made in the past. He's always on to something I can't even begin to understand. ...<br/>
+'''Benjamin:''' There is a magic academy in Edron where Spectulus lives and works, pay him a visit if you like and see if he needs some help! I'm sure he will appreciate it.<br/>
+''Jogador:'' '''Edron'''<br/>
+'''Benjamin:''' Edron is a beautiful city full of tradition and history. We often do special deliveries to the magic academy there for the magician Spectulus. ...<br/>
+'''Benjamin:''' Pay him a visit if you like and see if he needs any help! I'm sure he will appreciate it. ...<br/>
+'''Benjamin:''' The fastest way to get there is to take a ship from the harbour, just ask captain Bluebear about a passage to Edron.<br/>
+''Jogador:'' '''Bluebear'''<br/>
+'''Benjamin:'''  A seasoned ship captain at the harbour right here in Thais. He can take you to other cities if you like, just ask him for a passage.}}
+
+= Extras =
+<span class="titulo-quest">'''Parabéns, você concluiu a quest!'''</span><br>
+
+}}
+
+Predefinições usadas nesta página:
+￼
+Predefinição:Aviso Questline (ver código-fonte) (protegida)
+￼
+Predefinição:DASH (ver código-fonte) (protegida)
+￼
+Predefinição:Infobox Criatura/Categoria Boss Quest (ver código-fonte)
+￼
+Predefinição:Infobox Quest (ver código-fonte) (protegida)
+￼
+Predefinição:Mapa (ver código-fonte) (protegida)
+￼
+Predefinição:Tip2 (ver código-fonte) (protegida)
+￼
+Predefinição:Transcrições (ver código-fonte) (protegida)
+￼
+Predefinição:Version Date (ver código-fonte) (protegida)
+￼
+Predefinição:Vídeos (ver código-fonte) (protegida)
+Retornar para Ravenous Madness Quest.
+Menu de navegação
+Crie uma conta
+Entrar
+Página
+Discussão
+Ler
+Ver código-fonte
+Ver histórico
+Pesquisa
+Pesquisar em Tibia Wiki - A Enciclopédia do Tibia
+Pesquisar
+Ir
+￼
+Home
+Mudanças recentes
+Página aleatória
+Rank Editores
+Contato
+Sobre Tibia
+O que é Tibia
+Guia Rapido
+Manual
+Dicas de Segurança
+Cyclopedia
+Itens
+Bestiary
+Charms
+Mapa
+Casas
+Guildhalls
+Bosstiary
+Store
+Magical Archive
+Utilidades
+Calculadoras
+Imbuement Tool
+Outfitter
+Menu
+Achievements
+Bibliotecas
+Cidades
+Construções
+Criaturas
+Locais de Caça
+Magias
+Mini World Changes
+Montarias
+NPCs
+Objetos
+Outfits
+Quests
+Runas
+Servidores
+Tasks Diárias
+Tibiadrome
+Updates
+World Changes
+World Quests
+Ferramentas
+Páginas afluentes
+Mudanças relacionadas
+Páginas especiais
+Informações da página
+
+
+
+
+￼
+Nossa política
+Sobre o Tibia Wiki - A Enciclopédia do Tibia
+Alerta de conteúdo
+￼
+￼
