@@ -442,8 +442,9 @@ impl RottenBloodState {
         })
     }
 
-    /// Crystal actions_sacrifice.lua:4-29: stage 1 -> 2 only checks possession;
-    /// the next two altar uses consume one bloody tear each.
+    /// Fandom Rotten Blood Quest/Spoiler, Method. A character reaching the plate
+    /// before the mission must pay the same two tears as a blessed character.
+    /// Only the final two uses in Crystal actions_sacrifice.lua consume tears.
     pub fn sacrifice(self, tears_held: u32) -> Result<AccessChange, RottenBloodRefusal> {
         if self.access() {
             return Err(RottenBloodRefusal::AlreadyHasAccess);
@@ -456,7 +457,7 @@ impl RottenBloodState {
                 access_stage: self.access_stage + 1,
                 ..self
             },
-            tears_consumed: u32::from(self.access_stage != STARTED) * u32::from(TEARS_REQUIRED),
+            tears_consumed: u32::from(self.access_stage > STARTED) * u32::from(TEARS_REQUIRED),
             gold_consumed: 0,
         })
     }

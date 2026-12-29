@@ -40,7 +40,13 @@ fn access_uses_two_tears_after_mission_and_never_grants_from_missing_resources()
         third.state.sacrifice(1),
         Err(RottenBloodRefusal::AlreadyHasAccess)
     );
-    assert_eq!(RottenBloodState::default().sacrifice(1)?.tears_consumed, 1);
+    let isolated = RottenBloodState::default().sacrifice(1)?;
+    assert_eq!(
+        (isolated.state.access_stage(), isolated.tears_consumed),
+        (1, 0)
+    );
+    assert_eq!(isolated.state.sacrifice(1)?.state, first.state);
+    assert_eq!(first.state.sacrifice(1)?.tears_consumed, 1);
     Ok(())
 }
 

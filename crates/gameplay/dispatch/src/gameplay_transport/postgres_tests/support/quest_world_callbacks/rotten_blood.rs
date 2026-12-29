@@ -141,32 +141,30 @@ pub(in super::super) async fn exercise(
         use_altar(owner, admitted, key, 2).await?,
         UseDisposition::Committed
     );
-    assert_eq!(evidence(h).await?, (1, 1, 0));
+    assert_eq!(evidence(h).await?, (1, 0, 1));
     let retained = evidence(h).await?;
     // A repeated command cannot consume a newly carried item or add a phase.
     let _ = use_altar_revision(owner, admitted, key, 2, Some(0)).await?;
     assert_eq!(evidence(h).await?, retained);
     assert_eq!(
         use_altar(owner, admitted, key, 3).await?,
-        UseDisposition::Rejected
-    );
-    input_item(owner, fence.item_fence(), &offering, 61, true)
-        .await
-        .map_err(|error| format!("Rotten altar stage1 materialize bloody tear32594: {error}"))?;
-    assert_eq!(
-        use_altar(owner, admitted, key, 4).await?,
         UseDisposition::Committed
     );
     assert_eq!(
         evidence(h).await?,
-        (2, 1, 1),
+        (2, 0, 1),
         "phase 1 checks possession without burning"
     );
     assert_eq!(
-        use_altar(owner, admitted, key, 5).await?,
+        use_altar(owner, admitted, key, 4).await?,
         UseDisposition::Committed
     );
-    assert_eq!(evidence(h).await?, (3, 2, 0));
+    assert_eq!(evidence(h).await?, (3, 1, 0));
+    assert_eq!(
+        use_altar(owner, admitted, key, 5).await?,
+        UseDisposition::Rejected
+    );
+    assert_eq!(evidence(h).await?, (3, 1, 0));
     input_item(owner, fence.item_fence(), &offering, 62, true)
         .await
         .map_err(|error| format!("Rotten altar stage3 materialize bloody tear32594: {error}"))?;
@@ -174,12 +172,12 @@ pub(in super::super) async fn exercise(
         use_altar(owner, admitted, key, 6).await?,
         UseDisposition::Committed
     );
-    assert_eq!(evidence(h).await?, (4, 3, 0));
+    assert_eq!(evidence(h).await?, (4, 2, 0));
     assert_eq!(
         use_altar(owner, admitted, key, 7).await?,
         UseDisposition::Rejected
     );
-    assert_eq!(evidence(h).await?, (4, 3, 0));
+    assert_eq!(evidence(h).await?, (4, 2, 0));
     let copy = owner
         .root
         .read_character_quest_state(authority, fence.character_id)
