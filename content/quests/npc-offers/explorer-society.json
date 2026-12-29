@@ -254,13 +254,20 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/giant_smith_hammer/hammer",
-          "minimum": 1,
+          "minimum": -1,
           "maximum": 1,
           "set": 2
         }
       ],
       "reply": [
         "Did you recover the giant smith hammer?"
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i3208",
+          "minimum": 1,
+          "maximum": 4294967295
+        }
       ]
     },
     {
@@ -578,12 +585,6 @@
           "minimum": 0,
           "maximum": 0,
           "set": 48
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/banshee_door",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1
         }
       ],
       "reply": [
@@ -997,13 +998,20 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/skull_of_ratha/bag1",
-          "minimum": 1,
+          "minimum": -1,
           "maximum": 1,
           "set": 2
         }
       ],
       "reply": [
         "Did you recover the skull of ratha?"
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i3207",
+          "minimum": 1,
+          "maximum": 4294967295
+        }
       ]
     },
     {

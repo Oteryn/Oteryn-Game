@@ -29,6 +29,13 @@
           "minimum": 55,
           "maximum": 55,
           "set": 56
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 0,
+          "maximum": 19,
+          "set": 0,
+          "preserve": true
         }
       ],
       "take": [],
@@ -51,6 +58,60 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
         "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Astral_Portals"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/angus/astral-report-field-course",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.angus",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_spectral_stone",
+          "minimum": 55,
+          "maximum": 55,
+          "set": 55,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 56
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 55,
+          "maximum": 55,
+          "set": 56
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 20,
+          "maximum": 20,
+          "set": 20,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i5021",
+        "count": 6,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The astral portals are ready. Each crossing consumes one orichalcum pearl."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Astral_Portals",
+        "content/quests/authored-bindings/the-explorer-society.json#/quests/0/stages/20"
       ]
     },
     {
@@ -78,7 +139,7 @@
       ],
       "take": [
         {
-          "item": "oteryn:item.tibia.i173",
+          "item": "oteryn:item.tibia.i4846",
           "count": 1
         }
       ],
@@ -89,7 +150,8 @@
         "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
+        "https://tibia.fandom.com/wiki/Wrinkled_Parchment"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
@@ -611,14 +673,14 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/giant_smith_hammer/hammer",
-          "minimum": 1,
+          "minimum": -1,
           "maximum": 1,
           "set": 2
         }
       ],
       "take": [
         {
-          "item": "oteryn:item.tibia.i12510",
+          "item": "oteryn:item.tibia.i3208",
           "count": 1
         }
       ],
@@ -626,10 +688,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for bringing this back to the society."
+        "Marvellous! You brought a giant smithhammer for the Explorer Society!"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Giant_Smith_Hammer",
+        "https://tibia.fandom.com/wiki/Giant_Smithhammer"
       ]
     },
     {
@@ -977,7 +1041,7 @@
       ],
       "take": [
         {
-          "item": "oteryn:item.tibia.i13974",
+          "item": "oteryn:item.tibia.i4838",
           "count": 1
         }
       ],
@@ -988,7 +1052,8 @@
         "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
+        "https://tibia.fandom.com/wiki/Strange_Powder"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
@@ -1343,7 +1408,7 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/skull_of_ratha/bag1",
-          "minimum": 1,
+          "minimum": -1,
           "maximum": 1,
           "set": 2
         }
@@ -1372,7 +1437,8 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Skull_of_Ratha"
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Skull_of_Ratha",
+        "https://tibia.fandom.com/wiki/Skull_of_Ratha"
       ]
     },
     {
@@ -1533,12 +1599,6 @@
           "minimum": 0,
           "maximum": 0,
           "set": 48
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/banshee_door",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1
         }
       ],
       "take": [],
@@ -1546,10 +1606,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Travel to the Ghostlands and obtain a spectral dress."
+        "Seek out the Queen of the Banshees beneath the Ghostlands. Ask her for permission to take a spectral dress."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Spectral_Dress"
       ]
     },
     {
@@ -1692,6 +1753,91 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
       ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/berenice/calassa-report",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.berenice",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 5,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/calassa_quest",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/calassa_logbook",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i6124",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Yes! That is the logbook. The water has destroyed many of the pages, but you did your best. Thank you!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/berenice.lua:61-103",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Undersea_Kingdom"
+      ],
+      "requires_premium": true
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/berenice/calassa-start",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.berenice",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
+          "minimum": 35,
+          "maximum": 35,
+          "set": 35,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/calassa_quest",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/calassa_door",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Captain Max will take you to Calassa. Wear a Helmet of the Deep and bring back the damaged logbook from the wreck."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/berenice.lua:61-103",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Undersea_Kingdom"
+      ],
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/explorer-society/lurik/dragon-report",
@@ -1903,6 +2049,13 @@
           "minimum": 55,
           "maximum": 55,
           "set": 56
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 0,
+          "maximum": 19,
+          "set": 0,
+          "preserve": true
         }
       ],
       "take": [],
@@ -1925,6 +2078,60 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
         "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Astral_Portals"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/mortimer/astral-report-field-course",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.mortimer",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_spectral_stone",
+          "minimum": 55,
+          "maximum": 55,
+          "set": 55,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 56
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 55,
+          "maximum": 55,
+          "set": 56
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 20,
+          "maximum": 20,
+          "set": 20,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i5021",
+        "count": 6,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The astral portals are ready. Each crossing consumes one orichalcum pearl."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Astral_Portals",
+        "content/quests/authored-bindings/the-explorer-society.json#/quests/0/stages/20"
       ]
     },
     {
@@ -1952,7 +2159,7 @@
       ],
       "take": [
         {
-          "item": "oteryn:item.tibia.i173",
+          "item": "oteryn:item.tibia.i4846",
           "count": 1
         }
       ],
@@ -1963,7 +2170,8 @@
         "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
+        "https://tibia.fandom.com/wiki/Wrinkled_Parchment"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
@@ -2485,14 +2693,14 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/giant_smith_hammer/hammer",
-          "minimum": 1,
+          "minimum": -1,
           "maximum": 1,
           "set": 2
         }
       ],
       "take": [
         {
-          "item": "oteryn:item.tibia.i12510",
+          "item": "oteryn:item.tibia.i3208",
           "count": 1
         }
       ],
@@ -2500,10 +2708,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for bringing this back to the society."
+        "Marvellous! You brought a giant smithhammer for the Explorer Society!"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Giant_Smith_Hammer",
+        "https://tibia.fandom.com/wiki/Giant_Smithhammer"
       ]
     },
     {
@@ -2851,7 +3061,7 @@
       ],
       "take": [
         {
-          "item": "oteryn:item.tibia.i13974",
+          "item": "oteryn:item.tibia.i4838",
           "count": 1
         }
       ],
@@ -2862,7 +3072,8 @@
         "Thank you. I have recorded your report."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
+        "https://tibia.fandom.com/wiki/Strange_Powder"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
@@ -3217,7 +3428,7 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/skull_of_ratha/bag1",
-          "minimum": 1,
+          "minimum": -1,
           "maximum": 1,
           "set": 2
         }
@@ -3246,7 +3457,8 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Skull_of_Ratha"
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Skull_of_Ratha",
+        "https://tibia.fandom.com/wiki/Skull_of_Ratha"
       ]
     },
     {
@@ -3407,12 +3619,6 @@
           "minimum": 0,
           "maximum": 0,
           "set": 48
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/banshee_door",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1
         }
       ],
       "take": [],
@@ -3420,10 +3626,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Travel to the Ghostlands and obtain a spectral dress."
+        "Seek out the Queen of the Banshees beneath the Ghostlands. Ask her for permission to take a spectral dress."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Spectral_Dress"
       ]
     },
     {
@@ -3565,6 +3772,49 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/explorer-society/the_queen_of_the_banshees/spectral-dress",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "npc": "oteryn:npc.the_queen_of_the_banshees",
+      "keywords": [
+        "spectral dress"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_spectral_dress",
+          "minimum": 48,
+          "maximum": 48,
+          "set": 48,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 48,
+          "maximum": 48,
+          "set": 48,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/banshee_door",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You have my permission to take a spectral dress. My maidens left one in a box in the room directly south of here."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_queen_of_the_banshees.lua:73-76",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Spectral_Dress"
       ]
     },
     {

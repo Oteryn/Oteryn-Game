@@ -108,8 +108,60 @@ fn explorer_society_mine_pickaxe_to_novice_slice() -> TestResult {
                     assert_eq!(stage(h, ice).await?, Some(6));
                     assert_eq!(carried(h, 4872).await?, 1);
                     assert_eq!(carried(h, 9605).await?, 0);
+                    // Both optional finds are marketable. Prepare one of each,
+                    // then a second skull to distinguish replay from missing input.
+                    let callbacks: serde_json::Value = serde_json::from_str(include_str!(
+                        "../../../../../../content/quests/npc-callbacks/explorer-society.json"
+                    ))?;
+                    for (id, item, words, suffix) in [
+                        (11, 3207, "skull of ratha", "/ratha-hand-in"),
+                        (13, 3208, "giant smithhammer", "/hammer-hand-in"),
+                        (15, 3207, "skull of ratha", "/ratha-hand-in"),
+                    ] {
+                        let row = callbacks["callbacks"]
+                            .as_array()
+                            .ok_or("Society callbacks")?
+                            .iter()
+                            .find(|r| {
+                                r["npc"] == ANGUS
+                                    && r["key"].as_str().is_some_and(|k| k.ends_with(suffix))
+                            })
+                            .ok_or("optional hand-in")?;
+                        let progress =
+                            row["storage"][0]["track"].as_str().ok_or("hand-in track")?;
+                        let fence = owner
+                            .current_quest_fence(player.game_session_id)
+                            .await
+                            .map_err(|_| "quest fence")?
+                            .ok_or("quest fence")?;
+                        input_item(
+                            owner,
+                            fence.item_fence(),
+                            &Offering {
+                                position: approach()?,
+                                item: format!("oteryn:item.tibia.i{item}"),
+                                count: 1,
+                            },
+                            80 + id,
+                            true,
+                        )
+                        .await?;
+                        assert_eq!(carried(h, item).await?, 1);
+                        if id == 15 {
+                            talk_expecting(owner, player, angus, id, words, Rejected).await?;
+                            assert_eq!(carried(h, item).await?, 1);
+                        } else {
+                            talk(owner, player, angus, id, words).await?;
+                            talk(owner, player, angus, id + 1, "yes").await?;
+                            assert_eq!(carried(h, item).await?, 0);
+                        }
+                        assert_eq!(stage(h, progress).await?, Some(2));
+                        assert_eq!(carried(h, 3035).await?, 2);
+                        assert_eq!(carried(h, 3031).await?, 50);
+                        assert_eq!(stage(h, line).await?, Some(6));
+                    }
                     eprintln!(
-                        "POSTGRES_EXECUTED mine pickaxe, Novice, plant gate and single ice pick"
+                        "POSTGRES_EXECUTED mine pickaxe, Novice, plant gate, single ice pick, Ratha 250 gp, hammer and refused skull replay"
                     );
                     Ok(())
                 })
