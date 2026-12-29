@@ -235,7 +235,7 @@ impl Client {
         self.wait("the typed text", |app| {
             find(app)
                 .and_then(|field| app.world().get::<EditableText>(field))
-                .is_some_and(|field| field.value().to_string() == text)
+                .is_some_and(|field| field.value() == text)
         })
     }
 

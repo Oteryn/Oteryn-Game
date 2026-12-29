@@ -228,7 +228,7 @@ fn typed_gateway_admits_the_player_after_login_is_clicked() -> TestResult {
         client.wait("the typed Gateway", |app| {
             gateway_field(app)
                 .and_then(|field| app.world().get::<EditableText>(field))
-                .is_some_and(|text| text.value().to_string() == typed)
+                .is_some_and(|text| text.value() == typed.as_str())
         })?;
         client.click("Wróć", |app| button_captioned(app, "Wróć"))?;
         click_login(&mut client)?;
