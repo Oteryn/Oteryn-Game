@@ -28,8 +28,8 @@ fn asked(client: &mut Client) -> TestResult<(Option<bool>, Option<bool>)> {
         .query_filtered::<&mut Window, With<PrimaryWindow>>()
         .single_mut(world)?;
     Ok((
-        window.take_minimize_request(),
-        window.take_maximize_request(),
+        window.internal.take_minimize_request(),
+        window.internal.take_maximize_request(),
     ))
 }
 
