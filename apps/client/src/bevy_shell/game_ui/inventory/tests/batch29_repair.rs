@@ -1,5 +1,5 @@
 //! Worn boots repaired by Aldo, from the item's menu to the shown price, over a real session.
-use super::batch12_contents::{cell, shown, window};
+use super::batch12_contents::{cell, choice, shown, window};
 use crate::bevy_shell::{
     click_harness::{Client, SIZES, TestResult, player_keys::button_captioned, scenario},
     game_ui::live_client_tests::{Live, Server, batch17_script::fault},
@@ -210,7 +210,9 @@ fn the_worn_boots_are_repaired_for_the_shown_price_and_an_old_revision_is_sent_o
             refuse(&mut live, id, TimedDisposition::Rejected, 0)?;
             live.client
                 .option_reads("The server refused the timed item request")?;
-            press(&mut live, "Close")?;
+            // The backpack behind the form has a Close as well.
+            live.client
+                .option_press("the form's Close", |app| choice(app, "Close"))?;
 
             talk_to_aldo(&mut live)?;
             press(&mut live, "Repair…")?;

@@ -48,7 +48,7 @@ fn preview(live: &mut Live) -> TestResult<u64> {
 }
 
 /// The dialog's button with this caption; the container windows below it have a Close as well.
-fn choice(app: &mut App, caption: &str) -> Option<Entity> {
+pub(in crate::bevy_shell) fn choice(app: &mut App, caption: &str) -> Option<Entity> {
     let world = app.world_mut();
     let captions: Vec<Entity> = world
         .query::<(Entity, &Text, &ComputedNode, &InheritedVisibility)>()

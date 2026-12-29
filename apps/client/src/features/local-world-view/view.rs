@@ -268,7 +268,7 @@ impl PlayView {
             self.appearances.clear();
             self.markers.clear();
             self.visuals.clear();
-            self.attack_squares.clear();
+            self.hit_marks.attackers.clear();
             self.sounds.clear();
             self.combat_line = None;
             self.movement = Default::default();
@@ -387,10 +387,10 @@ impl PlayView {
         let presentation_now = tokio::time::Instant::now().into_std();
         self.receive_presentation(&pushed.visuals, presentation_now);
         if pushed.own_hit_flash {
-            self.hit_flash = Some(presentation_now);
+            self.hit_marks.flash = Some(presentation_now);
         }
         for attacker in &pushed.attackers {
-            self.attack_squares.insert(*attacker, presentation_now);
+            self.hit_marks.attackers.insert(*attacker, presentation_now);
         }
         self.rebuild()
     }

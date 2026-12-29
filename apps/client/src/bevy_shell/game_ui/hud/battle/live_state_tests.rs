@@ -154,7 +154,8 @@ pub(in crate::bevy_shell::game_ui) async fn admit(
             admission_material: b"native-battle-vitals-regression",
             client_build_id: "native-battle-vitals-regression",
             supported_capabilities: &supported,
-            deadline: DEADLINE,
+            // The deadline of the real client: a slow client start must not end the session.
+            deadline: oteryn_session_tcp::connection::CONNECT_DEADLINE,
         },
     );
     let (session, server) = tokio::join!(admission, server);

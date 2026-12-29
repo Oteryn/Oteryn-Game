@@ -293,6 +293,7 @@ impl PlayLink {
             {
                 super::gem_presentation::query(&mut m, &self.commands);
             }
+            oteryn_client_ui::wheel_allocation::gems::resume_reshape(&mut m.wheel);
         }
         true
     }

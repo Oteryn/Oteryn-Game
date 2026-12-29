@@ -2,7 +2,7 @@
 //! again with the player's mouse. Each paid change goes to the server only from its review.
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
-    game_ui::live_client_tests::batch17_script::{Answer, Played, fault, visible_texts},
+    game_ui::live_client_tests::batch17_script::{Answer, Played, fault},
 };
 use oteryn_client_runtime::{
     gem_presentation::{COMMAND_TYPE_GEM_PRESENTATION, Effect, Modifier, Reply, Request},
@@ -202,20 +202,11 @@ fn shows(played: &mut Played, part: &str) -> TestResult {
     played.texts(part, |texts| texts.iter().any(|text| text.contains(part)))
 }
 
-/// Opens the review of a paid change. The client first reads the requirements again when it
-/// last read them more than five seconds ago, and then asks for a second click.
+/// Opens the review of a paid change with one click. The client may read the requirements of a
+/// reshape again first.
 fn review(played: &mut Played, button: &str, question: &str) -> TestResult {
-    const AGAIN: &str = "Select Reshape modifier again after the refresh.";
-    let asked = |texts: &[String]| texts.iter().any(|text| text.contains(question));
     played.press(button)?;
-    played.texts(question, |texts| {
-        asked(texts) || texts.iter().any(|text| text.contains(AGAIN))
-    })?;
-    if !asked(&visible_texts(&mut played.client.app)) {
-        played.press(button)?;
-        shows(played, question)?;
-    }
-    Ok(())
+    shows(played, question)
 }
 
 /// Clicks this button twice at one place, as an impatient player does.

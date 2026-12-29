@@ -4,6 +4,7 @@ use crate::{
     bevy_shell::click_harness::{
         Client, SIZES, TestResult, player_keys::button_captioned, scenario,
     },
+    bevy_shell::game_ui::GameModal,
     play::feature_0017_attack::view::{BattleListPreferences, BattleSort},
 };
 
@@ -44,6 +45,32 @@ fn press(client: &mut Client, caption: &str) -> TestResult {
     client.option_press(caption, |app| button_captioned(app, caption))
 }
 
+/// Waits until the editor shows this part. The battle list behind it repeats the feedback, out of
+/// the pointer's reach.
+fn reads(client: &mut Client, part: &str) -> TestResult {
+    client.option_reach(part, |app| {
+        let world = app.world_mut();
+        let texts: Vec<Entity> = world
+            .query::<(Entity, &Text, &ComputedNode, &InheritedVisibility)>()
+            .iter(world)
+            .filter(|(_, text, node, visibility)| {
+                text.0.contains(part) && visibility.get() && node.size().cmpgt(Vec2::ZERO).all()
+            })
+            .map(|(entity, ..)| entity)
+            .collect();
+        texts.into_iter().find(|text| {
+            let mut current = Some(*text);
+            while let Some(entity) = current {
+                if world.get::<GameModal>(entity).is_some() {
+                    return true;
+                }
+                current = world.get::<ChildOf>(entity).map(ChildOf::parent);
+            }
+            false
+        })
+    })
+}
+
 /// Waits until the preferences hold these lists.
 fn holds(client: &mut Client, wanted: &[BattleListPreferences]) -> TestResult {
     let mut last = Vec::new();
@@ -75,13 +102,13 @@ fn the_battle_list_editor_saves_adds_clears_and_removes_only_the_active_list() -
             command_button(app, |command| matches!(command, Command::BattleListEditor))
         })?;
         press(&mut client, "Remove list")?;
-        client.option_reads("Keep at least one battle list")?;
+        reads(&mut client, "Keep at least one battle list")?;
 
         press(&mut client, "Add list")?;
         let mut wanted = first.clone();
         wanted.push(list("List 1"));
         holds(&mut client, &wanted)?;
-        client.option_reads("• List 1")?;
+        reads(&mut client, "• List 1")?;
 
         for (label, value) in [
             ("List name", "Hunt"),
@@ -97,7 +124,7 @@ fn the_battle_list_editor_saves_adds_clears_and_removes_only_the_active_list() -
             fill(&mut client, label, value)?;
         }
         press(&mut client, "Save list")?;
-        client.option_reads(REFUSED)?;
+        reads(&mut client, REFUSED)?;
         assert_eq!(saved(&client.app), wanted, "a refused value saves nothing");
 
         fill(&mut client, "Maximum HP %", "60")?;
@@ -111,7 +138,7 @@ fn the_battle_list_editor_saves_adds_clears_and_removes_only_the_active_list() -
             ..list("Hunt")
         };
         holds(&mut client, &wanted)?;
-        client.option_reads("• Hunt")?;
+        reads(&mut client, "• Hunt")?;
 
         press(&mut client, "Clear configurations")?;
         wanted[1] = BattleListPreferences {
@@ -126,7 +153,7 @@ fn the_battle_list_editor_saves_adds_clears_and_removes_only_the_active_list() -
             holds(&mut client, &wanted)?;
         }
         press(&mut client, "Add list")?;
-        client.option_reads("At most four battle lists")?;
+        reads(&mut client, "At most four battle lists")?;
         assert_eq!(saved(&client.app), wanted);
 
         while wanted.len() > 1 {

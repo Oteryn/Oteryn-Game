@@ -42,11 +42,11 @@ impl PlayView {
                 self.weather_scene();
             }
         }
-        self.hit_flash = self.hit_flash.filter(|received| {
+        self.hit_marks.flash = self.hit_marks.flash.filter(|received| {
             now.saturating_duration_since(*received)
                 < oteryn_client_ui::analyser_hit_attribution::HIT_FLASH_LIFETIME
         });
-        self.attack_squares.retain(|_, hit| attack_square_visible(*hit, now));
+        self.hit_marks.attackers.retain(|_, hit| attack_square_visible(*hit, now));
         self.visuals
             .retain(|cue| numbers::alive(cue, now));
         Ok(())
@@ -113,7 +113,7 @@ impl PlayView {
         let attacking = self.combat_target.current.is_some();
         let opponent = self.combat_target.current.or(self.combat_target.follow).and_then(|target| self.entities.iter().find(|held| held.entity == target && held.position.floor == self.floor));
         let opponent = opponent.map(|e| (TileCoord::new(e.position.x, e.position.y), self.scene.actor_offset(e.entity)));
-        let hit_flash = self.hit_flash;
+        let hit_flash = self.hit_marks.flash;
         // The square around whoever hit the player glides with it, like the target frame.
         let attackers: Vec<_> = self
             .entities
@@ -121,7 +121,7 @@ impl PlayView {
             .filter(|held| {
                 game_window.attack_animation
                     && held.position.floor == self.floor
-                    && self.attack_squares.get(&held.entity).is_some_and(|hit| attack_square_visible(*hit, now))
+                    && self.hit_marks.attackers.get(&held.entity).is_some_and(|hit| attack_square_visible(*hit, now))
             })
             .map(|held| (TileCoord::new(held.position.x, held.position.y), self.scene.actor_offset(held.entity)))
             .collect();

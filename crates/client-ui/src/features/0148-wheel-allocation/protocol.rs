@@ -23,9 +23,10 @@ pub enum Intent {
     Retry,
 }
 
-/// Shown while a Reshape waits for current requirements; a successful refresh keeps it.
+/// Shown while a Reshape waits for current requirements; a successful refresh keeps it until
+/// the review opens.
 pub const RESHAPE_REFRESH_HINT: &str =
-    "Refreshing reshape requirements. Select Reshape modifier again after the refresh.";
+    "Refreshing reshape requirements. The review opens after the refresh.";
 
 /// All controls use codecs for the selected feature; no cost or random outcome is submitted.
 pub fn request(

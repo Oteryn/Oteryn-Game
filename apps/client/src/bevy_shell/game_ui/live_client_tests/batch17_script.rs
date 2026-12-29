@@ -1,8 +1,8 @@
 //! Test-only: the whole client on a real session whose server answers every command by a script,
 //! for windows that ask on their own at a pace the test does not know.
-use super::{Live, Server};
+use super::Server;
 use crate::bevy_shell::{
-    click_harness::{TestResult, options_page::named, player_keys::button_captioned},
+    click_harness::{Client, TestResult, options_page::named, player_keys::button_captioned},
     ui::toolbar::grid::ControlButton,
 };
 use bevy::prelude::*;
@@ -189,7 +189,7 @@ async fn serve(
 
 /// The client in the game on an admitted session with a scripted server.
 pub(in crate::bevy_shell) struct Played {
-    pub client: crate::bevy_shell::click_harness::Client,
+    pub client: Client,
     runtime: Runtime,
     voice: Voice,
     log: Arc<Mutex<Log>>,
@@ -202,7 +202,7 @@ impl Played {
         domains: &[DomainSnapshot<'_>],
         script: impl FnMut(u32, &[u8]) -> Result<Answer, String> + Send + 'static,
     ) -> TestResult<Self> {
-        let Live { client, server } = Live::new(size, capabilities, domains)?;
+        let (play, server) = Server::admit(capabilities, domains)?;
         let Server {
             runtime,
             peer,
@@ -220,6 +220,12 @@ impl Played {
             Arc::clone(&log),
             Box::new(script),
         ));
+        // The client asks on its own from its first frame and ends a session that leaves a command
+        // unanswered for five seconds, so the server must answer while the client still starts.
+        let client = Client::new(size, |owner, _| {
+            owner.play = Some(play);
+            Ok(())
+        })?;
         Ok(Self {
             client,
             runtime,
@@ -241,6 +247,12 @@ impl Played {
 
     fn explain<T>(&self, result: TestResult<T>) -> TestResult<T> {
         result.map_err(|error| format!("{error}; {}", self.told()).into())
+    }
+
+    /// Runs frames until the client reaches the state.
+    pub fn wait(&mut self, what: &str, ready: impl FnMut(&mut App) -> bool) -> TestResult {
+        let waited = self.client.wait(what, ready);
+        self.explain(waited)
     }
 
     /// Sends the delta that takes `domain` from revision `base` to the next one.

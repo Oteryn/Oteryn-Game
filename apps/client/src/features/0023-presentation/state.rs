@@ -15,6 +15,15 @@ pub(crate) struct CombatTarget {
     pub(crate) cleared: Option<(oteryn_session::EntityRef, std::time::Instant)>,
 }
 
+/// The marks a hit leaves on the screen for a moment.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct HitMarks {
+    /// When the own character last took a hit from an attacker while attacking (N006).
+    pub(crate) flash: Option<std::time::Instant>,
+    /// When each attacker last wounded the own character; it wears a square until this is old.
+    pub(crate) attackers: BTreeMap<oteryn_session::EntityRef, std::time::Instant>,
+}
+
 pub const MAX_PENDING_SOUNDS: usize = 128;
 pub const MAX_SOUND_BYTES: u64 = 16 * 1024 * 1024;
 

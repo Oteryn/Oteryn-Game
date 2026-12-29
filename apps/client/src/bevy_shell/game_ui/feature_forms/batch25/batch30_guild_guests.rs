@@ -97,7 +97,7 @@ fn opened(size: [u32; 2], answers: &[ChatDisposition]) -> TestResult<Played> {
             _ => Ok(Answer::reject(Vec::new())),
         },
     )?;
-    played.client.wait("the guild of the session", |app| {
+    played.wait("the guild of the session", |app| {
         Live::play(app).is_some_and(|play| play.link.guild_panel().selected)
     })?;
     played.client.press_chord("Ctrl+G")?;
