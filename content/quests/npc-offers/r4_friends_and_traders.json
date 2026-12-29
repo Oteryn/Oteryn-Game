@@ -1,0 +1,663 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.amanda",
+      "keywords": [
+        "wooden stake",
+        "stake"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Yes, I was informed what to do. Are you prepared to receive my line of the prayer?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.amanda",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "So receive my prayer: 'Wicked curses shall be broken'. Now, bring your stake to Kasmir in Darashia for the next line of the prayer. I will inform him what to do."
+      ],
+      "transition": "oteryn:quest-reward/questpc7-friends-prayer-amanda"
+    },
+    {
+      "npc": "oteryn:npc.brewster",
+      "keywords": [
+        "wooden stake",
+        "stake"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 11,
+          "maximum": 11,
+          "set": 11,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Yes, I have been informed and haven't yet drunk enough to forget, so you can count yourself lucky. Are you prepared to <hicks> receive my line of the prayer?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.brewster",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 11,
+          "maximum": 11,
+          "set": 11,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "So receive my prayer: 'Your hand shall be guided - your feet shall walk in <hicks> harmony'. Now, bring your stake to Tyrias in <hicks> Liberty Bay for the next line of the prayer. I will inform him what to do."
+      ],
+      "transition": "oteryn:quest-reward/questpc7-friends-prayer-brewster"
+    },
+    {
+      "npc": "oteryn:npc.gamon",
+      "keywords": [
+        "wooden stake",
+        "stake"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Making a stake from a chair? Are you insane??! I won't waste my chairs on you for free! You will have to pay for it, but since I consider your plan a blasphemy, it will cost 5000 gold pieces. Okay?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gamon",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Argh... my heart aches! Alright... a promise is a promise. Here - take this wooden stake, and now get lost."
+      ],
+      "transition": "oteryn:quest-reward/questpc7-friends-stake"
+    },
+    {
+      "npc": "oteryn:npc.isimov",
+      "keywords": [
+        "wooden stake",
+        "stake"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 7,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Yes, I was informed what to do. Are you prepared to receive my line of the prayer?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.isimov",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 7,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "So receive my prayer: 'Unclean spirits shall be repelled'. Now, bring your stake to Amanda in Edron for the next line of the prayer. I will inform her what to do."
+      ],
+      "transition": "oteryn:quest-reward/questpc7-friends-prayer-isimov"
+    },
+    {
+      "npc": "oteryn:npc.kasmir",
+      "keywords": [
+        "wooden stake",
+        "stake"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 9,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Yes, I was informed what to do. Are you prepared to receive my line of the prayer?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.kasmir",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 9,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "So receive my prayer: 'Let there be honour and humility'. Now, bring your stake to Rahkem in Ankrahmun for the next line of the prayer. I will inform him what to do."
+      ],
+      "transition": "oteryn:quest-reward/questpc7-friends-prayer-kasmir"
+    },
+    {
+      "npc": "oteryn:npc.maealil",
+      "keywords": [
+        "wooden stake",
+        "stake"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Yes, I was informed what to do. Are you prepared to receive my line of the prayer?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.maealil",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "So receive my prayer: 'Peace may fill your soul - evil shall be cleansed'. Now, bring your stake to Yberius in the Venore temple for the next line of the prayer. I will inform him what to do."
+      ],
+      "transition": "oteryn:quest-reward/questpc7-friends-prayer-maealil"
+    },
+    {
+      "npc": "oteryn:npc.marina",
+      "keywords": [
+        "silk yarn",
+        "silk",
+        "yarn",
+        "spool of yarn"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Um. You mean, you really want me to touch that gooey spider silk just because you need yarn? Well... do you think that I'm pretty?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marina",
+      "keywords": [
+        "50 honeycombs",
+        "honey",
+        "honeycomb"
+      ],
+      "topic": 0,
+      "next_topic": 4,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Did you bring me the 50 honeycombs I requested and do you absolutely admire my beauty?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marina",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Well, everyone would say that in your position. Do you think that I'm really, absolutely the most stunning being that you have ever seen?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marina",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "<giggles> It's funny how easy it is to get humans to say what you want. Now, proving it will be even more fun! ...",
+        "You want me to touch something gooey, so you have to touch something gooey for me too. <giggles> ...",
+        "I love honey and I haven't eaten it in a while, so bring me 50 honeycombs and worship my beauty a little more, then we will see."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marina",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 4,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Oh goodie! Thank you! Okay... I guess since my fingers are sticky now anyway, I will help you. From now on, if you bring me 10 pieces of spider silk, I will create one spool of yarn."
+      ],
+      "transition": "oteryn:quest-reward/questpc7-friends-honey"
+    },
+    {
+      "npc": "oteryn:npc.marina",
+      "keywords": [
+        "silk yarn",
+        "silk",
+        "yarn",
+        "spool of yarn"
+      ],
+      "topic": 0,
+      "next_topic": 5,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 2,
+          "maximum": 15,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Okay... a deal is a deal, would you like me to create a spool of yarn from 10 pieces of spider silk?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marina",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 5,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 2,
+          "maximum": 15,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Ew... gooey... there you go."
+      ],
+      "transition": "oteryn:quest-reward/questpc7-friends-yarn"
+    },
+    {
+      "npc": "oteryn:npc.quentin",
+      "keywords": [
+        "wooden stake",
+        "stake"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "A blessed stake to defeat evil spirits? I do know an old prayer which is said to grant sacred power and to be able to bind this power to someone, or something. ...",
+        "However, this prayer needs the combined energy of ten priests. Each of them has to say one line of the prayer. ...",
+        "I could start with the prayer, but since the next priest has to be in a different location, you probably will have to travel a lot. ...",
+        "Is this stake really important enough to you so that you are willing to take this burden?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.quentin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Alright, I guess you need a stake first. Maybe Gamon can help you, the leg of a chair or something could just do. Try asking him for a stake, and if you have one, bring it back to me."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.quentin",
+      "keywords": [
+        "wooden stake",
+        "stake"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Ah, I see you brought a stake with you. Are you ready to receive my line of the prayer then?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.quentin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "So receive my prayer: 'Light shall be near - and darkness afar'. Now, bring your stake to Tibra in the Carlin church for the next line of the prayer. I will inform her what to do."
+      ],
+      "transition": "oteryn:quest-reward/questpc7-friends-prayer-quentin"
+    },
+    {
+      "npc": "oteryn:npc.rahkem",
+      "keywords": [
+        "wooden stake",
+        "stake"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 10,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Yes, I was informed what to do. Are you prepared to receive my line of the prayer?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.rahkem",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 10,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "So receive my prayer: 'Let there be power and compassion'. Now, bring your stake to Brewster in Port Hope for the next line of the prayer. I will inform him what to do."
+      ],
+      "transition": "oteryn:quest-reward/questpc7-friends-prayer-rahkem"
+    },
+    {
+      "npc": "oteryn:npc.tibra",
+      "keywords": [
+        "wooden stake",
+        "stake"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Yes, I was informed what to do. Are you prepared to receive my line of the prayer?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.tibra",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "So receive my prayer: 'Hope may fill your heart - doubt shall be banned'. Now, bring your stake to Maealil in the elven settlement for the next line of the prayer. I will inform him what to do."
+      ],
+      "transition": "oteryn:quest-reward/questpc7-friends-prayer-tibra"
+    },
+    {
+      "npc": "oteryn:npc.tyrias",
+      "keywords": [
+        "wooden stake",
+        "stake"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Brewster sent me a strange message about some strange hocus-pocus. I think it's nonsense, but since you have come that far, I'll play along. Are you ready?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.tyrias",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "So receive my prayer: 'Your mind shall be a vessel for joy, light and wisdom'. Return to Quentin in Thais and ask him to {finish prayer}, then {complete friendships}."
+      ],
+      "transition": "oteryn:quest-reward/questpc7-friends-prayer-tyrias"
+    },
+    {
+      "npc": "oteryn:npc.yberius",
+      "keywords": [
+        "wooden stake",
+        "stake"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Yes, I was informed what to do. Are you prepared to receive my line of the prayer?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.yberius",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "So receive my prayer: 'Protection will be granted - from dangers at hand'. Now, bring your stake to Isimov in the dwarven settlement for the next line of the prayer. I will inform him what to do."
+      ],
+      "transition": "oteryn:quest-reward/questpc7-friends-prayer-yberius"
+    }
+  ]
+}
