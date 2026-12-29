@@ -56,6 +56,8 @@ async fn exercise(h: &Harness) -> TestResult {
     let generation = controller.active().ok_or("generation")?;
     let native = generation.native_gameplay().ok_or("native gameplay")?;
     let ferry = callback("orcsoberfest/ferry")?;
+    let policy = oteryn_gameplay_quests::quest::world_callbacks::event_minigames::policy(&ferry)?
+        .ok_or("festival policy")?;
     let back = callback("orcsoberfest/return")?;
     let start = back.teleport.ok_or("Thais landing")?;
     let island = ferry.teleport.ok_or("island landing")?;
@@ -63,7 +65,7 @@ async fn exercise(h: &Harness) -> TestResult {
     let sites = [ferry.selector.position.ok_or("ferry tile")?, island, exit];
     let track = &ferry.storage.first().ok_or("arrival")?.track;
     let world = super::qc_pinned_world::crop(native, start, &sites)?;
-    let origin = super::quest_world_callbacks_fixtures::local(start);
+    let origin = local(start);
     let cells = world
         .movement_cells(activated.qualified_room().movement_cells())
         .map_err(debug)?;
@@ -102,7 +104,6 @@ async fn exercise(h: &Harness) -> TestResult {
         pin,
     )
     .map_err(debug)?;
-    runtime.use_classic_creature_deaths().map_err(debug)?;
     let reservation = runtime
         .reserve_fresh_session(deps.admitted.game_session_id)
         .map_err(debug)?;
@@ -122,6 +123,13 @@ async fn exercise(h: &Harness) -> TestResult {
         .map_err(debug)?;
     owner.quest_catalogue = Some(Arc::new(lowered.catalogue().clone()));
     let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
+    let journal_index = journal
+        .content
+        .active()
+        .quests()
+        .iter()
+        .position(|quest| quest.key == ferry.quest)
+        .ok_or("festival journal")?;
     owner.quest_log_content = Some(
         crate::gameplay_transport::quest_log::QuestLogLines::new(journal.content)
             .ok_or("quest log")?,
@@ -177,11 +185,20 @@ async fn exercise(h: &Harness) -> TestResult {
     )
     .await?;
     use StepDirection::{East, North, South};
-    for (index, direction) in [South, South, North, North, North, East, South]
-        .into_iter()
-        .enumerate()
-    {
-        if index == 1 {
+    #[derive(Clone, Copy, Debug)]
+    enum Trip {
+        PrematureReturn,
+        FirstBoarding,
+        Return,
+        Reboard,
+    }
+    for (trip, directions, expected) in [
+        (Trip::PrematureReturn, &[South][..], exit),
+        (Trip::FirstBoarding, &[South], island),
+        (Trip::Return, &[North, North, North, East], start),
+        (Trip::Reboard, &[South], island),
+    ] {
+        if matches!(trip, Trip::FirstBoarding) {
             arrive(
                 &owner,
                 &admitted,
@@ -193,44 +210,40 @@ async fn exercise(h: &Harness) -> TestResult {
             )
             .await?;
         }
-        owner.clock_origin = owner
-            .clock_origin
-            .checked_sub(Duration::from_secs(2))
-            .ok_or("movement clock")?;
-        let command = admitted.continuity.next_command_id;
-        let payload = encode_step_intent(direction);
-        let reply = wire(
-            &owner,
-            &mut admitted,
-            command,
-            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
-            payload.clone(),
-        )
-        .await?;
-        assert_eq!(
-            decode_step_result(&reply).map_err(debug)?,
-            StepDisposition::Moved,
-            "step {index}"
-        );
-        if index == 1 {
+        for &direction in directions {
+            owner.clock_origin = owner
+                .clock_origin
+                .checked_sub(Duration::from_secs(2))
+                .ok_or("movement clock")?;
+            let command = admitted.continuity.next_command_id;
+            let payload = encode_step_intent(direction);
+            let reply = wire(
+                &owner,
+                &mut admitted,
+                command,
+                COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+                payload.clone(),
+            )
+            .await?;
             assert_eq!(
-                wire(
-                    &owner,
-                    &mut admitted,
-                    command,
-                    COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
-                    payload
-                )
-                .await?,
-                reply
+                decode_step_result(&reply).map_err(debug)?,
+                StepDisposition::Moved,
+                "{trip:?}"
             );
+            if matches!(trip, Trip::FirstBoarding) {
+                assert_eq!(
+                    wire(
+                        &owner,
+                        &mut admitted,
+                        command,
+                        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+                        payload
+                    )
+                    .await?,
+                    reply
+                );
+            }
         }
-        let expected = match index {
-            0 => exit,
-            1 | 6 => island,
-            5 => start,
-            _ => continue,
-        };
         assert_eq!(
             owner
                 .runtime
@@ -240,15 +253,20 @@ async fn exercise(h: &Harness) -> TestResult {
                 .map_err(debug)?
                 .position(),
             local(expected),
-            "step {index}"
+            "{trip:?}"
         );
-        let scores:Vec<(String,serde_json::Value)>=sqlx::query_as("SELECT season_start::text,score FROM game_event_minigame_scores WHERE event_key='orcsoberfest'").fetch_all(&h.pool).await?;
+        let scores: Vec<(String, serde_json::Value)> = sqlx::query_as(
+            "SELECT season_start::text, score FROM game_event_minigame_scores WHERE event_key=$1",
+        )
+        .bind(&policy.event)
+        .fetch_all(&h.pool)
+        .await?;
         let state = h
             .root
             .read_character_quest_state(&authority, fence.character_id)
             .await
             .map_err(debug)?;
-        if index == 0 {
+        if matches!(trip, Trip::PrematureReturn) {
             assert!(scores.is_empty());
             assert!(state.tracks().get(track).is_none_or(|value| *value == 0));
         } else {
@@ -257,7 +275,13 @@ async fn exercise(h: &Harness) -> TestResult {
                 scores,
                 vec![(
                     date.to_owned(),
-                    serde_json::json!({"joined":true,"entry_points":0,"festive_points":0,"activities":{},"feast":null})
+                    serde_json::json!({
+                        "joined": true,
+                        "entry_points": 0,
+                        "festive_points": 0,
+                        "activities": {},
+                        "feast": null
+                    })
                 )]
             );
         }
@@ -283,17 +307,10 @@ async fn exercise(h: &Harness) -> TestResult {
     let Some(QuestLogView::List(entries)) = decode_quest_log(&response).map_err(debug)?.view else {
         return Err("festival quest log list".into());
     };
-    let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
-    let listed = journal.content.active().quests();
     assert_eq!(
         entries
             .iter()
-            .find(|entry| {
-                usize::try_from(entry.quest_index)
-                    .ok()
-                    .and_then(|index| listed.get(index))
-                    .is_some_and(|quest| quest.key == ferry.quest)
-            })
+            .find(|entry| usize::try_from(entry.quest_index).ok() == Some(journal_index))
             .map(|entry| entry.completed),
         Some(false),
     );
