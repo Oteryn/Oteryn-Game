@@ -28,7 +28,13 @@ impl Client {
         Ok(to)
     }
 
-    /// Lets the button of `hold_drag` go where the pointer is.
+    /// Presses on a control and keeps the button down there.
+    pub fn hold(&mut self, what: &str, find: impl Fn(&mut App) -> Option<Entity>) -> TestResult {
+        self.reach(what, find)?;
+        self.button(ButtonState::Pressed)
+    }
+
+    /// Lets the button of `hold` or `hold_drag` go where the pointer is.
     pub fn drop_held(&mut self) -> TestResult {
         self.button(ButtonState::Released)
     }
