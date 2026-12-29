@@ -18,9 +18,9 @@ mod r4a3_offer_entries;
 // JQ adds two Dream Master offers for the post-report pledge.
 // The full-journey train adds 74, mostly quest contacts: 984 rows, the Rafzan offer
 // and the 10 Shaman overlay offers.
-// The quest repairs add 3 shared rows and a Spirithunters row: 988 rows, the Rafzan offer
-// and the 10 Shaman overlay offers.
-const MAX_OFFERS: usize = 999;
+// The quest repairs add 3 shared rows, a Spirithunters row and 3 classic mission rows
+// for One-Eyed Joe: 991 rows, the Rafzan offer and the 10 Shaman overlay offers.
+const MAX_OFFERS: usize = 1002;
 // Each Phase B key may publish a shard. Bound their combined rows separately
 // from the existing sources, which already use nearly all of MAX_OFFERS.
 const MAX_ENTRY_OFFERS: usize = oteryn_gameplay_quests::quest::authored_bindings::MAX_BOUND_QUESTS;
