@@ -64,17 +64,19 @@ async fn temple_world(
         x: trigger.x - 1,
         ..trigger
     });
-    let map = world::world_with_objects(
+    // Native definitions supply unplaced lever states and the timed gate.
+    let generation = owner.active_generation.ok_or("generation")?;
+    let map = world::world_with_native_items(
         &callback,
         trigger,
         &super::questpc7_forgotten_story_fixtures::objects()?,
+        generation.native_gameplay().ok_or("native")?,
         &[],
     )?;
     let (_, activated) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
         a.world_id,
         "content-1",
     )?;
-    let generation = owner.active_generation.ok_or("generation")?;
     assert_eq!(
         generation.identity().server_artifact_digest(),
         activated.identity().server_artifact_digest()
