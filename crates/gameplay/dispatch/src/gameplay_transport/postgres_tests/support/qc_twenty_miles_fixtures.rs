@@ -16,6 +16,7 @@ use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 
 pub(super) const CHAIN: &str = "qc-twenty-miles";
+pub(super) const FREE: &str = "qc-twenty-miles-free-account";
 pub(super) const GUARDIAN: &str = "qc-twenty-miles-wandering-guardian";
 pub(super) const TRADE: &str = "qc-twenty-miles-open-trade";
 pub(super) const LOSS: &str = "qc-twenty-miles-hoard-loss";
@@ -70,7 +71,7 @@ const NPCS: [(&str, Position); 5] = [
 ];
 
 pub(super) fn matches(name: &str) -> bool {
-    matches!(name, CHAIN | LOSS | RESUME | GUARDIAN | TRADE | GOLD | SPLIT_GOLD | EARLIER_SPLIT_GOLD | BORROWED_REPORT | BORROWED_SONGS)
+    matches!(name, CHAIN | FREE | LOSS | RESUME | GUARDIAN | TRADE | GOLD | SPLIT_GOLD | EARLIER_SPLIT_GOLD | BORROWED_REPORT | BORROWED_SONGS)
 }
 
 fn source(callback: &Callback) -> Option<Position> {
@@ -748,6 +749,13 @@ pub(super) async fn exercise(
     enter(owner, admitted, "sunken-city-entrance", false).await?;
     // The sourced main grounds admit a visitor before the quest agreement, bareheaded.
     enter(owner, admitted, "maelstrom-to-grounds", true).await?;
+    if name == FREE {
+        for _ in 0..2 {
+            say!(0, "brandon-yes", ["assist", "yes"], false);
+            stage(h, -1).await?;
+        }
+        return Ok(());
+    }
     say!(0, "brandon-yes", ["assist", "yes"], true);
     enter(owner, admitted, "maelstrom-to-grounds", true).await?;
     say!(1, "guardian-yes-start", ["wedding ring", "something", "will"], true);

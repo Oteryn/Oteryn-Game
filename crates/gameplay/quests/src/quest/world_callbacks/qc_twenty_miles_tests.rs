@@ -50,6 +50,13 @@ fn twenty_miles_npc_chain_has_one_completing_turn() -> Result<(), String> {
         .filter(|c| c.key.starts_with("oteryn:quest-reward/qc-twenty-miles-"))
         .collect();
     assert_eq!(turns.len(), 29);
+    assert!(
+        turns
+            .iter()
+            .find(|turn| turn.key.ends_with("-brandon-yes"))
+            .ok_or("Brandon agreement")?
+            .requires_premium
+    );
     let completing: Vec<_> = turns.iter().filter(|c| c.completes).collect();
     assert_eq!(completing.len(), 1);
     assert_eq!(
