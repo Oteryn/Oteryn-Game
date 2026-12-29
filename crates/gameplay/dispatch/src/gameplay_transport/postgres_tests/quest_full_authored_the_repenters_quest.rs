@@ -213,7 +213,6 @@ async fn scenario(h: &Harness) -> TestResult {
         )
         .ok_or("classic quest capabilities")?;
 
-    h.root.set_test_quest_clock(1_800_000_000)?;
     Box::pin(repenters(&mut owner, &mut admitted, h)).await
 }
 async fn say(
@@ -298,6 +297,13 @@ async fn repenters(
     assert_eq!(experience(h).await?, start);
     // region-z12-x127-y123.b3 at 32611,31618 is edged by water (101)
     // or blocked roots (5642/5652). The shore is two cells away.
+    // Backdate the first USE only. Reward receipts validate SET_NOW against
+    // transaction_timestamp() independently of the fixture clock (migration 1303).
+    let now: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM transaction_timestamp()))::bigint")
+            .fetch_one(&h.pool)
+            .await?;
+    let vial_clock = h.root.scoped_test_quest_clock(now - 900)?;
     let water = callback("authored-repenters-fill-vial")?.selector;
     assert_eq!(
         native::use_tool(
@@ -319,7 +325,7 @@ async fn repenters(
     assert_eq!(refill.selector, water);
     let filled = "oteryn:quest-progress/chosen/repenters/watering/filled-at";
     let first = track(h, filled).await?;
-    assert_eq!(first, 1_800_000_000);
+    assert_eq!(first, now - 900);
     let pos = refill.selector.position.ok_or("refill")?;
     let ordinal = refill.selector.ordinal.ok_or("water")?.try_into()?;
     let cooldown = crate::gameplay_transport::map_door::WORLD_USE_WITH_COOLDOWN;
@@ -342,6 +348,7 @@ async fn repenters(
     assert_eq!(track(h, filled).await?, first + 900);
     assert_eq!(track(h, garden).await?, 2);
     assert_eq!(carried(h, 18992).await?, 1);
+    drop(vial_clock);
     say(o, a, npc, 104, &["watering"]).await?;
     assert_eq!(carried(h, 18992).await?, 0);
     assert_eq!(track(h, garden).await?, 3);
@@ -438,20 +445,45 @@ async fn repenters(
     );
     say(o, a, larfion, 124, &["bye"]).await?;
     say(o, a, npc, 125, &["hi"]).await?;
-    h.root.advance_test_quest_clock(71_999)?;
-    talk_expecting(o, a, npc, 126, "watering", NpcIntentDisposition::Rejected).await?;
-    talk_expecting(o, a, npc, 127, "mushrooms", NpcIntentDisposition::Rejected).await?;
+    // Exercise replay through TALK. A future database transaction cannot be
+    // simulated by the Rust clock, so evaluate restart against the saved reports.
+    let rows: Vec<(String, i64)> =
+        serde_json::from_value(super::quest_collect_owed_fixtures::tracks(h).await?)?;
+    let saved = rows
+        .into_iter()
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let catalogue = o.quest_catalogue.clone().ok_or("quest catalogue")?;
+    for (command, task) in [(126, "watering"), (127, "mushrooms"), (128, "magic")] {
+        let prefix = format!("oteryn:quest-progress/chosen/repenters/{task}");
+        let reported = *saved
+            .get(&format!("{prefix}/last-report"))
+            .ok_or("report time")?;
+        assert!(reported >= now);
+        let _clock = h.root.scoped_test_quest_clock(reported + 71_999)?;
+        talk_expecting(o, a, npc, command, task, NpcIntentDisposition::Rejected).await?;
+        let key = format!("oteryn:quest-reward/chosen/repenters/{task}/restart");
+        let restart = catalogue.transition(&key).ok_or("restart")?;
+        assert!(
+            catalogue
+                .evaluate(restart, &saved, reported + 71_999)
+                .is_err()
+        );
+        let changes = catalogue
+            .evaluate(restart, &saved, reported + 72_000)
+            .map_err(debug)?;
+        assert!(
+            changes
+                .iter()
+                .any(|c| c.track == format!("{prefix}/stage") && c.after == 1)
+        );
+        if task == "mushrooms" {
+            assert!(changes.iter().any(|c| c.track == count && c.after == 0));
+        }
+    }
+    assert_eq!(carried(h, 18991).await?, 0);
+    assert_eq!(carried(h, 19108).await?, 0);
+    assert_eq!(carried(h, 19124).await?, 1);
     assert_eq!(experience(h).await?, start + 6400);
-    talk_expecting(o, a, npc, 128, "magic", NpcIntentDisposition::Rejected).await?;
-    h.root.advance_test_quest_clock(1)?;
-    say(o, a, npc, 129, &["watering", "mushrooms", "magic"]).await?;
-    assert_eq!(track(h, garden).await?, 1);
-    assert_eq!(carried(h, 18991).await?, 1);
-    assert_eq!(track(h, mine).await?, 1);
-    assert_eq!(track(h, count).await?, 0);
-    assert_eq!(experience(h).await?, start + 6400);
-    assert_eq!(track(h, magic).await?, 1);
-    assert_eq!(carried(h, 19108).await?, 1);
     Ok(())
 }
 
