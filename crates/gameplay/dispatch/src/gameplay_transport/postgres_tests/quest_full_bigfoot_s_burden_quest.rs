@@ -66,6 +66,28 @@ async fn carried(h: &Harness, item: &str) -> TestResult<i64> {
         .bind(id(41).as_slice()).bind(item).fetch_one(&h.pool).await?)
 }
 
+// Some Gnomebase contacts and crystals have solid scenery on their south side.
+fn approach(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    target: Position,
+) -> TestResult<(TilePos, StepDirection)> {
+    use StepDirection::*;
+    for direction in [
+        North, East, South, West, NorthEast, NorthWest, SouthEast, SouthWest,
+    ] {
+        let (dx, dy) = direction.delta();
+        let from = Position {
+            x: u16::try_from(i32::from(target.x) - dx)?,
+            y: u16::try_from(i32::from(target.y) - dy)?,
+            ..target
+        };
+        if super::classic_quest_native_fixtures::walkable(owner, from) {
+            return Ok((tile(from), direction));
+        }
+    }
+    Err(format!("no walkable approach to {target:?}").into())
+}
+
 async fn journey(h: &Harness) -> TestResult {
     let lowered = load_embedded_quest_state("content-1").map_err(debug)?;
     let callbacks = world_callbacks::load_for(lowered.catalogue())?;
@@ -266,7 +288,9 @@ async fn journey(h: &Harness) -> TestResult {
     owner.admit_quest_session(&admitted).await;
     let [xelvar, gnomerik, spector, gunner, wart, elvis, doctor] =
         install_positions(&owner, &admitted, keys, positions).await?;
-    step(&mut owner, &mut admitted, 100, StepDirection::East).await?;
+    // Only wire commands advance session continuity. NPC talk calls the owner directly.
+    let wire_id = admitted.continuity.next_command_id;
+    step(&mut owner, &mut admitted, wire_id, StepDirection::East).await?;
     assert_eq!(
         owner
             .runtime
@@ -279,8 +303,7 @@ async fn journey(h: &Harness) -> TestResult {
     );
     assert_eq!(track(h, line).await?, None);
     assert_eq!(carried(h, crystal).await?, 0);
-    let visit = |p: Position| tile(Position { y: p.y + 1, ..p });
-    arrive(&owner, &admitted, visit(positions[0])).await?;
+    arrive(&owner, &admitted, approach(&owner, positions[0])?.0).await?;
     talk(&mut owner, &admitted, xelvar, 101, "hi").await?;
     let joined = talk(&mut owner, &admitted, xelvar, 102, "join").await?;
     assert!(
@@ -295,7 +318,8 @@ async fn journey(h: &Harness) -> TestResult {
     assert_eq!(track(h, line).await?, Some(1));
     assert_eq!(carried(h, crystal).await?, 4);
     arrive(&owner, &admitted, tile(start)).await?;
-    step(&mut owner, &mut admitted, 104, StepDirection::East).await?;
+    let wire_id = admitted.continuity.next_command_id;
+    step(&mut owner, &mut admitted, wire_id, StepDirection::East).await?;
     assert_eq!(
         owner
             .runtime
@@ -314,7 +338,8 @@ async fn journey(h: &Harness) -> TestResult {
         gate.minimum_level.ok_or("GCTS level")?,
     )
     .await?;
-    step(&mut owner, &mut admitted, 105, StepDirection::East).await?;
+    let wire_id = admitted.continuity.next_command_id;
+    step(&mut owner, &mut admitted, wire_id, StepDirection::East).await?;
     assert_eq!(
         owner
             .runtime
@@ -327,30 +352,41 @@ async fn journey(h: &Harness) -> TestResult {
     );
     assert_eq!(carried(h, crystal).await?, 3);
     assert_eq!(track(h, line).await?, Some(1));
-    arrive(&owner, &admitted, visit(positions[1])).await?;
+    arrive(&owner, &admitted, approach(&owner, positions[1])?.0).await?;
     talk(&mut owner, &admitted, gnomerik, 106, "hi").await?;
     assert_eq!(track(h, line).await?, Some(3));
     talk(&mut owner, &admitted, gnomerik, 107, "recruitment").await?;
     talk(&mut owner, &admitted, gnomerik, 108, "yes").await?;
     assert_eq!(track(h, line).await?, Some(5));
     // Perfect answers in Fandom's A Test In Gnomology.
+    let score = "oteryn:quest-progress/quest/u9_60/bigfoots_burden/test";
+    let mut points = 0;
     let mut command = 109;
     for answer in [
         "a", "c", "b", "d", "d", "d", "b", "d", "a", "a", "c", "c", "d", "a", "a", "d",
     ] {
         let question = talk(&mut owner, &admitted, gnomerik, command, "test").await?;
         assert!(!question.is_empty(), "question at {command}");
-        talk(&mut owner, &admitted, gnomerik, command + 1, answer).await?;
+        let reply = talk(&mut owner, &admitted, gnomerik, command + 1, answer).await?;
+        points += 7;
+        assert_eq!(
+            track(h, score).await?,
+            Some(points),
+            "question {question:?}, answer {answer}, reply {reply:?}"
+        );
         command += 2;
     }
     let result = talk(&mut owner, &admitted, gnomerik, command, "result").await?;
-    assert!(result.iter().any(|s| s.contains("112 of 112")));
+    assert!(
+        result.iter().any(|s| s.contains("112 of 112")),
+        "{result:?}"
+    );
     assert_eq!(track(h, line).await?, Some(6));
-    arrive(&owner, &admitted, visit(positions[2])).await?;
+    arrive(&owner, &admitted, approach(&owner, positions[2])?.0).await?;
     talk(&mut owner, &admitted, spector, command + 1, "hi").await?;
     talk(&mut owner, &admitted, spector, command + 2, "recruit").await?;
     assert_eq!(track(h, line).await?, Some(8));
-    let ray = callback("/bigfoot-burden/x-ray-17")?
+    let ray = callback("/bigfoot-burden/x-ray-18")?
         .selector
         .position
         .ok_or("g-ray")?;
@@ -363,19 +399,13 @@ async fn journey(h: &Harness) -> TestResult {
         }),
     )
     .await?;
-    step(&mut owner, &mut admitted, command + 3, StepDirection::South).await?;
+    let wire_id = admitted.continuity.next_command_id;
+    step(&mut owner, &mut admitted, wire_id, StepDirection::South).await?;
     assert_eq!(track(h, line).await?, Some(10));
     let ear = callback("/bigfoot-burden/ear-exam-start")?;
     let platform = ear.selector.position.ok_or("ear platform")?;
-    arrive(
-        &owner,
-        &admitted,
-        tile(Position {
-            y: platform.y - 1,
-            ..platform
-        }),
-    )
-    .await?;
+    let (from, direction) = approach(&owner, platform)?;
+    arrive(&owner, &admitted, from).await?;
     let greeting = talk(&mut owner, &admitted, doctor, command + 4, "hi").await?;
     assert!(
         greeting
@@ -383,7 +413,8 @@ async fn journey(h: &Harness) -> TestResult {
             .any(|s| s.contains("Stand still on the examination platform"))
     );
     command += 1;
-    step(&mut owner, &mut admitted, command + 4, StepDirection::South).await?;
+    let wire_id = admitted.continuity.next_command_id;
+    step(&mut owner, &mut admitted, wire_id, direction).await?;
     let message = &ear.storage[1].track;
     assert_eq!(track(h, message).await?, Some(2));
     // movements_task_ear.lua advances once every four seconds while stationary.
@@ -397,7 +428,7 @@ async fn journey(h: &Harness) -> TestResult {
     }
     assert_eq!(track(h, line).await?, Some(11));
 
-    arrive(&owner, &admitted, visit(positions[3])).await?;
+    arrive(&owner, &admitted, approach(&owner, positions[3])?.0).await?;
     talk(&mut owner, &admitted, gunner, command + 5, "hi").await?;
     talk(&mut owner, &admitted, gunner, command + 6, "shooting").await?;
     assert_eq!(track(h, line).await?, Some(13));
@@ -416,8 +447,10 @@ async fn journey(h: &Harness) -> TestResult {
         })
         .ok_or("shooting lane")?;
     let stand = lane.selector.position.ok_or("platform")?;
-    arrive(&owner, &admitted, visit(stand)).await?;
-    step(&mut owner, &mut admitted, command + 7, StepDirection::North).await?;
+    let (from, direction) = approach(&owner, stand)?;
+    arrive(&owner, &admitted, from).await?;
+    let wire_id = admitted.continuity.next_command_id;
+    step(&mut owner, &mut admitted, wire_id, direction).await?;
     command += 8;
     for hits in 1..=5 {
         let mut raised = false;
@@ -442,19 +475,20 @@ async fn journey(h: &Harness) -> TestResult {
         }
         assert!(raised, "no dummy appeared");
         let target = object_target(&owner, tile(gun.position), gun.ordinal)?;
+        let wire_id = admitted.continuity.next_command_id;
         assert_eq!(
-            use_target(&mut owner, &mut admitted, command, &target).await?,
+            use_target(&mut owner, &mut admitted, wire_id, &target).await?,
             UseDisposition::Committed
         );
         assert_eq!(track(h, &cannon.storage[1].track).await?, Some(hits));
         command += 1;
     }
     assert_eq!(track(h, line).await?, Some(14));
-    arrive(&owner, &admitted, visit(positions[3])).await?;
+    arrive(&owner, &admitted, approach(&owner, positions[3])?.0).await?;
     talk(&mut owner, &admitted, gunner, command, "hi").await?;
     talk(&mut owner, &admitted, gunner, command + 1, "report").await?;
     assert_eq!(track(h, line).await?, Some(15));
-    arrive(&owner, &admitted, visit(positions[4])).await?;
+    arrive(&owner, &admitted, approach(&owner, positions[4])?.0).await?;
     talk(&mut owner, &admitted, wart, command + 2, "hi").await?;
     talk(&mut owner, &admitted, wart, command + 3, "endurance").await?;
     assert_eq!(track(h, line).await?, Some(17));
@@ -465,8 +499,10 @@ async fn journey(h: &Harness) -> TestResult {
     ] {
         let portal = callback(name)?;
         let pos = portal.selector.position.ok_or("endurance tile")?;
-        arrive(&owner, &admitted, visit(pos)).await?;
-        step(&mut owner, &mut admitted, command, StepDirection::North).await?;
+        let (from, direction) = approach(&owner, pos)?;
+        arrive(&owner, &admitted, from).await?;
+        let wire_id = admitted.continuity.next_command_id;
+        step(&mut owner, &mut admitted, wire_id, direction).await?;
         assert_eq!(
             owner
                 .runtime
@@ -480,11 +516,11 @@ async fn journey(h: &Harness) -> TestResult {
         command += 1;
     }
     assert_eq!(track(h, line).await?, Some(18));
-    arrive(&owner, &admitted, visit(positions[4])).await?;
+    arrive(&owner, &admitted, approach(&owner, positions[4])?.0).await?;
     talk(&mut owner, &admitted, wart, command, "hi").await?;
     talk(&mut owner, &admitted, wart, command + 1, "endurance").await?;
     assert_eq!(track(h, line).await?, Some(19));
-    arrive(&owner, &admitted, visit(positions[5])).await?;
+    arrive(&owner, &admitted, approach(&owner, positions[5])?.0).await?;
     talk(&mut owner, &admitted, elvis, command + 2, "hi").await?;
     talk(&mut owner, &admitted, elvis, command + 3, "musical").await?;
     assert_eq!(track(h, line).await?, Some(21));
@@ -496,17 +532,18 @@ async fn journey(h: &Harness) -> TestResult {
             .ok_or("drawn tone")?;
         let row = callback(&format!("/bigfoot/melody-{tone}-tone-{note}"))?;
         let stone = row.selector.native.as_ref().ok_or("melody crystal")?;
-        arrive(&owner, &admitted, visit(stone.position)).await?;
+        arrive(&owner, &admitted, approach(&owner, stone.position)?.0).await?;
         let target = object_target(&owner, tile(stone.position), stone.ordinal)?;
+        let wire_id = admitted.continuity.next_command_id;
         assert_eq!(
-            use_target(&mut owner, &mut admitted, command, &target).await?,
+            use_target(&mut owner, &mut admitted, wire_id, &target).await?,
             UseDisposition::Committed
         );
         assert_eq!(track(h, &first.storage[2].track).await?, Some(note + 1));
         command += 1;
     }
     assert_eq!(track(h, line).await?, Some(22));
-    arrive(&owner, &admitted, visit(positions[5])).await?;
+    arrive(&owner, &admitted, approach(&owner, positions[5])?.0).await?;
     talk(&mut owner, &admitted, elvis, command, "hi").await?;
     talk(&mut owner, &admitted, elvis, command + 1, "musical").await?;
     assert_eq!(track(h, line).await?, Some(25));
