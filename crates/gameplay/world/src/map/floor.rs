@@ -860,6 +860,16 @@ pub fn player_door_entry_blocked(
     )))
 }
 
+/// Whether an ordinary route can enter this cell without changing floors.
+pub fn is_level_route_cell(
+    cells: &NativeEntryMovementCells,
+    table: &FloorTable,
+    cell: LogicalCell,
+) -> bool {
+    pos(cell.x, cell.y, cell.z).is_some()
+        && live_floor_mask(cells, table, (cell.x, cell.y, cell.z)) == 0
+}
+
 /// The floor change of `cell` as it reads now: a projected source state, else the bundle's own.
 fn live_floor_mask(cells: &NativeEntryMovementCells, table: &FloorTable, cell: Cell) -> u8 {
     if let NativeMovementCollisionIndex::Bundle(index) = cells.index()

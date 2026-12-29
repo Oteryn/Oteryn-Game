@@ -436,6 +436,14 @@ async fn snowbunny_live_step(
 enum MovementCase {
     Snow { lose_ack: bool },
     GhostSnow,
+    ProjectedHole,
+}
+
+#[test]
+fn autowalk_routes_around_live_projected_hole() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("autowalk-live-hole", || {
+        scenario_with_movement_case(false, None, Some(MovementCase::ProjectedHole))
+    })
 }
 
 fn scenario(target_move: bool, expire_pickup: Option<PickupExpiry>) -> TestResult {
@@ -509,6 +517,34 @@ fn scenario_with_movement_case(
             });
             bytes =
                 writer::write(&snow.manifest, &snow.sectors, &Default::default()).map_err(debug)?;
+            pins.digest = writer::read(&bytes).map_err(debug)?.digest;
+        }
+        if matches!(movement_case, Some(MovementCase::ProjectedHole)) {
+            use oteryn_world_bundle::writer;
+            let mut scene = writer::read(&bytes).map_err(debug)?;
+            let ground = u32::try_from(scene.manifest.palette.len())?;
+            for key in ["oteryn:item.tibia.i593", "oteryn:item.tibia.i594"] {
+                scene.manifest.palette.push(writer::PaletteEntry {
+                    key: key.into(),
+                    family: writer::Family::Item,
+                    id: reference(key)?.get() - 1,
+                    terrain: None,
+                });
+            }
+            for tile in &mut scene.sectors[0].tiles {
+                match (tile.x, tile.y) {
+                    (2, 1) => {
+                        tile.items.push(oteryn_world_bundle::sector::Item {
+                            palette: ground,
+                            depth: 0,
+                            attrs: Default::default(),
+                        })
+                    }
+                    (3, 1) => tile.items.truncate(1),
+                    _ => {}
+                }
+            }
+            bytes = writer::write(&scene.manifest, &scene.sectors, &scene.spawns).map_err(debug)?;
             pins.digest = writer::read(&bytes).map_err(debug)?.digest;
         }
         let base = crate::map::load(&bytes, &pins).map_err(debug)?;
@@ -672,6 +708,40 @@ fn scenario_with_movement_case(
                 }
                 MovementCase::GhostSnow => {
                     snowbunny_live_step(&h, &owner, admitted, false, true).await
+                }
+                MovementCase::ProjectedHole => {
+                    let moved =
+                        crate::map::view::placement_key(pos(2, 1), 1).ok_or("hole placement")?;
+                    let map = owner.bundle_map().ok_or("map")?;
+                    let target = {
+                        let runtime = owner.runtime.lock().await;
+                        owner
+                            .wire_position_frame(&runtime)
+                            .and_then(|frame| frame.project(at(3, 1)))
+                            .ok_or("target movement frame")?
+                    };
+                    let route = || async {
+                        owner
+                            .item_walk_route(
+                                deps.actor,
+                                admitted.game_session_id,
+                                AutoWalkTarget::Cell(target),
+                            )
+                            .await
+                            .map_err(|_| "no route")?
+                            .ok_or("missing route")
+                    };
+                    use oteryn_protocol_oteryn::world_spatial::StepDirection::East;
+                    assert_eq!(route().await?.steps.front(), Some(&East));
+                    assert!(map.facts.transform_movement_item(moved, 594));
+                    let route = route().await?;
+                    assert!(!route.deferred && !route.steps.is_empty());
+                    assert_ne!(
+                        route.steps.front(),
+                        Some(&East),
+                        "the route cannot step onto the projected hole"
+                    );
+                    Ok(())
                 }
             };
             drop(owner);
