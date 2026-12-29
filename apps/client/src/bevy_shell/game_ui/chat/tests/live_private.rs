@@ -128,7 +128,7 @@ fn composer(app: &mut App) -> Option<(Entity, String)> {
 fn deliver(live: &mut Live, revision: u64, mut line: Vec<u8>) -> TestResult {
     line_extended::append_line_sequence(&mut line, revision)
         .map_err(|error| format!("{error:?}"))?;
-    live.push(
+    live.server.push(
         chat::STATE_DOMAIN_CHAT,
         revision - 1,
         chat::DELTA_TYPE_CHAT_LINE_V1,
@@ -175,13 +175,14 @@ fn echo(live: &mut Live, id: u64, revision: u64, text: &str) -> TestResult {
         text: text.into(),
     })
     .map_err(|error| format!("{error:?}"))?;
-    live.command(id, chat::COMMAND_TYPE_CHAT_INTENT, &intent)?;
+    live.server
+        .command(id, chat::COMMAND_TYPE_CHAT_INTENT, &intent)?;
     let accepted = chat::encode_chat_intent_result(&ChatIntentResult {
         disposition: ChatDisposition::Ok,
         wait_seconds: 0,
     })
     .map_err(|error| format!("{error:?}"))?;
-    live.accept(id, &accepted)?;
+    live.server.accept(id, &accepted)?;
     let line = line_extended::encode_private_echo(&line_extended::PrivateEcho {
         speaker_name: "Knight".into(),
         recipient_name: "Ally".into(),

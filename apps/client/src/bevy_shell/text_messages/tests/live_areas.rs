@@ -123,7 +123,8 @@ fn with_server_messages(size: [u32; 2]) -> TestResult<Live> {
 fn send(live: &mut Live, base: u64, message: &ServerMessage) -> TestResult {
     let payload =
         zones_nologout::encode_server_message(message).map_err(|error| format!("{error:?}"))?;
-    live.push(STATE_DOMAIN_SERVER_MESSAGES, base, 1, &payload)
+    live.server
+        .push(STATE_DOMAIN_SERVER_MESSAGES, base, 1, &payload)
 }
 
 #[test]
@@ -281,7 +282,7 @@ fn a_shift_click_on_a_battle_row_shows_the_look_text_in_green() -> TestResult {
                 selection,
             )
             .map_err(|error| format!("{error:?}"))?;
-            live.command(1, 30, &intent)?;
+            live.server.command(1, 30, &intent)?;
 
             let text = "You see Ally (Level 100). He is an elite knight. \
                 He is Leader of the Red Rose, which has 12 members, 3 of them online.";
@@ -290,7 +291,7 @@ fn a_shift_click_on_a_battle_row_shows_the_look_text_in_green() -> TestResult {
                 selection,
             )
             .map_err(|error| format!("{error:?}"))?;
-            live.accept(1, &answer)?;
+            live.server.accept(1, &answer)?;
             live.client
                 .wait("the look text", |app| shows(app, Area::Look, text))?;
             let (place, map) = laid_out(&mut live.client, Area::Look)?;

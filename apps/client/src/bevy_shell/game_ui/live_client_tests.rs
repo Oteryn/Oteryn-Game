@@ -18,43 +18,37 @@ use bevy::{
 use oteryn_session::test_support::wire::{self, CommandStatus, DomainSnapshot};
 use tokio::{io::DuplexStream, runtime::Runtime};
 
-pub(in crate::bevy_shell) struct Live {
-    pub client: Client,
+/// The server's end of one admitted session.
+pub(in crate::bevy_shell) struct Server {
     runtime: Runtime,
     peer: DuplexStream,
     /// Deltas and command results share one server sequence.
     sequence: u64,
 }
 
-impl Live {
+impl Server {
     /// Admits "Knight" at (100, 100, 7) beside "Ally", with these capabilities and domains.
-    pub fn new(
-        size: [u32; 2],
+    pub fn admit(
         capabilities: &[u32],
         domains: &[DomainSnapshot<'_>],
-    ) -> TestResult<Self> {
+    ) -> TestResult<(ActivePlay, Self)> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .thread_stack_size(64 << 20)
             .enable_all()
             .build()?;
         let (session, peer) = runtime.block_on(wire_tests::admit(capabilities, domains))?;
-        let client = Client::new(size, |owner, _| {
-            let mut view =
-                PlayView::from_join(session.join_snapshot())?.with_join_scene(&session)?;
-            view.use_shared_frontend();
-            let (link, commands, outbox) = play_channel();
-            link.use_shared_frontend();
-            owner.play = Some(ActivePlay { view, link });
-            runtime.spawn(run_session(session, commands, outbox));
-            Ok(())
-        })?;
-        Ok(Self {
-            client,
+        let mut view = PlayView::from_join(session.join_snapshot())?.with_join_scene(&session)?;
+        view.use_shared_frontend();
+        let (link, commands, outbox) = play_channel();
+        link.use_shared_frontend();
+        runtime.spawn(run_session(session, commands, outbox));
+        let server = Self {
             runtime,
             peer,
             sequence: 0,
-        })
+        };
+        Ok((ActivePlay { view, link }, server))
     }
 
     fn write(&mut self, frame: &[u8]) -> TestResult {
@@ -83,6 +77,27 @@ impl Live {
         let frame =
             wire::encode_command_result(1, self.sequence, id, CommandStatus::Accepted, payload)?;
         self.write(&frame)
+    }
+}
+
+/// The client in the game on an admitted session.
+pub(in crate::bevy_shell) struct Live {
+    pub client: Client,
+    pub server: Server,
+}
+
+impl Live {
+    pub fn new(
+        size: [u32; 2],
+        capabilities: &[u32],
+        domains: &[DomainSnapshot<'_>],
+    ) -> TestResult<Self> {
+        let (play, server) = Server::admit(capabilities, domains)?;
+        let client = Client::new(size, |owner, _| {
+            owner.play = Some(play);
+            Ok(())
+        })?;
+        Ok(Self { client, server })
     }
 
     /// The played session as the client holds it.
