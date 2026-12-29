@@ -1,10 +1,10 @@
-//! Ticketless refusals, then a weekly stamp and the first paid ride.
+//! Ticketless city refusal, a free Lost Cavern ride, then a weekly stamp and the first paid ride.
 use super::TestResult;
 use super::classic_quests_fixtures::install;
 use super::explorer_society_journey_fixtures::relocate;
 use super::fixture::debug;
 use super::mintwallin_cyclops_quest_journey_fixtures::{Journey, Route, cell, run_journey};
-use super::qengine_outfit_stories_fixtures::select_outfit_capabilities;
+use super::qd_world_fixtures::select_talk_capabilities;
 
 use super::quest_world_callbacks_fixtures::{wire, wire_npc_commands};
 use crate::map::overlay::TilePos;
@@ -13,8 +13,8 @@ use oteryn_gameplay_progression::achievement_catalogue::{SHARDS, parse_shards};
 use oteryn_gameplay_quests::quest::reward_callbacks::{self, StateCondition};
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position, embedded_callbacks};
 use oteryn_protocol_oteryn::npc_service::{
-    COMMAND_TYPE_NPC_TALK_INTENT, NpcIntentDisposition, NpcTalkIntent, decode_npc_intent_result,
-    encode_npc_talk_intent,
+    CAPABILITY_NPC_SERVICE_V1, COMMAND_TYPE_NPC_TALK_INTENT, NpcIntentDisposition, NpcTalkIntent,
+    decode_npc_intent_result, encode_npc_talk_intent,
 };
 use oteryn_protocol_oteryn::world_object::{
     COMMAND_TYPE_USE_INTENT, UseDisposition, decode_use_result, encode_use_intent,
@@ -131,12 +131,15 @@ fn kazordoon_ore_wagons_slice() -> TestResult {
             // Only the approach from the northern station to Lost Cavern is prepared.
             relocate(&j.owner, &j.admitted, outside).await?;
             assert!(enter.state_ops.is_empty());
-            // quest_callback_matches rejects house tiles before checking the selector.
-            use_wagon(j, enter, UseDisposition::NothingToUse, true).await?;
             j.assert_at(tile(outside)).await?;
-            let (tracks, grants, requests): (i64, i64, i64) = sqlx::query_as(
+            // Crystal ore_wagons.lua exempts Lost Cavern from tickets. The wagon
+            // transports its user without changing the house tile.
+            use_wagon(j, enter, UseDisposition::Committed, true).await?;
+            j.assert_at(tile(inside)).await?;
+            let (tickets, rides, grants, requests): (i64, i64, i64, i64) = sqlx::query_as(
                 "SELECT
-                   (SELECT count(*) FROM game_character_quest_tracks WHERE track_key IN ($1,$2)),
+                   (SELECT count(*) FROM game_character_quest_tracks WHERE track_key=$1),
+                   (SELECT value FROM game_character_quest_tracks WHERE track_key=$2),
                    (SELECT count(*) FROM game_account_achievements WHERE achievement_key=$3),
                    (SELECT count(*) FROM game_account_achievement_grant_requests
                      WHERE achievement_key=$3)",
@@ -146,12 +149,12 @@ fn kazordoon_ore_wagons_slice() -> TestResult {
             .bind(reward)
             .fetch_one(&j.h.pool)
             .await?;
-            assert_eq!((tracks, grants, requests), (0, 0, 0));
+            assert_eq!((tickets, rides, grants, requests), (0, 1, 0, 0));
             let sale = reward_callbacks::load()?
                 .into_iter()
                 .find(|row| row.quest == paid.quest && row.npc == "oteryn:npc.dukosch")
                 .ok_or("Dukosch wagon stamp")?;
-            select_outfit_capabilities(&j.owner, &mut j.admitted)?;
+            select_talk_capabilities(&j.owner, &mut j.admitted, &[CAPABILITY_NPC_SERVICE_V1])?;
             relocate(
                 &j.owner,
                 &j.admitted,
@@ -210,9 +213,9 @@ fn kazordoon_ore_wagons_slice() -> TestResult {
             .bind(&guard.track)
             .fetch_one(&j.h.pool)
             .await?;
-            assert_eq!((rides, fees, gold), (1, 1, 250));
+            assert_eq!((rides, fees, gold), (2, 1, 250));
             eprintln!(
-                "POSTGRES_WAGONS_SLICE city and house refused, one stamp, one paid ride including replay"
+                "POSTGRES_WAGONS_SLICE city refused, one free ride, one stamp, one paid ride including replay"
             );
             Ok(())
         })

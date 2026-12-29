@@ -219,6 +219,12 @@ async fn exercise(h: &Harness) -> TestResult {
     )
     .ok_or("journey capabilities")?;
     deps.initialize(&owner).await;
+    super::qengine_outfit_stories_fixtures::seed_production_progression_context(
+        h,
+        &owner,
+        admitted.game_session_id,
+    )
+    .await?;
     owner.admit_progression_session(&mut admitted).await;
     owner.admit_quest_session(&admitted).await;
     owner.states.chat.admit(
@@ -538,6 +544,37 @@ struct Parent<'a, 'f, 's> {
     admitted: AdmittedSession,
 }
 impl Parent<'_, '_, '_> {
+    async fn pillows(&self, control: u16) -> TestResult<[u16; 6]> {
+        use crate::gameplay_transport::{item_ref_admission::pinned_index, loop_move::loop_ground};
+        let map = self.owner.bundle_map().ok_or("colour room")?;
+        let index = {
+            let runtime = self.owner.runtime.lock().await;
+            pinned_index(&runtime, self.owner.active_generation).ok_or("item index")?
+        };
+        let ground = loop_ground(&self.owner, map.overlay.base(), Some(index))
+            .await
+            .ok_or("pillow ground")?;
+        let facts = ground.facts(&map.facts);
+        let mut line = [0; 6];
+        for (offset, appearance) in line.iter_mut().enumerate() {
+            let offset = u16::try_from(offset)?;
+            let (x, y) = if control < 6 {
+                (32818 + offset, 32334 + control)
+            } else {
+                (32818 + control - 6, 32334 + offset)
+            };
+            let at = crate::map::overlay::TilePos { x, y, floor: -9 };
+            let stack = crate::map::view::compose_tile(ground.overlay(), &facts, at)
+                .map_err(debug)?
+                .ok_or("board tile")?;
+            let [_, pillow] = stack.entries.as_slice() else {
+                return Err(format!("pillow stack at {at:?}").into());
+            };
+            *appearance = pillow.facts.appearance_id;
+        }
+        Ok(line)
+    }
+
     async fn puzzles(&mut self) -> TestResult {
         self.walk(pos(32861, 32239, 9), 0).await?;
         self.arrived(pos(32861, 32235, 9)).await?;
@@ -570,9 +607,23 @@ impl Parent<'_, '_, '_> {
                 )
                 .await?;
             }
+            let mut before = self.pillows(control).await?;
             for _ in 0..count {
+                // Crystal movement_riddle.lua rotates one row east or one column south.
+                // A STEP can succeed while the atomic ground move rolls back. Press
+                // once more only if the player can see the line did not move.
+                let mut expected = before;
+                expected.rotate_right(1);
                 self.walk(plate, 0).await?;
                 self.walk(beside, 0).await?;
+                let mut after = self.pillows(control).await?;
+                if after == before && after != expected {
+                    self.walk(plate, 0).await?;
+                    self.walk(beside, 0).await?;
+                    after = self.pillows(control).await?;
+                }
+                assert_eq!(after, expected, "pillow control {control}");
+                before = after;
             }
         }
         self.walk(pos(32826, 32347, 9), 0).await?;
