@@ -366,8 +366,9 @@
                 "I hope the sun in the steppe did not exhaust you too much? Shellshock. A dangerous foe in the world of field science and exploration. ...",
                 "Here, I always wore this comfortable hat when travelling, take it. It may be of use for you on further reconnaissances in Zao. Again you have my thanks, friend."
               ],
+              "failure_topic": 0,
               "failure_reply": [
-                "Sorry, not possible."
+                "Oh, you don't have my book."
               ],
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rabaz.lua:144-183",
