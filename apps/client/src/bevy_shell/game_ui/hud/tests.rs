@@ -18,6 +18,9 @@ mod battle_clicks;
 #[path = "tests/pvp_pointer.rs"]
 mod pvp_pointer;
 
+#[path = "tests/combat_numbers_wire.rs"]
+mod combat_numbers_wire;
+
 #[path = "tests/vitals_wire.rs"]
 mod vitals_wire;
 
