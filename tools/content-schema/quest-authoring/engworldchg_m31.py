@@ -336,7 +336,7 @@ def expected(root=ROOT):
     issue = npc(p, "collar", "king_tibianus", "leashes", (0, 0), 1, ["s1"])
     issue.update(keywords=["leashes", "dog collar", "collar"],
                  give={"item": collar, "count": 1, "contents": []},
-                 reply=["Take this collar. Use it on Noodles and bring him back to me."])
+                 reply=["Well, here's a leash. If you see Noodles, just use it on him to help him find his way home."])
     escort = npc(p, "escort", "noodles", "", (1, 2), 2, ["s2", "s3"])
     escort["counter"] = {"track": add_track(p, "escorts", 10_000), "maximum": 10_000}
     escort.update(keywords=[], carried_item=collar, creature_target="oteryn:npc.noodles",
@@ -346,11 +346,11 @@ def expected(root=ROOT):
     p["achievement"] = "oteryn:achievement/" + rewards["achievement"]["name"].lower().replace(" ", "_")
     claim = npc(p, "return", "king_tibianus", "noodles", (2, 2), 3, ["s4"],
                 achievement=p["achievement"], completes=True)
-    claim.update(experience=rewards["experience"]["count"],
+    claim.update(keywords=["noodles", "reward"], experience=rewards["experience"]["count"],
                  present=[{"item": collar, "count": 1}],
                  give={"item": rewards["item"]["item"]["key"],
                        "count": rewards["item"]["count"], "contents": []},
-                 reply=["Thank you for bringing Noodles home. Please accept this reward."])
+                 reply=["Take some gold from my treasury. Here you are."])
 
     for entry in catalogue["entries"]:
         hatch = entry.get("binding", {}).get("timed_hatch")
